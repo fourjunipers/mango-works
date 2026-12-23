@@ -58,6 +58,8 @@ export const refusalReasons = [
   "stock_below_zero",
   "not_out",
   "not_returned",
+  // Correct reading (correct_check(), 20270101002600)
+  "check_voided",
   "in_the_future",
   "before_pickup",
   "late_charge_needed",

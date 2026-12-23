@@ -175,7 +175,7 @@ Two differences from the spec's data model, both for the lock order: keys are a 
 | Function | Does |
 | --- | --- |
 | `open_job(unit, job)` | A job in progress. Options: hold the vehicle (a downtime block from now, open-ended or to an expected date) and set status to maintenance |
-| `save_job(job)` | Edits an open job: tasks, notes, costs, expected date |
+| `save_job(job)` | Changes a job, open or finished: see "`save_job()` as built" below |
 | `close_job(job, odometer, done_on, …)` | Writes the reading (source `service`), copies each task's standard cost, ends its block now, offers "back to active" |
 | `log_job(unit, job)` | A finished job in one call (the common case on a phone): open and close together, no block |
 | `set_last_done(unit, task, done_on, km)` | The optional "last done" (decision 3): a `done` job marked `is_history`, with no cost and no reading written. Owner, manager, mechanic. Saving it again for the same vehicle and task replaces it |
@@ -188,6 +188,20 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - **A job's cost is what was typed, or its standard costs, never both.** If parts or labour was typed on the job, that is its cost. If neither was typed, its cost is the sum of the standard costs copied onto its tasks at closing. Nothing is counted twice. The form says which will apply.
   - **Who enters and sees them:** owners, managers and mechanics; staff when `staff_can_see_job_costs` is on; drivers never. The `maintenance_job_costs` policies ask one helper, `platform_private.job_cost_tenant_ids()`, which returns the caller's shops where the caller is an owner, manager or mechanic, or is staff with the setting on. Standard costs on `service_tasks` follow the same rule.
 - **As built (fleet care 5a, issue 337, migration `20270101002100`).** `maintenance_job_costs` holds a job's parts and labour in the shop's currency, and the amounts as first sent with it (`first_parts_cost`, `first_labour_cost`), which never change: fleet care 5b compares a repeated call with them, so no cost is ever on the job's row, which staff can read. A row whose costs are taken away stays while it has a first amount. Who reads a cost is `platform_private.job_cost_tenant_ids()`; the same rule for a writer is `care_roles('cost')`, or `staff_may(…, 'see_job_costs')`. With tracking off nobody reads a cost, and what is saved stays. The audit log's rows about costs are the owner's and the manager's, as all of it is. A saved cost, hidden or not, fixes the shop's currency (`currency_locked()`). The setting is stored and accepted by `save_staff_permissions()`; no screen shows it yet. **Nothing writes a cost until 5b's job functions.**
+- **As built (fleet care 5b PR 1, issue 337, migration `20270101002500`; Mark's answers of 23 Dec 2026).** `open_job()`, `close_job()`, `log_job()`, `void_job()` and the read `open_jobs()`; `save_job()` is below. Where this differs from the table above:
+  - **No status change and no standard cost.** A job never puts its vehicle into repair or back, and its cost is what was typed.
+  - **A job has a task or a note.** A job may hold only a note.
+  - **The hold** is asked for with `hold: true` and an end, or null for "until I close the job". It starts now, or where a returned rental's buffer ends. `unit_taken` names what is in the way (a mechanic sees an order's number, not its id) and until when the vehicle is free. When the hold's end passes, the vehicle is free although the job is open; `open_jobs()` is what a pickup warns with.
+  - **Closing ends the hold at the current minute; voiding deletes its block whole**, ended or not. The audit log keeps it.
+  - **A job's hold in the way of undoing a return:** `revert_return()` names the job. Only an owner or a manager clears it, by voiding the job; anyone else asks them. Real work is then logged again.
+  - **A job's reading** may be of a past day. `close_job()` and `log_job()` work out where it belongs in the vehicle's log and ask when it does not fit: `lower_reading`, `above_later_reading` or `above_odometer`, with the `answers` that are open (`earlier_today`, `log_only`, `odometer_wrong`). The vehicle's own reading, when it comes from a voided job, is always asked about (`current_from_void`).
+  - **The same call sent twice** (`idempotency_key`, one per opened form) is answered with the first job, `repeat: true`; another call with that key is `key_reused`.
+  - **Deleting a vehicle while a job is being saved:** the delete waits when the function holds the vehicle's row, then goes on as if it had come a second later; it answers `unit_busy` when the function holds only the vehicle's lock.
+- **`save_job()` as built (fleet care 5b PR 2, issue 337, migration `20270101002550`).** Owner, manager, staff and mechanic change a job that is there: its tasks (the whole new list), note, who did it, costs and hold. A key left out means no change.
+  - **A finished job** may change too, but not its day, its km or its hold (`not_open`). A task taken off it is named in the answer (`removed_from_finished`), and the audit log keeps who took it off and the day it was done.
+  - **The hold's keys are sent only when the person changed the hold,** with the hold as the form saw it (`hold_seen`). If it was ended, shortened, moved or removed since, the answer is `stale`: an old form never puts a hold back. The same minute as the stored end is no change.
+  - **A running hold** is shortened without any other check. Made longer, or made new, the vehicle must be in the fleet and free (`unit_not_in_fleet`, `unit_taken`, as in `open_job()`).
+  - **A hold that has ended** is kept in `earlier_block_ids`, and the new one starts now. Voiding the job removes them all, and undoing a return names the job through any of them.
 
 ### 2.4 Schedules, keys, trackers
 
@@ -199,6 +213,9 @@ Two differences from the spec's data model, both for the lock order: keys are a 
 - **Who sees key numbers, the IMEI and the SIM** (decision 11): everyone except drivers. The `unit_keys` and `gps_trackers` select policies name owner, manager, staff and mechanic.
 - **Tracker battery and smart-key battery** are ordinary service tasks (`gps_battery`, `smart_key_battery`), as the spec says.
 - **As built (fleet care 4, issue 337, migration `20270101001200`; Mark's answers of 22 Dec 2026).** Four tables: `service_tasks` (eight built-in per shop, seeded for every shop and added with each new one), `service_schedules` (a product's template row or a vehicle's own row for a task; a vehicle's row replaces the template's whole, and `enabled = false` on it means not for this vehicle), `maintenance_jobs` and `maintenance_job_tasks`. Until fleet care 5 the only jobs are "last done" entries (`is_history`), one per vehicle and task, set, replaced or removed by `platform.set_last_done()` (owner, manager, mechanic). **There is no `effective_schedule()` function and no `starts_on` or `starts_km`:** a schedule row keeps `starts_at`, a moment, and the read works out the rest. `platform.service_basis(tenant, units)` answers, for every vehicle in use and every task with an effective schedule, the schedule's values and what it counts from: the newest done job with the task, else the start, which is the vehicle's newest live reading at or before the later of the row's `starts_at` and the day the vehicle was added (never above its reading now; with none, its earliest live reading). The database works out no state: `serviceStatesFromBasis()` in `apps/platform/lib/service-basis.ts` feeds the basis to `serviceState()` in `@mango/core`. A row's `starts_at` moves to now when it is switched back on, when it gains a km limit it had not, or when it gains a time limit it had not; a changed value keeps it. A vehicle's own new row takes its product row's start only when that row is on and has every kind of limit the new row has (km; days or months); otherwise it starts now. A job's day is 1 January 2000 or later: `set_last_done()` refuses any other (`invalid_request`), and so does the check `maintenance_jobs_done_on`. The shop's defaults are `tenants.service_warn_km` (300) and `service_warn_days` (7); a row's own warning, 0 included, wins. `tenants.track_maintenance_costs` is stored and read by nothing yet. Who may do what is `platform_private.care_roles()`, mirrored by `apps/platform/lib/care-permissions.ts`. A reading's `job_id` now has its key. The odometer log refuses delete and truncate; a deleted vehicle's readings, jobs and schedule rows go with it. **Two known limits:** a wrong reading dated before the start and never corrected is the start (capped at the vehicle's reading, so it shows 0 km used); a vehicle moved onto a product counts from that product's row, so it can show overdue on the day of the move. "Last done" cures both. No screen yet.
+- **As built (fleet care 5b PR 1, migration `20270101002500`).** A finished job counts for its tasks from its own day and km; voiding it, or taking the task off it with `save_job()`, puts back what counted before.
+- **Known limit: a vehicle's own row that was switched off, removed again.** The vehicle goes back to its product's row and counts from that row's start, so it can be overdue at once. Example: oil every 3,000 km since 1 January at 10,000 km, the vehicle's own row off, removed on 1 December at 22,000 km: 9,000 km overdue. "Last done" cures it (pinned in `service-basis.test.ts`).
+- **Known limit (Mark, 23 Dec 2026): a job from before a speedometer was replaced can't be saved.** The old one stood at 30,000 km and the new one shows 50: last week's job at 29,900 is refused as above the current reading until the new counter passes that number. Saving it would put the next oil change at 32,900 on the new counter.
 - **`update_renewal()` as built (fleet care 5a, migration `20270101002100`).** `platform.update_renewal(tenant, renewal)` corrects a renewal's kind, provider, reference and dates (owner, manager, staff, mechanic), and its cost when the call has one (owner and manager; `null` removes it; a call by anyone else with a cost is refused whole). The vehicle and who first recorded it stay. The last save wins. **The reminder queue follows a correction:** a message's key is `renewal:<id>:<kind>:<expiry date>:<days, or expired>`, so a corrected renewal gets its new messages; a changed date, kind or vehicle, or a delete, cancels what is still queued, whichever way the renewal was changed (the trigger `unit_renewals_cancel_messages`); a sent message is never cancelled or sent again, and one in the sender's hands is the sender's to finish but is not tried again. **Known limit:** a monthly digest already queued keeps the dates it was made with.
 - **Notes from the review of fleet care 5a (23 Dec 2026). None of these is built.** Before sending is switched on (Phase 6):
   - A queued reminder still goes out for a vehicle that is then sold, retired or lost, or whose renewal is replaced by a newer record. It was so before fleet care 5a as well.
@@ -263,9 +280,10 @@ Phase 1b adds no advisory-lock class and no new order. Every function fits Phase
 | Writer | 1 | 2 | 3 (rows, in §4.2 order) |
 | --- | --- | --- | --- |
 | `record_odometer` | None | None | unit row, reading |
-| `log_job` (no block, no status change), `set_last_done` | None | None | unit row (the reading, `log_job` only), job, tasks, costs, reading |
-| `open_job`, `close_job`, `void_job`, `save_job` when it moves the block's end | None | The job's unit | unit row `nowait`; products and listing rows if the status changes; the block; job, tasks, costs, reading; follow-ups closed |
-| `save_job` otherwise | None | The job's unit | job, tasks, costs |
+| `set_last_done` | None | None | job, tasks |
+| `log_job` (as built: no block, no status change) | None | The job's unit | unit row `nowait` (the reading); job, tasks, costs, reading |
+| `save_job` (as built) | None | The job's unit | the block `nowait`, only when the call names the hold; job, tasks, costs |
+| `open_job`, `close_job`, `void_job` | None | The job's unit | unit row `nowait`; products and listing rows if the status changes; the block; job, tasks, costs, reading; follow-ups closed |
 | `save_service_schedule` (a product's template or a vehicle's override) | None | None | the product's row `for key share` (the foreign key), then its schedule rows in task-id order |
 | `save_service_task`, `save_fleet_care_settings`, `save_staff_permissions` | None | None | the task's or the shop's own row |
 | `save_unit_keys`, `save_gps_tracker`, `record_renewal`, `update_renewal` | None | None | their own rows (the unit's row `for key share` by the foreign key) |
@@ -598,7 +616,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 
 **A PR of its own for the customer profile's totals** (it changes a database function, so it needs a migration; the customer screens PR has none)
 
-- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
+- **Done in customer profiles 3 (`20270101002400`):** `customer_view()` worked out its totals with one `platform_private.order_money_core()` call per order, which took 1.8 seconds for 500 orders on CI's new stack. `platform_private.customer_order_money()` now reads all of one customer's orders at once, and `customer-profiles-totals.test.ts` holds it equal to `order_money_core()`, order by order. The limit in `customer-profiles-speed.test.ts` went from 3,000 ms to 100 ms. A change of `order_money_core()`, `order_charge_money()`, `payment_money()` or `deposit_left()` changes `customer_order_money()` with it.
 
 **The merge and anonymise PR**
 
@@ -628,7 +646,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 
 ## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
 
-Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. The pickup and Return dialogs send them since check-out PR 2. The dialogs follow these:
 
 - **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
 - **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
@@ -639,6 +657,18 @@ Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_
 - **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
 - **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
 - **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
+
+Check-out PR 3 (`20270101002600`) gave `return_early()` the key `check_in`, `swap_rental_unit()` the keys `check_in` (the old vehicle) and `check_out` (the new one), and added `correct_check()`:
+
+- **A call without the new keys answers, charges and credits as before**, and leaves "No reading" records, as a pickup and a return do.
+- **A swap's `lower_reading` carries `check`** (`check_in` or `check_out`), because both vehicles are on the one rental. The old vehicle is asked about first.
+- **The undo of an early return or of a pickup voids the records of the vehicle the rental has now.** The old vehicle's two records stay: a swap has no undo.
+- **`correct_check()` corrects any live record of a booked order**, for owners and managers. Its own refusals: `check_voided` (undone or corrected meanwhile), `not_booked`, `lower_reading`, `try_again`. A changed reading goes through `write_odometer()`, so the wrong one stays in the log; fuel alone writes no log row.
+- **A reading typed too high asks "lower?" when it is corrected**, because the wrong one is the vehicle's current reading.
+- **Turning a wrong reading into "No reading" leaves the odometer where it is.** The dialog says so, with the vehicle's reading, and asks for the right one instead.
+- **Known limit: a reading typed too low and confirmed takes the readings before it out of the count** (`write_odometer()` supersedes every higher one). Correcting it later puts the odometer right but does not bring those back, so a service can count from an older reading than it should. The cure is in `write_odometer()`, for a later migration.
+- **At the publish the migration goes before the app.** With the new app on the old database a vehicle can't be swapped or returned early: a clean refusal, nothing written.
+- **`order_history()` does not list a correction.** The order page's block says "Corrected by"; the audit event `correct_check` has both sides.
 
 ## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
 
@@ -681,3 +711,7 @@ Three rules for the form:
 **Evening summary:** collected during the day (who and when), taken out at closing, and the two added together. Never under spending.
 
 **Answers to handle:** `record_cash_collection()`: `not_allowed`, `idempotency_key_required`, `key_reused`, `not_found`, `invalid_collector`. `void_cash_collection()`: `not_allowed`, `reason_needed`, `not_found`, `already_voided`, `collection_closed`. Both: "try again" for `55P03`, `57014` and `40P01`.
+
+## 16. Notes for fleet care 6
+
+- Possible later, not decided: ask "Is this right?" when a typed reading is far above the last one.

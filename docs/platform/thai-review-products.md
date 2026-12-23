@@ -1343,7 +1343,6 @@ New and changed Thai lines on the branch `platform/ui-polish-help-audit`. The En
 | `Maintenance.dueLater` | Service and renewal alerts come in a later update. | การแจ้งเตือนเซอร์วิสและต่ออายุจะมาในการอัปเดตครั้งต่อไป |
 | `Maintenance.searchPlaceholder` | Plate, frame or engine number | ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์ |
 | `Maintenance.searchHelp` | Type a plate, frame or engine number, or press the camera button to scan a vehicle's QR sticker. | พิมพ์ทะเบียน เลขตัวถัง หรือเลขเครื่องยนต์ หรือกดปุ่มกล้องเพื่อสแกนสติกเกอร์ QR ของรถ |
-| `Team.inviteLater` | Inviting new people comes in a later update. Until then, ask Mango Works to add them. | การเชิญคนใหม่จะมาในการอัปเดตครั้งต่อไป ระหว่างนี้โปรดให้ Mango Works เพิ่มให้ |
 | `Settings.reminders.digestHelp` | One list of everything expiring that month. Not sent yet: the setting is kept, and the digest comes in a later update. | รายการเดียวรวมทุกอย่างที่หมดอายุในเดือนนั้น ยังไม่ได้ส่งในตอนนี้: ระบบเก็บการตั้งค่าไว้ และสรุปจะมาในการอัปเดตครั้งต่อไป |
 | `Me.tabBarHelp` | Where your {count, plural, one {tab sits} other {# tabs sit}} on a phone or tablet. On a wide screen they're in the sidebar. | ตำแหน่งของแท็บ {count, plural, other {# แท็บ}}ของคุณบนโทรศัพท์หรือแท็บเล็ต บนจอกว้างแท็บจะอยู่ที่แถบด้านข้าง |
 | `Fleet.model.bufferHelp` | Decimals are fine: 0.5 is half an hour. Blank uses the shop default. | ใส่ทศนิยมได้ เช่น 0.5 คือครึ่งชั่วโมง เว้นว่างเพื่อใช้ค่าเริ่มต้นของร้าน |
@@ -2615,3 +2614,383 @@ One new line for Korn's review:
 | Key | English | Thai |
 | --- | --- | --- |
 | `FormErrors.odometerLower` | That is lower than the reading on record now ({current} {unit}). Nothing was saved. Reload the page to see the latest. To save a lower reading, type it again and confirm. | ค่านี้ต่ำกว่าเลขไมล์ที่บันทึกไว้ตอนนี้ ({current} {unit}) ยังไม่ได้บันทึกอะไร โหลดหน้านี้ใหม่เพื่อดูข้อมูลล่าสุด หากต้องการบันทึกเลขไมล์ที่ต่ำกว่า ให้กรอกอีกครั้งแล้วยืนยัน |
+
+## Customers: the screens (PR 362, 23 Dec 2026)
+
+Every new or changed line of the pull request in `apps/platform/messages/en.json` and `th.json`. A line used under several keys is listed once. Claude's translations: for Korn's check.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Nav.customers`, `Customers.title`, `Customers.back` | Customers | ลูกค้า |
+| `OrderPage.customer.doNotRent`, `NewOrderForm.customer.doNotRent`, `Customers.doNotRent`, `Customers.list.show.do_not_rent` | Do not rent | ห้ามให้เช่า |
+| `OrderPage.customer.flagUnread` | “Do not rent” couldn't be read for this customer. Reload the page to try again. | อ่านไม่ได้ว่าลูกค้ารายนี้ถูกตั้งเป็น “ห้ามให้เช่า” หรือไม่ โหลดหน้าใหม่เพื่อลองอีกครั้ง |
+| `NewOrderForm.customer.warnOnly` | This is a warning. You can still make the order. | นี่เป็นคำเตือน ยังทำออเดอร์ได้ |
+| `NewOrderForm.customer.merged` | This customer was merged into {name}. Use {name}? | ลูกค้ารายนี้ถูกรวมเข้ากับ {name} แล้ว ใช้ {name} แทนหรือไม่ |
+| `NewOrderForm.customer.useMerged`, `Customers.duplicates.use` | Use {name} | ใช้ {name} |
+| `NewOrderForm.customer.existingHelp` | They may already be a customer. You can still save a new customer. | อาจเป็นลูกค้าที่มีอยู่แล้ว แต่ยังบันทึกเป็นลูกค้าใหม่ได้ |
+| `NewOrderForm.customer.existingArchived` | Archived. Bring them back on their profile, then search for them here. | เก็บเข้าคลังแล้ว นำลูกค้ากลับมาได้ที่หน้าโปรไฟล์ แล้วค้นหาที่นี่อีกครั้ง |
+| `Customers.add`, `Customers.form.addTitle` | Add customer | เพิ่มลูกค้า |
+| `Customers.archived`, `Customers.list.show.archived` | Archived | เก็บเข้าคลังแล้ว |
+| `Customers.reload` | Reload | โหลดใหม่ |
+| `Customers.tryAgain` | Try again | ลองอีกครั้ง |
+| `Customers.openMerged` | Open that customer | เปิดลูกค้ารายนั้น |
+| `Customers.notAllowed` | Customers are for owners, managers and staff. Your role can't see this. | หน้าลูกค้าสำหรับเจ้าของ ผู้จัดการ และพนักงานเท่านั้น บทบาทของคุณดูหน้านี้ไม่ได้ |
+| `Customers.notAvailable` | Customers is not available yet. It opens after the next system update; orders work as usual. | หน้าลูกค้ายังไม่เปิดใช้งาน จะเปิดหลังการอัปเดตระบบครั้งถัดไป ส่วนออเดอร์ใช้งานได้ตามปกติ |
+| `Customers.notFound`, `Customers.refusal.not_found` | This customer isn't in this shop. | ไม่พบลูกค้ารายนี้ในร้านนี้ |
+| `Customers.anonymised` | This customer was deleted. | ลูกค้ารายนี้ถูกลบแล้ว |
+| `Customers.readFailed` | The customer couldn't be read. Reload the page to try again. | อ่านข้อมูลลูกค้าไม่สำเร็จ โหลดหน้าใหม่เพื่อลองอีกครั้ง |
+| `Customers.list.search` | Search customers | ค้นหาลูกค้า |
+| `Customers.list.searchHelp` | Name, phone, email or LINE ID | ชื่อ เบอร์โทร อีเมล หรือ LINE ID |
+| `Customers.list.filters` | Filters | ตัวกรอง |
+| `Customers.list.show.all` | All | ทั้งหมด |
+| `Customers.list.tag` | Tag | แท็ก |
+| `Customers.list.tagHelp` | The whole tag, as it is written | พิมพ์แท็กเต็มตามที่เขียนไว้ |
+| `Customers.list.searching` | Searching… | กำลังค้นหา… |
+| `Customers.list.count` | {count, plural, =0 {No customers} one {# customer} other {# customers}} | {count, plural, =0 {ไม่มีลูกค้า} other {ลูกค้า # ราย}} |
+| `Customers.list.countMore` | The first {count} customers | ลูกค้า {count} รายแรก |
+| `Customers.list.noneYet` | No customers yet. Add the first one. | ยังไม่มีลูกค้า เพิ่มรายแรกได้เลย |
+| `Customers.list.noMatch` | No customer matches. | ไม่พบลูกค้าที่ตรงกัน |
+| `Customers.list.more` | Load more | โหลดเพิ่ม |
+| `Customers.list.loading` | Loading… | กำลังโหลด… |
+| `Customers.list.noContact` | No phone or email | ไม่มีเบอร์โทรหรืออีเมล |
+| `Customers.list.archivedToo` | Archived customers are shown here too. | แสดงลูกค้าที่เก็บเข้าคลังแล้วด้วย |
+| `Customers.field.full_name` | Name | ชื่อ |
+| `Customers.field.phone` | Phone | เบอร์โทร |
+| `Customers.field.email` | Email | อีเมล |
+| `Customers.field.line_id` | LINE ID | LINE ID |
+| `Customers.field.nationality` | Nationality | สัญชาติ |
+| `Customers.field.language` | Language | ภาษา |
+| `Customers.field.local_address` | Local address | ที่พักระหว่างเช่า |
+| `Customers.field.notes` | Notes | หมายเหตุ |
+| `Customers.field.tags` | Tags | แท็ก |
+| `Customers.form.editTitle` | Edit customer | แก้ไขข้อมูลลูกค้า |
+| `Customers.form.save` | Save customer | บันทึกลูกค้า |
+| `Customers.form.saving` | Saving… | กำลังบันทึก… |
+| `Customers.form.cancel` | Cancel | ยกเลิก |
+| `Customers.form.notSet` | Not set | ไม่ระบุ |
+| `Customers.form.nameHelp` | As on the passport. A second spelling can go in brackets. | ตามหนังสือเดินทาง ใส่ชื่ออีกแบบในวงเล็บได้ |
+| `Customers.form.phoneHelp` | With the country code, for example +66 81 234 5678 | ใส่รหัสประเทศด้วย เช่น +66 81 234 5678 |
+| `Customers.form.addressHelp` | Hotel and room, or where they stay while renting | โรงแรมและเลขห้อง หรือที่พักระหว่างเช่า |
+| `Customers.form.notesHelp` | Don't type phone or document numbers here; use the fields. | อย่าพิมพ์เบอร์โทรหรือเลขเอกสารที่นี่ ให้ใช้ช่องที่มีไว้ |
+| `Customers.form.tagsHelp` | Up to 20 tags of 40 characters. Press Enter to add one. | สูงสุด 20 แท็ก แท็กละไม่เกิน 40 ตัวอักษร กด Enter เพื่อเพิ่ม |
+| `Customers.form.addTag` | Add tag | เพิ่มแท็ก |
+| `Customers.form.removeTag` | Remove tag {tag} | ลบแท็ก {tag} |
+| `Customers.form.savedElsewhere` | Someone else saved: {value} | คนอื่นบันทึกไว้ว่า: {value} |
+| `Customers.form.savedEmpty` | Someone else emptied this. | คนอื่นลบข้อมูลช่องนี้แล้ว |
+| `Customers.form.reloaded` | This is the latest copy. What you typed is still here: check it, then save. | นี่คือข้อมูลล่าสุด สิ่งที่คุณพิมพ์ยังอยู่ ตรวจสอบแล้วบันทึกได้เลย |
+| `Customers.form.problem.nameNeeded` | Type a name. | โปรดใส่ชื่อ |
+| `Customers.form.problem.tooLong` | This is too long. | ข้อความนี้ยาวเกินไป |
+| `Customers.form.problem.emailInvalid` | Check the email address. | โปรดตรวจสอบอีเมล |
+| `Customers.form.problem.tagTooLong` | A tag can have 40 characters at most. | แท็กยาวได้ไม่เกิน 40 ตัวอักษร |
+| `Customers.form.problem.tooManyTags` | A customer can have 20 tags at most. | ลูกค้าหนึ่งรายมีได้ไม่เกิน 20 แท็ก |
+| `Customers.duplicates.title` | Possible duplicates | อาจเป็นลูกค้าซ้ำ |
+| `Customers.duplicates.help` | Check before you save. You can still save. | ตรวจสอบก่อนบันทึก แต่ยังบันทึกได้ |
+| `Customers.duplicates.profileHelp` | These may be the same person. | อาจเป็นคนเดียวกัน |
+| `Customers.duplicates.match.phone` | Same phone | เบอร์โทรเดียวกัน |
+| `Customers.duplicates.match.email` | Same email | อีเมลเดียวกัน |
+| `Customers.duplicates.match.name` | Same name | ชื่อเดียวกัน |
+| `Customers.duplicates.newTab` | opens in a new tab | เปิดในแท็บใหม่ |
+| `Customers.duplicates.contact` | This phone or email is already saved. Choose one: | เบอร์โทรหรืออีเมลนี้มีอยู่แล้ว เลือกอย่างใดอย่างหนึ่ง |
+| `Customers.duplicates.useAndAdd` | Use {name} and add these details | ใช้ {name} และเพิ่มข้อมูลเหล่านี้ |
+| `Customers.duplicates.addNew` | Add as a new customer | เพิ่มเป็นลูกค้าใหม่ |
+| `Customers.duplicates.willAdd` | Will be added to {name}: | ข้อมูลที่จะเพิ่มให้ {name}: |
+| `Customers.duplicates.changed` | Someone else changed this customer, so nothing was added. Check what will be added now, then try again. | มีคนอื่นแก้ไขลูกค้ารายนี้ จึงยังไม่ได้เพิ่มอะไร ตรวจสอบว่าจะเพิ่มอะไรบ้าง แล้วลองอีกครั้ง |
+| `Customers.duplicates.tryAgain` | Please try again. | กรุณาลองอีกครั้ง |
+| `Customers.duplicates.failed` | The possible duplicates couldn't be read. Reload the page to try again. | อ่านรายชื่อลูกค้าที่อาจซ้ำไม่สำเร็จ โหลดหน้าใหม่เพื่อลองอีกครั้ง |
+| `Customers.profile.edit` | Edit | แก้ไข |
+| `Customers.profile.contact` | Contact | ข้อมูลติดต่อ |
+| `Customers.profile.noContact` | No contact details yet. | ยังไม่มีข้อมูลติดต่อ |
+| `Customers.profile.archive` | Archive customer | เก็บลูกค้าเข้าคลัง |
+| `Customers.profile.unarchive` | Bring customer back | นำลูกค้ากลับมา |
+| `Customers.profile.archivedNote` | Archived: not in the list or in New order's search. | เก็บเข้าคลังแล้ว: ไม่แสดงในรายการและการค้นหาของหน้าสร้างคำสั่งซื้อ |
+| `Customers.profile.totals` | Totals | ยอดรวม |
+| `Customers.profile.totalsIn` | Totals in {currency} | ยอดรวมสกุล {currency} |
+| `Customers.profile.totalsHelp` | Drafts are left out. Deposits are not counted. | ไม่รวมฉบับร่าง และไม่นับเงินมัดจำ |
+| `Customers.profile.noTotals` | Nothing charged yet. | ยังไม่มียอดเรียกเก็บ |
+| `Customers.profile.completed` | {count, plural, =0 {No completed rentals} one {# completed rental} other {# completed rentals}} | {count, plural, =0 {ยังไม่มีการเช่าที่เสร็จสิ้น} other {เช่าเสร็จสิ้นแล้ว # ครั้ง}} |
+| `Customers.profile.orders` | Orders | ออเดอร์ |
+| `Customers.profile.charged` | Charged | เรียกเก็บ |
+| `Customers.profile.paid` | Paid | ชำระแล้ว |
+| `Customers.profile.owed` | Owed | ค้างชำระ |
+| `Customers.profile.credit` | Credit | เครดิต |
+| `Customers.profile.history` | Rental history | ประวัติการเช่า |
+| `Customers.profile.noOrders` | No orders yet. | ยังไม่มีออเดอร์ |
+| `Customers.profile.ordersFailed` | The orders couldn't be read. Reload the page to try again. | อ่านออเดอร์ไม่สำเร็จ โหลดหน้าใหม่เพื่อลองอีกครั้ง |
+| `Customers.flag.explain` | A warning only: the customer can still be put on an order. | เป็นคำเตือนเท่านั้น ยังทำออเดอร์ให้ลูกค้ารายนี้ได้ |
+| `Customers.flag.reason` | Reason | เหตุผล |
+| `Customers.flag.setBy` | Set by {name}, {when} | ตั้งโดย {name} เมื่อ {when} |
+| `Customers.flag.set` | Set Do not rent | ตั้งเป็นห้ามให้เช่า |
+| `Customers.flag.change` | Change reason | แก้เหตุผล |
+| `Customers.flag.clear` | Clear Do not rent | ยกเลิกห้ามให้เช่า |
+| `Customers.flag.reasonHelp` | Staff see this. Write what happened, for example: returned the bike damaged, didn't pay. | พนักงานเห็นข้อความนี้ เขียนว่าเกิดอะไรขึ้น เช่น คืนรถเสียหาย ไม่จ่ายเงิน |
+| `Customers.flag.reasonNeeded`, `Customers.refusal.reason_needed` | Write a reason. | โปรดเขียนเหตุผล |
+| `Customers.flag.reasonTooLong` | The reason can have 500 characters at most. | เหตุผลยาวได้ไม่เกิน 500 ตัวอักษร |
+| `Customers.flag.save` | Save | บันทึก |
+| `Customers.flag.confirmClear` | Clear the warning? The reason stays in the customer's changes. | ยกเลิกคำเตือนนี้หรือไม่ เหตุผลจะยังอยู่ในประวัติการแก้ไขของลูกค้า |
+| `Customers.changes.title` | Changes | ประวัติการแก้ไข |
+| `Customers.changes.none` | No changes yet. | ยังไม่มีการแก้ไข |
+| `Customers.changes.failed` | The changes couldn't be read. | อ่านประวัติการแก้ไขไม่สำเร็จ |
+| `Customers.changes.system` | System | ระบบ |
+| `Customers.changes.created` | Customer added | เพิ่มลูกค้า |
+| `Customers.changes.archived` | Archived | เก็บเข้าคลัง |
+| `Customers.changes.unarchived` | Brought back | นำกลับมา |
+| `Customers.changes.flagSet` | Do not rent set: {reason} | ตั้งห้ามให้เช่า: {reason} |
+| `Customers.changes.flagReason` | Do not rent, new reason: {reason} | ห้ามให้เช่า เหตุผลใหม่: {reason} |
+| `Customers.changes.flagCleared` | Do not rent cleared | ยกเลิกห้ามให้เช่า |
+| `Customers.changes.contact.added` | {field} added | เพิ่ม{field} |
+| `Customers.changes.contact.changed` | {field} changed | แก้ไข{field} |
+| `Customers.changes.contact.removed` | {field} removed | ลบ{field} |
+| `Customers.changes.fieldSet` | {field}: {to} | {field}: {to} |
+| `Customers.changes.fieldChanged` | {field}: {from} → {to} | {field}: {from} → {to} |
+| `Customers.changes.fieldRemoved` | {field} removed (was: {from}) | ลบ{field} (เดิม: {from}) |
+| `Customers.changes.formerMember` | Someone no longer in the team | ผู้ที่ไม่ได้อยู่ในทีมแล้ว |
+| `Customers.refusal.not_allowed` | Your role can't do this. | บทบาทของคุณทำรายการนี้ไม่ได้ |
+| `Customers.refusal.not_available` | This is not available yet. Nothing was saved. | ยังไม่เปิดใช้งาน และยังไม่มีการบันทึก |
+| `Customers.refusal.merged` | This customer was merged into another customer. Nothing was saved. | ลูกค้ารายนี้ถูกรวมเข้ากับลูกค้ารายอื่นแล้ว ยังไม่มีการบันทึก |
+| `Customers.refusal.anonymised` | This customer was deleted and can't be changed. Nothing was saved. | ลูกค้ารายนี้ถูกลบแล้ว แก้ไขไม่ได้ และยังไม่มีการบันทึก |
+| `Customers.refusal.stale` | Someone else changed this customer. Reload. What you typed stays here. | มีคนอื่นแก้ไขลูกค้ารายนี้แล้ว โปรดโหลดใหม่ สิ่งที่คุณพิมพ์จะยังอยู่ |
+| `Customers.refusal.invalid` | Something here can't be saved. Check the fields; nothing was saved. | มีข้อมูลที่บันทึกไม่ได้ โปรดตรวจสอบแต่ละช่อง ยังไม่มีการบันทึก |
+| `Customers.refusal.try_again` | Someone else was changing this customer. Nothing was saved: try again. | มีคนอื่นกำลังแก้ไขลูกค้ารายนี้อยู่ ยังไม่มีการบันทึก โปรดลองอีกครั้ง |
+| `Customers.refusal.server_error` | The shop's system couldn't do this. Nothing was changed; what you typed is kept. Try again. | ระบบของร้านทำรายการนี้ไม่ได้ ไม่มีการเปลี่ยนแปลง และสิ่งที่พิมพ์ยังอยู่ โปรดลองอีกครั้ง |
+| `Customers.refusal.no_answer` | No answer came back (the connection dropped). It may have been saved: check before sending it again. What you typed is kept. | ไม่ได้รับคำตอบกลับ (การเชื่อมต่อขาด) อาจบันทึกแล้ว โปรดตรวจสอบก่อนส่งอีกครั้ง สิ่งที่พิมพ์ยังอยู่ |
+| `Customers.readRefusal.again` | The customers couldn't be read. Try again. | อ่านรายชื่อลูกค้าไม่สำเร็จ โปรดลองอีกครั้ง |
+| `Customers.readRefusal.no_answer` | No answer came back (the connection dropped). Try again. | ไม่ได้รับคำตอบกลับ (การเชื่อมต่อขาด) โปรดลองอีกครั้ง |
+
+## Cash: the screens and the help articles (PR 365, 23 Dec 2026)
+
+Every new or changed line of the pull request in `en.json` and `th.json`. A line used under several keys is listed once. Claude's translations: for Korn's check.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Nav.cash` | Cash | เงินสด |
+| `Cash.title`, `Cash.close.back`, `Cash.card.title` | Cash drawer | ลิ้นชักเงินสด |
+| `Cash.intro` | What should be in the drawer, and the daily close. | เงินที่ควรมีในลิ้นชัก และการปิดยอดประจำวัน |
+| `Cash.place` | Location | สาขา |
+| `Cash.show` | Show | แสดง |
+| `Cash.unavailableTitle` | Not available yet | ยังใช้งานไม่ได้ |
+| `Cash.unavailable` | The cash close is not available yet. It arrives with the next update of this shop's data. | การปิดยอดเงินสดยังใช้งานไม่ได้ จะใช้ได้เมื่อข้อมูลของร้านได้รับการอัปเดตครั้งถัดไป |
+| `Cash.failed` | The cash figures could not be read. Refresh the page to try again. | อ่านยอดเงินสดไม่ได้ รีเฟรชหน้านี้เพื่อลองอีกครั้ง |
+| `Cash.drawerNow` | Should be in the drawer now | ตอนนี้ควรมีเงินในลิ้นชัก |
+| `Cash.noFloat` | Not known before the first close: type the float when you close the day. | ยังไม่ทราบยอดก่อนการปิดยอดครั้งแรก ให้ใส่เงินทอนตั้งต้นตอนปิดยอด |
+| `Cash.sinceClose` | Since the last close | ตั้งแต่ปิดยอดครั้งล่าสุด |
+| `Cash.afterClose`, `Cash.groups.afterClose` | After today's close | หลังปิดยอดวันนี้ |
+| `Cash.afterCloseHelp` | Counted by the next close. | จะนับในการปิดยอดครั้งถัดไป |
+| `Cash.alsoCounts` | The next close also counts: | การปิดยอดครั้งถัดไปจะนับรวม: |
+| `Cash.ahead` | Dated tomorrow, not in today's close | ลงวันที่พรุ่งนี้ ไม่รวมในการปิดยอดวันนี้ |
+| `Cash.otherTakings` | Not in the drawer: today's other takings | ไม่อยู่ในลิ้นชัก: รายรับช่องทางอื่นของวันนี้ |
+| `Cash.received` | Received | รับ |
+| `Cash.refunded` | Refunded | คืน |
+| `Cash.showRows` | {count, plural, one {# entry} other {# entries}} | {count, plural, other {# รายการ}} |
+| `Cash.formerMember` | Someone no longer in the team | ผู้ที่ไม่ได้อยู่ในทีมแล้ว |
+| `Cash.reopenAsk` | Something wrong with today's close? Ask the owner or a manager to reopen it. | การปิดยอดวันนี้มีข้อผิดพลาดใช่ไหม ขอให้เจ้าของร้านหรือผู้จัดการเปิดยอดใหม่ |
+| `Cash.card.open` | Open the cash page | เปิดหน้าเงินสด |
+| `Cash.card.failed` | The cash figures can't be shown right now. | แสดงยอดเงินสดไม่ได้ในขณะนี้ |
+| `Cash.status.open` | Not closed yet today | วันนี้ยังไม่ได้ปิดยอด |
+| `Cash.status.closed` | Closed {time} by {who}: {difference} | ปิดยอดแล้วเวลา {time} โดย {who}: {difference} |
+| `Cash.status.yesterday` | Yesterday was not closed. The next close covers it. | เมื่อวานไม่ได้ปิดยอด การปิดยอดครั้งถัดไปจะรวมให้ |
+| `Cash.difference.short` | {amount} short | ขาด {amount} |
+| `Cash.difference.over` | {amount} over | เกิน {amount} |
+| `Cash.difference.exact` | No difference | ยอดตรงกัน |
+| `Cash.lines.float` | Opening float | เงินทอนตั้งต้น |
+| `Cash.lines.cash_in` | Cash received | เงินสดรับ |
+| `Cash.lines.cash_refunds` | Cash refunds | คืนเงินสด |
+| `Cash.lines.cash_paid_out` | Cash paid out | เงินสดจ่ายออก |
+| `Cash.lines.cash_collected` | Cash collected | เงินสดที่เก็บออกไป |
+| `Cash.lines.deposits` | Deposits (not takings) | เงินมัดจำ (ไม่ใช่รายรับ) |
+| `Cash.lines.deposit_cash_in` | Cash deposits taken | รับมัดจำเป็นเงินสด |
+| `Cash.lines.deposit_cash_out` | Cash deposits given back | คืนมัดจำเป็นเงินสด |
+| `Cash.lines.removed_before` | Already taken out at closing | นำออกไปแล้วตอนปิดยอด |
+| `Cash.lines.expected` | Expected in the drawer | ยอดที่ควรมี |
+| `Cash.lines.counted` | Counted | ยอดที่นับได้ |
+| `Cash.lines.removed` | Taken out at closing | นำออกตอนปิดยอด |
+| `Cash.lines.nextFloat` | Left as the next float | เหลือเป็นเงินทอนครั้งถัดไป |
+| `Cash.groups.today` | Today | วันนี้ |
+| `Cash.groups.notClosed` | {day}, not closed | {day} ไม่ได้ปิดยอด |
+| `Cash.groups.late` | {day}, recorded after its close | {day} บันทึกหลังปิดยอดของวันนั้น |
+| `Cash.row.order` | Order #{number} | ออเดอร์ #{number} |
+| `Cash.row.takenBy` | Taken by {who} | ผู้รับเงินไป: {who} |
+| `Cash.row.paidBy` | Paid by {who} | ผู้จ่าย: {who} |
+| `Cash.row.recordedBy` | recorded by {who} | บันทึกโดย {who} |
+| `Cash.voided.title` | Voided today (counted in nothing) | ยกเลิกแล้ววันนี้ (ไม่นับในยอดใด) |
+| `Cash.voided.by` | Voided {time} by {who}: {reason} | ยกเลิกเวลา {time} โดย {who}: {reason} |
+| `Cash.actions.expense` | Cash paid out | จ่ายเงินสดออก |
+| `Cash.actions.collect` | Collect cash | เก็บเงินสดออก |
+| `Cash.actions.close`, `Cash.close.submit` | Close the day | ปิดยอดวันนี้ |
+| `Cash.actions.reopen` | Reopen today's close | เปิดยอดวันนี้ใหม่ |
+| `Cash.actions.void` | Void | ยกเลิก |
+| `Cash.actions.past`, `Cash.past.title` | Past closes | การปิดยอดที่ผ่านมา |
+| `Cash.form.amount` | Amount | จำนวนเงิน |
+| `Cash.form.category` | What for | ใช้เพื่อ |
+| `Cash.form.description` | What was bought or paid | ซื้อหรือจ่ายค่าอะไร |
+| `Cash.form.paidBy` | Paid by | ผู้จ่าย |
+| `Cash.form.collectedBy` | Who took the cash | ใครรับเงินไป |
+| `Cash.form.choose` | Choose a person | เลือกบุคคล |
+| `Cash.form.me` | {name} (you) | {name} (คุณ) |
+| `Cash.form.collectedToday` | Already collected today, not counted by a close yet | วันนี้เก็บเงินสดออกไปแล้ว ยังไม่ได้นับในการปิดยอด |
+| `Cash.form.collectedRow` | taken by {taker} {time}, recorded by {recorder} | ผู้รับเงินไป: {taker} เวลา {time} บันทึกโดย {recorder} |
+| `Cash.form.oneEntry` | Cash taken to pay for something is "Cash paid out" only, never "Collect cash" as well. | เงินสดที่นำไปจ่ายค่าของหรือบริการ ให้บันทึกที่ "จ่ายเงินสดออก" เท่านั้น อย่าบันทึกที่ "เก็บเงินสดออก" ซ้ำ |
+| `Cash.form.collectNote`, `Cash.close.noteOptional` | Note (optional) | หมายเหตุ (ไม่บังคับ) |
+| `Cash.form.collectNoteHelp` | Someone outside the team took it? Name them here. | คนนอกทีมรับไปใช่ไหม ใส่ชื่อไว้ที่นี่ |
+| `Cash.form.dated` | It is dated now. | ลงเวลาเป็นตอนนี้ |
+| `Cash.form.record` | Record | บันทึก |
+| `Cash.form.working` | Saving… | กำลังบันทึก… |
+| `Cash.form.voidReason` | Why is it voided? | ยกเลิกเพราะอะไร |
+| `Cash.form.voidTitle` | Void {amount}? | ยกเลิก {amount} ใช่ไหม |
+| `Cash.form.voidHelp` | Recorded by mistake, or all the cash was put back: void it. Only a part was put back: void it and record the smaller amount. | บันทึกผิดหรือคืนเงินครบแล้ว: ให้ยกเลิก หากคืนเพียงบางส่วน: ให้ยกเลิกแล้วบันทึกยอดที่น้อยลงใหม่ |
+| `Cash.form.voidConfirm` | Void it | ยืนยันยกเลิก |
+| `Cash.form.reopenReason` | Why is it reopened? | เปิดยอดใหม่เพราะอะไร |
+| `Cash.form.reopenHelp` | The close is kept and marked reopened. Its cash is counted again when you close the day again. | ระบบเก็บการปิดยอดเดิมไว้และทำเครื่องหมายว่าเปิดใหม่ เงินสดในนั้นจะนับอีกครั้งเมื่อปิดยอดใหม่ |
+| `Cash.form.reopenConfirm` | Reopen | เปิดยอดใหม่ |
+| `Cash.category.fuel` | Fuel | น้ำมัน |
+| `Cash.category.parts` | Parts | อะไหล่ |
+| `Cash.category.supplies` | Supplies | ของใช้ |
+| `Cash.category.repair` | Repair | ค่าซ่อม |
+| `Cash.category.delivery` | Delivery | ค่าส่ง |
+| `Cash.category.other`, `Cash.method.other` | Other | อื่น ๆ |
+| `Cash.hint.over` | More than the {amount} expected in the drawer. | มากกว่า {amount} ที่ควรมีในลิ้นชัก |
+| `Cash.hint.closedAsk` | Was it already entered as taken out at closing? Then don't record it. | ใส่เป็นเงินที่นำออกตอนปิดยอดไปแล้วหรือยัง ถ้าใส่แล้ว ไม่ต้องบันทึกอีก |
+| `Cash.hint.closedReopen` | Taken before the count? Reopen today's close first. | รับเงินไปก่อนนับเงินใช่ไหม ให้เปิดยอดวันนี้ใหม่ก่อน |
+| `Cash.hint.closedStaff` | Taken before the count? Ask the owner or a manager to reopen today's close. | รับเงินไปก่อนนับเงินใช่ไหม ขอให้เจ้าของร้านหรือผู้จัดการเปิดยอดวันนี้ใหม่ |
+| `Cash.hint.closedConfirm` | Not entered yet: record it | ยังไม่ได้ใส่: บันทึก |
+| `Cash.hint.dayPassed` | Taken before the close of {day} and never recorded? That close can't be reopened any more: record it now and explain it in the next close's note. | รับเงินไปก่อนปิดยอด {day} แต่ยังไม่ได้บันทึกใช่ไหม ยอดนั้นเปิดใหม่ไม่ได้แล้ว ให้บันทึกตอนนี้และอธิบายในหมายเหตุของการปิดยอดครั้งถัดไป |
+| `Cash.hint.takenOut` | {amount} of collected cash is already recorded. Is this the same money? Then leave this empty. | บันทึกเงินสดที่เก็บออกไปแล้ว {amount} เงินนี้เป็นก้อนเดียวกันไหม ถ้าใช่ ให้เว้นช่องนี้ว่างไว้ |
+| `Cash.hint.takenOutConfirm` | Not the same money: close the day | คนละก้อนกัน: ปิดยอดวันนี้ |
+| `Cash.close.title` | Close {day} | ปิดยอด {day} |
+| `Cash.close.firstFloat` | First close: type the cash the drawer started the day with. | ปิดยอดครั้งแรก: ใส่เงินสดที่มีในลิ้นชักตอนเริ่มวัน |
+| `Cash.close.floatLeft` | Left at the last close, {day}. | เหลือจากการปิดยอดครั้งล่าสุด {day} |
+| `Cash.close.floatReopened` | The float of the close that was reopened. | เงินทอนตั้งต้นของการปิดยอดที่เปิดใหม่ |
+| `Cash.close.floatLess` | The opening float is {amount} less than the last close left. Add a note. | เงินทอนตั้งต้นน้อยกว่าที่เหลือจากการปิดยอดครั้งล่าสุดอยู่ {amount} กรุณาใส่หมายเหตุ |
+| `Cash.close.floatMore` | The opening float is {amount} more than the last close left. Add a note. | เงินทอนตั้งต้นมากกว่าที่เหลือจากการปิดยอดครั้งล่าสุดอยู่ {amount} กรุณาใส่หมายเหตุ |
+| `Cash.close.reopenedLess` | The opening float is {amount} less than the float of the close that was reopened. Add a note. | เงินทอนตั้งต้นน้อยกว่าเงินทอนตั้งต้นของการปิดยอดที่เปิดใหม่อยู่ {amount} กรุณาใส่หมายเหตุ |
+| `Cash.close.reopenedMore` | The opening float is {amount} more than the float of the close that was reopened. Add a note. | เงินทอนตั้งต้นมากกว่าเงินทอนตั้งต้นของการปิดยอดที่เปิดใหม่อยู่ {amount} กรุณาใส่หมายเหตุ |
+| `Cash.close.count` | Cash counted in the drawer | เงินสดที่นับได้ในลิ้นชัก |
+| `Cash.close.countHelp` | Count all the cash in the drawer, before you take any out. | นับเงินสดทั้งหมดในลิ้นชัก ก่อนนำเงินออก |
+| `Cash.close.before` | Already taken out | นำออกไปแล้ว |
+| `Cash.close.beforeHelp` | Taken out at the close that was reopened. Put back? Lower it and say so in the note. | นำออกตอนปิดยอดที่เปิดใหม่ หากนำกลับมาแล้ว ให้ลดยอดและเขียนไว้ในหมายเหตุ |
+| `Cash.close.takenNow` | Taken out now (optional) | นำออกตอนนี้ (ไม่บังคับ) |
+| `Cash.close.takenNowHelp` | To the bank or the owner, after the count. Don't enter collected cash again. | นำไปฝากธนาคารหรือให้เจ้าของร้านหลังนับเงิน อย่าใส่เงินสดที่เก็บออกไปแล้วซ้ำ |
+| `Cash.close.countedAll` | Counted, with what was already taken out | ยอดนับรวมเงินที่นำออกไปแล้ว |
+| `Cash.close.note`, `Cash.past.note` | Note | หมายเหตุ |
+| `Cash.close.noteHelp` | Say what may explain it. | อธิบายสาเหตุที่เป็นไปได้ |
+| `Cash.close.before_figure` | Before | ก่อนหน้า |
+| `Cash.close.now_figure` | Now | ตอนนี้ |
+| `Cash.close.typeCount` | Type the count to see the difference. | ใส่ยอดที่นับได้เพื่อดูส่วนต่าง |
+| `Cash.close.alreadyClosed` | Today is already closed. | วันนี้ปิดยอดแล้ว |
+| `Cash.problem.required` | Type an amount; 0 is fine. | ใส่จำนวนเงิน ใส่ 0 ได้ |
+| `Cash.problem.invalid` | Type an amount like {example}. | ใส่จำนวนเงินในรูปแบบ {example} |
+| `Cash.problem.aboveZero` | Type an amount above 0. | ใส่จำนวนเงินที่มากกว่า 0 |
+| `Cash.problem.beforeTooMuch` | Not more than the {amount} that was taken out. More taken out now goes in "Taken out now". | ต้องไม่เกิน {amount} ที่นำออกไปแล้ว หากนำออกเพิ่มตอนนี้ ให้ใส่ในช่อง "นำออกตอนนี้" |
+| `Cash.problem.takenTooMuch` | Not more than was counted in the drawer. | ต้องไม่เกินยอดที่นับได้ในลิ้นชัก |
+| `Cash.problem.note` | A note is needed. | ต้องใส่หมายเหตุ |
+| `Cash.problem.text` | Fill this in. | กรอกช่องนี้ |
+| `Cash.problem.person` | Choose who took it. | เลือกผู้รับเงินไป |
+| `Cash.problem.category` | Choose what it was for. | เลือกว่าใช้เพื่ออะไร |
+| `Cash.done.recorded` | Recorded. | บันทึกแล้ว |
+| `Cash.done.repeat` | Already recorded at {time}. It was not recorded twice. | บันทึกไว้แล้วเมื่อ {time} ไม่ได้บันทึกซ้ำ |
+| `Cash.done.repeatVoided` | Already recorded at {time}, and voided since. If the cash did leave the drawer, record it again. | บันทึกไว้แล้วเมื่อ {time} และถูกยกเลิกในภายหลัง หากเงินออกจากลิ้นชักจริง ให้บันทึกใหม่ |
+| `Cash.done.voided` | Voided. | ยกเลิกแล้ว |
+| `Cash.done.reopened` | Reopened. Close the day again when you have counted. | เปิดยอดใหม่แล้ว นับเงินแล้วปิดยอดอีกครั้ง |
+| `Cash.refusal.try_again` | Please try again. Nothing was saved, and what you typed is still here. | กรุณาลองอีกครั้ง ยังไม่มีการบันทึก และข้อมูลที่ใส่ไว้ยังอยู่ |
+| `Cash.refusal.no_answer` | No answer came back. Try again: it is never saved twice. | ไม่ได้รับคำตอบจากระบบ ลองอีกครั้งได้ ระบบจะไม่บันทึกซ้ำ |
+| `Cash.refusal.failed` | Something went wrong and nothing was saved. Try again. | เกิดข้อผิดพลาดและยังไม่มีการบันทึก ลองอีกครั้ง |
+| `Cash.refusal.unavailable` | Not available yet. | ยังใช้งานไม่ได้ |
+| `Cash.refusal.not_allowed` | Your role can't do this. | บทบาทของคุณทำรายการนี้ไม่ได้ |
+| `Cash.refusal.invalid_request` | Something typed was not accepted. Check the form. | ข้อมูลบางอย่างไม่ถูกต้อง ตรวจสอบแบบฟอร์มอีกครั้ง |
+| `Cash.refusal.key_reused` | An earlier try from this form was saved with other details. Go back and look at the list before you record anything more. | ครั้งก่อนจากแบบฟอร์มนี้ถูกบันทึกไปแล้วด้วยข้อมูลอื่น กลับไปดูรายการก่อนบันทึกเพิ่ม |
+| `Cash.refusal.not_found` | It is not there any more. Go back and refresh. | ไม่พบรายการนี้แล้ว กลับไปและรีเฟรช |
+| `Cash.refusal.invalid_payer`, `Cash.refusal.invalid_collector` | That person is no longer in the team. Choose someone else. | บุคคลนี้ไม่ได้อยู่ในทีมแล้ว เลือกคนอื่น |
+| `Cash.refusal.reason_needed` | Say why. | ใส่เหตุผล |
+| `Cash.refusal.already_voided` | It was voided already. | รายการนี้ถูกยกเลิกไปแล้ว |
+| `Cash.refusal.expense_closed`, `Cash.refusal.collection_closed` | A close has counted it, so it can't be voided. If it was today's close, reopen that first. | การปิดยอดนับรายการนี้แล้ว จึงยกเลิกไม่ได้ หากเป็นการปิดยอดวันนี้ ให้เปิดยอดใหม่ก่อน |
+| `Cash.refusal.closed_since` | The day was closed while this form was open. Read the question above, then record it if it still applies. | มีการปิดยอดขณะที่แบบฟอร์มนี้เปิดอยู่ อ่านคำถามด้านบน แล้วบันทึกหากยังจำเป็น |
+| `Cash.refusal.collected_since` | Cash was collected while this form was open. Look at the list above, and record yours only if it is not there. | มีการเก็บเงินสดออกขณะที่แบบฟอร์มนี้เปิดอยู่ ดูรายการด้านบน แล้วบันทึกเฉพาะเมื่อยังไม่มีรายการของคุณ |
+| `Cash.refusal.figures_changed` | The cash moved while you were counting. Nothing was saved. Look at the new figures, then close again. | ยอดเงินสดมีการเปลี่ยนแปลงระหว่างที่นับ ยังไม่มีการบันทึก ตรวจสอบยอดใหม่แล้วปิดยอดอีกครั้ง |
+| `Cash.refusal.note_needed` | A note is needed. Nothing was saved. | ต้องใส่หมายเหตุ ยังไม่มีการบันทึก |
+| `Cash.refusal.date_changed` | It is past midnight: this close is now for {day}. Nothing was saved. Check it, then close again. | เลยเที่ยงคืนแล้ว การปิดยอดนี้จะเป็นของ {day} ยังไม่มีการบันทึก ตรวจสอบแล้วปิดยอดอีกครั้ง |
+| `Cash.refusal.already_closed` | The day was already closed. Nothing was saved. | วันนี้ปิดยอดไปแล้ว ยังไม่มีการบันทึก |
+| `Cash.refusal.alreadyClosedBy` | Closed at {time} by {who}. Nothing was saved. | ปิดยอดแล้วเวลา {time} โดย {who} ยังไม่มีการบันทึก |
+| `Cash.refusal.earlier_than_last_close` | A later day is closed already, so this day can't be closed. | มีการปิดยอดของวันถัดไปแล้ว จึงปิดยอดวันนี้ไม่ได้ |
+| `Cash.refusal.already_reopened` | It was reopened already. | เปิดยอดใหม่ไปแล้ว |
+| `Cash.refusal.not_today` | Only today's close can be reopened. Explain it in the next close's note. | เปิดใหม่ได้เฉพาะการปิดยอดของวันนี้ ให้อธิบายในหมายเหตุของการปิดยอดครั้งถัดไป |
+| `Cash.refusal.not_latest` | A later close started from this one, so it can't be reopened. | มีการปิดยอดครั้งต่อมาที่เริ่มจากยอดนี้แล้ว จึงเปิดใหม่ไม่ได้ |
+| `Cash.past.none` | No day has been closed yet. | ยังไม่มีวันที่ปิดยอด |
+| `Cash.past.older` | Older | เก่ากว่า |
+| `Cash.past.newest` | Newest | ล่าสุด |
+| `Cash.past.by` | Closed {time} by {who} | ปิดยอดเวลา {time} โดย {who} |
+| `Cash.past.reopened` | Reopened | เปิดใหม่แล้ว |
+| `Cash.past.reopenedBy` | Reopened {time} by {who}: {reason} | เปิดยอดใหม่เวลา {time} โดย {who}: {reason} |
+| `Cash.past.counts` | What it counted | รายการที่นับ |
+| `Cash.past.nothing` | No cash moved. | ไม่มีรายการเงินสด |
+| `Cash.past.late` | recorded after its close | บันทึกหลังปิดยอดของวันนั้น |
+| `Cash.past.detailTitle` | Close of {day} | การปิดยอดของ {day} |
+| `Cash.past.floatLess` | {amount} less float than the last close had left. | เงินทอนน้อยกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
+| `Cash.past.floatMore` | {amount} more float than the last close had left. | เงินทอนมากกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
+| `Cash.method.transfer` | Transfer | โอนเงิน |
+| `Cash.method.card` | Card | บัตร |
+| `Cash.method.promptpay` | PromptPay | พร้อมเพย์ |
+| `Cash.method.deposit` | Kept from deposits | หักจากเงินมัดจำ |
+
+**The help articles.** Ten new Thai articles (Claude's translations, for Korn's review): four in `docs/help/th/customers/` and six in `docs/help/th/cash/`, each mirroring the English article at the same path under `docs/help/en/`. Their bold quotations are words of `th.json` (checked by `apps/platform/tests/help-articles.test.ts`), so a change to a quoted line is made in the article too. The five sentences the writer was least sure of:
+
+| Article (`docs/help/th/…`) | English | Thai |
+| --- | --- | --- |
+| `cash/what-the-drawer-figure-means.md` | After a close is reopened, cash already taken out at that close is also taken off | หลังเปิดยอดใหม่ เงินที่นำออกไปแล้วตอนปิดยอดครั้งนั้นจะถูกหักด้วย |
+| `cash/close-the-day.md` | **Counted, with what was already taken out** adds it to your count. | **ยอดนับรวมเงินที่นำออกไปแล้ว** จะบวกยอดนั้นกับที่คุณนับ |
+| `cash/collect-cash.md` | when someone takes cash out of the drawer and does not spend it on something | เมื่อมีคนนำเงินสดออกจากลิ้นชักโดยไม่ได้นำไปจ่ายค่าอะไร |
+| `cash/past-closes.md` | An entry dated on a day that was already closed | รายการที่ลงวันที่ของวันที่ปิดยอดไปแล้ว |
+| `customers/do-not-rent.md` | It is a warning only. It never blocks. | เป็นคำเตือนเท่านั้น ไม่บล็อกอะไร |
+
+## Team invitations: the Team page panel and its help articles (23 Dec 2026)
+
+New Thai lines on the branch `platform/team-invites-panel`. The English is final. **The Thai is Claude's provisional line; please check.** `Team.inviteLater` is gone. `Picker.noShopBody` and `Picker.noShopBodyNoEmail` are changed: they said that inviting people comes later. Words chosen: ลิงก์คำเชิญ (invitation link), รอเข้าร่วม (waiting to join), ลิงก์ที่เปิดอยู่ (open links), ยกเลิกคำเชิญ (withdraw), รายการแชร์ของเครื่อง (the device's share list).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Team.invite.title` | Invite someone | เชิญคนเข้าทีม |
+| `Team.invite.note` | Note (only owners and managers see it) | บันทึก (เห็นเฉพาะเจ้าของและผู้จัดการ) |
+| `Team.invite.create` | Create link | สร้างลิงก์ |
+| `Team.invite.link` | Invitation link | ลิงก์คำเชิญ |
+| `Team.invite.send` | Send in LINE | ส่งทาง LINE |
+| `Team.invite.sendHelp` | Send in LINE opens your device's share list. Choose LINE there. | ปุ่มส่งทาง LINE จะเปิดรายการแชร์ของเครื่อง โปรดเลือก LINE |
+| `Team.invite.copy` | Copy link | คัดลอกลิงก์ |
+| `Team.invite.copied` | Copied | คัดลอกแล้ว |
+| `Team.invite.pasteHelp` | Copy the link, then paste it into a LINE chat. | คัดลอกลิงก์ แล้ววางในแชต LINE |
+| `Team.invite.copyFailed` | The link couldn't be copied. Press and hold it to copy it yourself. | คัดลอกลิงก์ไม่ได้ โปรดกดค้างที่ลิงก์เพื่อคัดลอกเอง |
+| `Team.invite.message` | {shop}: open this link to join the team.<br>{link} | {shop}: เปิดลิงก์นี้เพื่อเข้าร่วมทีม<br>{link} |
+| `Team.invite.madeHelp` | This link works once, until {day}. Send it only to the person you're inviting. Anyone who has it can join. | ลิงก์นี้ใช้ได้ครั้งเดียว ถึง{day} โปรดส่งให้เฉพาะคนที่คุณต้องการเชิญ ใครก็ตามที่มีลิงก์นี้เข้าร่วมได้ |
+| `Team.invite.onlyNow` | The link is shown only now. If you lose it, make a new one. | ลิงก์จะแสดงเพียงครั้งนี้ หากทำหาย โปรดสร้างลิงก์ใหม่ |
+| `Team.invite.waiting` | Waiting to join | รอเข้าร่วม |
+| `Team.invite.noneOpen` | No open links. | ไม่มีลิงก์ที่เปิดอยู่ |
+| `Team.invite.listFailed` | The invitation links couldn't be read. Refresh the page to see them. | อ่านรายการลิงก์คำเชิญไม่ได้ โปรดรีเฟรชหน้านี้เพื่อดูลิงก์ |
+| `Team.invite.until` | until {day} | ถึง{day} |
+| `Team.invite.withdraw` | Withdraw | ยกเลิกคำเชิญ |
+| `Team.invite.withdrawn` | The link is withdrawn. | ยกเลิกลิงก์แล้ว |
+| `Team.invite.again` | Make a new link | สร้างลิงก์ใหม่ |
+| `Team.invite.againHelp` | A new link takes the old one's place. The old one stops working. | ลิงก์ใหม่จะแทนที่ลิงก์เดิม และลิงก์เดิมจะใช้ไม่ได้อีก |
+| `Team.invite.joinedNote` | Joined with a link: {name}, {note} | เข้าร่วมด้วยลิงก์: {name}, {note} |
+| `Team.invite.joined` | Joined with a link: {name} | เข้าร่วมด้วยลิงก์: {name} |
+| `Team.invite.usedBy` | {name} has already joined with this link. | {name} เข้าร่วมด้วยลิงก์นี้แล้ว |
+| `Team.invite.usedByNoName` | Someone has already joined with this link. | มีคนเข้าร่วมด้วยลิงก์นี้แล้ว |
+| `Team.invite.notOpen` | This link is no longer open, so no new link was made. | ลิงก์นี้ไม่เปิดใช้แล้ว จึงไม่ได้สร้างลิงก์ใหม่ |
+| `Team.invite.limitReached` | This shop has 20 open links. Withdraw one first, or ask an owner. | ร้านนี้มีลิงก์ที่เปิดอยู่ 20 ลิงก์ โปรดยกเลิกหนึ่งลิงก์ก่อน หรือขอให้เจ้าของช่วย |
+| `Team.invite.noteTooLong` | The note can have at most 80 characters. | บันทึกยาวได้ไม่เกิน 80 ตัวอักษร |
+| `Team.invite.noAddress` | Links can't be made here: this site's address isn't set. | สร้างลิงก์ที่นี่ไม่ได้ เพราะยังไม่ได้ตั้งที่อยู่ของเว็บไซต์นี้ |
+| `Team.invite.noMainLocation` | This shop has no main location, so no link can be made. Set it on the Locations page first. | ร้านนี้ยังไม่มีสาขาหลัก จึงสร้างลิงก์ไม่ได้ โปรดตั้งสาขาหลักในหน้าสาขาก่อน |
+| `Team.invite.maybeMade` | No answer came back. A link may have been made: look under Waiting to join. If it is there, press Make a new link on it. | ไม่ได้รับคำตอบกลับ ลิงก์อาจถูกสร้างแล้ว โปรดดูที่ "รอเข้าร่วม" หากมีลิงก์นั้นอยู่ โปรดกด "สร้างลิงก์ใหม่" ที่ลิงก์นั้น |
+| `Team.invite.typedKept` | What you typed is kept. | ข้อมูลที่กรอกยังอยู่ |
+| `Team.invite.reminder` | {count, plural, =1 {1 invitation link is still open. Withdraw it if {name} may have it.} other {# invitation links are still open. Withdraw any that {name} may have.}} | {count, plural, =1 {ยังมีลิงก์คำเชิญที่เปิดอยู่ 1 ลิงก์ โปรดยกเลิกหาก {name} อาจมีลิงก์นี้} other {ยังมีลิงก์คำเชิญที่เปิดอยู่ # ลิงก์ โปรดยกเลิกลิงก์ที่ {name} อาจมีอยู่}} |
+| `Team.invite.reminderUnread` | Invitation links may still be open, but they couldn't be read. Refresh the page and look at the open links. Withdraw any that {name} may have. | อาจยังมีลิงก์คำเชิญที่เปิดอยู่ แต่อ่านรายการไม่ได้ โปรดรีเฟรชหน้านี้แล้วดูลิงก์ที่เปิดอยู่ และยกเลิกลิงก์ที่ {name} อาจมีอยู่ |
+| `Team.invite.thisPerson` | this person | บุคคลนี้ |
+| `Team.invite.seeOpen` | See open links | ดูลิงก์ที่เปิดอยู่ |
+| `Picker.noShopBody` | You're signed in as {email}, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบในชื่อ {email} แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
+| `Picker.noShopBodyNoEmail` | You're signed in, but you're not in a shop's team yet. Ask the shop for an invitation link. | คุณเข้าสู่ระบบแล้ว แต่ยังไม่ได้อยู่ในทีมของร้านใด โปรดขอลิงก์คำเชิญจากร้าน |
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `team/invite-someone.md` | `docs/help/en/team/invite-someone.md` |
+| `team/remove-someone.md` | `docs/help/en/team/remove-someone.md` |
+| `team/change-a-role.md` | `docs/help/en/team/change-a-role.md` |
+| `team/what-each-role-can-do.md` | `docs/help/en/team/what-each-role-can-do.md` |
+| `account/sign-in.md` | `docs/help/en/account/sign-in.md` |

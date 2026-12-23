@@ -1430,23 +1430,30 @@ describe("undo", () => {
         (i) =>
           `${i.unit_id === a.units[0] ? "A" : "B"} ${i.kind} ${i.voided_at ? "voided" : "live"}`,
       );
-    expect(live()).toEqual(["A out live", "B in live"]);
+    // The swap was sent no reading: its two records say "No reading".
+    expect(live()).toEqual(["A out live", "A in live", "B out live", "B in live"]);
     expect(
       await answer(revertReturn(owner(), shop, o.orderId, rental)),
     ).toMatchObject({ ok: true });
-    expect(live()).toEqual(["A out live", "B in voided"]);
+    expect(live()).toEqual(["A out live", "A in live", "B out live", "B in voided"]);
 
-    // Undo pickup: the reservation it undoes is the new vehicle's, which has
-    // no check-out record (a swap writes none yet). The old one's stays.
+    // Undo pickup: the reservation it undoes is the new vehicle's, and so is
+    // the one record it voids. The old one's two stay.
     expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
       ok: true,
     });
-    expect(live()).toEqual(["A out live", "B in voided"]);
+    expect(live()).toEqual(["A out live", "A in live", "B out voided", "B in voided"]);
     await picked(o.orderId, { checks: [{ rental_id: rental, ...km(6_100) }] });
     expect(await answer(revertPickup(owner(), shop, o.orderId))).toMatchObject({
       ok: true,
     });
-    expect(live()).toEqual(["A out live", "B in voided", "B out voided"]);
+    expect(live()).toEqual([
+      "A out live",
+      "A in live",
+      "B out voided",
+      "B in voided",
+      "B out voided",
+    ]);
   });
 
   it("edit_return_time() leaves the record and its reading as they were", async () => {
@@ -1856,7 +1863,7 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
     "pick_up c0c6d0005c6dc3a797355ca9a8810e66",
     "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
     "revert_pickup c6e58491d5ee161619935df0c33e5d4b",
-    "revert_return b4e4d8d47c3198b8a35a3127059bae00",
+    "revert_return 3d2c8a59c95740159d9eb8d68b8eddf1",
     "write_checks eb15feb52226fac982b7eb32fd89260c",
   ]);
 });

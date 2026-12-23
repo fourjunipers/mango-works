@@ -85,3 +85,22 @@ export async function ownClientAddress(context: BrowserContext) {
   const n = () => 1 + Math.floor(Math.random() * 250);
   await context.setExtraHTTPHeaders({ "x-forwarded-for": `10.${n()}.${n()}.${n()}` });
 }
+
+/**
+ * Plays the person who presses Cancel at Google or LINE: the provider sends
+ * the browser back with an error and no code. Returns a way to stop, which
+ * also holds the authorize addresses the app sent the browser to.
+ */
+export async function refuseProvider(page: Page, provider: keyof typeof PROVIDERS) {
+  const asked: URL[] = [];
+  const refuse = async (route: import("@playwright/test").Route) => {
+    const authorize = new URL(route.request().url());
+    asked.push(authorize);
+    const back = new URL(authorize.searchParams.get("redirect_uri")!);
+    back.searchParams.set("error", "access_denied");
+    back.searchParams.set("state", authorize.searchParams.get("state") ?? "");
+    await route.fulfill({ status: 302, headers: { location: back.toString() } });
+  };
+  await page.route(PROVIDERS[provider], refuse);
+  return Object.assign(() => page.unroute(PROVIDERS[provider], refuse), { asked });
+}

@@ -143,6 +143,7 @@ test("issue 259: Return early across two VAT rates is refused in words, keeps th
   // Return early at the end of day 1, recalculated (the default): refused in words.
   const sheet = await rentalAction(page, "Return early");
   await setWhen(page, "Returned at", dayAfter(start.date, 1), start.time);
+  await typeReadings(sheet);
   await expect(sheet.getByRole("alert")).toContainText(
     "This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help.",
   );

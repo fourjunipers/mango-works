@@ -31,10 +31,15 @@ import {
   type AddOption,
   type SentPriceChoice,
 } from "@/app/[tenant]/orders/[id]/change-actions";
-import { handoverSetup } from "@/app/[tenant]/orders/[id]/handover-actions";
+import { handoverSetup, swapOutSetup } from "@/app/[tenant]/orders/[id]/handover-actions";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { asksAboutReadings, checksReady, checksToSend } from "@/lib/handover-checks";
+import {
+  asksAboutReadings,
+  checksReady,
+  checksToSend,
+  swapRefusalFor,
+} from "@/lib/handover-checks";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ActionResult } from "@/lib/order-calls";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -171,6 +176,9 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   hold: "reserve.holdTitle",
 };
 
+/** The dialogs with an odometer in them: they put its refusals in words themselves. */
+const asksForReadings: ReadonlySet<ChangeKind> = new Set(["return", "return_early", "swap"]);
+
 export function ChangeDialogs(props: ChangeDialogsProps) {
   const t = useTranslations("OrderChanges");
   const f = useOrderFormat(props.order.currency, props.order.timeZone);
@@ -188,10 +196,14 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
     setShown(key);
     setRefusal(null);
   }
-  // The dialog open now, for an answer that comes after its own was closed.
+  // The dialog open now, for an answer that comes after its own was closed:
+  // none once this is gone too (the calendar draws it only while one is open).
   const openNow = useRef(props.open);
   useEffect(() => {
     openNow.current = props.open;
+    return () => {
+      openNow.current = null;
+    };
   });
   if (!props.open || kind === "cancel_rental" || !kind) return null;
   const sentFrom = props.open;
@@ -248,7 +260,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
         {(kind === "reserve" || kind === "hold") && <ReserveBody {...inner} how={kind} />}
-        {refusal && !(kind === "return" && asksAboutReadings(refusal.refusal.reason)) && (
+        {refusal && !(asksForReadings.has(kind) && asksAboutReadings(refusal.refusal.reason)) && (
           <RefusalMessage
             refusal={refusal.refusal}
             overlap={refusal.overlap}
@@ -927,6 +939,17 @@ function SwapBody(p: Inner & { rental: RentalView }) {
     choice ? () => previewSwap(p.slug, p.order.id, p.rental.id, choice) : null,
     [unitId, chosenOption, manual, chosenLeftover, repair, round],
   );
+  // The odometer and fuel of the vehicle coming back and of the one going
+  // out (check-out PR 3): two sets of fields, each with its vehicle's name,
+  // so neither reading can be the other's. Another vehicle chosen starts the
+  // second set again; a refusal starts neither.
+  const back = useHandoverChecks(() =>
+    handoverSetup({ slug: p.slug, orderId: p.order.id }, "out", [p.rental.id]),
+  );
+  const going = useHandoverChecks(
+    async () => (unitId ? swapOutSetup(p.slug, p.rental.id, unitId) : null),
+    unitId,
+  );
   const x = preview.value?.preview;
   // The last charged day (issue 174): the server's options (no "manual")
   // and the option it priced ("remainder" for a "manual" default). The
@@ -942,7 +965,8 @@ function SwapBody(p: Inner & { rental: RentalView }) {
       ) : s.units.length === 0 ? (
         <p className="text-sm">{t("swap.noUnits")}</p>
       ) : (
-        <fieldset className="flex flex-col gap-1">
+        // Not while one is sent: its answer is about the vehicle chosen then.
+        <fieldset className="flex flex-col gap-1" disabled={p.busy}>
           <legend className="mb-1 text-sm font-medium">{t("swap.to")}</legend>
           {s.units.map((u) => (
             <label
@@ -960,6 +984,16 @@ function SwapBody(p: Inner & { rental: RentalView }) {
             </label>
           ))}
         </fieldset>
+      )}
+      {unitId && (
+        <>
+          <div data-testid="swap-coming-back">
+            <HandoverCheckFields kind="in" checks={back} title={t("swap.comingBack")} named />
+          </div>
+          <div data-testid="swap-going-out">
+            <HandoverCheckFields kind="out" checks={going} title={t("swap.goingOut")} />
+          </div>
+        </>
       )}
       {s && shownOptions.length > 1 && (
         <Field label={t("swap.option")} htmlFor={`${ids}-option`}>
@@ -1098,6 +1132,8 @@ function SwapBody(p: Inner & { rental: RentalView }) {
         busy={p.busy}
         disabled={
           !x ||
+          !checksReady(back.state) ||
+          !checksReady(going.state) ||
           (sentOption === "manual" && (manualMinor === null || manualReason.trim() === ""))
         }
         testId="swap-confirm"
@@ -1106,20 +1142,35 @@ function SwapBody(p: Inner & { rental: RentalView }) {
           sent &&
           x &&
           preview.value &&
-          p.submit(() =>
-            confirmOnce(
+          p.submit(async () => {
+            const result = await confirmOnce(
               () =>
-                swapRental(p.slug, p.order.id, p.rental.id, sent, preview.value!.pricedAt, {
-                  pricedAs: preview.value!.pricedAs,
-                  newCharged: x.newCharged,
-                  unusedCredit: x.unusedCredit,
-                  total: x.total,
-                  laterMonths: x.laterMonths,
-                  laterTotal: x.laterTotal,
-                }),
+                swapRental(
+                  p.slug,
+                  p.order.id,
+                  p.rental.id,
+                  sent,
+                  preview.value!.pricedAt,
+                  {
+                    pricedAs: preview.value!.pricedAs,
+                    newCharged: x.newCharged,
+                    unusedCredit: x.unusedCredit,
+                    total: x.total,
+                    laterMonths: x.laterMonths,
+                    laterTotal: x.laterTotal,
+                  },
+                  {
+                    in: checksToSend(back.state)?.[0] ?? null,
+                    out: checksToSend(going.state)?.[0] ?? null,
+                  },
+                ),
               () => setRound((n) => n + 1),
-            ),
-          )
+            );
+            if (!result.ok)
+              for (const side of swapRefusalFor(result.refusal))
+                (side === "in" ? back : going).refused(result.refusal);
+            return result;
+          })
         }
       />
     </>
@@ -1157,6 +1208,11 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
       : () => previewReturnEarly(p.slug, p.order.id, p.rental.id, at, leftover, sentSpecial),
     [at, leftover, JSON.stringify(sentSpecial), round],
   );
+  // The odometer and fuel of the vehicle coming back (check-out PR 3).
+  const checks = useHandoverChecks(() =>
+    handoverSetup({ slug: p.slug, orderId: p.order.id }, "out", [p.rental.id]),
+  );
+  const readAt = picked === null ? null : new Date(picked);
   const x = preview.value?.preview;
   const allowed = x ? leftoverChoices(x.options, may) : [];
   const chosen = leftover ?? (x && allowed.includes(x.leftover) ? x.leftover : allowed[0]);
@@ -1178,6 +1234,7 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
         stepMinutes={p.timeStepMinutes}
         onChange={setAt}
       />
+      <HandoverCheckFields kind="in" checks={checks} at={readAt} />
       {allowed.length > 1 && (
         <Field label={t("early.leftover")} htmlFor={`${ids}-leftover`}>
           <select
@@ -1231,7 +1288,7 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
       <Footer
         label={t("early.confirm")}
         busy={p.busy}
-        disabled={!x || !chosen || sentSpecial === null}
+        disabled={!x || !chosen || sentSpecial === null || !checksReady(checks.state, readAt)}
         testId="early-confirm"
         onBack={p.onClose}
         onConfirm={() =>
@@ -1239,8 +1296,8 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
           sentSpecial !== null &&
           x &&
           preview.value &&
-          p.submit(() =>
-            confirmOnce(
+          p.submit(async () => {
+            const result = await confirmOnce(
               () =>
                 returnEarly(
                   p.slug,
@@ -1255,10 +1312,15 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
                     credit: x.credit,
                     difference: x.difference ?? null,
                   },
+                  checksToSend(checks.state, readAt)?.[0] ?? null,
                 ),
               () => setRound((n) => n + 1),
-            ),
-          )
+            );
+            // A lower reading is asked about; Confirm then sends the same P
+            // and the same figures again, with the yes.
+            if (!result.ok) checks.refused(result.refusal);
+            return result;
+          })
         }
       />
     </>

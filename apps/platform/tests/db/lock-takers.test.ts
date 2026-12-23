@@ -55,8 +55,10 @@ const REVIEWED: Record<string, string> = {
   "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,
   "platform_private.archive_core": `${ROOT}: the six status functions (stage 4); the 7-day job calls it under the order's row with no live reservation (stage 8).`,
   "platform.extend_rental": `${ROOT}: rental changes (stage 6).`,
-  "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6).`,
-  "platform.return_early": `${ROOT}: rental changes (stage 6).`,
+  "platform.swap_rental_unit": `${ROOT}: rental changes (stage 6); the row of a bike that gets a reading for no key update nowait (check-out PR 3).`,
+  "platform.return_early": `${ROOT}: rental changes (stage 6); the row of the unit that gets a reading for no key update nowait (check-out PR 3).`,
+  "platform.correct_check":
+    "Check-out PR 3 (20270101002600): the record's unit lock, the order's row, then the unit's row for no key update nowait; no product-and-location lock, for it moves no block and no money. Root CLAUDE.md, the hand-overs.",
   "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
   // ---- The ledger: the order's row only (stage 3).
@@ -78,7 +80,7 @@ const REVIEWED: Record<string, string> = {
   // ---- Units, products, the sweep (Phase 2, Phase 3 stage 1).
   "platform.move_unit": `${ROOT}: one unit per transaction, the marker (stage 1).`,
   "platform_private.write_odometer":
-    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, pick_up, return_rental; the last two hold the row already). Root CLAUDE.md, the odometer.",
+    "The unit's row for no key update: waiting when the transaction holds no unit lock (record_odometer), nowait when it does (move_unit, and pick_up, return_rental, return_early, swap_rental_unit and correct_check, which hold the row already). Root CLAUDE.md, the odometer.",
   // ---- Fleet care 4 (20270101001200): rows only, no advisory lock.
   "platform.set_last_done":
     "The entry's one history job's row for no key update, then its writes; a first entry is an insert (its key takes the vehicle's row for key share), which waits at the unique index and is tried once more. Holds nothing else. Root CLAUDE.md, the care writers.",
@@ -93,6 +95,18 @@ const REVIEWED: Record<string, string> = {
     "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
   "platform_private.queue_renewal_notifications":
     "The renewals it has a message for, for share, each after its shop's row for key share, all skip locked (never waits), then outbox rows in key order. Root CLAUDE.md, the renewals.",
+  // ---- Fleet care 5b PR 1 (20270101002500): the job functions.
+  "platform.open_job":
+    "The vehicle's lock through lock_units(), then only its own inserts: the hold's block, the job, its tasks, its cost. No unit row and no block row. Root CLAUDE.md, the job functions.",
+  "platform.log_job":
+    "The vehicle's lock, then its row for no key update nowait (a reading is written), then its own inserts; write_odometer() last, the row already held. Root CLAUDE.md, the job functions.",
+  "platform.close_job":
+    "The vehicle's lock, its row for no key update nowait, the job's block for update nowait, the job's row for no key update; then the block, dropped tasks, the job, its tasks in task-id order, its cost, write_odometer(). Root CLAUDE.md, the job functions.",
+  "platform.void_job":
+    "The vehicle's lock, the job's blocks for update nowait in id order, the job's row for no key update. Root CLAUDE.md, the job functions.",
+  // ---- Fleet care 5b PR 2 (20270101002550).
+  "platform.save_job":
+    "The vehicle's lock through lock_units(), the job's block for update nowait (only when the call names the hold), the job's row for no key update; then the block, dropped tasks, the job, its tasks in task-id order, its cost. No unit row. Root CLAUDE.md, the job functions.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":

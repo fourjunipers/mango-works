@@ -4,7 +4,7 @@ summary: Give someone in your team a different role (owner, manager, staff, mech
 roles: [owner, manager]
 keywords: [team, role, permissions, staff, manager, owner, mechanic, driver, add staff, invite, access, ทีมงาน, บทบาท, สิทธิ์, พนักงาน, ผู้จัดการ, เจ้าของ, ช่าง]
 screens: [/[tenant]/team]
-updated: 2026-11-26
+updated: 2026-12-23
 ---
 
 # Change a team member's role
@@ -27,12 +27,18 @@ Owners and managers.
 
 To see what each role can see and do, read [What each role can do](what-each-role-can-do.md).
 
+## Check the open invitation links
+
+After a change to a lower role, a message appears at the top of the page if invitation links are still open: **"invitation links are still open. Withdraw any that {name} may have."** Someone with a spare link could join with another account, in the role of that link. Press **See open links**, then **Withdraw** on every link the person may have. The message also appears when you save the same role again. It is gone when you reload the page.
+
 ## Adding someone new
 
-"Inviting new people comes in a later update. Until then, ask Mango Works to add them."
+See [Invite someone to the team](invite-someone.md). A new owner joins as a manager first; then an owner changes their role here.
 
 ## Common problems
 
 - **"A shop needs at least one owner. Make someone else an owner first."** You tried to change the last owner to another role. Make another person an owner, then try again.
 - **"You can't make that change."** Your role doesn't allow it, or the person's role changed meanwhile. Reload the page and try again.
+- **"Invitation links may still be open, but they couldn't be read. Refresh the page and look at the open links. Withdraw any that {name} may have."** The role is changed. Refresh the page and look under **Waiting to join** yourself: the message doesn't come back.
+- **"Please sign in again."** Nothing was changed. Sign out, sign in again and repeat the change.
 - **"That didn't work. Please try again."** Something went wrong while saving. Reload the page and try again.

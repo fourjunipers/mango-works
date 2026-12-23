@@ -54,6 +54,7 @@ const OWNER_OR_MANAGER = [
   "coupons/[id]/page.tsx",
   "coupons/new/page.tsx",
   "coupons/page.tsx",
+  "fleet-care/page.tsx",
   "orders/page.tsx",
   "page.tsx",
   "price-lists/[id]/page.tsx",

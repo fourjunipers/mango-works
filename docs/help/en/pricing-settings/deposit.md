@@ -29,7 +29,7 @@ With **Per vehicle**, set each vehicle's deposit: [Set a deposit on a vehicle](.
 
 **Check a price** on a product, and the **Price check**, show the deposit beside the total.
 
-Taking the deposit from a customer comes with orders and payments in a later update.
+You take the deposit from a customer on the order page, in the **Security deposit** box: see [Take, give back or keep a security deposit](../orders/security-deposit.md).
 
 ## Common problems
 

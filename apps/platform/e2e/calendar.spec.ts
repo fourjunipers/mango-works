@@ -449,6 +449,7 @@ test.describe("on a desktop", () => {
 
     await dragToRow(page, a.rentalId, free);
     await expect(sheet.getByTestId("swap-preview")).toBeVisible();
+    await typeReadings(sheet);
     await confirmAndRead(page, "swap-confirm");
     await expect(row(page, free).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
   });

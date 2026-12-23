@@ -904,6 +904,22 @@ describe("the start: a vehicle with no job and no entry for the task", () => {
     expect(state!.state).toMatchObject({ state: "fine", kmUsed: 0 });
   });
 
+  it("a known limit (docs/phase-1b-plan.md 2.4): a vehicle's own switched-off row removed counts from its product row's start, so it can be overdue at once", async () => {
+    const model = await addModel(shop);
+    const unit = await addUnit(shop, model, { current_odometer_km: 10000 });
+    await template(model, [{ every_days: null }]);
+    await own(unit, [{ enabled: false }]);
+    await reading(shop.id, unit, 22000);
+    await own(unit, [{ remove: true }]);
+    const [state] = serviceStatesFromBasis(await of(unit), new Date());
+    expect(state!.countedFrom).toMatchObject({ km: 10000, kind: "start" });
+    expect(state!.state).toMatchObject({
+      state: "overdue",
+      kmUsed: 12000,
+      kmLeft: -9000,
+    });
+  });
+
   it("switched off and on again: it counts from the reading when it went back on, so nothing is overdue", async () => {
     const model = await addModel(shop);
     const unit = await addUnit(shop, model, { current_odometer_km: 1000 });
