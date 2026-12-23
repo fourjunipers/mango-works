@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { getTranslations } from "next-intl/server";
 import { LoginForm } from "@/app/login/login-form";
 import { SignOutButton } from "@/components/sign-out-button";
-import { signInChoices } from "@/lib/auth/line-browser";
+import { enabledProviders } from "@/lib/auth/providers";
 import { isJoinToken, JOIN_PATH, joinCookie, problemWords } from "@/lib/join";
 import { checkInvitation } from "@/lib/join-data";
 import { getUser } from "@/lib/session";
@@ -29,12 +29,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function JoinPage({ searchParams }: PageProps<"/join">) {
   const { error, switch: switched } = await searchParams;
   const t = await getTranslations();
-  const { providers, googleLeftOut } = signInChoices(
-    (await headers()).get("user-agent"),
-  );
-  // The token has left the address by then, so "open this page in your
-  // browser" would lose the invitation: the link in the chat still has it.
-  const note = googleLeftOut ? t("Join.insideLine") : undefined;
+  const providers = enabledProviders();
   const title = <h1 className="text-2xl font-semibold">{t("Join.title")}</h1>;
 
   const unconfirmed = error === "signout";
@@ -63,7 +58,6 @@ export default async function JoinPage({ searchParams }: PageProps<"/join">) {
       next={JOIN_PATH}
       error={unconfirmed ? "signout" : null}
       chooseAccount={switched === "1" || unconfirmed}
-      note={note}
     />
   );
 
@@ -116,9 +110,7 @@ export default async function JoinPage({ searchParams }: PageProps<"/join">) {
           {signIn}
         </>
       );
-    return (
-      <Invitation answer={asked.answer} providers={providers} note={note} />
-    );
+    return <Invitation answer={asked.answer} providers={providers} />;
   }
 
   return (

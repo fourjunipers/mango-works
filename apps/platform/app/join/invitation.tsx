@@ -33,12 +33,9 @@ const same = (a: JoinAnswer, b: JoinAnswer) =>
 export function Invitation({
   answer,
   providers,
-  note,
 }: {
   answer: JoinAnswer;
   providers: OAuthProvider[];
-  /** For the sign-in form, when it is shown again. */
-  note?: string;
 }) {
   const t = useTranslations();
   const [pressed, setPressed] = useState<{ on: JoinAnswer; result: JoinResult }>();
@@ -98,7 +95,6 @@ export function Invitation({
           next={JOIN_PATH}
           error={null}
           onSignedIn={() => setPressed(undefined)}
-          note={note}
         />
       </>
     );

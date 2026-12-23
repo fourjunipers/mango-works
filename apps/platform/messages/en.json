@@ -24,8 +24,7 @@
     "errorLink": "That link has expired or was already used. Ask for a new one.",
     "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link.",
     "errorSignout": "You're signed out on this device, but we couldn't confirm it on our side. If you think someone else has used your account, contact us.",
-    "stillSignedIn": "You may still be signed in on this device. Please sign out again.",
-    "insideLine": "You're inside LINE, where Google sign-in doesn't work. To use Google, open this site in your browser, such as Chrome or Safari."
+    "stillSignedIn": "You may still be signed in on this device. Please sign out again."
   },
   "Picker": {
     "title": "Choose a shop",
@@ -2932,7 +2931,6 @@
     "title": "Invitation to a shop",
     "signInFirst": "Sign in to see this invitation.",
     "sameWay": "Already use this app? Sign in the same way as before.",
-    "insideLine": "You're inside LINE, where Google sign-in doesn't work. To use Google, copy the invitation link from the chat and open it in your browser, such as Chrome or Safari.",
     "errorSignin": "We couldn't sign you in that way. If you already use this app, sign in the same way as before.",
     "joinShop": "Join {shop} as {role}",
     "signedInAs": "You're signed in as {name}.",

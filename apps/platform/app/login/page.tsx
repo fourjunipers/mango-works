@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { signInChoices } from "@/lib/auth/line-browser";
+import { enabledProviders } from "@/lib/auth/providers";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { getUser } from "@/lib/session";
 import { SignOutButton } from "@/components/sign-out-button";
@@ -41,10 +40,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     getTranslations("Nav"),
   ]);
 
-  const { providers, googleLeftOut } = signInChoices(
-    (await headers()).get("user-agent"),
-  );
-
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-sm flex-col justify-center gap-6 px-4 py-10">
       <div className="space-y-2">
@@ -65,8 +60,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </div>
       ) : (
         <LoginForm
-          providers={providers}
-          note={googleLeftOut ? t("insideLine") : undefined}
+          providers={enabledProviders()}
           next={next}
           error={
             error === "signin" ||
