@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   closeJobAction,
@@ -41,7 +41,11 @@ export type JobShop = JobPlace & {
   stepMinutes: number;
 };
 /** A job with its archived tasks' names, and its day in words. */
-type Job = SavedJob & { name: string; oldTasks: JobShop["tasks"]; done: string };
+type Job = SavedJob & {
+  name: string;
+  oldTasks: JobShop["tasks"];
+  done: string;
+};
 
 const actions = {
   log: logJobAction,
@@ -63,11 +67,18 @@ export function JobButton({
   shop,
   job = null,
   primary = false,
+  ticked,
+  icon,
+  className,
 }: {
   use: JobUse;
   shop: JobShop;
   job?: Job | null;
   primary?: boolean;
+  /** A new job's tasks that start ticked, and the line that says so. */
+  ticked?: { tasks: string[]; help: string };
+  icon?: ReactNode;
+  className?: string;
 }) {
   const t = useTranslations("FleetJobs");
   const [open, setOpen] = useState(false);
@@ -78,15 +89,24 @@ export function JobButton({
       <Button
         type="button"
         variant={primary ? "default" : "outline"}
-        className="h-11 px-4"
+        className={cn("h-11 px-4", className)}
         // Which job, for a screen reader: the same button is on every one.
-        aria-label={job ? t("which", { action: label, job: job.name }) : undefined}
+        aria-label={
+          job ? t("which", { action: label, job: job.name }) : undefined
+        }
         onClick={() => setOpen(true)}
       >
+        {icon}
         {label}
       </Button>
       <OrderSheet open={open} onClose={close} title={t(`${use}Title`)}>
-        <JobForm use={use} shop={shop} job={job} onDone={close} />
+        <JobForm
+          use={use}
+          shop={shop}
+          job={job}
+          ticked={ticked}
+          onDone={close}
+        />
       </OrderSheet>
     </>
   );
@@ -96,11 +116,13 @@ function JobForm({
   use,
   shop,
   job: given,
+  ticked,
   onDone,
 }: {
   use: JobUse;
   shop: JobShop;
   job: Job | null;
+  ticked?: { tasks: string[]; help: string };
   onDone: () => void;
 }) {
   const t = useTranslations("FleetJobs");
@@ -112,7 +134,11 @@ function JobForm({
   const [shown] = useState(() => {
     const { year, month, day } = dateInZone(new Date(), shop.zone);
     const two = (n: number) => String(n).padStart(2, "0");
-    return typedJob(job, shop, `${year}-${two(month)}-${two(day)}`);
+    const typed = typedJob(job, shop, `${year}-${two(month)}-${two(day)}`);
+    if (job || !ticked) return typed;
+    // Only a task the form lists: a tick nobody can see is never sent.
+    const listed = shop.tasks.filter(({ id }) => ticked.tasks.includes(id));
+    return { ...typed, tasks: listed.map(({ id }) => id) };
   });
   const [typed, setTyped] = useState(shown);
   const [problems, setProblems] = useState<JobProblems>({});
@@ -236,6 +262,9 @@ function JobForm({
         <legend className="mb-1 text-sm font-medium">
           {t(mayHold ? "form.tasksOpen" : "form.tasks")}
         </legend>
+        {ticked && ticked.tasks.length > 0 && (
+          <p className="text-sm text-muted-foreground">{ticked.help}</p>
+        )}
         <div className="grid grid-cols-2 gap-x-3">
           {tasks.map(({ id, name }) => (
             <label

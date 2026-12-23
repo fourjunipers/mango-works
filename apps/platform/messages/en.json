@@ -109,7 +109,6 @@
     },
     "shopTime": "Shop time: {time} ({zone})",
     "noRenewals": "Nothing due.",
-    "overdueServicesLater": "Overdue services come in a later update.",
     "renewalsRange": "Renewals listed up to {to}, your first reminder day.",
     "motoMangos": {
       "title": "Moto Mangos reviews",
@@ -1571,6 +1570,57 @@
       "staff": "Staff can see job costs",
       "staffHelp": "Staff then enter them too. Owners, managers and mechanics always can. Drivers never see them.",
       "failedNow": "Reload the page to see how it is now."
+    }
+  },
+  "FleetDue": {
+    "title": "Services due",
+    "intro": "Every vehicle with a service that is overdue, due or due soon.",
+    "count": "{count, plural, one {# vehicle} other {# vehicles}}",
+    "none": "No service is overdue, due or due soon.",
+    "noneMatch": "No vehicle matches these filters.",
+    "noSchedule": "No service schedule is saved yet, so nothing can show as due. An owner or manager sets one on each vehicle product.",
+    "without": "{count, plural, one {# vehicle has no service task switched on, so it never shows here.} other {# vehicles have no service task switched on, so they never show here.}}",
+    "failed": "The services due couldn't be read. That does not mean nothing is due. Reload the page.",
+    "jobsFailed": "The open jobs couldn't be read, so none are shown here.",
+    "out": "Out, odometer as of pickup",
+    "openJob": "Open job since {date}: {tasks}",
+    "service": "Service:",
+    "showing": "Showing the first {count}.",
+    "openList": "Open the full list",
+    "filter": {
+      "title": "Filters ({count})",
+      "state": "State",
+      "task": "Task",
+      "location": "Location",
+      "any": "Any",
+      "apply": "Apply",
+      "reset": "Clear filters"
+    },
+    "column": {
+      "vehicle": "Vehicle",
+      "product": "Product",
+      "location": "Location",
+      "task": "Task",
+      "state": "State",
+      "counted": "Counted from",
+      "dueAt": "Due at",
+      "left": "Left"
+    },
+    "card": {
+      "due": "What is due",
+      "nothing": "Nothing is due now.",
+      "later": "{count, plural, one {# task not due yet} other {# tasks not due yet}}",
+      "odometer": "Update odometer",
+      "renewal": "Record a renewal",
+      "status": "In / out of maintenance",
+      "openFull": "Open full page",
+      "outUntil": "Out on a rental until {when}.",
+      "outLate": "Out on a rental. It was due back {when}.",
+      "jobs": "Open jobs",
+      "noJobs": "No open jobs.",
+      "ticked": "Tasks that are overdue or due are ticked. Take the tick off any you did not do, or they will show as done.",
+      "back": "Maintenance",
+      "noTasks": "No service task is switched on for this vehicle, so nothing can show as due."
     }
   },
   "Products": {

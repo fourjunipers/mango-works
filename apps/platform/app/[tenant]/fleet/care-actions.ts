@@ -39,7 +39,7 @@ const db = async () => (await createClient()) as unknown as CareDb;
 function refresh(slug: string) {
   revalidatePath(`/${slug}/fleet`, "layout");
   revalidatePath(`/${slug}/products`, "layout");
-  revalidatePath(`/${slug}/maintenance`);
+  revalidatePath(`/${slug}/maintenance`, "layout");
   revalidatePath(`/${slug}/dashboard`);
 }
 
@@ -191,8 +191,7 @@ export async function correctRenewalAction(
 ): Promise<FormState> {
   const field = (name: string) => String(formData.get(name) ?? "").trim();
   const { tenant, role } = await member(field("slug"));
-  if (!canWorkOnUnits(role))
-    return { errors: { form: "refusal.not_allowed" } };
+  if (!canWorkOnUnits(role)) return { errors: { form: "refusal.not_allowed" } };
   const id = z.uuid().safeParse(field("renewal"));
   if (!id.success) return { errors: { form: "refusal.invalid" } };
   const parsed = renewalSchema.safeParse({

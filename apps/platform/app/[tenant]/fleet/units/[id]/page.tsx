@@ -8,6 +8,7 @@ import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { CorrectRenewal } from "@/components/care/correct-renewal";
 import { JobsSection } from "@/components/care/jobs-section";
+import { RenewalDates } from "@/components/care/renewal-dates";
 import { ServiceSection } from "@/components/care/service-section";
 import { StatusBadge } from "@/components/fleet/unit-bits";
 import { UnitSticker } from "@/components/fleet/unit-sticker";
@@ -16,7 +17,7 @@ import { ScrollTo } from "@/components/scroll-to";
 import { requireArea } from "@/lib/access";
 import { canCare } from "@/lib/care-permissions";
 import { formatDistance, fromKm } from "@/lib/distance";
-import { hasLeftFleet, type RenewalKind } from "@/lib/fleet";
+import { hasLeftFleet } from "@/lib/fleet";
 import {
   getFleet,
   getLocations,
@@ -30,12 +31,7 @@ import {
 } from "@/lib/fleet-data";
 import { inventoryModelOptions } from "@/lib/model-options";
 import { formatMoney, moneyInputValue } from "@/lib/money";
-import {
-  currentRenewals,
-  daysUntil,
-  parseIsoDate,
-  renewalState,
-} from "@/lib/renewals";
+import { currentRenewals, parseIsoDate } from "@/lib/renewals";
 import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
 import { getUnitBookings } from "@/lib/unit-bookings-data";
@@ -152,12 +148,6 @@ export default async function UnitPage({
     [tUnit("location"), location?.name ?? null],
     [tUnit("notes"), unit.notes],
   ];
-
-  // The two dates everyone needs: road tax and insurance, from the latest record of each.
-  const latest = currentRenewals(renewals).get(unit.id) ?? {};
-  const headline: RenewalKind[] = ["road_tax", "compulsory_insurance"];
-  if (latest.voluntary_insurance) headline.push("voluntary_insurance");
-  if (latest.inspection) headline.push("inspection");
 
   return (
     <>
@@ -420,47 +410,11 @@ export default async function UnitPage({
           </Panel>
 
           <Panel title={t("renewals.title")} intro={t("renewals.intro")}>
-            <dl className="grid gap-3 sm:grid-cols-2">
-              {headline.map((kind) => {
-                const record = latest[kind];
-                const state = record
-                  ? renewalState(
-                      record.expires_at,
-                      today,
-                      reminders.renewal_reminder_days,
-                    )
-                  : "none";
-                const days = record ? daysUntil(record.expires_at, today) : 0;
-                return (
-                  <div
-                    key={kind}
-                    className={cn(
-                      "rounded-md border p-3",
-                      state === "expired" &&
-                        "border-destructive/40 bg-destructive/5",
-                      state === "due" &&
-                        "border-highlight-border bg-highlight text-highlight-foreground",
-                    )}
-                  >
-                    <dt className="text-sm font-medium">
-                      {t(`renewals.expires.${kind}`)}
-                    </dt>
-                    <dd className="mt-1 text-lg font-semibold">
-                      {record
-                        ? longDate(record.expires_at)
-                        : t("renewals.none")}
-                    </dd>
-                    {record && state !== "ok" && (
-                      <dd className="text-sm">
-                        {state === "expired"
-                          ? t("renewals.expiredAgo", { days: -days })
-                          : t("renewals.dueIn", { days })}
-                      </dd>
-                    )}
-                  </div>
-                );
-              })}
-            </dl>
+            <RenewalDates
+              latest={currentRenewals(renewals).get(unit.id) ?? {}}
+              today={today}
+              reminderDays={reminders.renewal_reminder_days}
+            />
 
             {renewals.length > 0 && (
               <details className="mt-5">

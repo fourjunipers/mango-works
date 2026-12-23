@@ -32,7 +32,7 @@ function refresh(slug: string) {
   revalidatePath(`/${slug}/fleet`, "layout");
   revalidatePath(`/${slug}/products`, "layout");
   revalidatePath(`/${slug}/calendar`);
-  revalidatePath(`/${slug}/maintenance`);
+  revalidatePath(`/${slug}/maintenance`, "layout");
   revalidatePath(`/${slug}/dashboard`);
 }
 

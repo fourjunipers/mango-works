@@ -66,7 +66,7 @@ async function context(formData: FormData) {
 function refresh(slug: string) {
   revalidatePath(`/${slug}/fleet`, "layout");
   revalidatePath(`/${slug}/products`, "layout");
-  revalidatePath(`/${slug}/maintenance`);
+  revalidatePath(`/${slug}/maintenance`, "layout");
   revalidatePath(`/${slug}/dashboard`);
 }
 
@@ -229,13 +229,14 @@ export async function deleteModel(
         .eq("id", field(formData, "id")),
     );
     const refused = productDeleteRefusal(error, {
-      type: product?.type ?? (field(formData, "general") === "1" ? "gear" : "vehicle"),
+      type:
+        product?.type ??
+        (field(formData, "general") === "1" ? "gear" : "vehicle"),
       retired: Boolean(product?.retired_at),
     });
     if (refused) return refused;
   }
-  if (isProductHasStock(error))
-    return { errors: { form: "productHasStock" } };
+  if (isProductHasStock(error)) return { errors: { form: "productHasStock" } };
   if (error || data.length !== 1)
     return { errors: { form: dbErrorKey(error) } };
   refresh(slug);

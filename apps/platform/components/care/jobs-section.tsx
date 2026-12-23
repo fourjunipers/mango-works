@@ -6,11 +6,7 @@ import { dayWords, taskName } from "@/lib/care-words";
 import { formatDistance } from "@/lib/distance";
 import { hasLeftFleet, type UnitStatus } from "@/lib/fleet";
 import { getMemberNames } from "@/lib/fleet-data";
-import {
-  getJobCostSettings,
-  getUnitJobs,
-  type UnitJob,
-} from "@/lib/job-data";
+import { getJobCostSettings, getUnitJobs, type UnitJob } from "@/lib/job-data";
 import { formatMoney } from "@/lib/money";
 import type { Role } from "@/lib/roles";
 import type { TenantSummary } from "@/lib/session";
@@ -21,32 +17,25 @@ import { JobButton, VoidJobButton, type JobShop } from "./job-form";
 /** Finished and voided jobs shown before "earlier jobs". */
 const SHOWN = 5;
 
-/**
- * A vehicle's maintenance (docs/phase-1b-plan.md §2.3, §4.1): its open jobs
- * first, then the log, newest first. Everyone but drivers reads it, logs a
- * job and starts, changes and closes one; owners and managers void. A cost
- * is there only for those who may see it: the database gives it to no one
- * else.
- */
-export async function JobsSection({
-  slug,
-  tenant,
-  role,
-  unit,
-  zone,
-  stepMinutes,
-  now,
-}: {
+type JobsOf = {
   slug: string;
   tenant: TenantSummary;
   role: Role;
   unit: { id: string; status: string; current_odometer_km: number };
   zone: string;
   stepMinutes: number;
-  now: Date;
-}) {
-  const [t, tCare, locale, jobs, tasks, members, settings] = await Promise.all([
-    getTranslations("FleetJobs"),
+};
+
+/** A vehicle's jobs, and what the job forms need of the shop. */
+export async function loadJobs({
+  slug,
+  tenant,
+  role,
+  unit,
+  zone,
+  stepMinutes,
+}: JobsOf) {
+  const [tCare, locale, jobs, tasks, members, settings] = await Promise.all([
     getTranslations("FleetCare"),
     getLocale(),
     getUnitJobs(tenant.id, unit.id),
@@ -55,7 +44,6 @@ export async function JobsSection({
     getJobCostSettings(tenant.id),
   ]);
   const mayCost = mayJobCost(role, settings);
-  const mayWork = canCare(role, "job");
   const named = tasks.map((task) => ({
     id: task.id,
     name: taskName(tCare, task),
@@ -77,6 +65,28 @@ export async function JobsSection({
     mayCost,
     stepMinutes,
   };
+  return { shop, jobs, named, members, role, tenant };
+}
+export type LoadedJobs = Awaited<ReturnType<typeof loadJobs>>;
+
+/** Some of a vehicle's jobs, one line each with its buttons. */
+export async function JobLines({
+  loaded: { shop, named, members, role, tenant },
+  rows,
+  testId,
+  now,
+}: {
+  loaded: LoadedJobs;
+  rows: UnitJob[];
+  testId: string;
+  now: Date;
+}) {
+  const [t, locale] = await Promise.all([
+    getTranslations("FleetJobs"),
+    getLocale(),
+  ]);
+  const { zone, mayCost } = shop;
+  const mayWork = canCare(role, "job");
   const at = (moment: string) => formatInstant(new Date(moment), zone, locale);
   const money = (minor: number) => formatMoney(minor, tenant.currency, locale);
 
@@ -116,7 +126,8 @@ export async function JobsSection({
       : !hold.running
         ? t("hold.ended", { until: at(hold.until!) })
         : [
-            new Date(hold.from) > now && t("hold.later", { from: at(hold.from) }),
+            new Date(hold.from) > now &&
+              t("hold.later", { from: at(hold.from) }),
             hold.until
               ? t("hold.until", { until: at(hold.until) })
               : t("hold.untilClosed"),
@@ -182,20 +193,41 @@ export async function JobsSection({
               <JobButton use="close" shop={shop} job={forForm} primary />
             )}
             <JobButton use="edit" shop={shop} job={forForm} />
-            {canCare(role, "void") && <VoidJobButton shop={shop} job={forForm} />}
+            {canCare(role, "void") && (
+              <VoidJobButton shop={shop} job={forForm} />
+            )}
           </div>
         )}
       </li>
     );
   };
 
+  return (
+    <ul className="divide-y rounded-md border" data-testid={testId}>
+      {rows.map(line)}
+    </ul>
+  );
+}
+
+/**
+ * A vehicle's maintenance (docs/phase-1b-plan.md §2.3, §4.1): its open jobs
+ * first, then the log, newest first. Everyone but drivers reads it, logs a
+ * job and starts, changes and closes one; owners and managers void. A cost
+ * is there only for those who may see it: the database gives it to no one
+ * else.
+ */
+export async function JobsSection({ now, ...of }: JobsOf & { now: Date }) {
+  const [t, loaded] = await Promise.all([
+    getTranslations("FleetJobs"),
+    loadJobs(of),
+  ]);
+  const { shop, jobs } = loaded;
+  const mayWork = canCare(of.role, "job");
   const open = jobs.filter((job) => job.status === "open");
   const log = jobs.filter((job) => job.status !== "open");
   const older = log.slice(SHOWN);
-  const list = (rows: UnitJob[], id: string) => (
-    <ul className="divide-y rounded-md border" data-testid={id}>
-      {rows.map(line)}
-    </ul>
+  const list = (rows: UnitJob[], testId: string) => (
+    <JobLines loaded={loaded} rows={rows} testId={testId} now={now} />
   );
   return (
     <Panel title={t("title")} intro={t("intro")}>
@@ -204,7 +236,7 @@ export async function JobsSection({
           <div className="flex flex-wrap gap-2">
             <JobButton use="log" shop={shop} primary />
             {/* A vehicle that has left the fleet takes no new job. */}
-            {!hasLeftFleet(unit.status as UnitStatus) && (
+            {!hasLeftFleet(of.unit.status as UnitStatus) && (
               <JobButton use="start" shop={shop} />
             )}
           </div>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { ChevronRight } from "lucide-react";
@@ -46,6 +47,7 @@ export async function UnitRow({
   distanceUnit,
   locale,
   detail,
+  mark,
   nested = false,
 }: {
   unit: RowUnit;
@@ -54,6 +56,8 @@ export async function UnitRow({
   locale: string;
   /** Extra text under the plate: model, model year, location. */
   detail?: string;
+  /** A small label beside the plate, e.g. a service that is due. */
+  mark?: ReactNode;
   /** Under its product on Fleet: a little smaller, to read as part of it. */
   nested?: boolean;
 }) {
@@ -82,6 +86,7 @@ export async function UnitRow({
                 {t("platePending")}
               </span>
             )}
+            {mark}
           </p>
           <p
             className={cn(

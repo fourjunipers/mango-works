@@ -225,16 +225,20 @@ export function OdometerForm({
   id,
   odometer,
   distanceUnit,
+  onOk,
 }: {
   slug: string;
   id: string;
   odometer: string;
   distanceUnit: string;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet.unit");
   return (
     <ActionForm
       action={updateOdometer}
+      onOk={onOk}
       hidden={{ slug, id }}
       confirmIf={(data) => {
         if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
@@ -267,11 +271,14 @@ export function StatusForm({
   id,
   status,
   canRetireOrSell,
+  onOk,
 }: {
   slug: string;
   id: string;
   status: string;
   canRetireOrSell: boolean;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet");
   // Staff and mechanics move a vehicle only between active and maintenance
@@ -287,6 +294,7 @@ export function StatusForm({
   return (
     <ActionForm
       action={setUnitStatus}
+      onOk={onOk}
       hidden={{ slug, id, was: status }}
       // Retiring or selling takes the vehicle out of the fleet: ask first,
       // saying what will happen.
@@ -427,16 +435,20 @@ export function RenewalForm({
   id,
   currency,
   showCost,
+  onOk,
 }: {
   slug: string;
   id: string;
   currency: string;
   showCost: boolean;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet.renewals");
   return (
     <ActionForm
       action={addRenewal}
+      onOk={onOk}
       hidden={{ slug, id }}
       submitLabel={t("add")}
     >
