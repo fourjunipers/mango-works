@@ -18,7 +18,7 @@
 --   platform_private.can_give_role(giver, role)       the one role rule.
 --   platform_private.team_invitation_expiry(now, zone)  the one expiry rule.
 --   platform_private.team_person_label(user)          a person's name, else
---                                 their email.
+--                                 their email; nothing once they are disabled.
 --   platform_private.team_invitation_state(invitation, user, now)  the ONLY
 --                                 place that decides whether a link works.
 --   platform.create_team_invitation(tenant, role, note, replaces)
@@ -33,6 +33,12 @@
 -- is ever in the audit log, an answer (the token's one time apart) or an
 -- error: every value is checked before it is written, so no constraint's
 -- "Failing row contains" can show one.
+--
+-- For the /join page and whatever else carries a token: it NEVER stands in a
+-- path or a query, where servers, proxies and the browser's history keep it.
+-- In a link it comes after the # (which a browser sends to nobody), and from
+-- there it goes in a request's body, by POST. check_team_invitation() refuses
+-- to be asked by GET.
 --
 -- WHO WAS REMOVED OR DEMOTED SINCE is judged by audit ids, never by times:
 -- audit_events.at is when a transaction began, so a removal that waited for a
@@ -160,8 +166,9 @@ as $function$
 $function$;
 
 -- The end of the third day after the day p_now falls on, in p_zone: the
--- first instant of the day after it (where midnight is skipped, the first
--- there is).
+-- midnight that begins the day after it. Where that midnight is skipped, the
+-- first instant there is; where it comes twice, the clocks going back over it
+-- (America/Havana), the second one, an hour into the day.
 create function platform_private.team_invitation_expiry(
   p_now timestamp with time zone,
   p_zone text,
@@ -176,6 +183,7 @@ as $function$
   from (select (p_now at time zone p_zone)::date + 3 as day) d;
 $function$;
 
+-- A disabled person has none: a wipe clears both, a disable keeps them.
 create function platform_private.team_person_label(p_user_id uuid)
 returns text
 language sql
@@ -185,7 +193,7 @@ set search_path = ''
 as $function$
   select coalesce(platform_private.person_name(u.id), u.email)
   from platform.users u
-  where u.id = p_user_id;
+  where u.id = p_user_id and u.disabled_at is null;
 $function$;
 
 -- Whether a link works, at p_now, for p_user_id (null: for anyone, as the
@@ -548,10 +556,16 @@ grant execute on function platform.list_team_invitations(uuid) to authenticated;
 -- on its team already (already_member). Otherwise not_found, used, withdrawn,
 -- expired, dead. The link is found by its hash in any shop: the caller is by
 -- definition on no team of it yet, and the token is what lets them ask.
+--
+-- It writes nothing, and is volatile all the same. The Data API runs a GET in
+-- a read-only transaction, whatever the function, and a POST of a stable one
+-- too: only of a volatile function does "read only" mean "by GET", where the
+-- token would stand in the address. That is refused (25006, which the API
+-- answers with 405).
 create function platform.check_team_invitation(p_token text)
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 set lock_timeout = '6s'
@@ -563,6 +577,9 @@ declare
   v_shop platform.tenants%rowtype;
   v_state text;
 begin
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'use_post' using errcode = '25006';
+  end if;
   if v_me is null then
     return jsonb_build_object('state', 'not_allowed');
   end if;
@@ -778,7 +795,7 @@ begin
       ('platform.list_team_invitations(uuid)',
         array['lock_timeout=6s', 'search_path=""'], true, 's', array['authenticated']),
       ('platform.check_team_invitation(text)',
-        array['lock_timeout=6s', 'search_path=""'], true, 's', array['authenticated']),
+        array['lock_timeout=6s', 'search_path=""'], true, 'v', array['authenticated']),
       ('platform.accept_team_invitation(text,uuid,uuid)',
         array['lock_timeout=6s', 'search_path=""'], true, 'v', array['authenticated'])
     ) as t(name, config, definer, volatility, grantees)

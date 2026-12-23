@@ -160,6 +160,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/swap-manual-price.test.ts": 3,
   "tests/db/tax-profile-in-use.test.ts": 3,
   // Team invites 1: about twice the local times, until a CI run is read.
+  "tests/db/membership-writers.test.ts": 2,
   "tests/db/team-invites-races.test.ts": 90,
   "tests/db/team-invites-speed.test.ts": 30,
   "tests/db/team-invites.test.ts": 80,
