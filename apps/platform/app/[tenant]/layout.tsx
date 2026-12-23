@@ -6,6 +6,7 @@ import { ArrowLeftRight, UserCircle } from "lucide-react";
 import { SidebarLink, TabLink } from "@/components/shell/nav-link";
 import type { NavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/sign-out-button";
+import { canCash } from "@/lib/cash-permissions";
 import { canSeeCustomers } from "@/lib/customers";
 import { ownLabel } from "@/lib/own-label";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
@@ -60,6 +61,11 @@ export default async function TenantLayout({
     ? { key: "customers", href: `${base}/customers`, label: t("customers") }
     : null;
 
+  // The daily close (lib/cash-permissions.ts): a card on the Dashboard too.
+  const cash: NavItem | null = canCash(role, "read")
+    ? { key: "cash", href: `${base}/cash`, label: t("cash") }
+    : null;
+
   const tabBarNav = (
     <nav
       aria-label={t("tabs")}
@@ -105,6 +111,7 @@ export default async function TenantLayout({
               ))}
               <SidebarLink item={calendar} />
               {customers && <SidebarLink item={customers} />}
+              {cash && <SidebarLink item={cash} />}
             </div>
             {areas.length > 0 && (
               <div className="flex flex-col gap-1">

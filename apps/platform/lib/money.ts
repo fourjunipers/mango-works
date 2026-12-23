@@ -80,12 +80,14 @@ export function formatMinor(
   minor: bigint | string,
   currency: string,
   locale: string,
+  options: Pick<Intl.NumberFormatOptions, "currencyDisplay"> = {},
 ): string {
   const decimal = minorDecimal(minor, currency);
   const whole = !decimal.includes(".") || /\.0+$/.test(decimal);
   const format = new Intl.NumberFormat(locale, {
     style: "currency",
     currency,
+    ...options,
     ...(whole ? { minimumFractionDigits: 0, maximumFractionDigits: 0 } : {}),
   });
   // Up to 15 digits a number holds the amount exactly, and every browser
