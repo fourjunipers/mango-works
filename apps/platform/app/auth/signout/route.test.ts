@@ -34,6 +34,29 @@ describe("POST /auth/signout", () => {
   });
 });
 
+/** The shop's shared computer: the next person must not meet an invitation. */
+describe("the invitation's cookie", () => {
+  const joinCookieSet = async (ok: boolean, body?: URLSearchParams) => {
+    signOut.mockResolvedValue({ ok });
+    const response = await POST(
+      new NextRequest("https://site.test/auth/signout", { method: "POST", body }),
+    );
+    return response.headers.getSetCookie().filter((c) => c.startsWith("mw-join-token="));
+  };
+
+  it.each([true, false])("an ordinary sign-out (confirmed: %s) deletes it, where it was set", async (ok) => {
+    const set = await joinCookieSet(ok);
+    expect(set).toHaveLength(1);
+    expect(set[0]).toMatch(/^mw-join-token=;/);
+    expect(set[0]).toContain("Path=/join;");
+    expect(set[0]).toContain("Expires=Thu, 01 Jan 1970");
+  });
+
+  it.each([true, false])("Use another account (confirmed: %s) keeps it", async (ok) => {
+    expect(await joinCookieSet(ok, new URLSearchParams({ then: "join" }))).toEqual([]);
+  });
+});
+
 /**
  * "Use another account" on an invitation sends `then=join`: a fixed choice,
  * never an address.

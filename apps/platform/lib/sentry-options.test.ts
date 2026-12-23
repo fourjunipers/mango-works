@@ -128,6 +128,12 @@ describe("an event", () => {
     expect(cleanEvent(event({ request: { ...request, [field]: value } })).request).toStrictEqual(request);
   });
 
+  it("the headers that hold a session never pass, in any case, whatever the settings let through", () => {
+    const secret = { Cookie: "a=b", cookie: "a=b", "Set-Cookie": "a=b", "set-cookie": "a=b", Authorization: "Bearer x", authorization: "x" };
+    const from = event({ request: { headers: { ...secret, "User-Agent": "A/1" } } });
+    expect(cleanEvent(from).request).toStrictEqual({ headers: { "User-Agent": "A/1" } });
+  });
+
   it("the user never passes", () => {
     const from = event({ message: "m", user: { id: "1", ip_address: "203.0.113.9" } });
     expect(cleanEvent(from)).toStrictEqual(event({ message: "m" }));

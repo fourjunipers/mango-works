@@ -326,7 +326,7 @@ test.describe("every way back to /join", () => {
     const stop = await refuseProvider(page, "line");
     await line(page).click();
     await expect(page.getByText(CANT)).toBeVisible();
-    await expect(page).toHaveURL(/\/join\?error=signin$/);
+    await expect(page).toHaveURL(/\/join\?error=signin#?$/);
     const cancelled = await page.locator("main").innerText();
     await stop();
 
@@ -334,7 +334,7 @@ test.describe("every way back to /join", () => {
     await line(page).click();
     await page.waitForURL(/\/auth\/|\/join/);
     await expect(page.getByText(CANT)).toBeVisible();
-    await expect(page).toHaveURL(/\/join\?error=signin$/);
+    await expect(page).toHaveURL(/\/join\?error=signin#?$/);
     expect(await page.locator("main").innerText()).toBe(cancelled);
 
     // The same way as before works, and the invitation is still there.
@@ -635,6 +635,34 @@ test.describe("the token is nowhere it should not be", () => {
 });
 
 // A made-up token of the right shape that no shop ever made.
+test("/join/anything, signed out: the sign-in page, nothing of a shop", async ({ page }) => {
+  for (const path of ["anything", "dashboard", "settings/orders", "team"]) {
+    const answer = await page.request.get(`/join/${path}`, { maxRedirects: 0 });
+    const html = await answer.text();
+    expect(html, path).not.toContain(ONE.name);
+    await page.goto(`/join/${path}`);
+    await expect(page, path).toHaveURL(/\/login(\?|$)/);
+    await expect(line(page)).toBeVisible();
+  }
+});
+
+test("an ordinary sign-out takes the invitation with it; the next person on this device sees none", async ({ browser, baseURL }) => {
+  const who = await person(browser, baseURL!, "shared");
+  const context = await browserOf(browser, baseURL!, who);
+  const page = await context.newPage();
+  await openLink(page, await link(ONE));
+  await nowOpen(page, ONE);
+  const kept = async () => (await context.cookies()).some((c) => c.name === "mw-join-token");
+  expect(await kept()).toBe(true);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await kept()).toBe(false);
+  await page.goto("/join");
+  await expect(page.getByText(AGAIN)).toBeVisible();
+  await context.close();
+});
+
 test("an unknown link: no longer works", async ({ browser, baseURL }) => {
   const context = await browserOf(browser, baseURL!, await person(browser, baseURL!, "unknown"));
   const page = await context.newPage();

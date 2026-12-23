@@ -3,6 +3,8 @@
  * was cancelled, failed or refused goes to the login page, or, when the
  * person came from an invitation, back to /join: one address for every
  * reason, so the page can't say more than "we couldn't sign you in that way".
+ * It ends in an empty #: without one the browser keeps the #error=… that
+ * Supabase Auth came back with, and /join would take that for a link.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +36,7 @@ describe("GET /auth/callback", () => {
     ["a code that is refused", { code: "c" }],
   ])("from an invitation, %s: back to it, with the same address", async (_, query) => {
     completeProviderSignIn.mockResolvedValue({ ok: false, user: null });
-    expect(await back({ ...query, next: "/join" })).toBe("https://site.test/join?error=signin");
+    expect(await back({ ...query, next: "/join" })).toBe("https://site.test/join?error=signin#");
   });
 
   it.each([

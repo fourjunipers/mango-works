@@ -12,7 +12,7 @@ import {
   joinErrorProblem,
   readAnswer,
 } from "./join";
-import { tokenInAddress } from "./join-address";
+import { providerAnswerInAddress, tokenInAddress } from "./join-address";
 
 const token = randomBytes(32).toString("hex");
 const id = "a0000000-0000-4000-8000-000000000001";
@@ -38,6 +38,24 @@ describe("reading the address", () => {
     expect(tokenInAddress({ hash: "" })).toBeNull();
     const query = { hash: "", search: `?t=${token}`, pathname: `/join/${token}` };
     expect(tokenInAddress(query) === null).toBe(true);
+  });
+
+  it.each([
+    "#error=access_denied&error_code=user_banned&error_description=No&sb=",
+    "#sb=", "#_=_", "#access_token=x", "#error_code=x",
+  ])("%s is a sign-in provider's answer, never a link", (hash) => {
+    expect(providerAnswerInAddress({ hash })).toBe(true);
+    expect(tokenInAddress({ hash })).toBeNull();
+  });
+
+  it("a link, whole, cut short or with something added, is a link; nothing is neither", () => {
+    const links = [token, token.slice(0, 9), token.slice(1), `${token}&a=b`, `${token}?a=b`, `${token})`];
+    links.forEach((text, i) => {
+      expect(providerAnswerInAddress({ hash: `#${text}` }), `case ${i}`).toBe(false);
+      expect(tokenInAddress({ hash: `#${text}` }) === text, `case ${i}`).toBe(true);
+    });
+    expect(providerAnswerInAddress({ hash: "" })).toBe(false);
+    expect(providerAnswerInAddress({ hash: "#" })).toBe(false);
   });
 });
 

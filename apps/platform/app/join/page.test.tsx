@@ -150,6 +150,9 @@ describe("signed out", () => {
       (await proxy(new NextRequest(`https://site.test${path}`))).headers.get("location");
     expect(await asks("/join")).toBeNull();
     expect(await asks("/join?error=signin")).toBeNull();
+    // Let through as every public path's children are; the shop's own pages
+    // then ask for a sign-in (e2e-built/join.spec.ts).
+    expect(await asks("/join/anything")).toBeNull();
     expect(await asks("/joiner")).toBe("https://site.test/login?next=%2Fjoiner");
     expect(await asks("/bsr/join")).toBe("https://site.test/login?next=%2Fbsr%2Fjoin");
   });

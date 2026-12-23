@@ -86,13 +86,60 @@ test("someone new: an emailed sign-in link comes back to the invitation, and Joi
   expect(error).toBeNull();
 });
 
+/**
+ * What Supabase Auth (v2.197.0, redirectErrors()) puts on the way back from a
+ * cancelled sign-in: the same error in the query and once more after the #.
+ */
+const CANCELLED = "error=access_denied&error_description=The+user+denied+the+request";
+const CANT = "We couldn't sign you in that way. If you already use this app, sign in the same way as before.";
+const tokenKept = async (page: Page) =>
+  (await page.context().cookies()).some((c) => c.name === "mw-join-token");
+
+async function withPassword(page: Page) {
+  await page.getByLabel("Email").fill(demo.bigOwner);
+  await page.getByLabel("Password").fill(demoPassword());
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+test("a cancelled Google or LINE sign-in keeps the invitation, and another way in leads to it", async ({ page }) => {
+  const { token } = await makeLink("staff");
+  await openLink(page, token);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+
+  await page.goto(`/auth/callback?next=%2Fjoin&${CANCELLED}#${CANCELLED}&sb=`);
+  await expect(page.getByText(CANT)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  await expect(page.getByText("This link no longer works.")).toHaveCount(0);
+  expect(page.url()).not.toContain("access_denied");
+  expect(await tokenKept(page), "the invitation's cookie").toBe(true);
+
+  await withPassword(page);
+  await expect(page.getByText("You're already in this shop.")).toBeVisible();
+});
+
+test("an emailed link that failed, its error after the #: by /login to the invitation, signed out and signed in", async ({ page }) => {
+  const { token } = await makeLink("staff");
+  await openLink(page, token);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
+  const failed = `/auth/confirm?next=%2Fjoin&${CANCELLED}#${CANCELLED}&sb=`;
+
+  await page.goto(failed);
+  await expect(page).toHaveURL(/\/login\?error=link&next=%2Fjoin/);
+  await withPassword(page);
+  await expect(page.getByText("You're already in this shop.")).toBeVisible();
+
+  // Signed in, /login goes straight on, and the browser takes the # along.
+  await page.goto(failed);
+  await expect(page.getByText("You're already in this shop.")).toBeVisible();
+  await expect(page).toHaveURL(/\/join$/);
+  expect(await tokenKept(page), "the invitation's cookie").toBe(true);
+});
+
 test("Use another account ends this device's session alone", async ({ page }) => {
   // `db` is the same person, signed in on another device.
   const { db, token } = await makeLink("staff");
   await openLink(page, token);
-  await page.getByLabel("Email").fill(demo.bigOwner);
-  await page.getByLabel("Password").fill(demoPassword());
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await withPassword(page);
   await expect(page.getByText("You're already in this shop.")).toBeVisible();
 
   await page.getByRole("button", { name: "Use another account" }).click();
