@@ -30,11 +30,24 @@ const MODES = ["auto", "force_generic_plan"] as const;
 let shop: TestTenant;
 let small: string[] = [];
 let empty: string;
+let quiet: string;
 
 beforeAll(async () => {
   const started = Date.now();
   ({ shop, small } = await bigShop("sales-speed-lists"));
   empty = addLocation(shop, "New", "Asia/Bangkok");
+  // A hundred orders whose one payment was in January 2026, at a location of
+  // their own: thirty thousand newer rows are at the others.
+  quiet = addLocation(shop, "Quiet", "Asia/Bangkok");
+  byHand(`
+    update platform.rentals set location_id = '${quiet}'
+    where tenant_id = '${shop.id}' and order_id in (
+      select p.order_id from platform.payments p
+      where p.tenant_id = '${shop.id}'
+        and exists (select 1 from platform.rentals n where n.order_id = p.order_id)
+      group by p.order_id
+      having count(*) = 1 and min(p.received_at) >= '2026-01-02Z' and min(p.received_at) < '2026-02-01Z'
+      order by p.order_id limit 100);`);
   const t = `'${shop.id}'::uuid`;
   byHand(`
     create temporary table pay on commit drop as
@@ -136,6 +149,11 @@ describe("sales_rows() over a year of 35,000 rows", () => {
         [
           "the first page, one location",
           page({ location_id: shop.locationId }),
+          "50 true",
+        ],
+        [
+          "a full page at a location, all newer rows elsewhere",
+          page({ location_id: quiet }),
           "50 true",
         ],
         [

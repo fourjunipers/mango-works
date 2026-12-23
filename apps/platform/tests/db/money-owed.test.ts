@@ -373,6 +373,51 @@ describe("which orders", () => {
   }, 60_000);
 });
 
+describe("a refund that was reversed", () => {
+  it("is as if never made: 300.00 back on a paid charge is due again, and reversed is not; credit refunded and reversed is credit again", async () => {
+    const place = await salesShop("money-owed-reversed");
+    try {
+      const paid = await makeOrder(place);
+      await addCharge(place, paid, { total: satang(1000) });
+      await asServer.pay(place, paid, satang(1000), noon("2026-05-05"));
+      const over = await makeOrder(place);
+      await asServer.pay(place, over, satang(600), noon("2026-05-05"));
+      const core = (order: string) =>
+        JSON.parse(
+          sqlValue(`
+            select jsonb_build_array(m -> 'open', m -> 'credit', m -> 'deposit_held')
+            from platform_private.order_money_core('${place.id}', '${order}') m;`),
+        ).map((n: number) => n / 100);
+      const both = async (want: Record<string, number[]>) => {
+        expect(plain(await moneyOwed(place))).toEqual(want);
+        for (const order of [paid, over]) {
+          const [due, , credit, held] = want[order] ?? [0, 0, 0, 0];
+          expect(core(order)).toEqual([due, credit, held]);
+        }
+      };
+      await both({ [over]: [0, 0, 600, 0] });
+      const one = await asServer.refund(
+        place,
+        paid,
+        satang(300),
+        noon("2026-05-06"),
+      );
+      const two = await asServer.refund(
+        place,
+        over,
+        satang(600),
+        noon("2026-05-06"),
+      );
+      await both({ [paid]: [300, 0, 0, 0] });
+      await asServer.reverse(place, paid, one, noon("2026-05-07"));
+      await asServer.reverse(place, over, two, noon("2026-05-07"));
+      await both({ [over]: [0, 0, 600, 0] });
+    } finally {
+      await deleteTenant(place);
+    }
+  }, 60_000);
+});
+
 describe("who may ask, and what is refused", () => {
   const ask = (
     who: keyof TestTenant["members"],

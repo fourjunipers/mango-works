@@ -53,6 +53,8 @@ type Check = {
   day: string;
   location_id: string;
   timezone: string;
+  today: string;
+  ever_closed: boolean;
   close: {
     id: string;
     business_date: string;
@@ -271,6 +273,121 @@ describe("one sentence at a time", () => {
   }, 60_000);
 });
 
+describe("which words are true: ever_closed, today, and a day ahead", () => {
+  const when = (c: Check) => [c.ever_closed, c.today];
+
+  it("a location that never closed: 500.00 typed today is not counted yet; with its first close tomorrow no close ever counts it, and both days say so", async () => {
+    await onFixedDay(shop, jan(4), async (day) => {
+      await day.paid(thb(500), jan(4, "10:00"));
+      const today = await check(day, 4);
+      expect(when(today)).toEqual([false, D(4)]);
+      expect(cash(today)).toEqual([500, 0, 500]);
+      expect(said(today)).toEqual([["not_counted_yet", "sales", 500, null]]);
+      // The next day, before any close: already too late for it.
+      await day.clock(jan(5, "10:00"));
+      const late = await check(day, 4);
+      expect(when(late)).toEqual([false, D(5)]);
+      expect(said(late)).toEqual([["before_first_close", "sales", 500, null]]);
+      await day.paid(thb(70), jan(5, "11:00"));
+      await day.clock(jan(5, "19:00"));
+      expect((await day.preview()).figures.cash_in).toBe(thb(70));
+      await day.close(thb(70), FLOAT);
+      const after = await check(day, 4);
+      expect(when(after)).toEqual([true, D(5)]);
+      expect(said(after)).toEqual([["before_first_close", "sales", 500, null]]);
+      const on5 = await check(day, 5);
+      expect(cash(on5)).toEqual([70, 70, 0]);
+      expect(on5.sentences).toEqual([]);
+      // Nor does any later close.
+      await day.clock(jan(6, "19:00"));
+      await day.close(thb(70));
+      expect(said(await check(day, 4))).toEqual([
+        ["before_first_close", "sales", 500, null],
+      ]);
+    });
+  }, 60_000);
+
+  it("a reopened close is a close: ever_closed stays true", async () => {
+    await onFixedDay(shop, jan(4), async (day) => {
+      await day.clock(jan(4, "19:00"));
+      const one = await day.close(0, FLOAT);
+      expect(when(await check(day, 4))).toEqual([true, D(4)]);
+      await day.reopen(one.answer.close_id);
+      const open = await check(day, 4);
+      expect(open.close).toBeNull();
+      expect(when(open)).toEqual([true, D(4)]);
+    });
+  }, 60_000);
+
+  it("a row dated ahead waits for a close on or after its day: not the next one, on the 5th, but the one on the 6th", async () => {
+    await onFixedDay(shop, jan(4), async (day) => {
+      await day.clock(jan(4, "19:00"));
+      await day.close(0, FLOAT);
+      await day.paid(thb(350), jan(6, "10:00"), "cash", {
+        created_at: jan(4, "20:00"),
+      });
+      const ahead = await check(day, 6);
+      expect(when(ahead)).toEqual([true, D(4)]);
+      expect(cash(ahead)).toEqual([350, 0, 350]);
+      expect(said(ahead)).toEqual([["not_counted_yet", "sales", 350, null]]);
+      await day.clock(jan(5, "19:00"));
+      await day.close(0);
+      expect(said(await check(day, 6))).toEqual([
+        ["not_counted_yet", "sales", 350, null],
+      ]);
+      await day.clock(jan(6, "19:00"));
+      await day.close(thb(350));
+      const counted = await check(day, 6);
+      expect(cash(counted)).toEqual([350, 350, 0]);
+      expect(counted.sentences).toEqual([]);
+    });
+  }, 60_000);
+
+  it("a row dated ahead at a location that never closed: counted if the first close is made by its day, never if later", async () => {
+    for (const first of [5, 7])
+      await onFixedDay(shop, jan(4), async (day) => {
+        await day.paid(thb(350), jan(6, "10:00"), "cash", {
+          created_at: jan(4, "11:00"),
+        });
+        const ahead = await check(day, 6);
+        expect(when(ahead)).toEqual([false, D(4)]);
+        expect(said(ahead)).toEqual([["not_counted_yet", "sales", 350, null]]);
+        await day.clock(jan(first, "19:00"));
+        await day.close(0, FLOAT);
+        await day.clock(jan(8, "19:00"));
+        await day.close(first === 5 ? thb(350) : 0);
+        expect(said(await check(day, 6))).toEqual([
+          first === 5
+            ? ["counted_in_other_close", "sales", 350, D(8)]
+            : ["before_first_close", "sales", 350, null],
+        ]);
+      });
+  }, 60_000);
+
+  it("a day in the future with nothing on it: zeros, no close and no sentence", async () => {
+    await onFixedDay(shop, jan(4), async (day) => {
+      const ahead = await check(day, 20);
+      expect(ahead).toMatchObject({
+        day: D(20),
+        today: D(4),
+        ever_closed: false,
+        close: null,
+        sentences: [],
+      });
+      expect(cash(ahead)).toEqual([0, 0, 0]);
+      expect(deposits(ahead)).toEqual([0, 0, 0]);
+    });
+  }, 60_000);
+
+  it("today is the location's own date, not the shop's: 4 January 23:00 in Bangkok is the 5th in Kiritimati", async () => {
+    const east = addLocation(shop, "Kiritimati", "Pacific/Kiritimati");
+    await onFixedDay(shop, jan(4, "23:00"), async (day) => {
+      expect((await check(day, 4)).today).toBe(D(4));
+      expect((await check(day, 4, east)).today).toBe(D(5));
+    });
+  }, 60_000);
+});
+
 describe("the close that is there", () => {
   it("a reopened close counts nothing: its cash is not counted yet; closed again the same day, all of it is counted, once", async () => {
     await onFixedDay(shop, jan(4), async (day) => {
@@ -391,6 +508,24 @@ describe("what moves cash, and what does not", () => {
       const on4 = await check(day, 4);
       expect(cash(on4)).toEqual([700, 700, 0]);
       expect(deposits(on4)).toEqual([3000, 3000, 0]);
+      expect(on4.sentences).toEqual([]);
+    });
+  }, 60_000);
+
+  it("a withholding stored with method cash moves none: no sentence of 0.00, closed or not", async () => {
+    await onFixedDay(shop, jan(4), async (day) => {
+      await day.paid(thb(970), jan(4, "10:00"));
+      await day.ledgerRow("withholding", "cash", thb(30), jan(4, "10:00"), {
+        source: "system",
+        recorded_by: null,
+      });
+      expect(said(await check(day, 4))).toEqual([
+        ["not_counted_yet", "sales", 970, null],
+      ]);
+      await day.clock(jan(4, "19:00"));
+      await day.close(thb(970), FLOAT);
+      const on4 = await check(day, 4);
+      expect(cash(on4)).toEqual([970, 970, 0]);
       expect(on4.sentences).toEqual([]);
     });
   }, 60_000);

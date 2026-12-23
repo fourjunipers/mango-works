@@ -31,6 +31,7 @@ import {
   salesShop,
   satang,
   summed,
+  type Cursor,
   type SalesRow,
 } from "./sales";
 
@@ -333,45 +334,74 @@ describe("every kind of row, under every filter", () => {
     );
   });
 
-  it("two places a day apart at the same hour: the order holds wherever a step of the read begins", async () => {
-    // Kiritimati's 10 July begins at 10:00 UTC on the 9th; New York's 9
-    // July is still running at 20:00 UTC, later than both of its rows.
-    const place = await salesShop("sales-rows-edge");
-    try {
-      const east = await makeOrder(place);
-      const west = await makeOrder(place);
-      rentalAt(place, east, addLocation(place, "East", "Pacific/Kiritimati"));
-      rentalAt(place, west, addLocation(place, "West", "America/New_York"));
-      const c = await asServer.pay(place, east, 100, "2026-07-09T10:30:00Z");
-      const a = await asServer.pay(place, east, 200, "2026-07-09T11:00:00Z");
-      const b = await asServer.pay(place, west, 300, "2026-07-09T20:00:00Z");
-      const z = await asServer.pay(place, west, 400, "2026-07-31T12:00:00Z");
-      const read = async (from: string, to: string, limit: number) =>
-        (
-          await rowsOf(
-            place,
-            dates(from, to, "2025-07-01", "2025-07-31"),
-            limit,
-          )
-        ).rows.map((r) => r.payment_id);
-      // The first step of a page goes back a few days from the newest row:
-      // on one of these its first day is the 10th, between the two places.
-      for (let day = 10; day <= 31; day++) {
+  // East's 10 July begins at 10:00 UTC on the 9th. West's 9 July still runs
+  // then, in New York till 04:00 UTC on the 10th and at -12 till 12:00: b is
+  // West's of the 9th, and later than a and c, East's of the 10th.
+  it.each([
+    [
+      "New York",
+      "America/New_York",
+      ["2026-07-09T11:00:00Z", "2026-07-09T20:00:00Z", "2026-07-09T10:30:00Z"],
+    ],
+    [
+      "-12 hours",
+      "Etc/GMT+12",
+      ["2026-07-10T09:30:00Z", "2026-07-10T11:30:00Z", "2026-07-10T09:00:00Z"],
+    ],
+  ])(
+    "a place at +14 hours and one at %s, a day apart at the same hour: the order holds wherever a step of the read begins",
+    async (_name, zone, [atA, atB, atC]) => {
+      const place = await salesShop("sales-rows-edge");
+      try {
+        const east = await makeOrder(place);
+        const west = await makeOrder(place);
+        rentalAt(place, east, addLocation(place, "East", "Pacific/Kiritimati"));
+        const far = addLocation(place, "West", "America/New_York");
+        // The table refuses a zone's name with a digit: written by hand.
         byHand(
-          `update platform.payments set received_at = '2026-07-${day}T12:00:00Z' where id = '${z}';`,
+          `update platform.locations set timezone = '${zone}' where id = '${far}';`,
         );
-        for (const limit of [1, 2, 3])
-          expect(
-            await read("2026-07-01", "2026-07-31", limit),
-            `${day} July, ${limit} at a time`,
-          ).toEqual([z, b, a, c]);
+        rentalAt(place, west, far);
+        const c = await asServer.pay(place, east, 100, atC);
+        const a = await asServer.pay(place, east, 200, atA);
+        const b = await asServer.pay(place, west, 300, atB);
+        const z = await asServer.pay(place, west, 400, "2026-07-31T12:00:00Z");
+        expect(
+          Object.fromEntries(
+            moves(place, "2026-07-01", "2026-07-30").map((m) => [
+              m.payment_id,
+              m.day,
+            ]),
+          ),
+        ).toEqual({ [a]: "2026-07-10", [b]: "2026-07-09", [c]: "2026-07-10" });
+        const read = async (from: string, to: string, limit: number) =>
+          (
+            await rowsOf(
+              place,
+              dates(from, to, "2025-07-01", "2025-07-31"),
+              limit,
+            )
+          ).rows.map((r) => r.payment_id);
+        // The first step of a page goes back a few days from the newest row:
+        // on one of these its first day is the 10th, between the two places.
+        for (let day = 10; day <= 31; day++) {
+          byHand(
+            `update platform.payments set received_at = '2026-07-${day}T12:00:00Z' where id = '${z}';`,
+          );
+          for (const limit of [1, 2, 3])
+            expect(
+              await read("2026-07-01", "2026-07-31", limit),
+              `${day} July, ${limit} at a time`,
+            ).toEqual([z, b, a, c]);
+        }
+        // From the 10th on, only East's rows, which begin on the 9th in UTC.
+        expect(await read("2026-07-10", "2026-07-30", 50)).toEqual([a, c]);
+      } finally {
+        await deleteTenant(place);
       }
-      // From the 10th on, only Kiritimati's rows, taken on the 9th in UTC.
-      expect(await read("2026-07-10", "2026-07-30", 50)).toEqual([a, c]);
-    } finally {
-      await deleteTenant(place);
-    }
-  }, 60_000);
+    },
+    60_000,
+  );
 
   it("a row says its order, its customer, its place and zone, and who recorded it", async () => {
     const { rows } = await rowsOf(
@@ -432,6 +462,164 @@ describe("every kind of row, under every filter", () => {
       entered_day: "2025-12-22",
     });
   });
+});
+
+describe("tax the customer kept back, stored with method cash", () => {
+  it("under the filter cash it is in the summary and in the list, not a sale, 30.00 of tax withheld", async () => {
+    const place = await salesShop("sales-rows-withheld");
+    try {
+      const order = await makeOrder(place);
+      await asServer.pay(place, order, satang(970), noon("2026-05-01"));
+      byHand(`
+        update platform.payments set method = 'cash' where order_id = '${order}';
+        insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+        values ('${place.id}', '${order}', 'withholding', 'cash', 3000, 'THB', 'system', '${noon("2026-05-02")}');`);
+      const asked = { ...ALL, method: "cash" };
+      const { rows } = await rowsOf(place, asked, 50);
+      expect(rows.map((r) => [r.line, r.is_sale, r.amount, r.sales])).toEqual([
+        ["tax_withheld", false, satang(30), 0],
+        ["payment", true, satang(970), satang(970)],
+      ]);
+      const answer = await summed(place, asked);
+      expect(answer.totals).toMatchObject({
+        rows: 2,
+        sales: satang(970),
+        deposits: 0,
+        credit_kept: 0,
+        tax_withheld: satang(30),
+      });
+      expect(added(rows)).toEqual({
+        rows: 2,
+        ...Object.fromEntries(COLUMNS.map((c) => [c, answer.totals[c]])),
+      });
+    } finally {
+      await deleteTenant(place);
+    }
+  }, 60_000);
+});
+
+describe("pages while the shop goes on", () => {
+  /** A shop with `n` cash payments of 1, 2, 3... satang, a day apart from 1 March. */
+  async function days(label: string, n: number) {
+    const place = await salesShop(label);
+    const order = await makeOrder(place);
+    byHand(`
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+      select '${place.id}', '${order}', 'payment', 'cash', g, 'THB', 'system',
+        '${noon("2026-03-01")}'::timestamptz + (g - 1) * interval '1 day'
+      from generate_series(1, ${n}) g;`);
+    return { place, order };
+  }
+
+  it("a location whose rows are all older than thousands at another: full pages, none lost", async () => {
+    const { place } = await days("sales-rows-quiet", 120);
+    try {
+      const busy = await makeOrder(place);
+      rentalAt(place, busy, addLocation(place, "Busy", "Asia/Bangkok"));
+      byHand(`
+        insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+        select '${place.id}', '${busy}', 'payment', 'cash', 1, 'THB', 'system',
+          '${noon("2026-08-01")}'::timestamptz + g * interval '1 hour'
+        from generate_series(1, 3000) g;`);
+      const asked = { ...ALL, location_id: place.locationId };
+      const sizes: number[] = [];
+      const seen: number[] = [];
+      let next: Cursor | null = null;
+      do {
+        const page = await salesRows(place, asked, next, 50);
+        sizes.push(page.rows.length);
+        seen.push(...page.rows.map((r) => r.amount));
+        next = page.next;
+      } while (next);
+      expect(sizes).toEqual([50, 50, 20]);
+      expect(seen).toEqual(Array.from({ length: 120 }, (_, n) => 120 - n));
+    } finally {
+      await deleteTenant(place);
+    }
+  }, 60_000);
+
+  it.each([
+    // Page one held 10 to 6 March; the 8th is behind the reader, the 3rd ahead.
+    ["behind the reader: the list misses it, the summary has it", 8, 10, 0],
+    [
+      "ahead of the reader: the list has it, the summary before didn't",
+      3,
+      11,
+      1,
+    ],
+  ])(
+    "a row typed with an older date between two pages is never doubled, and the count and sums show it: %s",
+    async (_name, day, listed, more) => {
+      const { place, order } = await days("sales-rows-typed", 10);
+      try {
+        const before = (await summed(place, ALL)).totals;
+        const one = await salesRows(place, ALL, null, 5);
+        expect(one.rows.map((r) => r.amount)).toEqual([10, 9, 8, 7, 6]);
+        await asServer.pay(
+          place,
+          order,
+          1000,
+          `2026-03-0${day}T09:00:00+07:00`,
+        );
+        const rows = [...one.rows];
+        let next = one.next;
+        while (next) {
+          const page: Awaited<ReturnType<typeof salesRows>> = await salesRows(
+            place,
+            ALL,
+            next,
+            5,
+          );
+          rows.push(...page.rows);
+          next = page.next;
+        }
+        expect(new Set(rows.map((r) => r.payment_id)).size).toBe(rows.length);
+        const after = (await summed(place, ALL)).totals;
+        const list = added(rows) as { rows: number; sales: number };
+        expect(list.rows).toBe(listed);
+        expect(list.sales).toBe(55 + more * 1000);
+        expect([before.rows, before.sales]).toEqual([10, 55]);
+        expect([after.rows, after.sales]).toEqual([11, 1055]);
+        // So a reader that asks for the summary on both sides always sees it.
+        expect([before.rows, after.rows].some((n) => n !== list.rows)).toBe(
+          true,
+        );
+      } finally {
+        await deleteTenant(place);
+      }
+    },
+    60_000,
+  );
+
+  it("a cursor made by hand is only a place in time: later than everything, earlier than the period, another shop's row", async () => {
+    const { place } = await days("sales-rows-hand", 10);
+    try {
+      const amounts = async (cursor: Cursor | null) => {
+        const page = await salesRows(place, ALL, cursor, 50);
+        expect(page.next).toBeNull();
+        return page.rows.map((r) => r.amount);
+      };
+      const all = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+      const id = "ffffffff-ffff-ffff-ffff-ffffffffffff";
+      expect(await amounts(null)).toEqual(all);
+      expect(await amounts({ at: "2027-06-01T00:00:00Z", id })).toEqual(all);
+      expect(await amounts({ at: "9999-12-31T23:59:59Z", id })).toEqual(all);
+      expect(await amounts({ at: "2025-06-01T00:00:00Z", id })).toEqual([]);
+      expect(await amounts({ at: "0001-01-01T00:00:00Z", id })).toEqual([]);
+      const theirs = await asServer.pay(
+        other,
+        await makeOrder(other),
+        777,
+        "2026-03-05T09:00:00+07:00",
+      );
+      // Theirs lies between the 4th and the 5th at noon: own rows, from there.
+      expect(
+        await amounts({ at: "2026-03-05T02:00:00.000000Z", id: theirs }),
+      ).toEqual([4, 3, 2, 1]);
+    } finally {
+      await deleteTenant(place);
+    }
+  }, 60_000);
 });
 
 describe("who may ask, and what is refused", () => {
