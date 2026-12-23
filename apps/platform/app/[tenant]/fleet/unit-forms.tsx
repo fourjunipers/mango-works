@@ -25,8 +25,23 @@ import {
 } from "./actions";
 
 type Option = { value: string; label: string };
-/** What the actions answer with a lower reading (lowerReading()). */
-type LowerValues = { current: string; unit: string };
+/** The number a save would write, as the server reads the box. */
+const typedReading = (data: FormData) =>
+  String(parseDistance(String(data.get("odometer") ?? "")));
+
+/**
+ * The question when the record is not what the page showed: the reading of
+ * now as the action answered it (askAboutReading()), and the number sent.
+ */
+function useChangedQuestion() {
+  const t = useTranslations("Fleet.unit");
+  return (now: Record<string, string | number>, sent: FormData) =>
+    t("odometerChangedConfirm", {
+      current: String(now.current),
+      unit: String(now.unit),
+      typed: typedReading(sent),
+    });
+}
 
 /**
  * Whether the reading typed is lower than the one on record. Both are read
@@ -70,6 +85,7 @@ export function UnitForm({
   upcomingBookings?: number;
 }) {
   const t = useTranslations("Fleet.unit");
+  const changedQuestion = useChangedQuestion();
   // Each box has its own stored value as its key: when that changes under an
   // open page (somebody else's save, a job), the box is drawn anew. So one
   // nobody touched never sends an old value back, and what was typed in the
@@ -92,7 +108,8 @@ export function UnitForm({
             }
           : {}),
       }}
-      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
+      steady
+      askText={changedQuestion}
       confirmIf={(data) => {
         if (!values.id) return undefined;
         const questions: string[] = [];
@@ -117,11 +134,13 @@ export function UnitForm({
         if (isLowerReading(data.get("odometer"), values.odometer)) {
           questions.push(
             t("odometerLowerConfirm", {
+              typed: typedReading(data),
               current: values.odometer,
               unit: distanceUnit,
             }),
           );
           // Sent only if the person says yes: a "no" sends nothing at all.
+          // It is about the reading of `updated_at`: a later one asks again.
           data.set("confirm_lower", "1");
         }
         return questions.length > 0 ? questions.join("\n\n") : undefined;
@@ -236,16 +255,24 @@ export function OdometerForm({
   distanceUnit: string;
 }) {
   const t = useTranslations("Fleet.unit");
+  const changedQuestion = useChangedQuestion();
   return (
     <ActionForm
       action={updateOdometer}
       hidden={{ slug, id }}
-      askText={(now) => t("odometerLowerConfirm", now as LowerValues)}
+      steady
+      askText={(now, sent) => {
+        sent.set("confirm_about", String(now.current));
+        return changedQuestion(now, sent);
+      }}
       confirmIf={(data) => {
         if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
         // Sent only if the person says yes: a "no" sends nothing at all.
+        // With the reading the yes is about: at another one it asks again.
         data.set("confirm_lower", "1");
+        data.set("confirm_about", odometer);
         return t("odometerLowerConfirm", {
+          typed: typedReading(data),
           current: odometer,
           unit: distanceUnit,
         });

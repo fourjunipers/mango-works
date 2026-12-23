@@ -1,6 +1,6 @@
 "use server";
 
-import { checkRequest, type SentCheck } from "@/lib/handover-checks";
+import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { LeftoverChoice } from "@mango/core/rental-period";
@@ -434,7 +434,15 @@ export async function returnRental(
     reason,
     own,
     figures,
-    (fn, args) => orderCall(o.db, fn, args),
+    (fn, args) =>
+      check && checkIn
+        ? withYes([check], [checkIn], ([check_in]) =>
+            orderCall(o.db, fn, {
+              ...args,
+              p_request: { ...(args.p_request as object), check_in },
+            }),
+          )
+        : orderCall(o.db, fn, args),
     checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);

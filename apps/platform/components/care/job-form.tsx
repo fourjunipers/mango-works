@@ -123,9 +123,12 @@ function JobForm({
   const [typed, setTyped] = useState(shown);
   const [problems, setProblems] = useState<JobProblems>({});
   // What was sent last, and the boxes it was read from.
-  const [last, setLast] = useState<{ typed: typeof typed; job: JobSent } | null>(
-    null,
-  );
+  const [last, setLast] = useState<{
+    typed: typeof typed;
+    job: JobSent;
+    /** With an answer in it: the vehicle's reading the question named. */
+    about?: number;
+  } | null>(null);
   const [costs, setCosts] = useState<JobCosts>("changed");
   const [more, setMore] = useState(
     shown.who !== "" || shown.parts !== "" || shown.labour !== "",
@@ -149,14 +152,15 @@ function JobForm({
     // An answer is about what was sent, not about what is typed now.
     if (refusal?.question) clear();
   };
-  const post = (sent: JobSent) => {
-    setLast({ typed, job: sent });
+  const post = (sent: JobSent, about?: number) => {
+    setLast({ typed, job: sent, about });
     if ("parts_cost" in sent || "labour_cost" in sent) setCosts("both");
     send(
       () =>
         actions[use](shop.slug, {
           unit: shop.unit,
           currency: shop.currency,
+          ...(about === undefined ? null : { about }),
           job: {
             ...(job
               ? { id: job.id, expected_updated_at: job.updatedAt }
@@ -174,13 +178,13 @@ function JobForm({
   };
   // The very job the question was about, with the reading its button names.
   const answerQuestion = (lower_answer: ReadingAnswer) => {
-    if (last) post({ ...last.job, lower_answer });
+    if (last) post({ ...last.job, lower_answer }, refusal?.question?.current);
   };
   const submit = () => {
     // Its answer was lost and nothing was changed since: the same again,
     // with the answer to a question that went with it.
     if (last?.typed === typed && refusal?.reason === "no_answer")
-      return post(last.job);
+      return post(last.job, last.about);
     const read = readJob(use, typed, shown, job, shop, mayCost ? costs : "none");
     if ("errors" in read) {
       clear();

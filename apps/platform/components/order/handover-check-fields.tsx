@@ -139,7 +139,11 @@ export function HandoverCheckFields({
       {state.generalAsk && (
         <Question
           testId="lower-general"
-          words={t("lowerGeneral")}
+          words={t("lowerGeneral", {
+            typed: typedReadings(state)
+              .map((km) => formatDistance(km, setup!.unit, locale))
+              .join(", "),
+          })}
           yes={t("lowerGeneralYes")}
           checked={state.generalYes}
           onChange={(yes) => dispatch({ type: "general", yes })}
@@ -217,7 +221,10 @@ function VehicleFields({
           {typing === 0 && lowerAsked(state, v.rentalId, at) && (
             <Question
               testId="lower-reading"
-              words={t("lower", { current: last })}
+              words={t("lower", {
+                typed: formatDistance(toKm(typedReading(entry)!, unit), unit, locale),
+                current: last,
+              })}
               yes={t("lowerYes")}
               checked={entry.confirmLower}
               onChange={(confirmLower) => edit({ confirmLower })}

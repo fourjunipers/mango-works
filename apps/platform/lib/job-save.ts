@@ -177,9 +177,26 @@ export async function sendJob(
   tenantId: string,
   job: Record<string, unknown>,
   unit: DistanceUnit,
+  /** With "odometer_wrong": the vehicle's reading, in km, that was called wrong. */
+  about?: number,
 ): Promise<JobAnswer> {
-  const send = async (what: Record<string, unknown>) =>
+  const call = async (what: Record<string, unknown>) =>
     read(await db.rpc(fn, { p_tenant_id: tenantId, p_job: what }));
+  // "The odometer was wrong" is about the reading its question named. It is
+  // passed on only when the database asks about that very one; at another
+  // one it asks again. A job saved under this key already (its answer was
+  // lost) is found only by all that was sent then.
+  const send = async (what: Record<string, unknown>) => {
+    if (what.lower_answer !== "odometer_wrong" || about === undefined)
+      return call(what);
+    const asks = { ...what };
+    delete asks.lower_answer;
+    const answer = await call(asks);
+    return !answer.ok &&
+      (answer.question?.current === about || answer.reason === "key_reused")
+      ? call(what)
+      : answer;
+  };
   const answer = await send(job);
   // In miles, the very reading on show can convert to a tenth of a km beside
   // it: that reading is meant, and there is nothing to ask.

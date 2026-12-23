@@ -356,7 +356,7 @@ export async function saveUnit(
   // moveUnit() answers `try_again` when a lock could not be had in time
   // (a booking of this bike or its model being saved): nothing was saved,
   // "Couldn't save. Please try again." is right.
-  const send = (updatedAt: string, confirmedLower: boolean) =>
+  const send = (updatedAt: string, confirmedLower: boolean, reading = edited) =>
     moveUnit(supabase as unknown as StaffDb, tenant.id, {
       unitId: id,
       productId: modelId,
@@ -366,8 +366,8 @@ export async function saveUnit(
       expectedUpdatedAt: updatedAt,
       details: {
         ...details,
-        ...(edited ? { current_odometer_km: odometer ?? 0 } : {}),
-        ...(edited && confirmedLower ? { confirm_lower_odometer: true } : {}),
+        ...(reading ? { current_odometer_km: odometer ?? 0 } : {}),
+        ...(reading && confirmedLower ? { confirm_lower_odometer: true } : {}),
       },
     });
   let updatedAt = field(formData, "updated_at");
@@ -377,12 +377,22 @@ export async function saveUnit(
     if (!answer.ok && answer.reason === "stale") {
       // The page is older than the record. When all that changed of what it
       // showed is the odometer, a save undoes nothing, so it goes on from the
-      // record of now. A yes given on the page was about the older reading:
-      // it is left out, and a lower one is asked about again.
+      // record of now. A number typed was typed beside the older reading, so
+      // it is always asked about first, lower or higher: a higher one would
+      // undo a new odometer. A yes given on the page was about the older
+      // reading and is left out. The very reading of now asks nothing, and
+      // isn't sent: it is there.
       const now = await odometerMoved(supabase, tenant, id, formData);
       if (now) {
-        updatedAt = now;
-        answer = await send(now, false);
+        updatedAt = now.updated_at;
+        const typed = parseDistance(field(formData, "odometer"));
+        const current = Number(now.odometer);
+        const another = edited && typed !== current;
+        if (another && typeof typed === "number" && typed > current)
+          return askAboutReading("odometerChanged", now.odometer, tenant.distanceUnit, {
+            updated_at: updatedAt,
+          });
+        answer = await send(updatedAt, false, another);
       }
     }
   } catch (moveError) {
@@ -407,7 +417,7 @@ export async function saveUnit(
 }
 
 /**
- * The vehicle's `updated_at` of now, when its odometer is another than the
+ * The vehicle as Details shows it now, when its odometer is another than the
  * form showed and nothing else that the form showed has changed; else null.
  */
 async function odometerMoved(
@@ -415,7 +425,7 @@ async function odometerMoved(
   tenant: { id: string; distanceUnit: "km" | "mi" },
   id: string,
   formData: FormData,
-): Promise<string | null> {
+): Promise<ReturnType<typeof unitFormValues> | null> {
   const { data } = await atMostOne(
     supabase
       .from("units")
@@ -427,16 +437,27 @@ async function odometerMoved(
   const now = unitFormValues(data, tenant.distanceUnit);
   return now.odometer !== field(formData, "odometer_shown") &&
     shownDetails(now) === formData.get("details_shown")
-    ? now.updated_at
+    ? now
     : null;
 }
 
 /**
+ * Nothing was saved: the form asks, with the reading on record now, and a
+ * yes sends the same boxes again with `ask`. After a no, or without
+ * JavaScript, the same is said under the box.
+ */
+const askAboutReading = (
+  key: "odometerLower" | "odometerChanged",
+  current: string,
+  unit: "km" | "mi",
+  ask: Record<string, string>,
+): FormState => ({ errors: { odometer: key }, values: { current, unit }, ask });
+
+/**
  * The database found the reading lower than the one on record and nobody
  * confirmed it (the value on record rose while the form was open, or the
- * page asked nothing): the form asks, with the value on record now, and a
- * yes sends the same again with `confirm_lower` and `also`. After a no, or
- * without JavaScript, the same is said under the box.
+ * page asked nothing): a yes sends the same again with `confirm_lower` and
+ * `also`.
  */
 function lowerReading(
   answer: ReturnType<typeof odometerAnswer>,
@@ -445,11 +466,10 @@ function lowerReading(
 ): FormState {
   if (answer.ok || answer.reason !== "lower_reading")
     return { errors: { form: "saveFailed" } };
-  return {
-    errors: { odometer: "odometerLower" },
-    values: { current: String(fromKm(answer.currentKm, unit)), unit },
-    ask: { ...also, confirm_lower: "1" },
-  };
+  return askAboutReading("odometerLower", String(fromKm(answer.currentKm, unit)), unit, {
+    ...also,
+    confirm_lower: "1",
+  });
 }
 
 /** Errors that belong under a field rather than at the foot of the form. */
@@ -486,15 +506,27 @@ export async function updateOdometer(
   if (odometer === "invalid" || odometer === null)
     return { errors: { odometer: "invalidDistance" } };
 
-  const answer = await recordOdometer(
-    supabase as unknown as OdometerDb,
-    tenant.id,
-    {
+  const record = (confirmLower: boolean) =>
+    recordOdometer(supabase as unknown as OdometerDb, tenant.id, {
       unitId: field(formData, "id"),
       km: odometer,
-      confirmLower: field(formData, "confirm_lower") === "1",
-    },
-  );
+      confirmLower,
+    });
+  // A yes is about the reading its question named (`confirm_about`): it is
+  // passed on only when the database asks about that very one. The record may
+  // have moved on since, and then it asks again, with the reading of now.
+  const yes = field(formData, "confirm_lower") === "1";
+  const about = formData.has("confirm_about")
+    ? field(formData, "confirm_about")
+    : null;
+  let answer = await record(yes && about === null);
+  if (
+    yes &&
+    !answer.ok &&
+    answer.reason === "lower_reading" &&
+    String(fromKm(answer.currentKm, tenant.distanceUnit)) === about
+  )
+    answer = await record(true);
   if (!answer.ok) {
     if (answer.reason === "not_allowed") return notAllowed;
     return lowerReading(answer, tenant.distanceUnit);
