@@ -30,6 +30,13 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **[#217](https://github.com/fourjunipers/mango-works/issues/217): `@mango/db`: migration runner, runner-2e L1 "a type an extension owns does not"**: `Client has encountered a connection error and is not queryable`, once on PR 216 (head `33d9a63`, run 49225569224); the re-run passed 62/62 and the stack tests 267/267. Open.
 - **Explained, fix still to do (tests only): `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. The fix is to freeze the clock in that test.
 
+## 23 Dec 2026: CI shards rebalanced (branch `ci/shard-weights-dec23`)
+
+CI-only. Weights refreshed with `shard-weights.mjs` from runs 51233980324, 51238074301, 51239415519 and 51246024625 (139 files, all measured, so the hand-set figures and their comments are gone). New stack 10 shards to 11, RLS 7 to 8 (34 jobs a run, was 32; Playwright still 2). Predicted slowest (slowest file times plus the median time a job spends outside its files): new stack 8m25s, RLS 8m30s. Not yet run in CI.
+
+- One table serves both jobs. It is measured on the new stack, where files take longer than on Supabase but not in the same proportion, so the RLS shards are less even than the new stack's. A second table for RLS is the next step if they drift.
+- A new test file counts as 30 s until the table lists it. A PR that adds a slow file (forced races) should add its weight.
+
 ## 22 Dec 2026: PRs 345-352, security fixes, fleet care 4, cash close 1, customer profiles 1
 
 Issue links: [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan), [#343](https://github.com/fourjunipers/mango-works/issues/343) (follow-ups from PR 342's review).
