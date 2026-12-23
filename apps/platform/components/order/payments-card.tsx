@@ -3,11 +3,16 @@
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
-import type { ChargeView, PaymentKind, PaymentsView } from "@/lib/order-view";
+import type {
+  ChargeView,
+  PaymentKind,
+  PaymentsView,
+  StaffChargeView,
+} from "@/lib/order-view";
 import { cn } from "@/lib/utils";
-import { Chip, OrderCard } from "./bits";
+import { Chip, OrderCard, Plate } from "./bits";
 import { useChargeWords } from "./charge-words";
-import { useOrderFormat } from "./format";
+import { useOrderFormat, type OrderFormat } from "./format";
 
 /** Kinds that take money back off the order: shown with a minus. */
 const outgoing: PaymentKind[] = ["refund", "chargeback", "credit_write_off"];
@@ -136,42 +141,142 @@ export function ChargesCard({
   charges,
   currency,
   timeZone,
+  onAdd,
+  onRemove,
+  onKeepFromDeposit,
 }: {
   charges: ChargeView[];
   currency: string;
   timeZone: string;
+  /** "Add a charge": while a vehicle of the order is out or came back. */
+  onAdd?: () => void;
+  onRemove?: (chargeId: string) => void;
+  /** A deposit is held: to today's way of keeping it, with what is still open. */
+  onKeepFromDeposit?: (open: number) => void;
 }) {
   const t = useTranslations("OrderPage.charges");
+  const tStaff = useTranslations("StaffCharges");
   const f = useOrderFormat(currency, timeZone);
   const words = useChargeWords(f);
   return (
-    <OrderCard title={t("title")}>
+    <OrderCard
+      title={t("title")}
+      action={
+        onAdd && (
+          <Button variant="outline" className="h-11 sm:h-9" onClick={onAdd}>
+            {tStaff("add")}
+          </Button>
+        )
+      }
+    >
       <ul>
         {charges.map((c) => {
           const s = words.status(c);
           return (
             <li
               key={c.id}
-              className="flex justify-between gap-2 border-t py-2 text-sm first:border-t-0"
+              className="border-t py-2 text-sm first:border-t-0"
               data-testid={`charge-${c.id}`}
             >
-              <span className="flex min-w-0 flex-col items-start gap-1">
-                {words.name(c)}
-                <Chip tone={s.tone}>{s.text}</Chip>
-              </span>
-              <span
-                className={cn(
-                  "tabular-nums",
-                  c.status.kind === "void" &&
-                    "text-muted-foreground line-through",
-                )}
-              >
-                {f.money(c.total)}
-              </span>
+              <div className="flex justify-between gap-2">
+                <span className="flex min-w-0 flex-col items-start gap-1">
+                  {words.name(c)}
+                  <Chip tone={s.tone}>{s.text}</Chip>
+                </span>
+                <span
+                  className={cn(
+                    "tabular-nums",
+                    c.status.kind === "void" &&
+                      "text-muted-foreground line-through",
+                  )}
+                >
+                  {f.money(c.total)}
+                </span>
+              </div>
+              {c.staff && (
+                <StaffCharge
+                  charge={c}
+                  staff={c.staff}
+                  f={f}
+                  onRemove={onRemove}
+                  onKeepFromDeposit={onKeepFromDeposit}
+                />
+              )}
             </li>
           );
         })}
       </ul>
     </OrderCard>
+  );
+}
+
+/**
+ * An extra charge typed by staff: which vehicle, the note, who and when;
+ * what can be done with it; and, once removed, who removed it and why.
+ */
+function StaffCharge({
+  charge: c,
+  staff,
+  f,
+  onRemove,
+  onKeepFromDeposit,
+}: {
+  charge: ChargeView;
+  staff: StaffChargeView;
+  f: OrderFormat;
+  onRemove?: (chargeId: string) => void;
+  onKeepFromDeposit?: (open: number) => void;
+}) {
+  const t = useTranslations("StaffCharges");
+  const personName = usePersonName();
+  const due = c.status.kind === "due" ? c.status : null;
+  // Money on it, all or part: removing it waits until that is given back.
+  const hasMoney = c.status.kind === "paid" || (due !== null && due.left !== null);
+  return (
+    <div className="mt-1.5 flex flex-col items-start gap-1 text-xs text-muted-foreground">
+      {staff.plate && <Plate>{staff.plate}</Plate>}
+      {staff.note && (
+        <p className="max-w-full text-sm break-words whitespace-pre-line text-foreground">
+          {staff.note}
+        </p>
+      )}
+      <p>{t("addedBy", { name: personName(staff.by) ?? "", time: f.short(staff.at) })}</p>
+      {staff.removed && (
+        <div data-testid="charge-removed" className="max-w-full">
+          <p>
+            {t("removedBy", {
+              name: personName(staff.removed.by) ?? "",
+              time: f.short(staff.removed.at),
+            })}
+          </p>
+          <p className="text-sm break-words whitespace-pre-line text-foreground">
+            {staff.removed.why}
+          </p>
+        </div>
+      )}
+      {((due && onKeepFromDeposit) || (due && !hasMoney && onRemove)) && (
+        <div className="flex flex-wrap gap-2">
+          {due && onKeepFromDeposit && (
+            <Button
+              variant="outline"
+              className="h-11 sm:h-8"
+              onClick={() => onKeepFromDeposit(due.left ?? c.total)}
+            >
+              {t("keepFromDeposit")}
+            </Button>
+          )}
+          {due && !hasMoney && onRemove && (
+            <Button
+              variant="ghost"
+              className="h-11 text-destructive sm:h-8"
+              onClick={() => onRemove(c.id)}
+            >
+              {t("remove")}
+            </Button>
+          )}
+        </div>
+      )}
+      {hasMoney && onRemove && <p>{t("hasMoney")}</p>}
+    </div>
   );
 }

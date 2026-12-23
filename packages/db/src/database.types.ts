@@ -2196,6 +2196,9 @@ isOneToOne: false
 "unarchive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"unit_charge_target":
+{ Args: { "p_tenant_id": string,"p_unit_id": string }; Returns: Json
+                           },
 "unreserve_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },

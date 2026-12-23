@@ -1,0 +1,187 @@
+import type { HistoryEntry } from "@/components/order/history-card";
+import type { OrderView, RentalView, StaffChargeView } from "./order-view";
+
+/**
+ * Extra charges typed by staff (20270101002950), the part both the browser
+ * and the server use: the reasons, what a sheet sends, and the order view
+ * with each charge's reason, vehicle, note and who. Nothing here is a price
+ * or a sum; the database decides who may, and what a charge comes to.
+ */
+
+/** staff_charges.reason. */
+export const staffChargeReasons = [
+  "damage",
+  "lost_item",
+  "fuel",
+  "cleaning",
+  "other",
+] as const;
+export type StaffChargeReason = (typeof staffChargeReasons)[number];
+
+export const isStaffChargeReason = (v: unknown): v is StaffChargeReason =>
+  (staffChargeReasons as readonly unknown[]).includes(v);
+
+/** The longest note, and the longest reason for removing one. */
+export const STAFF_TEXT_MAX = 500;
+
+/** A vehicle that is out or came back on this order: what a charge can be about. */
+export type ChargeBike = {
+  unitId: string;
+  plate: string | null;
+  name: string | null;
+  from: string | null;
+  /** Null: still out. */
+  to: string | null;
+};
+
+type HandedOver = {
+  rental_id: string;
+  state: string;
+  swapped_at: string | null;
+  unit: { id: string; plate: string | null; label: string | null } | null;
+  name: string | null;
+};
+
+/**
+ * The order's vehicles, each once, by when it went out. After a swap both:
+ * the first until the swap, the second from it. A vehicle on two rentals of
+ * the order is the one that is out, else the one that came back last, as
+ * the database finds it (unit_handover()).
+ */
+export function chargeBikes(
+  reservations: readonly HandedOver[],
+  rentals: readonly Pick<RentalView, "id" | "pickedUpAt" | "returnedAt">[],
+): ChargeBike[] {
+  const byUnit = new Map<string, ChargeBike>();
+  for (const rental of rentals) {
+    const own = reservations
+      .filter((r) => r.rental_id === rental.id)
+      // The one not swapped away is the last.
+      .sort(
+        (a, b) =>
+          Number(a.swapped_at === null) - Number(b.swapped_at === null) ||
+          Date.parse(a.swapped_at ?? "") - Date.parse(b.swapped_at ?? "") ||
+          0,
+      );
+    own.forEach((r, i) => {
+      if (!r.unit) return;
+      const bike: ChargeBike = {
+        unitId: r.unit.id,
+        plate: r.unit.plate ?? r.unit.label,
+        name: r.name,
+        from: own[i - 1]?.swapped_at ?? rental.pickedUpAt,
+        to: r.state === "out" ? null : (r.swapped_at ?? rental.returnedAt),
+      };
+      const known = byUnit.get(bike.unitId);
+      if (!known || later(bike, known)) byUnit.set(bike.unitId, bike);
+    });
+  }
+  return [...byUnit.values()].sort((a, b) => time(a.from) - time(b.from));
+}
+
+const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
+const later = (a: ChargeBike, b: ChargeBike) =>
+  b.to !== null && (a.to === null || time(a.to) > time(b.to));
+
+/** What was typed beside a charge (platform.staff_charges), with the vehicle's plate. */
+export type StaffChargeRow = {
+  charge_id: string;
+  reason: string;
+  note: string | null;
+  created_at: string;
+  voided_at: string | null;
+  void_reason: string | null;
+  plate: string | null;
+};
+
+/**
+ * The order view with each extra charge's reason, vehicle, note and who.
+ * Who comes from the order's History, which also names someone who has left
+ * the shop. Whether a charge counts stays what the view already says
+ * (order_charges.status): a canceled order voids one with nothing of it here.
+ */
+export function withStaffCharges(
+  order: OrderView,
+  rows: readonly StaffChargeRow[],
+  history: readonly HistoryEntry[],
+): OrderView {
+  if (rows.length === 0) return order;
+  const byCharge = new Map(rows.map((r) => [r.charge_id, r]));
+  const who = (event: string, chargeId: string) =>
+    history.find((e) => e.event === event && e.detail.charge_id === chargeId)?.by?.trim() ?? "";
+  return {
+    ...order,
+    charges: order.charges.map((c) => {
+      const row = byCharge.get(c.id);
+      if (!row || c.kind !== "staff_charge") return c;
+      const staff: StaffChargeView = {
+        reason: isStaffChargeReason(row.reason) ? row.reason : "other",
+        note: row.note,
+        plate: row.plate,
+        by: who("add_staff_charge", c.id),
+        at: row.created_at,
+        removed:
+          c.status.kind === "void" && row.voided_at !== null
+            ? {
+                by: who("void_staff_charge", c.id),
+                at: row.voided_at,
+                why: row.void_reason ?? "",
+              }
+            : null,
+      };
+      return { ...c, staff };
+    }),
+  };
+}
+
+/** What a sheet for a new charge holds when its button is pressed. */
+export type TypedCharge = {
+  unitId: string;
+  reason: StaffChargeReason;
+  /** Minor units. */
+  amount: number;
+  note: string | null;
+  idempotencyKey: string;
+};
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** The request both functions take, or null when what came is not one. Unknown keys never pass. */
+export function chargeRequest(typed: TypedCharge): Record<string, unknown> | null {
+  if (typeof typed !== "object" || typed === null) return null;
+  const { unitId, reason, amount, note, idempotencyKey } = typed;
+  if (
+    !UUID.test(unitId) ||
+    !UUID.test(idempotencyKey) ||
+    !isStaffChargeReason(reason) ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    (note !== null && (typeof note !== "string" || [...note].length > STAFF_TEXT_MAX))
+  )
+    return null;
+  return { unit_id: unitId, reason, amount, note, idempotency_key: idempotencyKey };
+}
+
+// ------------------------------------------------------------ the mechanic's sheet
+
+/** unit_charge_target(): is the vehicle out or back, since when, and which hand-over that is. */
+export type UnitChargeTarget =
+  | { ok: true; state: "out" | "returned"; since: string; handover_id: string }
+  | ({ ok: false; reason: string } & Record<string, unknown>);
+
+type Saved = { ok: true } | { ok: false; refusal: { ok: false; reason: string } };
+
+/**
+ * One press of the mechanic's Save. When the vehicle changed hands since the
+ * sheet showed it, nothing was written: the hand-over is read again, for the
+ * sheet to show and ask about. It is never sent again by itself.
+ */
+export async function saveUnitCharge<R extends Saved>(
+  save: () => Promise<R>,
+  read: () => Promise<UnitChargeTarget>,
+): Promise<{ answer: R; target?: UnitChargeTarget }> {
+  const answer = await save();
+  if (!answer.ok && answer.refusal.reason === "handover_changed")
+    return { answer, target: await read() };
+  return { answer };
+}

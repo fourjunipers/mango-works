@@ -51,6 +51,8 @@ export type OrderFunction =
   | "swap_order_coupon"
   | "add_staff_charge"
   | "add_unit_charge"
+  | "void_staff_charge"
+  | "unit_charge_target"
   | "extend_rental"
   | "swap_rental_unit"
   | "return_early"

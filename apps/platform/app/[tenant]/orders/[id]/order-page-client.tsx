@@ -14,6 +14,7 @@ import {
   HistoryCard,
   type HistoryEntry,
 } from "@/components/order/history-card";
+import { AddChargeDialog, RemoveChargeDialog } from "@/components/order/staff-charge";
 import { CorrectReadingDialog } from "@/components/order/correct-reading";
 import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
@@ -49,8 +50,10 @@ import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
+import type { ChargeBike } from "@/lib/staff-charges";
 import { depositsTaken, pickupRefused } from "@/lib/pickup-refusal";
 import {
+  addStaffCharge,
   archiveOrder,
   cancelOrder,
   confirmOrder,
@@ -65,6 +68,7 @@ import {
   takePayment,
   unarchiveOrder,
   unreserveOrder,
+  voidStaffCharge,
   writeOffCredit,
 } from "./actions";
 import { cancelRental } from "./change-actions";
@@ -93,14 +97,17 @@ type Dialog =
   | { kind: "refund" }
   | { kind: "write_off" }
   | { kind: "deposit_in"; rentalId: string }
-  | { kind: "deposit_settle"; rentalId: string }
+  /** `keep`: opened from an extra charge, to keep this much of it. */
+  | { kind: "deposit_settle"; rentalId: string; keep?: number }
+  | { kind: "add_charge" }
+  | { kind: "remove_charge"; chargeId: string }
   | { kind: "revert" }
   | ({ kind: "correct" } & { record: Correcting })
   | { kind: "confirm"; step: "archive" | "unarchive" | "unreserve" | "restore" };
 
 /** The action a dialog sends, for a late refusal: the same one sent again takes it away. */
 const sends = (d: Dialog | ChangeOpen) =>
-  [d.kind, "step" in d && d.step, "record" in d && d.record.inspectionId, d.kind !== "deposit_in" && "rentalId" in d && d.rentalId]
+  [d.kind, "step" in d && d.step, "chargeId" in d && d.chargeId, "record" in d && d.record.inspectionId, d.kind !== "deposit_in" && "rentalId" in d && d.rentalId]
     .filter(Boolean)
     .join(":");
 
@@ -126,6 +133,8 @@ export function OrderPageClient({
   slug,
   read,
   order,
+  chargeBikes,
+  archiveDays,
   customerProfile,
   renewals,
   handovers,
@@ -138,6 +147,10 @@ export function OrderPageClient({
   slug: string;
   read: OrderViewRead;
   order: OrderView;
+  /** The vehicles an extra charge can be about; none: no "Add a charge". */
+  chargeBikes: ChargeBike[];
+  /** An archived order: after how many days a settled one is archived by itself. */
+  archiveDays: number | null;
   /** The customer's profile and "Do not rent"; null when it can't be read. */
   customerProfile: CustomerCardProfile | null;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
@@ -352,6 +365,16 @@ export function OrderPageClient({
             depositSources.length > 0
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
+          onAddCharge:
+            chargeBikes.length > 0 ? () => setDialog({ kind: "add_charge" }) : undefined,
+          onRemoveCharge:
+            read.order.status === "booked"
+              ? (chargeId) => setDialog({ kind: "remove_charge", chargeId })
+              : undefined,
+          onKeepFromDeposit:
+            depositSources.length > 0
+              ? (keep) => setDialog({ kind: "deposit_settle", rentalId: "", keep })
+              : undefined,
           onOtherOrdersOpen: (rentalId) => {
             if (others[rentalId]) return;
             void answered(() => otherOrders(base, rentalId), []).then((rows) =>
@@ -434,8 +457,34 @@ export function OrderPageClient({
           )
         }
       />
+      <AddChargeDialog
+        open={dialog?.kind === "add_charge"}
+        bikes={chargeBikes}
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(typed, kept) =>
+          send(() => addStaffCharge(base, typed), undefined, "add_charge", kept)
+        }
+      />
+      <RemoveChargeDialog
+        charge={
+          dialog?.kind === "remove_charge"
+            ? (order.charges.find((c) => c.id === dialog.chargeId) ?? null)
+            : null
+        }
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(chargeId, why, kept) =>
+          send(() => voidStaffCharge(base, chargeId, why), undefined, "void_charge", kept)
+        }
+      />
       <SettleDepositDialog
         open={dialog?.kind === "deposit_settle"}
+        keep={dialog?.kind === "deposit_settle" ? (dialog.keep ?? null) : null}
         order={order}
         sources={depositSources}
         pending={pending}
@@ -464,6 +513,7 @@ export function OrderPageClient({
               : null
         }
         order={order}
+        archiveDays={archiveDays}
         pending={pending}
         onClose={() => setDialog(null)}
         onConfirm={(step, note) =>
@@ -766,6 +816,7 @@ function SettleDepositDialog({
   ...rest
 }: {
   open: boolean;
+  keep: number | null;
   order: OrderView;
   sources: DepositSource[];
   pending: boolean;
@@ -784,12 +835,15 @@ function SettleDepositDialog({
 
 function SettleDepositForm({
   source,
+  keep,
   order,
   pending,
   onClose,
   onConfirm,
 }: {
   source: DepositSource;
+  /** Opened from an extra charge: "keep" chosen, with what is open on it. */
+  keep: number | null;
   order: OrderView;
   pending: boolean;
   onClose: () => void;
@@ -800,8 +854,12 @@ function SettleDepositForm({
   const t = useTranslations("OrderActions.deposit");
   const tM = useTranslations("OrderActions.money");
   const f = useOrderFormat(order.currency, order.timeZone);
-  const [kind, setKind] = useState<"deposit_out" | "deposit_capture">("deposit_out");
-  const [amount, setAmount] = useState(() => moneyInputValue(source.left, order.currency));
+  const [kind, setKind] = useState<"deposit_out" | "deposit_capture">(
+    keep === null ? "deposit_out" : "deposit_capture",
+  );
+  const [amount, setAmount] = useState(() =>
+    moneyInputValue(Math.min(source.left, keep ?? source.left), order.currency),
+  );
   const [method, setMethod] = useState<Money["method"]>("cash");
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
@@ -899,6 +957,11 @@ function RevertForm({
       }}
     >
       <p className="mb-3 text-sm text-muted-foreground">{t("intro")}</p>
+      {order.charges.some((c) => c.kind === "staff_charge" && c.status.kind !== "void") && (
+        <p className="mb-3 text-sm" data-testid="revert-charges-stay">
+          {t("chargesStay")}
+        </p>
+      )}
       <fieldset className="flex flex-col gap-1">
         <legend className="sr-only">{t("title")}</legend>
         {choices.map((c, i) => (
@@ -927,6 +990,7 @@ function StepDialog({
 }: {
   open: Step | null;
   order: OrderView;
+  archiveDays: number | null;
   pending: boolean;
   onClose: () => void;
   onConfirm: (step: Step, note: string | null) => void;
@@ -942,12 +1006,14 @@ function StepDialog({
 function StepForm({
   step,
   order,
+  archiveDays,
   pending,
   onClose,
   onConfirm,
 }: {
   step: Step;
   order: OrderView;
+  archiveDays: number | null;
   pending: boolean;
   onClose: () => void;
   onConfirm: (step: Step, note: string | null) => void;
@@ -965,6 +1031,11 @@ function StepForm({
       <p className="text-sm text-muted-foreground">
         {t(`${step}.intro`, { amount: f.money(order.payments.credit) })}
       </p>
+      {step === "unarchive" && archiveDays !== null && (
+        <p className="mt-2 text-sm text-muted-foreground" data-testid="unarchive-days">
+          {t("unarchive.again", { days: archiveDays })}
+        </p>
+      )}
       {step === "write_off" && (
         <div className="mt-3">
           <label htmlFor="write-off-note" className="mb-1 block text-sm font-medium">

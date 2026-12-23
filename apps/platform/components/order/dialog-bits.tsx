@@ -15,6 +15,7 @@ export function Footer({
   confirm,
   disabled,
   destructive,
+  onConfirm,
 }: {
   pending: boolean;
   onClose: () => void;
@@ -22,6 +23,8 @@ export function Footer({
   disabled?: boolean;
   /** A confirm that has consequences said above it (issue 130). */
   destructive?: boolean;
+  /** Given: only this button saves; Enter in a box of the form doesn't. */
+  onConfirm?: () => void;
 }) {
   const t = useTranslations("OrderActions");
   return (
@@ -30,7 +33,8 @@ export function Footer({
         {t("back")}
       </Button>
       <Button
-        type="submit"
+        type={onConfirm ? "button" : "submit"}
+        onClick={onConfirm}
         variant={destructive ? "destructive" : "default"}
         className="h-11 sm:h-9"
         disabled={pending || disabled}
