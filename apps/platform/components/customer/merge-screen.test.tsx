@@ -144,6 +144,10 @@ describe("after the check of 23 December", () => {
     expect(draw({ reason: "not_allowed", unsure: true })).toContain("Your role can't do this.");
   });
 
+  it("only the button merges, and Enter in a choice can't press it: the form has nothing to submit", () => {
+    expect(render(<MergeScreen slug="bsr" read={{ ok: true, sides: [john, jon] }} />)).not.toContain('type="submit"');
+  });
+
   it("nothing can be chosen, ticked or pressed before the page is live, and the browser fills nothing in", () => {
     const html = screen(john, jon);
     expect(html).toMatch(/<form[^>]*autoComplete="off"/i);

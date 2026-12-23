@@ -168,10 +168,8 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
       // one customer while the other is kept.
       autoComplete="off"
       className="max-w-2xl space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
+      // Enter in a choice or a tick submits a form. Only the button merges.
+      onSubmit={(event) => event.preventDefault()}
     >
       <fieldset disabled={busy} className="space-y-2">
         <legend className="mb-2 font-semibold">{t("which")}</legend>
@@ -269,7 +267,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         />
       )}
       <p className="text-sm font-medium">{t("noUndo")}</p>{" "}
-      <Button type="submit" className="h-11 w-full sm:w-auto sm:px-8" disabled={busy}>
+      <Button type="button" className="h-11 w-full sm:w-auto sm:px-8" disabled={busy} onClick={send}>
         {t(merging ? "merging" : "button")}
       </Button>
     </form>

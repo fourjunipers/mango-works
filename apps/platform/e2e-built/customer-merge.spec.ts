@@ -478,6 +478,35 @@ test("changed since: Reload shows it, the choice stays and the tick is asked for
   await expect(page.getByTestId("flag-notice")).toContainText("Unpaid damage");
 });
 
+test("changed since, with nothing lost and so no tick: Reload with Enter, then Enter again merges nothing; the button does", async ({ browser }) => {
+  const keep = await customer(john);
+  const gone = await customer({ full_name: "John Smith" });
+  const { page } = await open(browser, "owner", PHONE);
+  await page.goto(mergePath(keep, gone));
+  await expect(press(page)).toBeEnabled();
+  await expect(tick(page)).toHaveCount(0);
+  await withLocalStackDb((c) =>
+    c.query("update platform.customers set do_not_rent = true, do_not_rent_reason = 'Unpaid damage', do_not_rent_at = now() where id = $1", [gone]),
+  );
+  await press(page).click();
+  await expect(refusal(page)).toHaveAttribute("data-reason", "stale");
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST") posts.push(r.url());
+  });
+  await page.getByRole("button", { name: "Reload" }).press("Enter");
+  await expect(page.getByTestId("merge-flag")).toContainText("Unpaid damage");
+  await expect(page.getByRole("radio").first()).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(1_000);
+  expect([posts, await mergedInto(gone)]).toEqual([[], null]);
+  await expect(page.getByTestId("merge-flag")).toBeVisible();
+  await press(page).click();
+  await expect(page).toHaveURL(new RegExp(`/customers/${keep}\\?merged=${gone}$`));
+  expect([await mergedInto(gone), await merges(keep)]).toEqual([keep, 1]);
+});
+
 test("more would be lost than the page showed: both are read again, it is shown, and asked about again", async ({ browser }) => {
   // One letter in two cases that the browser knows and the database (an
   // older Unicode) does not: the same email here, two emails there.
