@@ -222,3 +222,30 @@ describe("sales_moves() on 70,000 ledger rows of one shop, among 60 small ones",
     120_000,
   );
 });
+
+describe("sales_summary() on that shop", () => {
+  const call = ([from, to, before, until]: Dates, more = "") => `
+    select (s -> 'totals' ->> 'rows')::int + (s -> 'compare' ->> 'rows')::int || ' '
+      || (s -> 'totals' ->> 'sales')::bigint + (s -> 'compare' ->> 'sales')::bigint || ' '
+      || (s -> 'totals' ->> 'vat')::bigint + (s -> 'compare' ->> 'vat')::bigint
+    from platform.sales_summary('${shop.id}', '{"from":"${from}","to":"${to}","compare_from":"${before}","compare_to":"${until}"${more}}') s`;
+
+  it.each(["auto", "force_generic_plan"] as const)(
+    `%s: a year and the year before under ${YEAR_LIMIT_MS} ms, a month and the month before under ${MONTH_LIMIT_MS} ms, whole and by location`,
+    (mode) => {
+      const place = `,"location_id":"${shop.locationId}"`;
+      const year = measured("sales_summary(), a year", mode, call(YEAR));
+      const yearHere = measured(
+        "sales_summary(), a year, one location",
+        mode,
+        call(YEAR, place),
+      );
+      const month = measured("sales_summary(), a month", mode, call(MONTH));
+      expect(year.answer).toBe(`${ROWS} ${45_000 * 107_000} ${45_000 * 7_000}`);
+      expect(year.median).toBeLessThan(YEAR_LIMIT_MS);
+      expect(yearHere.median).toBeLessThan(YEAR_LIMIT_MS);
+      expect(month.median).toBeLessThan(MONTH_LIMIT_MS);
+    },
+    120_000,
+  );
+});

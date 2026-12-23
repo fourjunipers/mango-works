@@ -182,8 +182,12 @@ as $function$
   with ledger as materialized (
     -- A coarse range on the time, for the index: a calendar day lies within
     -- a day and a half of the same day in UTC. The date itself is below.
-    select p.id, p.order_id, p.kind, p.method, p.amount, p.rate_groups, p.received_at,
-      p.created_at, p.recorded_by, p.reverses_payment_id, p.deposit_source_id, p.capture_id
+    -- vat is the row's stored VAT as it stands; whether it counts is below.
+    select p.id, p.order_id, p.kind, p.method, p.amount, p.received_at, p.created_at,
+      p.recorded_by, p.reverses_payment_id, p.deposit_source_id, p.capture_id,
+      coalesce((
+        select sum((g.value ->> 'vat')::bigint) from jsonb_array_elements(p.rate_groups) g(value)
+      ), 0)::bigint as vat
     from platform.payments p
     where p.tenant_id = p_tenant_id
       and p.received_at >= (p_from - 2)::timestamp at time zone 'UTC'
@@ -213,9 +217,11 @@ as $function$
         (select d.id from platform.locations d
          where d.tenant_id = p_tenant_id and d.is_default limit 1))
   ),
-  days as materialized (
-    select m.*, w.location_id,
-      platform_private.cash_business_date(m.received_at, w.timezone) as day
+  days as (
+    -- cash_business_date()'s one expression, written here and not called: a
+    -- function with settings of its own is called once per row, and with it a
+    -- year's summary missed its 500 ms. sales-parity.test.ts compares the two.
+    select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
     from ledger m
     join places w on w.order_id = m.order_id
     where p_location_id is null or w.location_id = p_location_id
@@ -277,10 +283,7 @@ as $function$
   select n.id, n.order_id, n.day, n.location_id, n.received_at, n.created_at, n.line, n.method,
     n.amount * r.sales, n.amount * r.deposits, n.amount * r.credit_kept,
     n.amount * r.tax_withheld,
-    case when r.sales = 0 then 0 else r.sales * coalesce((
-      select sum((g.value ->> 'vat')::bigint)
-      from jsonb_array_elements(n.rate_groups) g(value)), 0) end::bigint,
-    n.recorded_by
+    n.vat * r.sales, n.recorded_by
   from named n
   -- The plan's table, "What each ledger row adds to". A line is in one
   -- column. 'nothing' is not here, so those rows go.
