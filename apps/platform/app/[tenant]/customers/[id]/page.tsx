@@ -18,7 +18,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { nameOf } from "@/lib/customer-choices";
 import { customerHistory, ordersMovedFrom } from "@/lib/customer-history";
 import { customerForPage } from "@/lib/customer-page";
-import { managesCustomers } from "@/lib/customers";
+import { deletesCustomers, managesCustomers } from "@/lib/customers";
 import {
   readCustomerAudit,
   readCustomerOrders,
@@ -171,6 +171,14 @@ export default async function CustomerPage({
             updatedAt={customer.updated_at}
             archived={archived}
           />
+          {deletesCustomers(role) && (
+            <Link
+              href={`/${slug}/customers/${customer.id}/delete`}
+              className={cn(buttonVariants({ variant: "ghost" }), "h-11 px-3 text-muted-foreground")}
+            >
+              {t("delete.title")}
+            </Link>
+          )}
         </div>
       </div>
     </>

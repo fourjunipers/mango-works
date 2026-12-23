@@ -9,17 +9,26 @@ import type { CustomerRefusal } from "@/lib/customers";
 import { answered } from "@/lib/no-answer";
 import { CustomerRefusalMessage } from "./refusal";
 
-/** Archives the customer, or brings one back. Nothing is deleted. */
+/**
+ * Archives the customer, or brings one back. Nothing is deleted. The delete
+ * page offers it too, in its own words, and goes to the profile afterwards.
+ */
 export function ArchiveButton({
   slug,
   customerId,
   updatedAt,
   archived,
+  label,
+  disabled = false,
+  onDone,
 }: {
   slug: string;
   customerId: string;
   updatedAt: string;
   archived: boolean;
+  label?: string;
+  disabled?: boolean;
+  onDone?: () => void;
 }) {
   const t = useTranslations("Customers");
   const router = useRouter();
@@ -31,7 +40,7 @@ export function ArchiveButton({
         type="button"
         variant="outline"
         className="h-11"
-        disabled={pending}
+        disabled={disabled || pending}
         onClick={() => {
           setRefusal(null);
           start(async () => {
@@ -39,12 +48,13 @@ export function ArchiveButton({
               () => archiveCustomer(slug, customerId, !archived, updatedAt),
               { ok: false, reason: "no_answer" } as CustomerRefusal,
             );
-            if (answer.ok) router.refresh();
-            else setRefusal(answer);
+            if (!answer.ok) setRefusal(answer);
+            else if (onDone) onDone();
+            else router.refresh();
           });
         }}
       >
-        {t(archived ? "profile.unarchive" : "profile.archive")}
+        {label ?? t(archived ? "profile.unarchive" : "profile.archive")}
       </Button>
       {refusal && (
         <CustomerRefusalMessage

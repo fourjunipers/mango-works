@@ -46,7 +46,11 @@ it("every other role is refused at the address, and nothing is read; nor for an 
 
 it("the list's line is the database's word, never the address's", async () => {
   const list = async (deleted?: unknown) =>
-    JSON.stringify(await CustomersPage({ params: Promise.resolve({ tenant: "bsr" }), searchParams: Promise.resolve({ deleted }) } as never));
+    JSON.stringify(
+      await CustomersPage({ params: Promise.resolve({ tenant: "bsr" }), searchParams: Promise.resolve({ deleted }) } as never),
+      // A component can hold itself.
+      (key, value) => (key === "type" ? undefined : value),
+    );
   expect(await list()).not.toContain("customer-deleted");
   for (const made of ["1", "Ann", [ID, ID]]) expect(await list(made)).not.toContain("customer-deleted");
   expect(state.was).not.toHaveBeenCalled();

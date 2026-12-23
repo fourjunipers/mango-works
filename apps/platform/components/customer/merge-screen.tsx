@@ -5,7 +5,6 @@ import {
   useId,
   useRef,
   useState,
-  useSyncExternalStore,
   useTransition,
   type RefObject,
 } from "react";
@@ -29,22 +28,11 @@ import {
 } from "@/lib/customer-merge";
 import { answered } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
+import { useLive } from "./use-live";
 
 const lostAnswer: MergeRefusal = { ok: false, reason: "no_answer" };
 /** It may have been merged: true whatever is chosen or ticked afterwards. */
 const mayBeMerged = (refusal: MergeRefusal) => refusal.reason === "no_answer" || !!refusal.unsure;
-
-const noSubscribe = () => () => {};
-/**
- * False in the server's HTML, true once the page is live. A choice made
- * before that would show on the radio and be unknown here.
- */
-const useLive = () =>
-  useSyncExternalStore(
-    noSubscribe,
-    () => true,
-    () => false,
-  );
 
 /** The two by name; two with the same name also by what tells them apart. */
 function useNames(first?: MergeSide, second?: MergeSide) {

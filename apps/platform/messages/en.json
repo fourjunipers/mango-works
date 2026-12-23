@@ -3118,6 +3118,61 @@
         "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept.",
         "read_failed": "These two customers couldn't be read. Try again."
       }
+    },
+    "delete": {
+      "title": "Delete customer",
+      "button": "Delete customer",
+      "deleting": "Deleting…",
+      "orders": "{count, plural, =0 {No order names this customer.} one {# order names this customer.} other {# orders name this customer.}}",
+      "erased": {
+        "title": "What is erased",
+        "details": "Phone, email, LINE ID, local address, notes, tags and language",
+        "account": "The link to a Moto Mangos account",
+        "flag": "“Do not rent” and its reason",
+        "history": "These details go from the change history too, and from the history of customers who were merged into this one."
+      },
+      "stays": {
+        "title": "What stays",
+        "name": "The name and the nationality",
+        "orders": "Every order and every payment",
+        "typed": "What staff typed elsewhere, on an order for example",
+        "history": "In the change history: when “Do not rent” was set and by whom, without the reason"
+      },
+      "flagged": "This customer is marked “Do not rent”. The mark and its reason go too, so the shop won't be warned about this customer again. The name stays, but this customer can't be picked for an order any more.",
+      "archiveHelp": "Archiving only takes the customer out of the list. Nothing is erased.",
+      "archive": "Archive instead",
+      "noUndo": "This can't be undone.",
+      "tick": "I understand that this can't be undone",
+      "tickNeeded": "Tick this first.",
+      "money": "Money still open",
+      "anyway": "Delete anyway",
+      "order": "Order #{number}",
+      "more": "{count, plural, one {And # more order.} other {And # more orders.}}",
+      "owed": "{amount} owed",
+      "credit": "{amount} in credit",
+      "deposit": "Deposit held: {amount}",
+      "hold": "Held on a card: {amount}",
+      "openCustomer": "Open the customer",
+      "toList": "Go to Customers",
+      "done": "The customer was deleted.",
+      "unsure": "An earlier press got no answer, so the customer may have been deleted: look at the customer before you try again.",
+      "refusal": {
+        "not_allowed": "Only the shop's owner can delete a customer. Your role can't do this, or can't any more.",
+        "not_available": "Deleting is not available yet. It opens after the next system update.",
+        "not_found": "This customer isn't in this shop.",
+        "merged": "This customer was merged into another customer.",
+        "anonymised": "This customer was deleted already.",
+        "stale": "Someone changed this customer after this page was opened. Nothing was deleted. Reload to see the customer as they are now; your tick is kept.",
+        "invalid": "This can't be sent. Nothing was deleted. Open the page again from the customer.",
+        "try_again": "Someone else was working on this customer. Nothing was deleted: try again.",
+        "has_open_orders": "{count, plural, one {# order is still open} other {# orders are still open}}. Nothing was deleted. First return what is out and cancel what won't go ahead, then press Delete customer again.",
+        "deposit_held": "{count, plural, one {A deposit or a card hold is still held on # order} other {Deposits or card holds are still held on # orders}}. Nothing was deleted. First give the deposit back or keep it, and release a card hold, then press Delete customer again.",
+        "money_open": "{count, plural, one {Money is still open on # order} other {Money is still open on # orders}}. Nothing was deleted. Look at the amounts below. To go on, tick “Delete anyway” and press Delete customer again.",
+        "money_changed": "The orders or amounts are not what was shown before. Nothing was deleted. Look at them again below. To go on, tick “Delete anyway” and press Delete customer again.",
+        "server_error": "The shop's system couldn't do this. Nothing was deleted. Try again.",
+        "no_answer": "No answer came back. The customer may have been deleted: look at the customer before you try again.",
+        "read_failed": "This customer couldn't be read. Try again."
+      }
     }
   },
   "Cash": {

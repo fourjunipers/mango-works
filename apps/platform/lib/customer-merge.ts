@@ -7,7 +7,7 @@
  * so that it can be read before Merge is pressed; a detail the database
  * names and the page did not is shown too, and asked about again.
  */
-import { reasonOfError } from "./customers";
+import { pageReadReason, unsureAfterLost, writeReasonOfError } from "./customer-write";
 
 /** The details of which the kept customer has one, in the database's order. */
 export const mergeDetails = [
@@ -85,50 +85,18 @@ export type MergeRead = { ok: true; sides: [MergeSide, MergeSide] } | MergeRefus
 export const isMergeReason = (reason: unknown): reason is MergeReason =>
   (mergeReasons as readonly unknown[]).includes(reason);
 
-/**
- * The only errors of the merge call that are known to mean "nothing was
- * written", by their code: Postgres undid the call, or it never ran. Any
- * other is no answer. The merge may have been done, so a code is added here
- * only when it is certain.
- */
-export const nothingWritten = {
-  // A lock or the time ran out, or Postgres broke a deadlock.
-  "55P03": "try_again",
-  "57014": "try_again",
-  "40P01": "try_again",
-  // merge_customers() refused the caller or the request.
-  "42501": "not_allowed",
-  "22023": "invalid",
-  // Raised by a function: the guards' reasons are read from the message.
-  P0001: "server_error",
-  // The function isn't there.
-  PGRST202: "not_available",
-  "42883": "not_available",
-} as const satisfies Record<string, MergeReason>;
+/** Which errors mean that nothing was written: customer-write.ts, shared with the delete. */
+export { nothingWritten } from "./customer-write";
 
 /** An error of the merge call as its reason. Only the code is logged. */
 export function mergeReasonOfError(error: { code?: string; message: string }): MergeReason {
-  const { code = "", message } = error;
-  if (!Object.hasOwn(nothingWritten, code)) {
-    console.error("customer call failed", "merge_customers", code);
-    return "no_answer";
-  }
-  if (code === "P0001") {
-    if (message === "try_again") return "try_again";
-    const reason = reasonOfError(error, "merge_customers");
-    return isMergeReason(reason) ? reason : "server_error";
-  }
-  return nothingWritten[code as keyof typeof nothingWritten];
+  const reason = writeReasonOfError(error, "merge_customers");
+  return isMergeReason(reason) ? reason : "server_error";
 }
 
-/**
- * An error of the page's own read. It says nothing of a merge, whatever
- * failed: one may have been done a moment before.
- */
-export function readReasonOfError(error: { code?: string; message: string }): MergeReason {
-  const reason = reasonOfError(error, "merge: read");
-  return reason === "not_allowed" || reason === "not_available" ? reason : "read_failed";
-}
+/** An error of the page's own read: it says nothing of a merge. */
+export const readReasonOfError = (error: { code?: string; message: string }): MergeReason =>
+  pageReadReason(error, "merge: read");
 
 /** What the database says only after it has read both customers under their locks. */
 const definite: readonly MergeReason[] = [
@@ -150,7 +118,7 @@ const definite: readonly MergeReason[] = [
  * definite is true of its own press only, and is marked `unsure`.
  */
 export const afterLostAnswer = (answer: MergeRefusal, lost: boolean): MergeRefusal =>
-  lost && !definite.includes(answer.reason) ? { ...answer, unsure: true } : answer;
+  unsureAfterLost(answer, lost, definite);
 
 const sameName = (name: string | null) => (name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 

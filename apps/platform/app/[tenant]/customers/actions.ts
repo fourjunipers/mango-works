@@ -5,6 +5,7 @@ import { getLocale } from "next-intl/server";
 import { createClient } from "@mango/db/platform-server";
 import {
   canSeeCustomers,
+  deletesCustomers,
   detailFields,
   detailsToAdd,
   emptyDetails,
@@ -25,6 +26,8 @@ import {
   type OrdersCursor,
   type PickedCustomer,
 } from "@/lib/customers";
+import type { DeleteAnswer } from "@/lib/customer-delete";
+import { sendDelete, type DeleteRequest } from "@/lib/customer-delete-data";
 import { isMergeDetail, type MergeRefusal } from "@/lib/customer-merge";
 import { sendMerge, type MergeRequest } from "@/lib/customer-merge-data";
 import {
@@ -304,6 +307,27 @@ export async function mergeCustomers(
     accepted: accepted.filter(isMergeDetail),
   });
   if (answer.ok) changed(slug);
+  return answer;
+}
+
+/**
+ * Deletes a customer (the owner; the database checks the role again). There
+ * is no way back. Money owed or in credit is the database's own answer, held
+ * against what the person was shown and ticked (sendDelete()).
+ */
+export async function deleteCustomer(slug: string, input: DeleteRequest): Promise<DeleteAnswer> {
+  const m = await member(slug);
+  if (!m || !deletesCustomers(m.membership.role)) return { ok: false, reason: "not_allowed" };
+  const { customerId, expectedUpdatedAt, accepted } = input;
+  if (
+    !isCustomerId(text(customerId)) ||
+    !text(expectedUpdatedAt) ||
+    (accepted !== null && typeof accepted !== "string")
+  )
+    return { ok: false, reason: "invalid" };
+  const answer = await sendDelete(m.db, m.tenantId, { customerId, expectedUpdatedAt, accepted });
+  // Deleted already: by a press whose answer was lost, or by somebody else.
+  if (answer.ok || answer.reason === "anonymised") changed(slug);
   return answer;
 }
 
