@@ -37,7 +37,7 @@ const db = (query: string, values: unknown[] = []) =>
 
 test("a shop with no schedule is told that nothing can show as due", async () => {
   await go("maintenance");
-  await expect(onMaintenance()).toContainText("No service schedule is saved yet");
+  await expect(onMaintenance()).toContainText("No vehicle in use has a service task switched on");
   await fitsThePhone(page);
 });
 
