@@ -1856,6 +1856,24 @@ describe("customer profiles: the flag, the four reads, the guard and the helpers
   });
 });
 
+/** Customer profiles, PR 3 (20270101002400): the money of a customer's orders, read at once. */
+describe("customer profiles: the money behind the totals", () => {
+  it("customer_order_money() is granted to nobody, the server included: only customer_view() calls it, after it has checked the caller; it is stable and runs as its owner with the search path pinned", () => {
+    expect(
+      lines(`
+        select has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p
+        where p.oid = 'platform_private.customer_order_money(uuid,uuid)'::regprocedure;
+      `),
+    ).toEqual(['false false false false | true s search_path=""']);
+  });
+});
+
 describe("cash collected (20270101001900)", () => {
   it("cash_collections: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with the cash tables' one policy", () => {
     expect(

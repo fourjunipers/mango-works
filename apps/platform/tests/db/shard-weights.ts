@@ -49,6 +49,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/customer-profiles-paging.test.ts": 6,
   "tests/db/customer-profiles-races.test.ts": 2,
   "tests/db/customer-profiles-speed.test.ts": 51,
+  // Customer profiles 3 (20270101002400): about twice its local time of 23 Dec 2026, until a CI run is read.
+  "tests/db/customer-profiles-totals.test.ts": 30,
   "tests/db/customer-profiles.test.ts": 16,
   "tests/db/default-grants.test.ts": 7,
   "tests/db/deposit-follow-ups.test.ts": 2,

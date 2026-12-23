@@ -598,7 +598,7 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 
 **A PR of its own for the customer profile's totals** (it changes a database function, so it needs a migration; the customer screens PR has none)
 
-- `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
+- **Done in customer profiles 3 (`20270101002400`):** `customer_view()` worked out its totals with one `platform_private.order_money_core()` call per order, which took 1.8 seconds for 500 orders on CI's new stack. `platform_private.customer_order_money()` now reads all of one customer's orders at once, and `customer-profiles-totals.test.ts` holds it equal to `order_money_core()`, order by order. The limit in `customer-profiles-speed.test.ts` went from 3,000 ms to 100 ms. A change of `order_money_core()`, `order_charge_money()`, `payment_money()` or `deposit_left()` changes `customer_order_money()` with it.
 
 **The merge and anonymise PR**
 

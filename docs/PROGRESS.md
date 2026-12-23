@@ -178,7 +178,7 @@ PR 344 (`3e7dc78`, the 21 Dec docs) came first.
   - Phones are compared by their digits; search ignores the spaces a pasted number may hold.
   - Decisions: a reason when clearing "Do not rent" is refused; duplicate tags are kept once; `do_not_rent_by` is empty when the server sets the flag.
   - **Known:** a stored number with an extension is not found by its international form, and the duplicate hint doesn't find it by its local form either.
-  - **Speed:** `customer_view()` with 500 orders took 1,039 to 1,797 ms in CI (medians; about 1.2 s locally), asserted under 3,000 ms (limit approved by Mark); the customer screens PR is to bring it down. The four reads stay under their limits beside 60 small shops, after ten calls on one connection.
+  - **Speed:** `customer_view()` with 500 orders took 1,039 to 1,797 ms in CI (medians; about 1.2 s locally), asserted under 3,000 ms (limit approved by Mark); customer profiles 3 (`20270101002400`) brought it down, and the limit is now 100 ms. The four reads stay under their limits beside 60 small shops, after ten calls on one connection.
 
 ### B. Staging push (22 Dec 2026)
 
