@@ -175,7 +175,7 @@ Two differences from the spec's data model, both for the lock order: keys are a 
 | Function | Does |
 | --- | --- |
 | `open_job(unit, job)` | A job in progress. Options: hold the vehicle (a downtime block from now, open-ended or to an expected date) and set status to maintenance |
-| `save_job(job)` | Edits an open job: tasks, notes, costs, expected date |
+| `save_job(job)` | Changes a job, open or finished: see "`save_job()` as built" below |
 | `close_job(job, odometer, done_on, …)` | Writes the reading (source `service`), copies each task's standard cost, ends its block now, offers "back to active" |
 | `log_job(unit, job)` | A finished job in one call (the common case on a phone): open and close together, no block |
 | `set_last_done(unit, task, done_on, km)` | The optional "last done" (decision 3): a `done` job marked `is_history`, with no cost and no reading written. Owner, manager, mechanic. Saving it again for the same vehicle and task replaces it |
@@ -197,7 +197,7 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - **A job's reading** may be of a past day. `close_job()` and `log_job()` work out where it belongs in the vehicle's log and ask when it does not fit: `lower_reading`, `above_later_reading` or `above_odometer`, with the `answers` that are open (`earlier_today`, `log_only`, `odometer_wrong`). The vehicle's own reading, when it comes from a voided job, is always asked about (`current_from_void`).
   - **The same call sent twice** (`idempotency_key`, one per opened form) is answered with the first job, `repeat: true`; another call with that key is `key_reused`.
   - **Deleting a vehicle while a job is being saved:** the delete waits when the function holds the vehicle's row, then goes on as if it had come a second later; it answers `unit_busy` when the function holds only the vehicle's lock.
-- **`save_job()` as built (fleet care 5b PR 2, issue 337, migration `20270101002800`).** Owner, manager, staff and mechanic change a job that is there: its tasks (the whole new list), note, who did it, costs and hold. A key left out means no change.
+- **`save_job()` as built (fleet care 5b PR 2, issue 337, migration `20270101002550`).** Owner, manager, staff and mechanic change a job that is there: its tasks (the whole new list), note, who did it, costs and hold. A key left out means no change.
   - **A finished job** may change too, but not its day, its km or its hold (`not_open`). A task taken off it is named in the answer (`removed_from_finished`), and the audit log keeps who took it off and the day it was done.
   - **The hold's keys are sent only when the person changed the hold,** with the hold as the form saw it (`hold_seen`). If it was ended, shortened, moved or removed since, the answer is `stale`: an old form never puts a hold back. The same minute as the stored end is no change.
   - **A running hold** is shortened without any other check. Made longer, or made new, the vehicle must be in the fleet and free (`unit_not_in_fleet`, `unit_taken`, as in `open_job()`).

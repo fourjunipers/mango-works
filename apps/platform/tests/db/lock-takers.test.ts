@@ -102,7 +102,7 @@ const REVIEWED: Record<string, string> = {
     "The vehicle's lock, its row for no key update nowait, the job's block for update nowait, the job's row for no key update; then the block, dropped tasks, the job, its tasks in task-id order, its cost, write_odometer(). Root CLAUDE.md, the job functions.",
   "platform.void_job":
     "The vehicle's lock, the job's blocks for update nowait in id order, the job's row for no key update. Root CLAUDE.md, the job functions.",
-  // ---- Fleet care 5b PR 2 (20270101002800).
+  // ---- Fleet care 5b PR 2 (20270101002550).
   "platform.save_job":
     "The vehicle's lock through lock_units(), the job's block for update nowait (only when the call names the hold), the job's row for no key update; then the block, dropped tasks, the job, its tasks in task-id order, its cost. No unit row. Root CLAUDE.md, the job functions.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
