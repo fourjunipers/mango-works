@@ -12,10 +12,12 @@ import "./lib/auth/sign-in";
  * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
  * own shared secret, and does nothing while sending is off.
+ * /api/storage/work is file storage's hourly work: it checks its own password
+ * (derived from FILES_DB_SECRET), and is a 404 while file storage is off.
  * /.well-known/jwks is the public key set (below).
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|api\/outbox\/send|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

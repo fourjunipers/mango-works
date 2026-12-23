@@ -121,7 +121,7 @@ describe("connecting", () => {
   it("the return stores the token sealed for this shop, and the shop's row holds no token as Google gave it", async () => {
     pretend.clearCalls();
     const done = await connectShop(a, whoA);
-    expect(done).toEqual({ ok: true, slug: a.slug });
+    expect(done).toEqual({ ok: true, slug: a.slug, tenantId: a.id });
     const row = connectionOf(a)!;
     expect(row.state).toBe("connected");
     expect(row.account_id).toBe(whoA.sub);

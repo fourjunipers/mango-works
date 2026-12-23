@@ -93,7 +93,7 @@ export async function beginConnection(config: FilesConfig, db: FilesDb, tenantId
 }
 
 export type Finished =
-  | { ok: true; slug: string }
+  | { ok: true; slug: string; tenantId: string }
   | { ok: false; reason: "other_account"; accountEmail: string }
   | {
       ok: false;
@@ -160,7 +160,7 @@ export async function finishConnection(
   });
   if (error) return { ok: false, reason: failure(error) };
   const answer = answerOf(data);
-  if (answer.ok === true && typeof answer.slug === "string") return { ok: true, slug: answer.slug };
+  if (answer.ok === true && typeof answer.slug === "string") return { ok: true, slug: answer.slug, tenantId: cookie.tenantId };
   if (answer.reason === "other_account" && typeof answer.account_email === "string")
     return { ok: false, reason: "other_account", accountEmail: answer.account_email };
   if (answer.reason === "state_invalid" || answer.reason === "state_expired" || answer.reason === "not_allowed")
