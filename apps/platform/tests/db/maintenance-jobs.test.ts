@@ -2074,7 +2074,7 @@ describe("the reading: the plan's table, today being the 22nd there", () => {
     const unit = await newBike();
     const job = voidedJob(shop, unit);
     setLog(shop.id, unit, [
-      { km: 13_000, at: d20(midday) },
+      { km: 13_000, at: d20() },
       { km: 13_500, at: on(midday, -1, "09:00"), job },
       { km: 13_120, at: ago("1 hour") },
     ]);
@@ -2107,8 +2107,8 @@ describe("the reading: the plan's longer examples", () => {
   it("two readings at one instant: the one written last is the one before the job, and the vehicle's latest", async () => {
     const [before, latest] = [await newBike(), await newBike()];
     setLog(shop.id, before, [
-      { km: 13_000, at: d20(midday) },
-      { km: 13_050, at: d20(midday) },
+      { km: 13_000, at: d20() },
+      { km: 13_050, at: d20() },
       { km: 13_120, at: ago("1 hour") },
     ]);
     const yesterday = {
@@ -2124,7 +2124,7 @@ describe("the reading: the plan's longer examples", () => {
     ).toMatchObject({ answers: ["log_only"], earlier: { km: 13_050 } });
     // The voided one was written first: it is not the latest, so it is skipped.
     setLog(shop.id, latest, [
-      { km: 13_000, at: d20(midday) },
+      { km: 13_000, at: d20() },
       { km: 13_500, at: endOf(midday, -1), job: voidedJob(shop, latest) },
       { km: 13_050, at: endOf(midday, -1) },
     ]);
