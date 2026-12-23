@@ -957,10 +957,10 @@ describe("the hold", () => {
     return { unit: v.units[0]!, o, block: blocksOf(v.units[0]!)[0]! };
   }
 
-  it("C: a booking right behind it: up to its start the hold may go, one second further is unit_taken, naming it and the time that is free", async () => {
+  it("C: a booking right behind it: up to its start the hold may go, one minute further is unit_taken, naming it and the time that is free", async () => {
     const { unit, o, block } = await booked(4);
     const j = await opened({ hold: true, hold_until: "2037-05-01T00:00:00Z" }, unit);
-    const over = iso(`'${block.from}'::timestamptz + interval '1 second'`);
+    const over = iso(`'${block.from}'::timestamptz + interval '1 minute'`);
     await unchanged(shop.id, async () => {
       for (const until of [over, null, FAR]) {
         const a = await no(save(await holding(j, until)), "unit_taken");

@@ -495,7 +495,8 @@ describe("the vehicle", () => {
       );
       expect(saved.answer).toMatchObject({ ok: true });
       expect(change.error).toBeNull();
-      expect(blocksOf(j.unit).at(-1)!.until).not.toBeNull();
+      // Ended by the change, or removed when it had not begun by then.
+      expect(blocksOf(j.unit).filter((b) => b.until === null)).toEqual([]);
     }
   });
 
