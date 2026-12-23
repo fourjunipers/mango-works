@@ -1,8 +1,10 @@
 import {
+  Banknote,
   Bike,
   Calculator,
   CalendarDays,
   ClipboardList,
+  Contact,
   LayoutDashboard,
   MapPin,
   Package,
@@ -18,7 +20,7 @@ import type { AdminArea, StaffTab } from "@/lib/roles";
 export type NavItem = {
   href: string;
   label: string;
-  key: StaffTab | AdminArea | "me";
+  key: StaffTab | AdminArea | "customers" | "me";
 };
 
 /** The icon for a nav entry. */
@@ -41,6 +43,10 @@ export function NavIcon({
       return <Calculator {...props} />;
     case "calendar":
       return <CalendarDays {...props} />;
+    case "customers":
+      return <Contact {...props} />;
+    case "cash":
+      return <Banknote {...props} />;
     case "maintenance":
       return <Wrench {...props} />;
     case "products":

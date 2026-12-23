@@ -4,7 +4,7 @@ summary: Find your way around on a computer or a phone, change which shop you ar
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [switch shop, change shop, choose a shop, sidebar, where is settings, shop admin, language, Thai, English, dark mode, light mode, tab bar, install app, add to home screen, sign out, log out, เปลี่ยนร้าน, ภาษา, โหมดมืด, ออกจากระบบ, ติดตั้งแอป, ตั้งค่าร้าน]
 screens: [/[tenant]/me, /]
-updated: 2026-11-26
+updated: 2026-12-23
 ---
 
 # Switch shop and set up this device
@@ -19,6 +19,7 @@ Everyone: owners, managers, staff, mechanics and drivers. What you see in the me
 
 - At the top: the shop's name, with **Switch shop** under it when you belong to more than one shop.
 - **Staff app**: the tabs your role uses (**Dashboard**, **Orders**, **Price check**, **Maintenance**).
+- **Customers** and **Cash**, for owners, managers and staff.
 - **Shop admin**: **Products**, **Fleet** and, for owners and managers, **Locations**, **Team** and **Shop settings**. Staff also have **Shop settings**, which opens **Extras** (read only).
 - At the bottom: **You and this device**, your email, and **Sign out**.
 
@@ -26,6 +27,7 @@ Everyone: owners, managers, staff, mechanics and drivers. What you see in the me
 
 - The staff-app tabs sit in the tab bar, at the bottom or the top.
 - The header at the top shows the shop's name and two icons: **Switch shop** (only when you belong to more than one shop) and **You and this device** (the person icon).
+- **Customers** and **Cash** have no tab. Owners, managers and staff open **Customers** from **You and this device**, and **Cash** from the **Cash drawer** card on the **Dashboard**.
 - The shop admin pages have no tab. Open **You and this device**: they are listed under its **Shop admin** section.
 - **Sign out** is on the **You and this device** page.
 
