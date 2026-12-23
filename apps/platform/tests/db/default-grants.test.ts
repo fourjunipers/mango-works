@@ -1992,7 +1992,9 @@ describe("team invites 1: the table and its functions", () => {
     expect(rows).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       'platform.accept_team_invitation false true false false | true v search_path="",lock_timeout=6s',
-      'platform.check_team_invitation false true false false | true s search_path="",lock_timeout=6s',
+      // Volatile though it writes nothing: only so can it refuse a GET, where
+      // the token would stand in the address (a stable one runs read-only by POST too).
+      'platform.check_team_invitation false true false false | true v search_path="",lock_timeout=6s',
       'platform.create_team_invitation false true false false | true v search_path="",lock_timeout=6s',
       'platform.list_team_invitations false true false false | true s search_path="",lock_timeout=6s',
       'platform.withdraw_team_invitation false true false false | true v search_path="",lock_timeout=6s',

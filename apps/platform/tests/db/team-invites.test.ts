@@ -16,6 +16,7 @@ import {
   anonClient,
   createTenant,
   createUser,
+  deleteAccount,
   deleteTenant,
   deleteUser,
   GATE_TIMEOUTS,
@@ -63,6 +64,21 @@ async function person(label: string): Promise<TestUser> {
   people.push(user);
   return user;
 }
+
+/** The three ways an account ends, none of them remove_member(). */
+const byFunction = (name: string) => (id: string) =>
+  void sqlValue(`select platform_private.${name}('${id}');`);
+const AWAY: [string, (id: string) => void | Promise<void>][] = [
+  ["disabled", byFunction("disable_user")],
+  ["wiped", byFunction("wipe_user")],
+  [
+    "their account deleted",
+    async (id) => {
+      const { error } = await deleteAccount(id);
+      expect(error).toBeNull();
+    },
+  ],
+];
 
 /** Settles every link of a shop, so a test starts with none open. */
 const settle = (shopId: string) =>
@@ -288,6 +304,24 @@ describe("the secret", () => {
     expect(lines(back.id)).toBe(
       'created - {"role": "driver"} manager, withdrawn - {"role": "driver"} owner',
     );
+  });
+
+  it("check refuses a GET and a HEAD, where the token would stand in the address: 405, no answer; the same by POST is answered", async () => {
+    const who = await person("get");
+    const link = await linkFrom(shop.members.owner, shop.id);
+    const ask = async (token: string, how: { get?: boolean; head?: boolean }) => {
+      const { data, error, status } = await who.db.rpc(
+        "check_team_invitation" as never,
+        { p_token: token } as never,
+        how as never,
+      );
+      return { nothing: data === null, status, code: error?.code };
+    };
+    for (const token of [link.token, "none"]) {
+      expect(await ask(token, { get: true })).toEqual({ nothing: true, status: 405, code: "25006" });
+      expect((await ask(token, { head: true })).status).toBe(405);
+      expect(await ask(token, {})).toEqual({ nothing: false, status: 200, code: undefined });
+    }
   });
 
   it("a token that is not one, none, or in capitals: not_found, and nothing joined", async () => {
@@ -597,12 +631,70 @@ describe("the inviter", () => {
     settle(shop.id);
   });
 
+  it.each(AWAY)("%s, not removed: the link is dead in all five", async (_, away) => {
+    const manager = await person("gone1");
+    const asker = await person("asks5");
+    await join(shop, manager, "manager");
+    const link = await linkFrom(manager, shop.id, "staff");
+    expect(stateOf(link.id)).toBe("open");
+    await away(manager.id);
+    expect(await five(link, asker)).toEqual(DEAD);
+    expect(roleIn(shop.id, asker.id)).toBe("none");
+  });
+
   it("a link with no 'created' line in the audit log is dead", async () => {
     const link = await linkFrom(shop.members.owner, shop.id);
     sqlValue(`begin; set local session_replication_role = replica;
       delete from platform.audit_events where entity = 'team_invitations' and entity_id = '${link.id}'; commit;`);
     expect(stateOf(link.id)).toBe("dead");
     settle(shop.id);
+  });
+});
+
+describe("somebody who made, used and withdrew links leaves for good", () => {
+  it.each(AWAY)("%s: it works, and no answer of the five functions has their name or email", async (_, away) => {
+    const { owner } = shop.members;
+    const label = `gone2-${randomBytes(3).toString("hex")}`;
+    const gone = await person(label);
+    const asker = await person("asks6");
+    const joined = await linkFrom(owner, shop.id, "manager");
+    await accept(gone, joined);
+    const open = await linkFrom(gone, shop.id, "staff");
+    const back = await linkFrom(gone, shop.id, "staff");
+    await withdraw(gone, back.id);
+    const given = await linkFrom(gone, shop.id, "driver");
+    await accept(await person("theirs"), given);
+    const all = async () => {
+      const said = [
+        await list(owner, shop.id),
+        await withdraw(owner, joined.id),
+        await withdraw(owner, given.id),
+        await withdraw(owner, back.id),
+        (await invite(owner, shop.id, "staff", { replaces: open.id })).answer,
+        (await invite(owner, shop.id, "staff", { replaces: joined.id })).answer,
+      ];
+      for (const link of [open, back, joined, given])
+        said.push(await check(asker, link.token), await accept(asker, link));
+      return { said, named: JSON.stringify(said).includes(label) };
+    };
+    // While they are here the list names them: the label is what to look for.
+    expect(JSON.stringify(await list(owner, shop.id)).includes(label)).toBe(true);
+
+    await away(gone.id);
+
+    const { said, named } = await all();
+    expect(named).toBe(false);
+    const listed = said[0] as Awaited<ReturnType<typeof list>>;
+    expect(listed.used.find((l) => l.id === joined.id)).toMatchObject({ role: "manager", used_by: null });
+    expect(said[1]).toMatchObject({ ok: false, reason: "used", used_by: null });
+    // Their rows stay, and still say by id who it was.
+    expect(
+      sqlValue(
+        `select count(*) from platform.team_invitations
+         where '${gone.id}' in (created_by, accepted_by, withdrawn_by) and tenant_id = '${shop.id}';`,
+      ),
+    ).toBe("4");
+    expect(roleIn(shop.id, gone.id)).toBe("none");
   });
 });
 
@@ -823,12 +915,15 @@ describe("the note and the list", () => {
 describe("the notes' job", () => {
   const notes = (links: Link[]) =>
     links.map((l) => rowOf(l.id).split("|")[3]).join(" ");
+  // Judged by the test's own rows: the job clears the whole database, so how
+  // many it says it cleared is other tests' business too.
   const run = () =>
-    Number(sqlValue("select platform_private.clear_team_invitation_notes(clock_timestamp());"));
+    void sqlValue("select platform_private.clear_team_invitation_notes(clock_timestamp());");
+  /** Which version of each row this is: another one when it was written. */
+  const versions = (links: Link[]) =>
+    links.map((l) => sqlValue(`select xmin from platform.team_invitations where id = '${l.id}';`)).join(" ");
 
-  it("clears the notes of links that ran out, were withdrawn, or were used over 7 days ago; keeps the others; a second run finds none", async () => {
-    settle(shop.id);
-    run();
+  it("clears the notes of links that ran out, were withdrawn, or were used over 7 days ago; keeps the others; a second run writes none of them", async () => {
     const make = (note: string) => linkFrom(shop.members.owner, shop.id, "driver", { note });
     const open = await make("open");
     const late = await make("late");
@@ -845,9 +940,11 @@ describe("the notes' job", () => {
       `update platform.team_invitations set withdrawn_at = clock_timestamp(), withdrawn_by = created_by where id = '${back.id}';`,
     );
     expect(notes([open, late, back, old, lately])).toBe("open late back old lately");
-    expect(run()).toBe(3);
+    run();
     expect(notes([open, late, back, old, lately])).toBe("open - - - lately");
-    expect(run()).toBe(0);
+    const before = versions([open, late, back, old, lately]);
+    run();
+    expect(versions([open, late, back, old, lately])).toBe(before);
     settle(shop.id);
   });
 
@@ -867,11 +964,11 @@ describe("the notes' job", () => {
       ].join("\n"),
     );
     await holding(marker, holder);
-    expect(run()).toBe(1);
+    run();
     expect(notes([held, free])).toBe("held -");
     await gate.open();
     expect((await holder).failed).toBe("");
-    expect(run()).toBe(1);
+    run();
     expect(notes([held, free])).toBe("- -");
   });
 
