@@ -940,8 +940,8 @@ describe("over random orders", () => {
     expect(refunds).toBeGreaterThan(80);
     expect(taken_).toBeGreaterThan(40);
     expect(finals).toBeGreaterThan(10);
-    console.info(
-      `random orders: ${refunds} refunds, ${taken_} taken, refused ${JSON.stringify(reasons)}, ${finals} final refunds, ${listed} listed for a look`,
+    process.stderr.write(
+      `random orders: ${refunds} refunds, ${taken_} taken, refused ${JSON.stringify(reasons)}, ${finals} final refunds, ${listed} listed for a look\n`,
     );
     // No payment has more out than it received.
     expect(
