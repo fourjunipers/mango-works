@@ -71,6 +71,7 @@ const everyCall = () => ({
   merge: actions.mergeCustomers("bsr", {
     keepId: ID, mergeId: "00000000-0000-4000-8000-0000000000c2", keepUpdatedAt: AT, mergeUpdatedAt: AT, accepted: [],
   }),
+  delete: actions.deleteCustomer("bsr", { customerId: ID, expectedUpdatedAt: AT, accepted: null }),
 });
 
 it("a mechanic and a driver are refused by every action, and the database is never asked", async () => {
@@ -423,6 +424,32 @@ describe("merging two customers", () => {
     state.role = "owner";
     for (const bad of [{ keepId: "x" }, { mergeId: "" }, { keepUpdatedAt: "" }, { mergeUpdatedAt: undefined }, { accepted: "full_name" }])
       expect(await merge(bad), JSON.stringify(bad)).toEqual({ ok: false, reason: "invalid" });
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleting a customer", () => {
+  const remove = (more: Record<string, unknown> = {}) =>
+    actions.deleteCustomer("bsr", { customerId: ID, expectedUpdatedAt: AT, accepted: null, ...more } as never);
+
+  it("the owner only: for every other role the database is never asked", async () => {
+    for (const role of ["manager", "staff", "mechanic", "driver"]) {
+      state.role = role;
+      expect(await remove(), role).toEqual({ ok: false, reason: "not_allowed" });
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
+    state.role = "owner";
+    answer({ ok: true, id: ID });
+    expect(await remove()).toEqual({ ok: true });
+    expect(state.rpc.mock.calls).toEqual([
+      ["anonymise_customer", { p_tenant_id: "t1", p_request: { customer_id: ID, expected_updated_at: AT, acknowledge_money: false } }],
+    ]);
+  });
+
+  it("anything the browser made up is refused before the database is asked", async () => {
+    state.role = "owner";
+    for (const bad of [{ customerId: "x" }, { customerId: undefined }, { expectedUpdatedAt: "" }, { expectedUpdatedAt: 5 }, { accepted: true }])
+      expect(await remove(bad), JSON.stringify(bad)).toEqual({ ok: false, reason: "invalid" });
     expect(state.rpc).not.toHaveBeenCalled();
   });
 });
