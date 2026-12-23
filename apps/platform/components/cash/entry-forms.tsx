@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   amountText,
   collectHints,
+  collectMeaning,
   collectedToday,
   readAmount,
   type CashPreview,
@@ -31,6 +32,7 @@ import {
   useRefusal,
   useWho,
 } from "./bits";
+import { useSettling } from "./settle";
 
 const LOST = { ok: false as const, reason: "no_answer" };
 
@@ -143,6 +145,7 @@ function Buttons({
         className={bigButton}
         variant={destructive ? "destructive" : "default"}
         disabled={pending}
+        focusableWhenDisabled
       >
         {pending ? t("working") : label}
       </Button>
@@ -242,6 +245,7 @@ export function CollectForm({
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const hints = collectHints(preview, amount.amount, role);
+  const settling = useSettling(collectMeaning(preview));
   const { pending, send } = useSend<RecordAnswer>(
     () => {
       const entry: Entry = {
@@ -269,6 +273,7 @@ export function CollectForm({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
+        if (settling()) return;
         setTried(true);
         if (amount.problem) return focus(`${id}-amount`);
         if (!by) return focus(`${id}-by`);

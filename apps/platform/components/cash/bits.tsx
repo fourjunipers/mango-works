@@ -137,4 +137,6 @@ export function useRefusal() {
 /** Money is typed with a thumb: tall, large figures. */
 export const bigInput =
   "block h-14 w-full rounded-md border border-input bg-card px-3 text-2xl tabular-nums outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
-export const bigButton = "h-12 w-full text-base";
+export const bigButton =
+  // aria-disabled: while it saves a button keeps the focus (focusableWhenDisabled).
+  "h-12 w-full text-base aria-disabled:pointer-events-none aria-disabled:opacity-50";

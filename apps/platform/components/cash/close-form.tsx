@@ -8,6 +8,7 @@ import { Field, describedBy, inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
   afterAnswer,
+  closeMeaning,
   closeRequest,
   figureKeys,
   floatFlag,
@@ -35,6 +36,7 @@ import {
 } from "./bits";
 import { AmountInput, amountExample } from "./entry-forms";
 import { Movements } from "./movements";
+import { useSettling } from "./settle";
 
 const fieldId = (field: CloseField) => `close-${field}`;
 const order: CloseField[] = ["float", "drawer", "before", "takenNow", "note"];
@@ -62,6 +64,7 @@ export function CloseForm({
   const [tried, setTried] = useState(false);
   const [pending, start] = useTransition();
   const busy = useRef(false);
+  const settling = useSettling(closeMeaning(state));
   return (
     <CloseView
       slug={slug}
@@ -72,6 +75,7 @@ export function CloseForm({
       people={people}
       onType={(field, value) => setState((s) => typeInto(s, field, value))}
       onSubmit={() => {
+        if (settling()) return;
         setTried(true);
         const request = closeRequest(state, placeId);
         if (!request) {
@@ -329,6 +333,7 @@ export function CloseView({
         type="submit"
         className={cn(bigButton, "h-14")}
         disabled={pending}
+        focusableWhenDisabled
       >
         {pending
           ? t("form.working")

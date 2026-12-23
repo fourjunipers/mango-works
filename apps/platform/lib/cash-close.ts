@@ -420,6 +420,25 @@ export function collectedToday(
 }
 
 /**
+ * What "Record" stands for on "Collect cash": whether the day is closed, and
+ * the collections it is shown under. A press right after it changed was
+ * meant for what was there before (components/cash/settle.ts).
+ */
+export const collectMeaning = (
+  preview: Pick<CashPreview, "rows" | "today" | "closed_today">,
+): string =>
+  JSON.stringify([
+    preview.closed_today,
+    ...collectedToday(preview).map((r) => r.id),
+  ]);
+
+/** The same for "Close the day": the day, and the figures it is closed on. */
+export const closeMeaning = (
+  state: Pick<CloseState, "date" | "seen">,
+): string =>
+  JSON.stringify([state.date, ...figureKeys.map((key) => state.seen[key])]);
+
+/**
  * "Taken out now" is filled in although cash collected is already in this
  * close: how much was collected, to ask whether it is the same money.
  */
