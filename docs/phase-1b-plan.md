@@ -203,6 +203,8 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - takes the job's downtime block before the job's row;
   - checks for itself that the unit is a vehicle: the job tables do not.
 
+  `pick_up()` is re-created by check-out PR 1 (`20270101001800`, to take what each vehicle's odometer and fuel gauge showed), so fleet care 5 starts from that body.
+
 ### 2.5 The service block at pickup, and renewals as reminders
 
 **Decided (4, 5, 6):** only a task the shop has marked "block when overdue" can block a pickup. Expired tax, insurance and inspection never do. Availability never depends on service state.
@@ -598,6 +600,20 @@ Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review 
 - **The order functions must refuse a merged or anonymised customer** (`customer_merged`, `customer_anonymised`). Today only the form that names one is stopped, by `save_customer()` and `set_customer_flag()`.
 - **`marketplace_account_id` moves in the emptying update.** It is unique in a shop (`customers_marketplace_account_key`), so the merged row gives it up in the one update that empties it, and only then can the kept row take it; the guard refuses a later update of the merged row.
 - **The target of a merge can't be deleted.** The key on `merged_into_id` (`customers_tenant_id_merged_into_id_fkey`) refuses the delete of a customer another one was merged into.
+
+## 13. Check-out: notes for the screens (from the review of check-out PR 1, 22 Dec 2026)
+
+Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_rental()` the key `check_in`. No page sends them yet. The dialogs follow these:
+
+- **`lower_reading` carries `rental_id`, `unit_id` and `current`**, and nothing is written. `pick_up()` names only the first lower reading (the lowest rental id), so a pickup of several vehicles may ask more than once.
+- **`lower_reading` can also come without those three.** Two rentals of one order can be on the same vehicle and picked up together, with the second reading below the first. The write itself then refuses it and is undone: the answer has only the reason and `line: null`. The dialog must not rely on `rental_id` being there. `confirm_lower` on the second entry lets it through.
+- **`try_again` with a reading has two causes of its own**, and the answer does not say which. The vehicle's row is busy: sending again works. Or the shop's distance unit changed under an open page: sending again never works until the page loads the unit again. So a retry loads the shop's unit first.
+- **Other answers:** `check_mismatch` (an entry for a rental this call does not hand over, or for one that is not a vehicle); `check_missing` (pickup only: `checks` was sent and a vehicle with a unit has no entry); `not_found` (an entry's rental is not on this order). A wrong shape is not an answer: it is raised as `invalid_request` (`22023`).
+- **In `pick_up()`, `blocked` and `before_pickup_time` come before `lower_reading`.**
+- **Never send a key as null, except `fuel`.** Each entry needs a reading (`odometer_km`, `odometer_typed` and `odometer_unit` together) or a `no_reading_reason`, never both. Fuel alone is refused.
+- **Confirming a lower reading on a late return sends the same `returned_at`, `priced_at` and `late_charge` again**, with `confirm_lower` added. The first answer stored no charge. More than 30 minutes after `priced_at` the answer is `stale_price`: price it again.
+- **"Driven" when the shop changed its unit between pickup and return:** one record is in km and one in miles (`odometer_unit`), so "Driven" falls back to km. Every reading has its `odometer_km`.
+- **A record with no reading and no reason reads "No reading".** Every hand-over made without the new keys leaves one.
 
 ## 14. Notes for cash close 3 (from the review of cash close 2, 22 Dec 2026)
 
