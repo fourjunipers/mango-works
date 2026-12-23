@@ -82,17 +82,18 @@ export function TaskList({
                     type="button"
                     variant="outline"
                     className="h-11 px-3"
+                    aria-label={`${t("tasks.rename")}: ${task.name}`}
                     disabled={pending}
                     onClick={() => setRenaming(task)}
                   >
                     {t("tasks.rename")}
-                    <span className="sr-only">: {task.name}</span>
                   </Button>
                 )}
                 <Button
                   type="button"
                   variant="outline"
                   className="h-11 px-3"
+                  aria-label={`${t("tasks.archive")}: ${task.name}`}
                   disabled={pending}
                   onClick={() => {
                     if (
@@ -104,7 +105,6 @@ export function TaskList({
                   }}
                 >
                   {t("tasks.archive")}
-                  <span className="sr-only">: {task.name}</span>
                 </Button>
               </div>
             </li>
@@ -128,11 +128,11 @@ export function TaskList({
                   type="button"
                   variant="outline"
                   className="h-11 px-3"
+                  aria-label={`${t("tasks.restore")}: ${task.name}`}
                   disabled={pending}
                   onClick={() => save({ id: task.id, archived: false })}
                 >
                   {t("tasks.restore")}
-                  <span className="sr-only">: {task.name}</span>
                 </Button>
               </li>
             ))}

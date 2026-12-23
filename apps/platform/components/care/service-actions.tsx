@@ -35,10 +35,15 @@ const Opener = ({
   task: string;
   onClick: () => void;
 }) => (
-  <Button type="button" variant="outline" className="h-11 px-3" onClick={onClick}>
+  <Button
+    type="button"
+    variant="outline"
+    className="h-11 px-3"
+    // Which task, for a screen reader: the same button is on every line.
+    aria-label={`${label}: ${task}`}
+    onClick={onClick}
+  >
     {label}
-    {/* Which task, for a screen reader: the same button is on every line. */}
-    <span className="sr-only">: {task}</span>
   </Button>
 );
 

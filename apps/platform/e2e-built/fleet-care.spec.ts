@@ -52,11 +52,6 @@ test.beforeAll(async ({ browser, baseURL }) => {
        values ($1, $2, $3, $4, $5, 20000)`,
       [UNIT, SHOP.id, BIKE.id, place.rows[0].id, `CARE-${run}`.toUpperCase()],
     );
-    await c.query(
-      `insert into platform.unit_renewals (tenant_id, unit_id, kind, provider, expires_at)
-       values ($1, $2, 'road_tax', 'Wrong office', $3)`,
-      [SHOP.id, UNIT, day(200)],
-    );
     await c.query("commit");
   });
 
@@ -68,6 +63,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
   });
   await ownClientAddress(context);
   page = await context.newPage();
+  page.setDefaultTimeout(15_000);
   // Every confirmation is answered yes.
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/login");
@@ -82,13 +78,26 @@ test.beforeAll(async ({ browser, baseURL }) => {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "You're not in a shop yet" })).toBeVisible();
-  await withLocalStackDb((c) =>
-    c.query(
+  await withLocalStackDb(async (c) => {
+    await c.query(
       `insert into platform.memberships (tenant_id, user_id, role)
        select $1, id, 'owner' from better_auth."user" where email = $2`,
       [SHOP.id, EMAIL],
-    ),
-  );
+    );
+    // Recorded as the owner: the database takes the recorder from the session.
+    await c.query("begin");
+    await c.query(
+      `select set_config('request.jwt.claims', json_build_object('sub', id, 'role', 'authenticated')::text, true)
+       from better_auth."user" where email = $1`,
+      [EMAIL],
+    );
+    await c.query(
+      `insert into platform.unit_renewals (tenant_id, unit_id, kind, provider, expires_at)
+       values ($1, $2, 'road_tax', 'Wrong office', $3)`,
+      [SHOP.id, UNIT, day(200)],
+    );
+    await c.query("commit");
+  });
 });
 
 test.afterAll(async () => {
