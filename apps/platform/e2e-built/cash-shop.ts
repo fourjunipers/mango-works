@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, lastMail, ownClientAddress } from "./steps";
+import { FIXED_PLACES } from "../tests/midday-zone";
 
 export type Role = "owner" | "manager" | "staff" | "mechanic" | "driver";
 const ROLES: Role[] = ["owner", "manager", "staff", "mechanic", "driver"];
@@ -88,41 +89,10 @@ export async function removePeople(people: People | undefined) {
 /** Baht to satang. */
 export const thb = (baht: number) => Math.round(baht * 100);
 
-/**
- * Places whose clocks never change, from UTC-11 to UTC+12: a location's zone
- * is a named place, never an offset such as Etc/GMT-7 (20270101001650).
- */
-const PLACES = [
-  "Pacific/Pago_Pago",
-  "Pacific/Honolulu",
-  "Pacific/Gambier",
-  "Pacific/Pitcairn",
-  "America/Phoenix",
-  "America/Costa_Rica",
-  "America/Panama",
-  "America/Puerto_Rico",
-  "America/Sao_Paulo",
-  "America/Noronha",
-  "Atlantic/Cape_Verde",
-  "Africa/Abidjan",
-  "Africa/Lagos",
-  "Africa/Johannesburg",
-  "Africa/Nairobi",
-  "Asia/Dubai",
-  "Asia/Karachi",
-  "Asia/Dhaka",
-  "Asia/Bangkok",
-  "Asia/Singapore",
-  "Asia/Tokyo",
-  "Australia/Brisbane",
-  "Pacific/Guadalcanal",
-  "Pacific/Tarawa",
-] as const;
-
 /** A place where it is 12-something now: no test runs near midnight. */
 function middayZone(now: Date): { zone: string; offset: number } {
   const offset = 12 - now.getUTCHours();
-  return { zone: PLACES[offset + 11], offset };
+  return { zone: FIXED_PLACES[offset + 11], offset };
 }
 
 export class CashShop {
