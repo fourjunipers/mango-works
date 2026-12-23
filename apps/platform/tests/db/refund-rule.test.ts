@@ -857,8 +857,15 @@ describe("over random orders", () => {
         const all = [...charges, ...credits];
         if (all.length === 0) return addPositive();
         const one = pick(all);
-        one.status = one.status === "open" ? "void" : "open";
-        await setChargeStatus(one.id, one.status);
+        const next = one.status === "open" ? "void" : "open";
+        try {
+          await setChargeStatus(one.id, next);
+          one.status = next;
+        } catch (error) {
+          // A refunded credit charge is never voided on its own
+          // (order_charges_guard): it stays as it is.
+          if ((error as Error).message !== "credit_refunded") throw error;
+        }
       };
 
       const refund = async () => {
