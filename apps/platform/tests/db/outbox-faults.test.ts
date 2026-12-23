@@ -287,6 +287,37 @@ describe("the booked end moved", () => {
     ]);
   });
 
+  it("two bikes of one order due at different times, both past: each email names only its own bike", async () => {
+    const customer = await person(shop, { email: "apart@example.test" });
+    const out = await outOrder(shop, 2, friday, customer);
+    moveEnd(out.rentalIds[1]!, plus(friday, -HOUR));
+    await queueDue(shop, plus(friday, MINUTE));
+    const fake = new FakeTransport();
+    expect(await send(fake, plus(friday, 2 * MINUTE))).toMatchObject({
+      sent: 2,
+    });
+    expect(rows(out.orderId, "end_of_rental").map(listed).sort()).toEqual(
+      out.rentalIds.map((id) => [id]).sort(),
+    );
+  });
+
+  it("the claim itself ends a message whose end moved: it takes none of a run's 20 places", async () => {
+    const out = await outUntil(
+      shop,
+      friday,
+      await person(shop, { email: "place@example.test" }),
+    );
+    await queueDue(shop, plus(friday, MINUTE));
+    moveEnd(out.rentalIds[0], sunday);
+    expect(
+      JSON.parse(
+        sqlValue(
+          `select platform.claim_outbox_messages(20, ${ts(plus(friday, 2 * MINUTE))}, 120, '${shop.id}');`,
+        ),
+      ),
+    ).toEqual({ expired: 0, cancelled: 1, failed: 0, messages: [] });
+  });
+
   it("two bikes, one extended between two tries: the first try's email is no longer true, so it isn't sent again", async () => {
     const out = await outOrder(
       shop,

@@ -132,9 +132,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/order-status-races.test.ts": 60,
   "tests/db/order-status.test.ts": 29,
   "tests/db/orders.test.ts": 31,
-  // Part 3.1: timed locally beside order-jobs-sender in one sitting (WEIGHTS_NOTE), scaled to its 11.
-  "tests/db/outbox-faults-races.test.ts": 10,
-  "tests/db/outbox-faults.test.ts": 25,
+  // Part 3.1: timed locally beside order-jobs-sender (14.5 s and 37 s : 17.6 s), scaled to its 11.
+  "tests/db/outbox-faults-races.test.ts": 9,
+  "tests/db/outbox-faults.test.ts": 23,
   "tests/db/payments-parity.test.ts": 1,
   "tests/db/payments-races.test.ts": 41,
   "tests/db/payments.test.ts": 25,
