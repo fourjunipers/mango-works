@@ -1,15 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getTranslations } from "next-intl/server";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page";
-import { Chip, Plate, type Tone } from "@/components/order/bits";
-import { statusTone } from "@/components/order/order-header";
+import { OrderRow } from "@/components/order/order-row";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { requireTab } from "@/lib/access";
 import { canBooking } from "@/lib/booking-permissions";
-import { formatMoney } from "@/lib/money";
 import {
   channels,
   fullFilterCount,
@@ -20,10 +18,8 @@ import {
   parseListQuery,
   paymentStatuses,
   quickFilters,
-  listWhen,
   sorts,
   type OrderListRow,
-  type PaymentStatus,
 } from "@/lib/order-list";
 import { getOrderList, getPlaces } from "@/lib/order-list-data";
 import { cn } from "@/lib/utils";
@@ -32,14 +28,6 @@ export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Nav");
   return { title: t("orders") };
 }
-
-const paymentTone: Record<PaymentStatus, Tone> = {
-  none: "neutral",
-  unpaid: "bad",
-  partly_paid: "highlight",
-  paid: "ok",
-  credit: "info",
-};
 
 /**
  * Orders tab (SPEC › Staff app 2; Phase 3 stage 10): one search box (order
@@ -57,10 +45,9 @@ export default async function OrdersPage({
   const [{ tenant: slug }, raw] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "orders");
   const { tenant } = membership;
-  const [t, tOrder, locale] = await Promise.all([
+  const [t, tOrder] = await Promise.all([
     getTranslations("Orders"),
     getTranslations("OrderPage"),
-    getLocale(),
   ]);
   const q = parseListQuery(raw);
   const mayList = canBooking(membership.role, "orders");
@@ -73,9 +60,7 @@ export default async function OrdersPage({
 
   const statusWord = (s: OrderListRow["status"]) =>
     s === "mixed" ? t("mixed") : tOrder(`status.${s}`);
-  // The year only when it isn't this one (in the shop's zone): listWhen().
   const now = new Date();
-  const when = (iso: string) => listWhen(iso, now, tenant.timezone, locale);
   const more = fullFilterCount(q);
   // Hidden fields that keep the rest of the query when one form is sent.
   // `omit` names the address's own parameters (listHref's).
@@ -366,75 +351,13 @@ export default async function OrdersPage({
                   <span className="text-right">{t("col.money")}</span>
                 </li>
                 {answer.rows.map((row) => (
-                  <li
+                  <OrderRow
                     key={row.id}
-                    data-testid="order-row"
-                    data-number={row.number}
-                  >
-                    <Link
-                      href={`/${slug}/orders/${row.id}`}
-                      className="grid gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/50 lg:grid-cols-[8rem_minmax(0,1fr)_minmax(0,13rem)_minmax(0,1fr)_13rem] lg:items-center"
-                    >
-                      <span className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-semibold tabular-nums">
-                          #{row.number}
-                        </span>
-                        <Chip tone={statusTone[row.status]}>
-                          {statusWord(row.status)}
-                        </Chip>
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">
-                          {row.customer_name ?? t("noCustomer")}
-                        </span>
-                        <span className="flex flex-wrap gap-1 pt-0.5">
-                          <span className="text-xs text-muted-foreground">
-                            {tOrder(`channel.${row.channel}`)}
-                          </span>
-                          {row.overdue && (
-                            <Chip tone="bad">{t("flags.overdue")}</Chip>
-                          )}
-                          {row.at_risk && (
-                            <Chip tone="bad">{t("flags.atRisk")}</Chip>
-                          )}
-                          {row.shortage && (
-                            <Chip tone="highlight">{t("flags.shortage")}</Chip>
-                          )}
-                        </span>
-                      </span>
-                      <span className="text-sm tabular-nums">
-                        {row.first_pickup_at && row.last_return_at
-                          ? `${when(row.first_pickup_at)} → ${when(row.last_return_at)}`
-                          : "—"}
-                      </span>
-                      <span className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-                        {row.plates.map((p) => (
-                          <Plate key={p}>{p}</Plate>
-                        ))}
-                        <span className="truncate text-muted-foreground">
-                          {row.products.join(", ")}
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-2 lg:flex-col lg:items-end lg:gap-0.5">
-                        <span className="font-semibold tabular-nums">
-                          {formatMoney(row.total, row.currency, locale)}
-                        </span>
-                        <Chip tone={paymentTone[row.payment_status]}>
-                          {row.payment_status === "unpaid" ||
-                          row.payment_status === "partly_paid"
-                            ? t("owing", {
-                                status: t(`payment.${row.payment_status}`),
-                                amount: formatMoney(
-                                  row.balance,
-                                  row.currency,
-                                  locale,
-                                ),
-                              })
-                            : t(`payment.${row.payment_status}`)}
-                        </Chip>
-                      </span>
-                    </Link>
-                  </li>
+                    row={row}
+                    slug={slug}
+                    now={now}
+                    timeZone={tenant.timezone}
+                  />
                 ))}
               </ul>
             )}

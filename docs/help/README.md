@@ -2,7 +2,7 @@
 
 Plain-language help for shops using the platform (`apps/platform`). The support assistant searches these first and will later write an AI answer from them (docs/platform/SPEC.md › Support assistant and support chat). They are written so search alone answers most questions.
 
-English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phase 3 stage 12 articles below, waiting for Korn's review (`docs/platform/thai-review-products.md`); the rest follow after it.
+English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phase 3 stage 12 articles and the Customers and Cash drawer articles below. All are drafts waiting for Korn's review (`docs/platform/thai-review-products.md` lists the earlier ones); the rest follow after it.
 
 ## Index
 
@@ -16,6 +16,22 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Read the Today board: pickups, returns and late vehicles](en/dashboard/today-board.md): Bookings at risk, what mechanics and drivers see
 - [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, sections still to come
 - [See Moto Mangos review news on the dashboard](en/dashboard/moto-mangos-reviews.md) (owners and managers)
+
+### Customers (`en/customers`)
+
+- [Find a customer](en/customers/find-a-customer.md): search, filters, totals and rental history
+- [Add or edit a customer](en/customers/add-or-edit-a-customer.md): when the phone or email is already saved
+- [Mark a customer "Do not rent"](en/customers/do-not-rent.md): a warning, never a block
+- [Archive a customer and bring one back](en/customers/archive-a-customer.md)
+
+### Cash drawer (`en/cash`)
+
+- [What the cash drawer figure means](en/cash/what-the-drawer-figure-means.md): with a worked example
+- [Record cash paid out](en/cash/record-cash-paid-out.md)
+- [Collect cash](en/cash/collect-cash.md)
+- [Close the day](en/cash/close-the-day.md): count, difference, note
+- [Reopen today's close](en/cash/reopen-todays-close.md)
+- [Look at past closes](en/cash/past-closes.md)
 
 ### Maintenance (`en/maintenance`)
 
@@ -46,6 +62,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
+- [Set the service tasks and when a warning starts (Settings › Fleet care)](en/shop-settings/set-up-fleet-care.md)
 - [Set up how orders run (Settings › Orders)](en/shop-settings/order-settings.md): time step, overdue alerts, archive after days, staff permissions
 
 ### Fleet (`en/fleet`)
@@ -58,7 +75,8 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Take a vehicle off the road (maintenance or retire)](en/fleet/change-status.md)
 - [Mark a vehicle as sold](en/fleet/mark-as-sold.md)
 - [Block a vehicle for dates (downtime)](en/fleet/block-with-downtime.md)
-- [Record road tax, insurance or an inspection](en/fleet/record-tax-and-insurance.md)
+- [Record road tax, insurance or an inspection](en/fleet/record-tax-and-insurance.md): add or renew, correct a mistake
+- [See what service a vehicle needs](en/fleet/see-what-service-is-due.md): "Last done", a vehicle's own schedule
 - [Print QR stickers for your vehicles](en/fleet/print-qr-stickers.md)
 - [Scan a vehicle's QR sticker](en/fleet/scan-a-qr-sticker.md)
 - [Delete a vehicle](en/fleet/delete-a-vehicle.md)
@@ -97,6 +115,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Use a shared price list on a product](en/products/use-a-price-list.md)
 - [Set a flat fee, fixed price or free](en/products/flat-fixed-or-free-price.md)
 - [Set a deposit on a vehicle](en/products/vehicle-deposit.md)
+- [Set a product's service schedule](en/products/set-a-service-schedule.md): when counting starts and starts again
 - [Choose the tax on a product](en/products/product-tax.md)
 - [Offer extras with a vehicle](en/products/offer-extras-with-a-vehicle.md)
 - [Check a price](en/products/check-a-price.md)
@@ -181,6 +200,21 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เปลี่ยนตำแหน่งของคนในทีม](th/team/change-a-role.md)
 - [นำคนออกจากทีม](th/team/remove-someone.md)
 - [เข้าสู่ระบบร้านของคุณ](th/account/sign-in.md)
+
+- [ค้นหาลูกค้า](th/customers/find-a-customer.md)
+- [เพิ่มหรือแก้ไขลูกค้า](th/customers/add-or-edit-a-customer.md)
+- [ตั้งลูกค้าเป็น "ห้ามให้เช่า"](th/customers/do-not-rent.md)
+- [เก็บลูกค้าเข้าคลังและนำกลับมา](th/customers/archive-a-customer.md)
+- [ยอดในลิ้นชักเงินสดหมายถึงอะไร](th/cash/what-the-drawer-figure-means.md)
+- [บันทึกเงินสดจ่ายออก](th/cash/record-cash-paid-out.md)
+- [เก็บเงินสดออก](th/cash/collect-cash.md)
+- [ปิดยอดวันนี้](th/cash/close-the-day.md)
+- [เปิดยอดวันนี้ใหม่](th/cash/reopen-todays-close.md)
+- [ดูการปิดยอดที่ผ่านมา](th/cash/past-closes.md)
+- [ตั้งรายการเช็กระยะและเวลาที่เริ่มเตือน](th/shop-settings/set-up-fleet-care.md)
+- [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
+- [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
+- [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)
 
 ### Not covered yet
 

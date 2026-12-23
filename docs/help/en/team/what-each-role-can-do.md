@@ -23,6 +23,8 @@ Everyone can read this page. Only owners and managers change roles.
 | --- | --- | --- | --- | --- | --- |
 | **Dashboard** | Yes | Yes | Yes | Yes | Yes |
 | **Orders** | Yes | Yes | Yes | No | Yes |
+| **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |
+| **Cash** (the cash drawer) | Yes | Yes | Yes | No | No |
 | **Price check** | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
 | **Maintenance** | Yes | Yes | Yes | Yes (opens here) | No |
 | **Products** and **Fleet** | Yes | Yes | Yes | Yes | Yes (read only) |
@@ -30,9 +32,18 @@ Everyone can read this page. Only owners and managers change roles.
 | **Team** | Yes | Yes | No | No | No |
 | **Shop settings** | Yes | Yes | **Extras** only, read only | No | No |
 
-A mechanic opens the app on **Maintenance**; everyone else opens on **Dashboard**.
+A mechanic opens the app on **Maintenance**; everyone else opens on **Dashboard**. Orders are made with **New order** and listed on **Orders**: see [Create an order](../orders/create-an-order.md).
 
 Staff have **Shop settings** in the menu (the sidebar, or **You and this device** on a phone): it opens **Settings › Extras**, which they can read but not change. The link on a vehicle's **Extras** tab leads there too.
+
+## Customers and cash
+
+| | Owner | Manager | Staff | Mechanic | Driver |
+| --- | --- | --- | --- | --- | --- |
+| Find, add, edit and archive customers | Yes | Yes | Yes | No | No |
+| Set, change or clear **Do not rent** | Yes | Yes | No | No | No |
+| See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
+| Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 
 ## Fleet (vehicles)
 
@@ -46,7 +57,11 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Switch between Active and Maintenance | Yes | Yes | Yes | Yes | No |
 | Add or end downtime | Yes | Yes | Yes | Yes | No |
 | Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
+| Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Delete a tax or insurance record | Yes | Yes | No | No | No |
+| See what service a vehicle needs | Yes | Yes | Yes | Yes | No |
+| Enter or remove **Last done** | Yes | Yes | No | Yes | No |
+| Give one vehicle its own service schedule | Yes | Yes | No | No | No |
 
 ## Products and prices
 
@@ -61,6 +76,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | A product's **History** | Yes | Yes | No | No | No |
 | Coupons (**Settings › Coupons**) | Yes | Yes | No | No | No |
 | Booking rules (**Settings › Booking rules**) | Yes | Yes | No | No | No |
+| A vehicle product's **Service schedule** | Yes | Yes | No | No | No |
 
 On a vehicle product, owners and managers see every tab. Staff see **Units**, **Pricing** and **Extras**. Mechanics and drivers see **Units** and **Extras**.
 
@@ -83,6 +99,7 @@ Changing the quantity of an item for sale is for owners and managers too.
 | Add, change or delete locations, hours and closures | Yes | Yes | No | No | No |
 | Change a location's time zone | Yes | No | No | No | No |
 | Shop details and tax and insurance reminders | Yes | Yes | No | No | No |
+| Service tasks and warnings (**Settings › Fleet care**) | Yes | Yes | No | No | No |
 | Change roles and remove people | Anyone | Staff, mechanics and drivers only | No | No | No |
 | Make someone an owner or a manager | Yes | No | No | No | No |
 | [Invite someone](invite-someone.md), and withdraw an open link | As manager, staff, mechanic or driver | As staff, mechanic or driver | No | No | No |

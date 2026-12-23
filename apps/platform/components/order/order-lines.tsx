@@ -52,12 +52,15 @@ export function OrderLines({
   dateEdit,
   onRentalAction,
   productAside,
+  rentalBelow,
 }: {
   order: OrderView;
   dateEdit?: LineDateEdit;
   onRentalAction?: (rentalId: string, action: RentalActionKey) => void;
   /** Beside each vehicle's name: stage 9 puts the other-orders hover card here. */
   productAside?: (rental: RentalView) => ReactNode;
+  /** Under a rental's lines: the page's Check-out / Check-in block. */
+  rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
   const t = useTranslations("OrderPage.lines");
   const f = useOrderFormat(order.currency, order.timeZone);
@@ -86,6 +89,7 @@ export function OrderLines({
           }
           onRentalAction={onRentalAction}
           aside={productAside?.(r)}
+          below={rentalBelow?.(r)}
         />
       ))}
       {order.looseLines.length > 0 && (
@@ -107,6 +111,7 @@ function RentalBlock({
   showApplyToAll,
   onRentalAction,
   aside,
+  below,
 }: {
   order: OrderView;
   rental: RentalView;
@@ -115,6 +120,7 @@ function RentalBlock({
   showApplyToAll: boolean;
   onRentalAction?: (rentalId: string, action: RentalActionKey) => void;
   aside?: ReactNode;
+  below?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const step = dateEdit?.stepMinutes ?? defaultTimeStep;
@@ -229,6 +235,7 @@ function RentalBlock({
           <SubLine key={l.id} order={order} line={l} f={f} rental={r} />
         ))}
       </div>
+      {below}
     </div>
   );
 }
