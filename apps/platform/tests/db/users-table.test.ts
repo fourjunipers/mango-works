@@ -295,6 +295,8 @@ const USER_KEYS = [
   "platform.customers.marketplace_account_id no action",
   // Customer profiles (20270101001600): who merged a customer away.
   "platform.customers.merged_by no action",
+  "platform.inspections.recorded_by no action",
+  "platform.inspections.voided_by no action",
   "platform.maintenance_jobs.created_by no action",
   "platform.maintenance_jobs.done_by_user no action",
   "platform.maintenance_jobs.voided_by no action",

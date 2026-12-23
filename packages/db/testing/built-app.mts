@@ -102,6 +102,16 @@ const BLANKED = [
   "STAGING_ANON_KEY",
 ] as const;
 
+/**
+ * The app's Sentry address: blank (Sentry off) unless a test names its own
+ * collector, which must be on 127.0.0.1, so nothing leaves the machine.
+ */
+export function sentryEnv(sentryDsn = ""): { NEXT_PUBLIC_SENTRY_DSN: string } {
+  if (sentryDsn && new URL(sentryDsn).hostname !== "127.0.0.1")
+    throw new Error("a built app's Sentry collector must be on 127.0.0.1");
+  return { NEXT_PUBLIC_SENTRY_DSN: sentryDsn };
+}
+
 /** better_auth_login's address on the stack (its local password). */
 function betterAuthAddress(env: NodeJS.ProcessEnv): string {
   const u = new URL(newStack(env).dbUrl);
@@ -118,12 +128,13 @@ function betterAuthAddress(env: NodeJS.ProcessEnv): string {
 export function builtAppEnv(
   origin: string,
   env: NodeJS.ProcessEnv = process.env,
-  { fakeProviders = false }: { fakeProviders?: boolean } = {},
+  { fakeProviders = false, sentryDsn }: { fakeProviders?: boolean; sentryDsn?: string } = {},
 ): NodeJS.ProcessEnv {
   const blanked = Object.fromEntries(BLANKED.map((name) => [name, ""]));
   return {
     ...env,
     ...blanked,
+    ...sentryEnv(sentryDsn),
     // The switch on, the Data API's address (the pass-through proxy under
     // /rest/v1) and the stack's key A as the site's signing key.
     ...dataPathEnv(env),
@@ -353,17 +364,20 @@ export async function bringUpApp(
     mailFile,
     echo,
     fakeProviders = false,
+    sentryDsn,
   }: {
     build?: boolean;
     /** Google and LINE offered and faked (built-app-providers.mjs; step 4.7). */
     fakeProviders?: boolean;
+    /** A Sentry collector on 127.0.0.1 (sentryEnv()); without it Sentry is off. */
+    sentryDsn?: string;
     env?: NodeJS.ProcessEnv;
     mailFile?: string;
     /** Each piece of the server's output, as it comes (the CLI prints it). */
     echo?: (chunk: string) => void;
   } = {},
 ): Promise<RunningApp> {
-  const appEnv = builtAppEnv(servedOrigin(port), env, { fakeProviders });
+  const appEnv = builtAppEnv(servedOrigin(port), env, { fakeProviders, sentryDsn });
   if (build) await buildApp(app, appEnv);
   return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders });
 }

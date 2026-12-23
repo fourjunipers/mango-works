@@ -431,10 +431,12 @@ describe("cancel_rental against the status machine, the sweep and a payment", ()
           ],
           { action: "hold" },
         );
-        runOut(b.orderId);
         // What the refused cancel must leave as it was (Mark, issue 133).
+        // Read before the hold runs out: from then on the Supabase stack's
+        // own minute job may settle it at any moment (issue 336).
         const kept = keptRows(b.orderId);
         const events = await historyEvents(shop, b.orderId);
+        runOut(b.orderId);
         const raced = await race([
           { as: shop.members.staff.id, call: `platform.cancel_rental('${shop.id}', '${b.orderId}', '${b.rentalIds[1]}', ${json({ priced_as: "booked" })})` },
           { as: "none", call: `(select platform.release_expired_holds())` },
