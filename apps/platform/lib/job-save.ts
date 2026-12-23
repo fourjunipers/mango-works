@@ -1,4 +1,4 @@
-import { LOST, type CareReason } from "./care-save";
+import type { CareReason } from "./care-save";
 import { raisedReason, type DbError } from "./db-errors";
 import type { DistanceUnit } from "./distance";
 import { showsSame } from "./job-form";
@@ -84,8 +84,6 @@ export type JobRefusal = {
   taskIds?: string[];
 };
 export type JobAnswer = { ok: true } | JobRefusal;
-
-export const LOST_JOB = LOST as JobRefusal;
 
 export type JobFunction = "log_job" | "open_job" | "save_job" | "close_job";
 /** A signed-in member's client on the platform schema. */

@@ -44,9 +44,21 @@ import {
 
 const signedIn = vi.hoisted(() => ({
   user: null as null | { id: string; db: unknown },
+  /** The database functions asked for, by name. */
+  asked: [] as string[],
 }));
 vi.mock("@mango/db/platform-server", () => ({
-  createClient: async () => signedIn.user!.db,
+  createClient: async () =>
+    new Proxy(signedIn.user!.db as Record<string, unknown>, {
+      get: (db, name) => {
+        const own = db[name as string];
+        if (typeof own !== "function") return own;
+        return (...args: unknown[]) => {
+          if (name === "rpc") signedIn.asked.push(String(args[0]));
+          return own.apply(db, args);
+        };
+      },
+    }),
 }));
 vi.mock("@mango/db/auth/server", () => ({
   getSessionUser: async () => signedIn.user && { id: signedIn.user.id },
@@ -182,11 +194,14 @@ describe("who may save", () => {
         everything(shop.id) +
         sqlValue(`select t::text from platform.tenants t where id = '${shop.id}';`);
       const before = all();
+      signedIn.asked = [];
       for (const role of roles.filter((r) => !may.includes(r)))
         expect(await as(member(role), () => send(now)), role).toEqual(NOT_ALLOWED);
       for (const user of [stranger, other.members.owner])
         await expect(as(user, () => send(now))).rejects.toThrow(NOT_FOUND);
       expect(all()).toBe(before);
+      // Refused by the action itself: the database was not even asked.
+      expect(signedIn.asked).toEqual([]);
       for (const role of may) {
         unit = await bike(shop, model);
         const own = await fresh();
