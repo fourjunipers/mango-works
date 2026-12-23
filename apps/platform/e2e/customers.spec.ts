@@ -1,4 +1,4 @@
-import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { expect as baseExpect, test, type Page, type Request } from "@playwright/test";
 import { demo, mainNav } from "./helpers";
 import {
   addProduct,
@@ -537,19 +537,37 @@ async function fillIn(page: Page, place: Place, name: string, phone: string) {
   if (phone) await page.getByLabel("Phone", { exact: true }).fill(phone);
 }
 
-/** Holds every server action until `go()`; the test says when each answer comes. */
-async function hold(page: Page) {
+/**
+ * The last line of a test that holds or loses answers: what is still on its
+ * way (the check while typing, say) ends first. One cut off by the end of its
+ * test fails the whole run, outside any test.
+ */
+const letThemEnd = (page: Page) => page.unrouteAll({ behavior: "wait" });
+
+/** A server action that sends `text`. */
+const sends = (request: Request, text: string) =>
+  request.method() === "POST" && (request.postData() ?? "").includes(text);
+
+/**
+ * Holds every server action (or those that send `text`) until `go()`; the
+ * test says when each answer comes. `answers` is what the page was given, in
+ * order. End with letThemEnd().
+ */
+async function hold(page: Page, text = "") {
   let go = () => {};
   const gate = new Promise<void>((open) => (go = open));
+  const answers: string[] = [];
   await page.route("**/*", async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
+    if (!sends(route.request(), text)) return route.fallback();
     await gate;
-    await route.continue();
+    const response = await route.fetch();
+    answers.push(await response.text());
+    await route.fulfill({ response });
   });
-  return { go };
+  return { go, answers };
 }
 
-/** What one server action did is kept, but its answer never comes back. */
+/** What one server action did is kept, but its answer never comes back. End with letThemEnd(). */
 const loseAnswers = (page: Page) =>
   page.route("**/*", async (route) => {
     if (route.request().method() !== "POST") return route.fallback();
@@ -630,6 +648,7 @@ for (const place of places) {
       // A moment later the same choice is taken.
       await hint.getByRole("button", { name: `Use ${who.name}`, exact: true }).click();
       await added(page, place, who.name);
+      await letThemEnd(page);
     });
 
   test(`${place}: Cancel is off while a save is on its way`, async ({ page }) => {
@@ -641,6 +660,7 @@ for (const place of places) {
     await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
     held.go();
     await added(page, place, who.name);
+    await letThemEnd(page);
   });
 
   for (const how of ["with only a name", "as new"] as const)
@@ -665,6 +685,7 @@ for (const place of places) {
       // It was saved, once.
       const other = await context.newPage();
       await found(other, who.digits, how === "as new" ? "2 customers" : "1 customer");
+      await letThemEnd(page);
     });
 
   test(`${place}: an answer to the typing check after "Please try again" shows no choices`, async ({ page }) => {
@@ -674,20 +695,27 @@ for (const place of places) {
     await addCustomer(page, who);
     const hint = page.getByTestId("existing-customers");
     const save = page.getByRole("button", { name: "Save customer" });
-    const held = await hold(page);
-    const typing = page.waitForRequest((request) => request.method() === "POST");
-    await fillIn(page, place, `Other ${who.digits} Demo`, `08${who.digits}`);
+    // Only the checks send the phone: New order asks for other things too.
+    const phone = `08${who.digits}`;
+    const held = await hold(page, phone);
+    const typing = page.waitForRequest((request) => sends(request, phone));
+    await fillIn(page, place, `Other ${who.digits} Demo`, phone);
     const sent = await typing;
     await save.click();
     const again = page.getByRole("alert").filter({ hasText: "Please try again" });
     await expect(again).toBeVisible();
+    // The page sends one action at a time: the check before Save, waiting in
+    // line, goes out only when the page has read the late answer.
+    const next = page.waitForRequest((request) => sends(request, phone) && request !== sent);
     held.go();
-    await (await sent.response())!.finished();
+    await next;
+    expect(held.answers[0]).toContain(who.name);
     await page.waitForTimeout(1500);
     await expect(hint).toHaveCount(0);
     await expect(again).toBeVisible();
     await save.click();
     await expect(hint).toContainText(who.name);
+    await letThemEnd(page);
   });
 }
 
@@ -709,6 +737,7 @@ test("New order: a check cancelled on its way never replaces the customer picked
   held.go();
   await page.waitForTimeout(1500);
   await expect(picked).toHaveText("Anna Demo");
+  await letThemEnd(page);
   await found(page, who.digits, "No customer matches.");
 });
 
@@ -729,6 +758,7 @@ test("New order: a check cancelled on its way saves nothing when the form is ope
   await page.waitForTimeout(1500);
   await expect(page.getByTestId("new-customer")).toHaveCount(0);
   await expect(page.getByLabel("Phone", { exact: true })).toHaveValue(who.phone);
+  await letThemEnd(page);
   await found(page, who.digits, "No customer matches.");
 });
 

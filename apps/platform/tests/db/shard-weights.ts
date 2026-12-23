@@ -80,6 +80,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/gear-stock-rework.test.ts": 8,
   // Guards (20270101001650): timed locally beside coupon-booked in one sitting (7.7 s : 89.1 s, 27 tests), scaled to its 96.
   "tests/db/guards-ids-shops-zones.test.ts": 8,
+  // Issue 337: timed locally beside coupon-booked in one sitting (18.2 s : 97 s, 21 tests), scaled to its 96.
+  "tests/db/job-costs.test.ts": 18,
   "tests/db/large-fleet.test.ts": 1,
   "tests/db/large-location.test.ts": 2,
   "tests/db/large-order-money.test.ts": 5,
@@ -144,6 +146,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/return-edits-shown-total.test.ts": 18,
   "tests/db/return-time-rule.test.ts": 5,
   "tests/db/review-fixes.test.ts": 6,
+  // Issue 337: timed locally beside coupon-booked in one sitting (21.3 s : 97 s, 23 tests), scaled to its 96.
+  "tests/db/renewal-queue.test.ts": 21,
   "tests/db/review-followups.test.ts": 6,
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
@@ -166,5 +170,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/test-users.test.ts": 2,
   "tests/db/unit-lock-rules.test.ts": 260,
   "tests/db/unused-day-prices.test.ts": 26,
+  // Issue 337: timed locally beside coupon-booked in one sitting (19.8 s : 97 s, 14 tests), scaled to its 96.
+  "tests/db/update-renewal.test.ts": 20,
   "tests/db/users-table.test.ts": 14,
 };
