@@ -3,7 +3,7 @@
  * when staff are told that the ticked deposit is not recorded.
  */
 import { describe, expect, it } from "vitest";
-import { pickupRefused } from "./pickup-refusal";
+import { depositsTaken, pickupRefused } from "./pickup-refusal";
 
 const press = { open: true, depositTicked: false, depositLost: false };
 
@@ -21,6 +21,13 @@ describe("pickupRefused()", () => {
       expect(
         pickupRefused("nothing_to_pick_up", { ...press, depositTicked, depositLost: true }),
       ).toEqual({ stays: true, depositNotRecorded: true });
+  });
+
+  it("no answer without a deposit, then refused: closed as before, nothing said of a deposit", () => {
+    expect(pickupRefused("nothing_to_pick_up", press)).toEqual({
+      stays: false,
+      depositNotRecorded: false,
+    });
   });
 
   it("a plain refusal says nothing of the deposit, and closes the dialog as before", () => {
@@ -41,5 +48,15 @@ describe("pickupRefused()", () => {
       stays: false,
       depositNotRecorded: true,
     });
+  });
+});
+
+describe("depositsTaken()", () => {
+  const event = (type: "charged" | "held" | "refunded") => ({ type, at: "2026-12-23T03:00:00Z", amount: 3_000 });
+  it("counts what was taken, as money or a hold, never what was given back", () => {
+    expect(depositsTaken([])).toBe(0);
+    expect(depositsTaken([{ events: [] }])).toBe(0);
+    expect(depositsTaken([{ events: [event("charged"), event("refunded")] }])).toBe(1);
+    expect(depositsTaken([{ events: [event("charged")] }, { events: [event("held")] }])).toBe(2);
   });
 });

@@ -880,3 +880,179 @@ test("a late return asked about its reading first, then the charge changes: the 
     productId,
   ]);
 });
+
+/** The page's own top: what a closed dialog's answer left there. */
+const READING_WORDS =
+  "Nothing was saved: an odometer reading needs a look. Open the dialog again and check it.";
+const takePayment = async (page: Page) => {
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Take payment" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Take payment" })).toBeVisible();
+  return dialog;
+};
+
+test("fuel: where a tap doesn't move the handle, it takes the stop under the finger; a key counts after a scroll", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL!);
+  await reserve(page, 1, 0, 24 * 60);
+  const dialog = await openPickup(page);
+  const slider = dialog.getByTestId("fuel");
+  const level = dialog.getByTestId("fuel-level");
+  // As Safari on an iPhone may: the press arrives, the handle stays.
+  await slider.evaluate((el) => {
+    for (const type of ["mousedown", "touchstart"])
+      el.addEventListener(type, (e) => e.preventDefault());
+  });
+  const box = (await slider.boundingBox())!;
+  const tap = (x: number) => slider.click({ position: { x, y: box.height / 2 } });
+  await tap(box.width / 2);
+  await expect(level).toHaveText("4/8");
+  await tap(box.width - 4);
+  await expect(level).toHaveText("Full");
+  await dialog.getByTestId("fuel-clear").click();
+  await tap(4);
+  await expect(level).toHaveText("Empty");
+
+  // The browser takes the gesture over, and no touchend follows.
+  await slider.dispatchEvent("pointercancel");
+  await slider.focus();
+  await slider.press("ArrowRight");
+  await expect(level).toHaveText("1/8");
+});
+
+test("an answer closes only its own dialog: a payment being typed, and another change, stay open", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await depositAsked(null);
+  const orderId = await reserve(page, 2, 0, 24 * 60);
+  for (const { unit_id } of await vehicles(orderId)) await readMeanwhile(unit_id, 2_000);
+  const lost = onItsWay(neverSent);
+  const good = onItsWay();
+  const back = onItsWay();
+  await onConfirms(page, lost.handle, good.handle, back.handle);
+  for (const [answer, reason] of [
+    [lost, "no_answer"],
+    [good, null],
+  ] as const) {
+    const dialog = await openPickup(page);
+    await dialog.getByTestId("odometer").fill("2010");
+    await pickUpButton(dialog).click();
+    await close(page);
+    const payment = await takePayment(page);
+    await payment.getByLabel("Amount").fill("12.34");
+    answer.go();
+    if (reason)
+      await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", reason);
+    else await expect(page.getByTestId("handover-block")).toHaveCount(1);
+    await expect(payment.getByLabel("Amount")).toHaveValue("12.34");
+    await close(page);
+  }
+
+  await page.getByRole("button", { name: "Return", exact: true }).first().click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+  await sheet.getByTestId("odometer").fill("2040");
+  await sheet.getByTestId("return-confirm").click();
+  await close(page);
+  await page.getByRole("button", { name: "Change dates" }).first().click();
+  await expect(page.getByTestId("change-change_dates")).toBeVisible();
+  back.go();
+  await expect.poll(async () => (await inspections(orderId)).map((i) => i.kind)).toEqual(["out", "in"]);
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("change-change_dates")).toBeVisible();
+});
+
+test("a refusal that came after closing: in words, kept by a payment, gone when the pickup is sent again", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await depositAsked(null);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const slow = onItsWay();
+  await onConfirms(page, slow.handle);
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2010");
+  await pickUpButton(dialog).click();
+  await close(page);
+  await readMeanwhile(unit, 2_500);
+  slow.go();
+  const refusal = page.getByTestId("refusal");
+  await expect(refusal).toHaveAttribute("data-reason", "lower_reading");
+  await expect(refusal).toHaveText(READING_WORDS);
+
+  const payment = await takePayment(page);
+  await payment.getByLabel("Amount").fill("10");
+  await payment.locator('button[type="submit"]').click();
+  await expect(payment).toBeHidden();
+  await expect(refusal).toHaveText(READING_WORDS);
+
+  await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2600");
+  await pickUpButton(dialog).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await expect(refusal).toHaveCount(0);
+});
+
+test("the deposit's line goes once the order shows the deposit as taken; the refusal beside it stays", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL!);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await depositAsked(null);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const lost = onItsWay(answerLost);
+  await onConfirms(page, lost.handle);
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2010");
+  await pickUpButton(dialog).click();
+  await close(page);
+  lost.go();
+  await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await expect(page.getByText(NOT_RECORDED)).toBeVisible();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+
+  await page.getByRole("button", { name: "Take deposit" }).click();
+  await dialog.locator('button[type="submit"]').click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => depositsTaken(orderId)).toEqual([3_000]);
+  await expect(page.getByText(NOT_RECORDED)).toHaveCount(0);
+  await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+});
+
+test("a lost answer with no deposit ticked: the second press is refused at the top of the page, nothing said of a deposit", async ({
+  page,
+  baseURL,
+}) => {
+  await signIn(page, baseURL!);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await depositAsked(null);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  await onConfirms(page, answerLost);
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2010");
+  await dialog.getByRole("checkbox", { name: /Take the deposit now/ }).uncheck();
+  await pickUpButton(dialog).click();
+  await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await expect(dialog).not.toContainText(NOT_RECORDED);
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await pickUpButton(dialog).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "nothing_to_pick_up");
+  await expect(page.getByText(NOT_RECORDED)).toHaveCount(0);
+  expect(await depositsTaken(orderId)).toEqual([]);
+});
