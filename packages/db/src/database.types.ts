@@ -2137,7 +2137,7 @@ isOneToOne: false
 { Args: { "p_customer": Json,"p_tenant_id": string }; Returns: Json
                            },
 "save_drive_connection":
-{ Args: { "p_account_email": string,"p_account_id": string,"p_binder": string,"p_secret": string,"p_state": string,"p_token": string }; Returns: Json
+{ Args: { "p_account_email": string,"p_account_id": string,"p_binder": string,"p_secret": string,"p_state": string,"p_tenant_id": string,"p_token": string }; Returns: Json
                            },
 "save_fleet_care_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json

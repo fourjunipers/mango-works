@@ -87,7 +87,7 @@ describe("the one-time state", () => {
     const { state, binder, called } = await startConnection(a);
     expect(answerOf(called)).toMatchObject({ ok: true });
     expect(statesOf(a)).toBe(1);
-    const saved = answerOf(await saveConnection(a.members.owner, { state, binder, account: acct, token }));
+    const saved = answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: acct, token }));
     expect(saved).toMatchObject({ ok: true, tenant_id: a.id, slug: a.slug });
     expect(connectionOf(a)).toMatchObject({
       state: "connected",
@@ -114,10 +114,10 @@ describe("the one-time state", () => {
     forget(a);
     const first = account("once");
     const { state, binder } = await startConnection(a);
-    answerOf(await saveConnection(a.members.owner, { state, binder, account: first }));
+    answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: first }));
     const before = connectionOf(a);
     const again = answerOf(
-      await saveConnection(a.members.owner, { state, binder, account: account("twice") }),
+      await saveConnection(a.members.owner, { shop: a, state, binder, account: account("twice") }),
     );
     expect(again).toEqual({ ok: false, reason: "state_invalid" });
     expect(connectionOf(a)).toEqual(before);
@@ -135,7 +135,7 @@ describe("the one-time state", () => {
     sqlValue(
       `update platform_private.storage_connect_states set created_at = created_at - interval '11 minutes', expires_at = expires_at - interval '11 minutes' where tenant_id = '${a.id}';`,
     );
-    const saved = answerOf(await saveConnection(a.members.owner, { state, binder, account: account("late") }));
+    const saved = answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: account("late") }));
     expect(saved).toEqual({ ok: false, reason: "state_expired" });
     expect(connectionOf(a)).toBeNull();
     expect(statesOf(a)).toBe(0);
@@ -145,7 +145,7 @@ describe("the one-time state", () => {
     forget(a);
     const { state } = await startConnection(a);
     const saved = answerOf(
-      await saveConnection(a.members.owner, { state, binder: newSecret(), account: account("other-session") }),
+      await saveConnection(a.members.owner, { shop: a, state, binder: newSecret(), account: account("other-session") }),
     );
     expect(saved).toEqual({ ok: false, reason: "state_invalid" });
     expect(connectionOf(a)).toBeNull();
@@ -156,7 +156,7 @@ describe("the one-time state", () => {
     forget(a);
     for (const thief of [a.members.manager, b.members.owner, stranger]) {
       const { state, binder } = await startConnection(a);
-      const saved = answerOf(await saveConnection(thief, { state, binder, account: account("thief") }));
+      const saved = answerOf(await saveConnection(thief, { shop: a, state, binder, account: account("thief") }));
       expect(saved).toEqual({ ok: false, reason: "state_invalid" });
       expect(connectionOf(a)).toBeNull();
       expect(connectionOf(b)).toBeNull();
@@ -176,13 +176,27 @@ describe("the one-time state", () => {
       const { state, binder, called } = await startConnection(a, second);
       expect(answerOf(called)).toMatchObject({ ok: true });
       setRole("manager");
-      const saved = answerOf(await saveConnection(second, { state, binder, account: account("demoted") }));
+      const saved = answerOf(await saveConnection(second, { shop: a, state, binder, account: account("demoted") }));
       expect(saved).toEqual({ ok: false, reason: "not_allowed" });
       expect(connectionOf(a)).toBeNull();
       expect(statesOf(a)).toBe(0);
     } finally {
       setRole("manager");
     }
+  });
+
+  it("a state of another shop than the one the token was sealed for: refused, nothing saved in either", async () => {
+    forget(a);
+    forget(b);
+    // The other shop's owner holds a good state for their own shop; our server sealed for shop a.
+    const theirs = await startConnection(b);
+    const saved = answerOf(
+      await saveConnection(b.members.owner, { ...theirs, shop: a, account: account("crossed") }),
+    );
+    expect(saved).toEqual({ ok: false, reason: "state_invalid" });
+    expect(connectionOf(a)).toBeNull();
+    expect(connectionOf(b)).toBeNull();
+    expect(statesOf(b)).toBe(0);
   });
 
   it("a new start throws away the person's earlier state for that shop", async () => {
@@ -352,7 +366,7 @@ describe("who may connect and disconnect", () => {
 /** Every function that wants the secret, with arguments that would otherwise work. */
 function secretCalls(shop: TestTenant, token: string) {
   const owner = shop.members.owner;
-  const fresh = { p_state: newSecret(), p_binder: newSecret(), p_account_id: "sub-x", p_account_email: "x@drive.test", p_token: sealed() };
+  const fresh = { p_tenant_id: shop.id, p_state: newSecret(), p_binder: newSecret(), p_account_id: "sub-x", p_account_email: "x@drive.test", p_token: sealed() };
   return {
     "platform.save_drive_connection": (secret: string | null) =>
       call(owner.db, "save_drive_connection", { p_secret: secret, ...fresh }),
@@ -391,7 +405,7 @@ describe("the secret", () => {
       await server("drive_checked", { p_tenant_id: "not-a-uuid", p_token: token, p_outcome: "ok" }),
       await call(a.members.staff.db, "disconnect_drive", { p_secret: SECRET, p_tenant_id: a.id }),
       await call(a.members.owner.db, "save_drive_connection", {
-        p_secret: SECRET, p_state: "x", p_binder: "y", p_account_id: "", p_account_email: "", p_token: "",
+        p_secret: SECRET, p_tenant_id: a.id, p_state: "x", p_binder: "y", p_account_id: "", p_account_email: "", p_token: "",
       }),
     ];
     for (const called of calls) expect(JSON.stringify(called)).not.toContain(SECRET);
@@ -435,7 +449,7 @@ describe("the secret", () => {
       await callPublic(anonClient(), "drive_checked", { p_secret: SECRET, p_tenant_id: a.id, p_token: token, p_outcome: "ok" }, { get: true }),
       await call(a.members.owner.db, "disconnect_drive", { p_secret: SECRET, p_tenant_id: a.id }, { get: true }),
       await call(a.members.owner.db, "save_drive_connection", {
-        p_secret: SECRET, p_state: newSecret(), p_binder: newSecret(), p_account_id: "s", p_account_email: "e@drive.test", p_token: sealed(),
+        p_secret: SECRET, p_tenant_id: a.id, p_state: newSecret(), p_binder: newSecret(), p_account_id: "s", p_account_email: "e@drive.test", p_token: sealed(),
       }, { get: true }),
     ];
     for (const called of gets) {
@@ -483,7 +497,7 @@ describe("change 1: the server-only functions", () => {
     const fresh = { p_state: newSecret(), p_binder: newSecret(), p_account_id: "sub-x", p_account_email: "x@drive.test", p_token: sealed() };
     const before = connectionOf(a);
     const tries = [
-      sqlAnon(`select platform.save_drive_connection('${SECRET}', '${fresh.p_state}', '${fresh.p_binder}', 'sub-x', 'x@drive.test', '${fresh.p_token}');`),
+      sqlAnon(`select platform.save_drive_connection('${SECRET}', '${a.id}', '${fresh.p_state}', '${fresh.p_binder}', 'sub-x', 'x@drive.test', '${fresh.p_token}');`),
       sqlAnon(`select platform.disconnect_drive('${SECRET}', '${a.id}');`),
     ];
     for (const failed of tries) {
@@ -641,7 +655,7 @@ describe("change 3: when files exist, only the same Google account", () => {
     const before = connectionOf(a);
 
     const { state: s, binder } = await startConnection(a);
-    const saved = answerOf(await saveConnection(a.members.owner, { state: s, binder, account: account("other") }));
+    const saved = answerOf(await saveConnection(a.members.owner, { shop: a, state: s, binder, account: account("other") }));
     expect(saved).toEqual({ ok: false, reason: "other_account", account_email: mine.email });
     expect(connectionOf(a)).toEqual(before);
     expect(sqlValue(`select state from platform.files where id = '${file}';`)).toBe(state);
@@ -660,7 +674,7 @@ describe("change 3: when files exist, only the same Google account", () => {
     insertFile(a, { state: "ready" });
     const { state, binder } = await startConnection(a);
     expect(
-      answerOf(await saveConnection(a.members.owner, { state, binder, account: account("other") })),
+      answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: account("other") })),
     ).toEqual({ ok: false, reason: "other_account", account_email: mine.email });
     expect(connectionOf(a)).toMatchObject({ state: "connected", account_id: mine.id, token });
   });
@@ -674,7 +688,7 @@ describe("change 3: when files exist, only the same Google account", () => {
     const other = account("second");
     const { state, binder, called } = await startConnection(a);
     expect(answerOf(called)).not.toHaveProperty("account_email");
-    expect(answerOf(await saveConnection(a.members.owner, { state, binder, account: other }))).toMatchObject({ ok: true });
+    expect(answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: other }))).toMatchObject({ ok: true });
     expect(connectionOf(a)).toMatchObject({
       state: "connected", account_id: other.id, account_email: other.email, root_folder_id: null, folder_ids: {}, checked_at: null,
     });
@@ -687,7 +701,7 @@ describe("change 3: when files exist, only the same Google account", () => {
     await connect(b, account("b-one"));
     insertFile(b, { state: "ready" });
     const { state, binder } = await startConnection(a);
-    expect(answerOf(await saveConnection(a.members.owner, { state, binder, account: account("a-two") }))).toMatchObject({ ok: true });
+    expect(answerOf(await saveConnection(a.members.owner, { shop: a, state, binder, account: account("a-two") }))).toMatchObject({ ok: true });
   });
 
   it("one state returned twice at one moment, for a shop that was never connected: one is taken, one row", async () => {
@@ -781,7 +795,7 @@ describe("definitions and grants (pins: these can't be red before the migration 
       'drive_checked(text,uuid,text,text,text,text,jsonb,text) true v lock_timeout=6s,search_path="" [anon]',
       'platform.disconnect_drive(text,uuid) true v lock_timeout=6s,search_path="" [authenticated]',
       'platform.drive_connection_status(uuid) true s lock_timeout=6s,search_path="" [authenticated]',
-      'platform.save_drive_connection(text,text,text,text,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
+      'platform.save_drive_connection(text,uuid,text,text,text,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
       'platform.start_drive_connection(uuid,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
       'platform_private.file_access_log_keep() true v lock_timeout=6s,search_path="" []',
       'platform_private.files_exist(uuid) true s lock_timeout=6s,search_path="" []',

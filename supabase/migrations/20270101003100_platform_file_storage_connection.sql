@@ -20,7 +20,7 @@
 --   platform_private.require_files_secret(secret)   the one check of the secret.
 --   platform_private.files_exist(tenant)            "when files exist".
 --   platform.start_drive_connection(tenant, state_hash, binder_hash)
---   platform.save_drive_connection(secret, state, binder, account, email, token)
+--   platform.save_drive_connection(secret, tenant, state, binder, account, email, token)
 --   platform.disconnect_drive(secret, tenant)
 --   platform.drive_connection_status(tenant)
 --   public.next_drive_check(secret, tenant)
@@ -515,16 +515,22 @@ grant execute on function platform.start_drive_connection(uuid, text, text) to a
 -- 5. Connect: the return ------------------------------------------------------------------------
 -- The owner, through our server, with the secret. Uses up the state, checks
 -- whether files exist, saves the connection. {ok, tenant_id, slug}, or
--- {ok: false, reason}: state_invalid (unknown, used, another session's or
--- another person's), state_expired, not_allowed (no owner any more),
+-- {ok: false, reason}: state_invalid (unknown, used, another session's,
+-- another person's or another shop's), state_expired, not_allowed (no owner any more),
 -- bad_input, other_account (with account_email: the one that holds the
 -- shop's files). No value it was given is ever repeated.
+--
+-- p_tenant_id is the shop our server sealed the token for (the token is bound
+-- to its shop, and the server knows the shop only from its own cookie): a
+-- state of another shop is refused, so a token never lands on a row it
+-- can't be read from.
 --
 -- A new account (only while there are no files) forgets the folders; the
 -- same account keeps them. Either way the daily check is due at once: it
 -- looks at the folders, or makes them.
 create function platform.save_drive_connection(
   p_secret text,
+  p_tenant_id uuid,
   p_state text,
   p_binder text,
   p_account_id text,
@@ -581,6 +587,7 @@ begin
   end if;
   if v_state.binder_hash <> extensions.digest(p_binder, 'sha256')
     or v_state.user_id <> v_me
+    or v_state.tenant_id is distinct from p_tenant_id
   then
     return jsonb_build_object('ok', false, 'reason', 'state_invalid');
   end if;
@@ -648,9 +655,9 @@ begin
 end;
 $function$;
 
-revoke all on function platform.save_drive_connection(text, text, text, text, text, text)
+revoke all on function platform.save_drive_connection(text, uuid, text, text, text, text, text)
   from public, anon, authenticated, service_role;
-grant execute on function platform.save_drive_connection(text, text, text, text, text, text)
+grant execute on function platform.save_drive_connection(text, uuid, text, text, text, text, text)
   to authenticated;
 
 -- 6. Disconnect ---------------------------------------------------------------------------------
@@ -965,7 +972,7 @@ begin
       ('platform_private.files_keep()', 'v', array[]::text[]),
       ('platform_private.file_access_log_keep()', 'v', array[]::text[]),
       ('platform.start_drive_connection(uuid,text,text)', 'v', array['authenticated']),
-      ('platform.save_drive_connection(text,text,text,text,text,text)', 'v',
+      ('platform.save_drive_connection(text,uuid,text,text,text,text,text)', 'v',
         array['authenticated']),
       ('platform.disconnect_drive(text,uuid)', 'v', array['authenticated']),
       ('platform.drive_connection_status(uuid)', 's', array['authenticated']),

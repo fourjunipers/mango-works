@@ -85,16 +85,17 @@ export async function startConnection(shop: TestTenant, as: TestUser = shop.memb
     p_state_hash: sha256(state),
     p_binder_hash: sha256(binder),
   });
-  return { state, binder, called };
+  return { shop, state, binder, called };
 }
 
 export const saveConnection = (
   as: TestUser,
-  values: { state: string; binder: string; account: Account; token?: string },
+  values: { shop: TestTenant; state: string; binder: string; account: Account; token?: string },
   secret: string | null = SECRET,
 ) =>
   call(as.db, "save_drive_connection", {
     p_secret: secret,
+    p_tenant_id: values.shop.id,
     p_state: values.state,
     p_binder: values.binder,
     p_account_id: values.account.id,
@@ -106,7 +107,7 @@ export const saveConnection = (
 export async function connect(shop: TestTenant, acct: Account, token = sealed()) {
   const { state, binder, called } = await startConnection(shop);
   answerOf(called);
-  const saved = answerOf(await saveConnection(shop.members.owner, { state, binder, account: acct, token }));
+  const saved = answerOf(await saveConnection(shop.members.owner, { shop, state, binder, account: acct, token }));
   if (saved.ok !== true) throw new Error(`connect: ${JSON.stringify(saved)}`);
   return token;
 }

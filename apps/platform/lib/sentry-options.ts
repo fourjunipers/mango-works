@@ -18,10 +18,27 @@ import type { Breadcrumb, ErrorEvent } from "@sentry/nextjs";
 const FILTERED = "[Filtered]";
 
 /**
- * Any run of 64 or more hex characters (a one-time token). "Or more", so a
- * token written as %23<token>, whose "23" joins the run, goes whole.
+ * What goes from every text by its look:
+ * - any run of 64 or more hex characters (a one-time token, file storage's
+ *   database secret). "Or more", so a token written as %23<token>, whose
+ *   "23" joins the run, goes whole;
+ * - Google's tokens (file storage): an access token (ya29.), a refresh token
+ *   (1//), an authorisation code (4/), a client secret (GOCSPX-), an ID
+ *   token (three base64url parts, the first starting eyJ);
+ * - a value our own encryption helper sealed (v1.<key id>.<text>).
+ * Each needs a long tail, so "version 1//2" and "4/0 done" stay.
  */
-const hideTokens = (text: string) => text.replace(/[0-9a-f]{64,}/gi, FILTERED);
+const TOKEN_LOOKS = [
+  /[0-9a-f]{64,}/gi,
+  /ya29\.[A-Za-z0-9._-]{10,}/g,
+  /1\/\/[A-Za-z0-9_-]{10,}/g,
+  /4\/[A-Za-z0-9_-]{20,}/g,
+  /GOCSPX-[A-Za-z0-9_-]{10,}/g,
+  /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?/g,
+  /v1\.[A-Za-z0-9_-]{1,32}\.[A-Za-z0-9_-]{30,}/g,
+];
+const hideTokens = (text: string) =>
+  TOKEN_LOOKS.reduce((cleaned, look) => cleaned.replace(look, FILTERED), text);
 
 /** A string that is an address: cut at the first ? or #. */
 export const cleanAddress = (address: string) =>
