@@ -1414,7 +1414,7 @@
       "task_archived": "This task was archived by someone else. Nothing was saved. Reload the page.",
       "task_archived_named": "{tasks} {count, plural, one {was archived} other {were archived}} by someone else. Not saved.",
       "task_archived_rest": "Your other changes are still here. Save again to keep them.",
-      "changed": "Someone else has just changed: {tasks}. Not saved. Reload the page to see their change.",
+      "changed": "This has changed since you opened the page: {tasks}. Not saved. Reload the page to see it.",
       "builtin_task": "A built-in task can't be renamed. Nothing was saved.",
       "name_taken": "Another of your tasks already has this name. Nothing was saved.",
       "renewal_not_found": "This record is no longer here. Nothing was saved. Reload the page.",

@@ -338,7 +338,7 @@ test("someone else changed the task meanwhile: refused by name, what was typed s
   );
   await save();
   await expect(editorSaid("alert")).toHaveText(
-    "Someone else has just changed: Oil change. Not saved. Reload the page to see their change.",
+    "This has changed since you opened the page: Oil change. Not saved. Reload the page to see it.",
   );
   await expect(km).toHaveValue("4000");
   await page.reload();
