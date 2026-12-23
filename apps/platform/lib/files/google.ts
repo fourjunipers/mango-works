@@ -12,7 +12,7 @@ import type { FilesConfig } from "./config";
  * thrown, logged or returned, apart from the tokens asked for.
  *
  * `fetch` is an argument: the app passes the real one, a test the pretend
- * Drive's (@mango/db/testing/pretend-drive). Every call is `no-store`.
+ * Drive of packages/db's test harness. Every call is `no-store`.
  */
 export const SCOPES = [
   "openid",
