@@ -1,9 +1,10 @@
 /**
- * A tenant's twelve currency keys go with the shop on delete (ten since
+ * A tenant's fourteen currency keys go with the shop on delete (ten since
  * migration 20261219000100_platform_currency_keys_cascade, the cash close's
- * two since 20270101001500). Runs on both stacks.
+ * two since 20270101001500, cash collected's since 20270101001900, the job
+ * costs' since 20270101002100). Runs on both stacks.
  *
- * Twelve tables point at platform.tenants twice: by tenant_id, which deletes
+ * Fourteen tables point at platform.tenants twice: by tenant_id, which deletes
  * their rows with the tenant (on delete cascade), and by (tenant_id,
  * currency), which for the first ten until that migration refused the delete while a row was
  * left (no action). Postgres runs a parent's foreign-key checks as triggers
@@ -29,11 +30,13 @@ import {
 import { addCharge, serverPays } from "./ledger";
 import { vehicle } from "./order-status";
 
-/** The twelve, with the key each has to platform.tenants(id, currency). */
+/** The fourteen, with the key each has to platform.tenants(id, currency). */
 const CURRENCY_KEYS = [
   ["cash_closes", "cash_closes_currency_fkey"],
+  ["cash_collections", "cash_collections_currency_fkey"],
   ["cash_expenses", "cash_expenses_currency_fkey"],
   ["coupons", "coupons_currency_fkey"],
+  ["maintenance_job_costs", "maintenance_job_costs_currency_fkey"],
   ["order_charges", "order_charges_currency_fkey"],
   ["order_lines", "order_lines_currency_fkey"],
   ["orders", "orders_currency_fkey"],
@@ -67,7 +70,7 @@ describe("foreign keys whose outcome depends on the order Postgres runs them", (
   });
 });
 
-describe("deleting a tenant with a row in each of the twelve tables", () => {
+describe("deleting a tenant with a row in each of the fourteen tables", () => {
   let tenant: TestTenant | undefined;
   let deleted = false;
 
@@ -187,6 +190,17 @@ describe("deleting a tenant with a row in each of the twelve tables", () => {
       }),
     );
     expect(spent.data).toMatchObject({ ok: true });
+    const taken = ok(
+      await manager.rpc("record_cash_collection", {
+        p_tenant_id: tenant.id,
+        p_collection: {
+          location_id: tenant.locationId,
+          amount: 25_000,
+          idempotency_key: randomUUID(),
+        },
+      }),
+    );
+    expect(taken.data).toMatchObject({ ok: true });
     const closed = sql(`
       insert into platform.cash_closes (
         tenant_id, location_id, business_date, timezone, currency, opening_float,
@@ -196,13 +210,22 @@ describe("deleting a tenant with a row in each of the twelve tables", () => {
         '${tenant.currency}', 0, 0, 0, 0, 0, 0, 0, 0, 0,
         '${tenant.members.owner.id}', '2035-04-01T13:00:00Z', gen_random_uuid());`);
     expect(closed.failed).toBe("");
+    // A job with a cost, as the database's owner (fleet care 5b's functions
+    // will write them).
+    const cost = sql(`
+      with j as (
+        insert into platform.maintenance_jobs (tenant_id, unit_id)
+        values ('${tenant.id}', '${unitId}') returning id)
+      insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+      select j.id, '${tenant.id}', '${tenant.currency}', 65000 from j;`);
+    expect(cost.failed).toBe("");
   }, 60_000);
 
   afterAll(async () => {
     if (!deleted) await deleteTenant(tenant);
   });
 
-  it("has at least one row in each of the twelve", () => {
+  it("has at least one row in each of the fourteen", () => {
     for (const pair of counts().split(" ")) {
       const [table, n] = pair.split("=");
       expect(Number(n), table).toBeGreaterThan(0);
@@ -220,7 +243,7 @@ describe("deleting a tenant with a row in each of the twelve tables", () => {
     expect(counts()).toBe(before);
   });
 
-  it("as deleteTenant() does it (its audit rows first), goes with all twelve tables' rows", async () => {
+  it("as deleteTenant() does it (its audit rows first), goes with all fourteen tables' rows", async () => {
     await deleteTenant(tenant);
     deleted = true;
     expect(

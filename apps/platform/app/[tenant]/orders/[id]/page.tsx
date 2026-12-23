@@ -8,6 +8,7 @@ import {
   readOrderView,
   readUnitRenewals,
 } from "@/lib/order-data";
+import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { orderViewFrom } from "@/lib/order-view-read";
@@ -68,10 +69,12 @@ export default async function OrderPage({
       ),
     ),
   ];
-  const [history, rows, renewals, handovers] = await Promise.all([
+  const customerId = read.customer?.id;
+  const [history, rows, renewals, customerProfile, handovers] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
+    customerId ? customerCardProfile(slug, tenantId, customerId) : null,
     readHandoverLines(tenantId, id, membership.role),
   ]);
   return (
@@ -79,6 +82,7 @@ export default async function OrderPage({
       slug={slug}
       read={read}
       order={order}
+      customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}
       history={history}

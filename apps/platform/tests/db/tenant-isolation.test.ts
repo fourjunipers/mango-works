@@ -64,6 +64,7 @@ type Fixture = TestTenant & {
   orderId: string;
   rentalId: string;
   chargeId: string;
+  invitationId: string;
 };
 
 let a: Fixture;
@@ -82,10 +83,11 @@ const tenantColumn = (table: string) =>
   table === "tenants" ? "id" : "tenant_id";
 
 /**
- * Tables that nobody signed in is granted at all (the order counter): a
+ * Tables that nobody signed in is granted at all (the order counter, the
+ * team invitations, read through their functions alone): a
  * member's read is refused outright, which shows them nothing.
  */
-const closedToMembers = new Set(["order_counters"]);
+const closedToMembers = new Set(["order_counters", "team_invitations"]);
 
 /** One fixture row in every tenant-scoped table, for one tenant. */
 async function addFixtures(tenant: TestTenant): Promise<Fixture> {
@@ -475,6 +477,20 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (spent.error) throw new Error(spent.error.message);
   const expense = spent.data as { ok: boolean; expense_id: string };
   if (!expense.ok) throw new Error(JSON.stringify(expense));
+  const collected = await tenant.members.owner.db.rpc(
+    "record_cash_collection",
+    {
+      p_tenant_id: tenant.id,
+      p_collection: {
+        location_id: tenant.locationId,
+        amount: 80,
+        idempotency_key: randomUUID(),
+      },
+    },
+  );
+  if (collected.error) throw new Error(collected.error.message);
+  if (!(collected.data as { ok: boolean }).ok)
+    throw new Error(JSON.stringify(collected.data));
   const closeId = randomUUID();
   sqlValue(`
     insert into platform.cash_closes (
@@ -521,6 +537,18 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (lastDone.error) throw new Error(lastDone.error.message);
   const careJob = lastDone.data as { ok: boolean; job_id: string };
   if (!careJob.ok) throw new Error(JSON.stringify(careJob));
+  // Fleet care 5a: the job's costs, as the database's owner (nobody is
+  // granted a write; 5b's job functions will write them).
+  sqlValue(`
+    insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+    values ('${careJob.job_id}', '${tenant.id}', '${tenant.currency}', 65000);`);
+  // Team invites 1: a link, through its function (the only writer).
+  const invited = await tenant.members.owner.db.rpc("create_team_invitation", {
+    p_tenant_id: tenant.id,
+    p_role: "staff",
+  });
+  if (invited.error) throw new Error(invited.error.message);
+  const invitationId = (invited.data as { invitation_id: string }).invitation_id;
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -575,6 +603,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     rentalId: rental.id,
     chargeId: charge.id,
     paymentId: payment.payment_id,
+    invitationId,
   };
 }
 
@@ -671,6 +700,16 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     at: "2027-04-02T03:00:00Z",
     idempotency_key: randomUUID(),
   }),
+  cash_collections: (t, userId) => ({
+    tenant_id: t.id,
+    location_id: t.locationId,
+    amount: 100,
+    currency: t.currency,
+    collected_by: userId,
+    recorded_by: userId,
+    at: "2027-04-02T03:00:00Z",
+    idempotency_key: randomUUID(),
+  }),
   cash_closes: (t, userId) => ({
     tenant_id: t.id,
     location_id: t.locationId,
@@ -714,6 +753,12 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     job_id: t.careJobId,
     unit_id: t.unitId,
     task_id: t.brakesTaskId,
+  }),
+  maintenance_job_costs: (t) => ({
+    job_id: t.careJobId,
+    tenant_id: t.id,
+    currency: t.currency,
+    parts_cost: 1,
   }),
   // Check-out PR 1: nobody is granted a write here either.
   inspections: (t) => ({
@@ -885,6 +930,16 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  team_invitations: (t, userId) => ({
+    tenant_id: t.id,
+    role: "manager",
+    token_hash: `\\x${"ab".repeat(32)}`,
+    created_by: userId,
+    created_membership_id: t.members.owner.membershipId,
+    created_at: "2027-04-02T03:00:00Z",
+    last_day: "2027-04-05",
+    expires_at: "2027-04-06T00:00:00Z",
+  }),
   audit_events: (t) => ({
     tenant_id: t.id,
     entity: "units",
@@ -910,6 +965,7 @@ const changes: Record<string, Row> = {
   notification_outbox: { status: "cancelled" },
   cash_expenses: { amount: 1 },
   cash_closes: { counted_cash: 999 },
+  cash_collections: { amount: 1 },
   cash_close_items: { amount: 1 },
   odometer_readings: { note: "Hijacked" },
   inspections: { fuel_eighths: 1 },
@@ -917,6 +973,7 @@ const changes: Record<string, Row> = {
   service_schedules: { every_km: 1 },
   maintenance_jobs: { notes: "Hijacked" },
   maintenance_job_tasks: { note: "Hijacked" },
+  maintenance_job_costs: { parts_cost: 1 },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
   reservations: { state: "cancelled" },
@@ -939,6 +996,7 @@ const changes: Record<string, Row> = {
   order_charges: { status: "void" },
   order_lines: { amount: 0 },
   order_counters: { next_number: 999 },
+  team_invitations: { role: "manager" },
   audit_events: { action: "hijacked" },
 };
 
@@ -992,6 +1050,7 @@ describe("every tenant table", () => {
       "audit_events",
       "cash_close_items",
       "cash_closes",
+      "cash_collections",
       "cash_expenses",
       "coupon_products",
       "coupon_redemptions",
@@ -1001,6 +1060,7 @@ describe("every tenant table", () => {
       "location_closures",
       "location_hours",
       "locations",
+      "maintenance_job_costs",
       "maintenance_job_tasks",
       "maintenance_jobs",
       "memberships",
@@ -1028,6 +1088,7 @@ describe("every tenant table", () => {
       "service_tasks",
       "stock_movements",
       "tax_profiles",
+      "team_invitations",
       "tenants",
       "unit_blocks",
       "unit_financials",
@@ -1260,6 +1321,22 @@ describe("writing across tenants", () => {
   });
 });
 
+describe("team invitations across tenants", () => {
+  it("every role of tenant A makes, lists and withdraws nothing of tenant B, and changes no row of it", async () => {
+    const before = (await snapshot(b)).team_invitations;
+    for (const role of roles) {
+      const db = a.members[role].db;
+      const made = await db.rpc("create_team_invitation", { p_tenant_id: b.id, p_role: "driver" });
+      expect(made.data, role).toEqual({ ok: false, reason: "not_allowed" });
+      const listed = await db.rpc("list_team_invitations", { p_tenant_id: b.id });
+      expect(listed.data, role).toEqual({ ok: false, reason: "not_allowed" });
+      const withdrawn = await db.rpc("withdraw_team_invitation", { p_invitation_id: b.invitationId });
+      expect(withdrawn.data, role).toEqual({ ok: false, reason: "not_found" });
+    }
+    expect((await snapshot(b)).team_invitations).toEqual(before);
+  });
+});
+
 describe("a row can't point at another tenant's parent (service role, so this is the keys, not RLS)", () => {
   const refused = async (table: string, row: Row) => {
     const { error } = await from(serviceClient(), table).insert(row as never);
@@ -1308,7 +1385,7 @@ describe("a row can't point at another tenant's parent (service role, so this is
     await serviceClient().from("units").delete().eq("id", unit!.id);
   });
 
-  it("fleet care: schedule → task, product and vehicle; job → vehicle; job task → job and task; reading → job (as the database's owner: nobody is granted a write there)", () => {
+  it("fleet care: schedule → task, product and vehicle; job → vehicle; job task → job and task; job cost → job; reading → job (as the database's owner: nobody is granted a write there)", () => {
     const starts = "'2026-01-01T03:00:00Z'";
     for (const [statement, key] of [
       [
@@ -1339,6 +1416,15 @@ describe("a row can't point at another tenant's parent (service role, so this is
         `insert into platform.maintenance_job_tasks (tenant_id, job_id, unit_id, task_id)
          values ('${a.id}', '${a.careJobId}', '${a.unitId}', '${b.brakesTaskId}')`,
         "maintenance_job_tasks_task_fkey",
+      ],
+      [
+        // A job of B's with no cost yet: careJobId has its one row already.
+        `with j as (
+           insert into platform.maintenance_jobs (tenant_id, unit_id)
+           values ('${b.id}', '${b.unitId}') returning id)
+         insert into platform.maintenance_job_costs (job_id, tenant_id, currency, parts_cost)
+         select id, '${a.id}', '${a.currency}', 1 from j`,
+        "maintenance_job_costs_job_fkey",
       ],
       [
         `insert into platform.odometer_readings (tenant_id, unit_id, km, source, at, job_id)

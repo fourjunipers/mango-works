@@ -126,6 +126,7 @@ maintenance_job_tasks
 
 maintenance_job_costs      one row per job, only when the shop tracks costs
   job_id, tenant_id, currency (FK), parts_cost, labour_cost
+  first_parts_cost, first_labour_cost   the amounts as first sent with the job; never change
 
 unit_keys
   tenant_id, unit_id, key_type, number, spares (0..20), note
@@ -186,6 +187,7 @@ Two differences from the spec's data model, both for the lock order: keys are a 
   - Saved only when `track_maintenance_costs` is on. **Switched off, the fields are hidden and rows already saved are kept**, unseen and left out of profit; they return when it is switched on again.
   - **A job's cost is what was typed, or its standard costs, never both.** If parts or labour was typed on the job, that is its cost. If neither was typed, its cost is the sum of the standard costs copied onto its tasks at closing. Nothing is counted twice. The form says which will apply.
   - **Who enters and sees them:** owners, managers and mechanics; staff when `staff_can_see_job_costs` is on; drivers never. The `maintenance_job_costs` policies ask one helper, `platform_private.job_cost_tenant_ids()`, which returns the caller's shops where the caller is an owner, manager or mechanic, or is staff with the setting on. Standard costs on `service_tasks` follow the same rule.
+- **As built (fleet care 5a, issue 337, migration `20270101002100`).** `maintenance_job_costs` holds a job's parts and labour in the shop's currency, and the amounts as first sent with it (`first_parts_cost`, `first_labour_cost`), which never change: fleet care 5b compares a repeated call with them, so no cost is ever on the job's row, which staff can read. A row whose costs are taken away stays while it has a first amount. Who reads a cost is `platform_private.job_cost_tenant_ids()`; the same rule for a writer is `care_roles('cost')`, or `staff_may(…, 'see_job_costs')`. With tracking off nobody reads a cost, and what is saved stays. The audit log's rows about costs are the owner's and the manager's, as all of it is. A saved cost, hidden or not, fixes the shop's currency (`currency_locked()`). The setting is stored and accepted by `save_staff_permissions()`; no screen shows it yet. **Nothing writes a cost until 5b's job functions.**
 
 ### 2.4 Schedules, keys, trackers
 
@@ -197,6 +199,12 @@ Two differences from the spec's data model, both for the lock order: keys are a 
 - **Who sees key numbers, the IMEI and the SIM** (decision 11): everyone except drivers. The `unit_keys` and `gps_trackers` select policies name owner, manager, staff and mechanic.
 - **Tracker battery and smart-key battery** are ordinary service tasks (`gps_battery`, `smart_key_battery`), as the spec says.
 - **As built (fleet care 4, issue 337, migration `20270101001200`; Mark's answers of 22 Dec 2026).** Four tables: `service_tasks` (eight built-in per shop, seeded for every shop and added with each new one), `service_schedules` (a product's template row or a vehicle's own row for a task; a vehicle's row replaces the template's whole, and `enabled = false` on it means not for this vehicle), `maintenance_jobs` and `maintenance_job_tasks`. Until fleet care 5 the only jobs are "last done" entries (`is_history`), one per vehicle and task, set, replaced or removed by `platform.set_last_done()` (owner, manager, mechanic). **There is no `effective_schedule()` function and no `starts_on` or `starts_km`:** a schedule row keeps `starts_at`, a moment, and the read works out the rest. `platform.service_basis(tenant, units)` answers, for every vehicle in use and every task with an effective schedule, the schedule's values and what it counts from: the newest done job with the task, else the start, which is the vehicle's newest live reading at or before the later of the row's `starts_at` and the day the vehicle was added (never above its reading now; with none, its earliest live reading). The database works out no state: `serviceStatesFromBasis()` in `apps/platform/lib/service-basis.ts` feeds the basis to `serviceState()` in `@mango/core`. A row's `starts_at` moves to now when it is switched back on, when it gains a km limit it had not, or when it gains a time limit it had not; a changed value keeps it. A vehicle's own new row takes its product row's start only when that row is on and has every kind of limit the new row has (km; days or months); otherwise it starts now. A job's day is 1 January 2000 or later: `set_last_done()` refuses any other (`invalid_request`), and so does the check `maintenance_jobs_done_on`. The shop's defaults are `tenants.service_warn_km` (300) and `service_warn_days` (7); a row's own warning, 0 included, wins. `tenants.track_maintenance_costs` is stored and read by nothing yet. Who may do what is `platform_private.care_roles()`, mirrored by `apps/platform/lib/care-permissions.ts`. A reading's `job_id` now has its key. The odometer log refuses delete and truncate; a deleted vehicle's readings, jobs and schedule rows go with it. **Two known limits:** a wrong reading dated before the start and never corrected is the start (capped at the vehicle's reading, so it shows 0 km used); a vehicle moved onto a product counts from that product's row, so it can show overdue on the day of the move. "Last done" cures both. No screen yet.
+- **`update_renewal()` as built (fleet care 5a, migration `20270101002100`).** `platform.update_renewal(tenant, renewal)` corrects a renewal's kind, provider, reference and dates (owner, manager, staff, mechanic), and its cost when the call has one (owner and manager; `null` removes it; a call by anyone else with a cost is refused whole). The vehicle and who first recorded it stay. The last save wins. **The reminder queue follows a correction:** a message's key is `renewal:<id>:<kind>:<expiry date>:<days, or expired>`, so a corrected renewal gets its new messages; a changed date, kind or vehicle, or a delete, cancels what is still queued, whichever way the renewal was changed (the trigger `unit_renewals_cancel_messages`); a sent message is never cancelled or sent again, and one in the sender's hands is the sender's to finish but is not tried again. **Known limit:** a monthly digest already queued keeps the dates it was made with.
+- **Notes from the review of fleet care 5a (23 Dec 2026). None of these is built.** Before sending is switched on (Phase 6):
+  - A queued reminder still goes out for a vehicle that is then sold, retired or lost, or whose renewal is replaced by a newer record. It was so before fleet care 5a as well.
+  - A sender whose lease ran out can have a message sent twice, when the renewal is corrected away and back in that time.
+  - A renewal moved to another vehicle by a direct table update, after its reminder was sent, gives no new reminder.
+- **For fleet care 5b (from the same review).** A cost row with no first amount can't have both amounts cleared (the check `maintenance_job_costs_an_amount`): the function deletes the row then, and the currency lock goes with it.
 - **For fleet care 5 (from the review of fleet care 4).** A job function:
   - takes the job's row `for no key update` before it adds a task row to it;
   - takes the vehicle's unit lock before it calls `platform_private.write_odometer()`;
@@ -588,7 +596,7 @@ Cash close 1 (`20270101001500`) made the tables, `cash_moves()` and cash paid ou
 
 Written with customer profiles PR 1 (`20270101001600`, PR 349), from its review of 22 Dec 2026. Fleet care does not depend on any of it.
 
-**The customer screens PR**
+**A PR of its own for the customer profile's totals** (it changes a database function, so it needs a migration; the customer screens PR has none)
 
 - `customer_view()` works out its totals with one `platform_private.order_money_core()` call per order: 500 orders took 1.8 seconds on CI's new stack, so its limit in `customer-profiles-speed.test.ts` is 3,000 ms (Mark, 22 Dec 2026). Replace the per-order call with a sum over the one customer's orders. A test holds the sum equal to `order_money_core()` on every order, and includes a refund, a write-off, a chargeback, a partly applied credit, a canceled order with a credit and an order in a second currency. Then bring the limit back to 1,500 ms or lower. CI's own speed varies by about 40% from run to run, so the limit that comes back needs that much room above the figure CI measures. Not `order_balances()`: it reads the whole shop.
 
@@ -619,3 +627,40 @@ Check-out PR 1 (`20270101001800`) gave `pick_up()` the key `checks` and `return_
 
 - **The screens answer 40P01 (deadlock) and 55P03 (the lock's 6 seconds ran out) with "try again"**, as they do the functions' own `try_again`. Nothing was written in either case.
 - **`cash_close_preview()` reads every cash payment of the shop since the location's first close**, so its cost grows with the shop's history. Timed on 22 Dec 2026 on a shop with 50,006 payments, 30,003 of them cash: 42 ms, limit 250 ms (`cash-close-speed.test.ts`). An index on payments by time comes in a later PR.
+
+## 15. Notes for the cash screens (from cash collected and its check, 22 Dec 2026)
+
+Cash collected (`20270101001900`) is the owner taking cash from the drawer between closes. The database is built; these are for cash close 3, the screens. All text in English and Thai together.
+
+**The preview** (`cash_close_preview()`):
+
+- `figures` goes back to `close_cash()` whole, as `seen`: seven keys, `cash_collected` among them, and no other. `drawer_now` is beside `figures`, never in it: sent back in `seen`, every close would fail with `invalid_request`.
+- `drawer_now` is what should be in the drawer now. After a reopen it is less than expected cash by what was taken out at closing, so the warning below uses it and never expected cash. It is null only when the location has no close at all: no float is known, so no warning.
+- On a collection's row, `collected_by` is who took it and `who` is who recorded it. Show the first; the second belongs in the details.
+
+**Recording** ("Collect cash", beside "Cash paid out"; owner, manager and staff): the amount, who took it (a member of the shop; anyone else goes in the note) and a note. Two warnings, never refusals:
+
+- Above `drawer_now`: "More than the ฿2,300 expected in the drawer."
+- **Today is already closed.** The hint first asks: **"Was it already entered as taken out at closing? Then don't record it."** Recorded as well, the same ฿5,000 makes the next close ฿5,000 over. If it was not, and it was taken before the count, today's close has to be reopened first:
+  - the owner or a manager sees **"Taken before the count? Reopen today's close first."**
+  - staff can't reopen, so they see **"Taken before the count? Ask the owner or a manager to reopen today's close."**
+- Once that day has passed, a reopen answers `not_today`, and a hint tied to "today is closed" is gone. The advice is then to record it now and explain it in the next close's note. Example: ฿8,000 was taken on Friday and not recorded. Friday is ฿8,000 short; on Saturday, with ฿3,000 in and the ฿8,000 recorded, expected is ฿2,000, counted ฿10,000, ฿8,000 over. The two cancel and the next float is right.
+
+Three rules for the form:
+
+- **It takes a new idempotency key each time it is opened.** An "already recorded" answer (`repeat`) can mean a row that was voided since, so the list is read again after every save.
+- **Two people can type the same ฿8,000.** Before saving, the form lists today's collections that no close has counted yet (amount, who took it, who recorded it, when), from the preview's own `rows`.
+- **Money taken to pay for something is "cash paid out", never a collection as well.** Example: ฿500 for fuel entered as both makes the close ฿500 over.
+
+**Closing:** "Cash collected" is a line of its own between cash paid out and deposits, opening to each time, person and amount. "Cash taken out now" stays with the count, with a hint **not to enter collected cash again**. The database can't see that mistake: with ฿3,000 collected and recorded and ฿12,000 in the drawer, entering the ฿3,000 as taken out too gives a difference of 0, but a next float of ฿9,000, and the next close is ฿3,000 over.
+
+**After a close:** "After the close: −฿5,000 collected", counted by the next one.
+
+**Voiding** (owner and manager, with a reason, while no live close has counted it; `collection_closed` after that, until a reopen):
+
+- Recorded by mistake, or the cash was put back in full: void it. Put back in part: void it and record the smaller amount.
+- Entered both as taken out at closing and as collected: void the collection. If it is to stay a collection, lower "already taken out" to 0 when closing again, with a note.
+
+**Evening summary:** collected during the day (who and when), taken out at closing, and the two added together. Never under spending.
+
+**Answers to handle:** `record_cash_collection()`: `not_allowed`, `idempotency_key_required`, `key_reused`, `not_found`, `invalid_collector`. `void_cash_collection()`: `not_allowed`, `reason_needed`, `not_found`, `already_voided`, `collection_closed`. Both: "try again" for `55P03`, `57014` and `40P01`.

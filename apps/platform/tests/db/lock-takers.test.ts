@@ -86,6 +86,13 @@ const REVIEWED: Record<string, string> = {
     "The shop's task rows for no key update, all of them, in id order, then its writes. Root CLAUDE.md, the care writers.",
   "platform.save_service_schedule":
     "The product's or the vehicle's row for key share, then that target's schedule rows for no key update in task-id order. Root CLAUDE.md, the care writers.",
+  // ---- Fleet care 5a (20270101002100): the renewals.
+  "platform.update_renewal":
+    "With a cost to save, the shop's row for key share, first, as a delete of the shop takes it before its renewals'. Then the renewal's row (its UPDATE), the trigger's outbox rows, the cost row. Root CLAUDE.md, the renewals.",
+  "platform_private.unit_renewals_cancel_messages":
+    "After a renewal is changed or deleted, its row held by the statement: that renewal's queued outbox rows for update, in id order. The sender takes outbox rows only, skip locked, and holds nothing else. Root CLAUDE.md, the renewals.",
+  "platform_private.queue_renewal_notifications":
+    "The renewals it has a message for, for share, each after its shop's row for key share, all skip locked (never waits), then outbox rows in key order. Root CLAUDE.md, the renewals.",
   "platform_private.units_guard": `${ROOT}: a sold, retired or lost unit's lock (stage 1).`,
   "platform_private.unit_blocks_guard": `${ROOT}: the block's unit lock inside the statement, only after the unit is found in the block's own shop; a unit that is not there is refused with no lock (security fixes 1).`,
   "platform_private.units_busy_on_delete":
@@ -149,6 +156,8 @@ const REVIEWED: Record<string, string> = {
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
     "Cash close 1 (20270101001500): ONE waitable lock, the expense's location row `for no key update`, with nothing else in hand, then the expense's own row. Root CLAUDE.md, the cash close.",
+  "platform.void_cash_collection":
+    "Cash collected (20270101001900): ONE waitable lock, the collection's location row `for no key update`, with nothing else in hand, then the collection's own row. Root CLAUDE.md, the cash close.",
   "platform.close_cash":
     "Cash close 2 (20270101001700): ONE waitable row lock, the location's row `for no key update`, first and with nothing in hand; then the insert of the close and its items. Root CLAUDE.md, the cash close.",
   "platform.reopen_cash_close":
@@ -168,6 +177,16 @@ const REVIEWED: Record<string, string> = {
     "The shop's owner rows, so the last owner stays (Phase 0).",
   "platform_private.memberships_keep_an_owner":
     "The shop's owner rows, so the last owner stays (Phase 0).",
+
+  // ---- Team invites 1. Root CLAUDE.md, team invitations.
+  "platform.create_team_invitation":
+    "The shop's row, then the invitation it replaces, both `for no key update`; the clock and the count come after them. No advisory lock.",
+  "platform.withdraw_team_invitation":
+    "The shop's row, then the invitation's, both `for no key update`.",
+  "platform.accept_team_invitation":
+    "The shop's row, then the invitation's, both `for no key update`; then the membership's insert (the user's row, the profile's, `for key share`).",
+  "platform_private.clear_team_invitation_notes":
+    "Invitation rows alone, `for no key update skip locked`: it waits for nothing.",
 
   // ---- Stage 8 (20261205000100), reviewed with this stage.
   "platform_private.queue_due_messages":

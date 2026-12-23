@@ -18,6 +18,13 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import {
+  pickedOf,
+  reasonOfError,
+  type CustomerRow,
+  type PickedCustomer,
+} from "@/lib/customers";
+import { customerCall } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
 import {
@@ -51,9 +58,60 @@ type Member = NonNullable<Awaited<ReturnType<typeof member>>>;
  * What the server checks before pricing or booking, whatever the browser
  * sent (review of PR 106): the draft's shape (a counter order only), the
  * place is the shop's, every time on the shop's step by that place's
- * clock, and the customer the shop's own.
+ * clock, and the customer the shop's own, neither merged away nor deleted
+ * since the page was opened.
  */
-async function serverProblem(m: Member, draft: NewOrderDraft): Promise<string | null> {
+async function serverProblem(m: Member, draft: NewOrderDraft): Promise<Problem | null> {
+  const reason = await orderProblem(m, draft);
+  if (reason) return { reason };
+  return draft.customerId ? customerProblem(m, draft.customerId) : null;
+}
+
+/** Why the draft can't go on; with customer_merged, the customer it became. */
+type Problem = { reason: string; mergedInto?: CustomerHit };
+
+/**
+ * The customer's own problem (customer profiles PR 2): not this shop's,
+ * merged into another (named, through a chain of merges, so the screen can
+ * offer them) or deleted. "Do not rent" is no problem: it warns on the
+ * screen and blocks nothing. On a database without those columns yet, the
+ * check is as it was.
+ */
+async function customerProblem(m: Member, customerId: string): Promise<Problem | null> {
+  const read = (id: string) =>
+    m.db
+      .from("customers")
+      .select(
+        "id, full_name, phone, email, do_not_rent, do_not_rent_reason, merged_into_id, anonymised_at",
+      )
+      .eq("tenant_id", m.membership.tenant.id)
+      .eq("id", id);
+  let id = customerId;
+  // A merge never makes a ring; the count only keeps a surprise from looping.
+  for (let hop = 0; hop < 20; hop++) {
+    const { data, error } = await read(id);
+    if (error) {
+      if (reasonOfError(error, "new order customer") !== "not_available")
+        return { reason: "server_error" };
+      const old = await m.db
+        .from("customers")
+        .select("id")
+        .eq("tenant_id", m.membership.tenant.id)
+        .eq("id", id);
+      if (old.error) throw old.error;
+      return old.data.length === 0 ? { reason: "customer_not_found" } : null;
+    }
+    const row = data[0];
+    if (!row) return { reason: "customer_not_found" };
+    if (row.anonymised_at) return { reason: "customer_anonymised" };
+    if (!row.merged_into_id)
+      return hop === 0 ? null : { reason: "customer_merged", mergedInto: pickedOf(row) };
+    id = row.merged_into_id;
+  }
+  return { reason: "customer_not_found" };
+}
+
+async function orderProblem(m: Member, draft: NewOrderDraft): Promise<string | null> {
   const problem = draftProblem(draft);
   if (problem) return problem;
   const tenantId = m.membership.tenant.id;
@@ -74,15 +132,6 @@ async function serverProblem(m: Member, draft: NewOrderDraft): Promise<string | 
     !mayChangePrice(m.membership.role, settings.staffCanChangePrice)
   )
     return "price_change_not_allowed";
-  if (draft.customerId) {
-    const found = await m.db
-      .from("customers")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .eq("id", draft.customerId);
-    if (found.error) throw found.error;
-    if (found.data.length === 0) return "customer_not_found";
-  }
   return null;
 }
 
@@ -116,7 +165,14 @@ function bookingOf(draft: NewOrderDraft): StaffBooking {
 
 export type PriceAnswer =
   | { ok: true; priced: PricedDraft }
-  | { ok: false; reason: string; line?: number | null; coupon?: CouponRefusal };
+  | {
+      ok: false;
+      reason: string;
+      line?: number | null;
+      coupon?: CouponRefusal;
+      /** With customer_merged: the customer the picked one became. */
+      mergedInto?: CustomerHit;
+    };
 
 /** The draft priced as it would be booked (nothing is held or written). */
 export async function priceDraft(
@@ -127,7 +183,7 @@ export async function priceDraft(
   if (!m) return { ok: false, reason: "not_allowed" };
   try {
     const problem = await serverProblem(m, draft);
-    if (problem) return { ok: false, reason: problem };
+    if (problem) return { ok: false, ...problem };
     const planned = await planStaffBooking(
       m.db as unknown as StaffDb,
       m.membership.tenant.id,
@@ -140,14 +196,14 @@ export async function priceDraft(
   }
 }
 
-export type CustomerHit = {
-  id: string;
-  name: string;
-  phone: string | null;
-  email: string | null;
-};
+/** A customer as New order picks one (lib/customers.ts). */
+export type CustomerHit = PickedCustomer;
 
-/** Customers by name, phone or email (owners, managers and staff read them: RLS). */
+/**
+ * Customers by name, phone, email or LINE id, as the Customers list finds
+ * them (customer_list()): "081 234 5678" finds +66812345678. On a database
+ * without that function yet, the search is the one from before it.
+ */
 export async function findCustomers(
   slug: string,
   query: string,
@@ -156,6 +212,16 @@ export async function findCustomers(
   if (!m) return [];
   const q = query.trim().slice(0, 100);
   if (q.length < 2) return [];
+  const found = await customerCall<{ rows: CustomerRow[] }>(m.db, "customer_list", {
+    p_tenant_id: m.membership.tenant.id,
+    p_filters: { q, archived: "no", page_size: 8 },
+  });
+  if (found.ok) return found.rows.map(pickedOf);
+  return found.reason === "not_available" ? findCustomersBefore(m, q) : [];
+}
+
+/** The search from before customer_list() (migration 20270101001600). */
+async function findCustomersBefore(m: Member, q: string): Promise<CustomerHit[]> {
   // PostgREST's or() filter: commas and brackets would end the term.
   const term = `%${q.replace(/[,()%_\\*]/g, " ").trim()}%`;
   const { data, error } = await m.db
@@ -166,13 +232,11 @@ export async function findCustomers(
     .or(`full_name.ilike.${term},phone.ilike.${term},email.ilike.${term}`)
     .order("full_name")
     .limit(8);
-  if (error) throw error;
-  return data.map((c) => ({
-    id: c.id,
-    name: c.full_name,
-    phone: c.phone,
-    email: c.email,
-  }));
+  if (error) {
+    reasonOfError(error, "customer search");
+    return [];
+  }
+  return data.map(pickedOf);
 }
 
 /** A new customer through save_customer(): name, phone and email as typed. */
@@ -186,7 +250,7 @@ export async function addCustomer(
   if (!name) return refused({ ok: false, reason: "customer_needed" });
   const phone = input.phone.trim().slice(0, 40);
   const email = input.email.trim().slice(0, 320);
-  const { data, error } = await m.db.rpc("save_customer", {
+  const saved = await customerCall<{ id: string }>(m.db, "save_customer", {
     p_tenant_id: m.membership.tenant.id,
     p_customer: {
       full_name: name,
@@ -194,17 +258,22 @@ export async function addCustomer(
       ...(email ? { email } : {}),
     },
   });
-  if (error) {
-    // A malformed email or phone: the form says so.
-    if (error.code === "22023")
-      return refused({ ok: false, reason: "invalid_customer" });
-    throw error;
-  }
-  const saved = data as unknown as { ok: boolean; id: string; reason?: string };
-  if (!saved.ok) return refused({ ok: false, reason: saved.reason ?? "stale" });
+  // A malformed email or phone: the form says so.
+  if (!saved.ok)
+    return refused({
+      ok: false,
+      reason: saved.reason === "invalid" ? "invalid_customer" : saved.reason,
+    });
   return {
     ok: true,
-    customer: { id: saved.id, name, phone: phone || null, email: email || null },
+    customer: {
+      id: saved.id,
+      name,
+      phone: phone || null,
+      email: email || null,
+      doNotRent: false,
+      reason: null,
+    },
   };
 }
 
@@ -241,7 +310,7 @@ export async function placeOrder(
   let answer: Awaited<ReturnType<typeof bookAsStaff>>;
   try {
     const problem = await serverProblem(m, draft);
-    if (problem) return refused({ ok: false, reason: problem });
+    if (problem) return refused({ ok: false, ...problem });
     // The pricing reads on the member's own client; create_order through
     // the price writer (staffCaller(), neon-move-plan.md row 5.3).
     answer = await bookAsStaff(staffCaller(m.db as unknown as StaffDb), tenantId, {

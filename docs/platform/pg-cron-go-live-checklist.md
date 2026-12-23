@@ -13,8 +13,9 @@ Each migration schedules its job only where `pg_cron` is available, and still ap
 | `platform-queue-due-messages` | `*/5 * * * *` (every 5 minutes) | `select platform_private.queue_due_messages()` | `20261205000100_platform_order_jobs` (Phase 3 stage 8) | **Not yet.** Queues end-of-rental and overdue messages, held "sending off" (nothing is sent in Phase 3) |
 | `platform-close-expired-holds-on-orders` | `2-59/5 * * * *` (every 5 minutes, 2 past) | `select platform_private.close_expired_holds_on_orders()` | `20261205000100_platform_order_jobs` | **Not yet.** Settles orders whose holds the sweep expired: staff order → draft, online → canceled, charges voided |
 | `platform-archive-settled-orders` | `37 * * * *` (hourly) | `select platform_private.archive_settled_orders()` | `20261205000100_platform_order_jobs` | **Not yet.** Archives settled orders `archive_after_days` after their return (decision 12) |
+| `platform-clear-invitation-notes` | `23 3 * * *` (daily, 03:23 UTC) | `select platform_private.clear_team_invitation_notes(clock_timestamp())` | `…_platform_team_invitations` (team invites 1) | **Not yet.** Clears the notes of invitation links that ran out, were withdrawn, or were used over 7 days ago. Safe when it does not run: the team list shows no such link |
 
-The three Phase 3 jobs' times are written in one place, `platform_private.order_job_schedules()`; `platform_private.schedule_order_jobs()` (re)schedules them. Each is safe when it does not run: an order function settles a run-out hold itself, a late rental is on the Dashboard from `overdue_alerts()` whatever the outbox holds, and archiving waits. Check 1 below then expects five rows.
+The three Phase 3 jobs' times are written in one place, `platform_private.order_job_schedules()`; `platform_private.schedule_order_jobs()` (re)schedules them. Each is safe when it does not run: an order function settles a run-out hold itself, a late rental is on the Dashboard from `overdue_alerts()` whatever the outbox holds, and archiving waits. Check 1 below then expects five rows, and six once the team invitations are there.
 
 ## The hold sweep (`platform-release-expired-holds`)
 
@@ -42,7 +43,7 @@ The three Phase 3 jobs' times are written in one place, `platform_private.order_
 
 Run these in the SQL editor on live, a few minutes after the migrations are applied.
 
-1. **The job is there and active.** Expected: two rows, both `active = true`, with the schedules in the table above.
+1. **The job is there and active.** Expected: one row for each job in the table above whose migration is on live (six with the team invitations), each `active = true`, with the schedule there.
 
    ```sql
    select jobname, schedule, active, command from cron.job order by jobname;
@@ -85,4 +86,4 @@ Run these in the SQL editor on live, a few minutes after the migrations are appl
 
 ## Adding a job
 
-A new job goes in a migration, in the same shape as the two above (`if exists (select 1 from pg_available_extensions where name = 'pg_cron')`, a `platform-` name, a notice where the extension is missing), and gets a row in the table here and its own "after the push" checks.
+A new job goes in a migration, in the shape of `platform-clear-invitation-notes`: scheduled only where the extension is installed already (`if exists (select 1 from pg_extension where extname = 'pg_cron')`; never `create extension`, which fails on Neon), a `platform-` name, a notice where it is missing, and gets a row in the table here and its own "after the push" checks.

@@ -17,16 +17,20 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 6,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (4.6 s : 112.0 s, 10 tests), scaled to its 96.
-  "tests/db/cash-clock.test.ts": 4,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (66.4 s : 112.0 s, 48 tests), scaled to its 96.
-  "tests/db/cash-close-money.test.ts": 57,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (28.6 s : 112.0 s, 21 tests), scaled to its 96.
-  "tests/db/cash-close-races.test.ts": 25,
-  // Cash close 2: whole file timed locally beside cash-close-money in one sitting (20.3 s : 67.1 s, 3 tests), scaled to its 57.
-  "tests/db/cash-close-speed.test.ts": 17,
-  // Cash close 2: whole file timed locally beside coupon-booked in one sitting (22.3 s : 112.0 s, 35 tests), scaled to its 96.
-  "tests/db/cash-close.test.ts": 19,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (5.4 s : 106.7 s, 12 tests), scaled to its 96.
+  "tests/db/cash-clock.test.ts": 5,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (75.3 s : 106.7 s, 48 tests), scaled to its 96.
+  "tests/db/cash-close-money.test.ts": 68,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (41.2 s : 106.7 s, 33 tests), scaled to its 96.
+  "tests/db/cash-close-races.test.ts": 37,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (34.6 s : 61.0 s, 5 tests), scaled to its 68.
+  "tests/db/cash-close-speed.test.ts": 39,
+  // Cash collected: whole file timed locally beside coupon-booked in one sitting (24.4 s : 106.7 s, 36 tests), scaled to its 96.
+  "tests/db/cash-close.test.ts": 22,
+  // Cash collected: whole file timed locally beside cash-close-money in one sitting (24.5 s : 61.0 s, 34 tests), scaled to its 68.
+  "tests/db/cash-collected.test.ts": 27,
+  // Cash close screens: whole file timed locally (37.0 s, 33 tests), scaled as the cash files above (106.7 s to 96).
+  "tests/db/cash-screens.test.ts": 33,
   // Run 50468901626: the 139 moved tests (318.7 s) plus the whole file's setup and hooks (87.2 s), the original's figure.
   "tests/db/charge-rules-callers-2.test.ts": 406,
   // Run 50468901626 (its slowest, 459.9 s): the 48 tests that stay (54.0 s) plus the whole file's setup and hooks (87.2 s).
@@ -76,6 +80,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/gear-stock-rework.test.ts": 8,
   // Guards (20270101001650): timed locally beside coupon-booked in one sitting (7.7 s : 89.1 s, 27 tests), scaled to its 96.
   "tests/db/guards-ids-shops-zones.test.ts": 8,
+  // Issue 337: timed locally beside coupon-booked in one sitting (18.2 s : 97 s, 21 tests), scaled to its 96.
+  "tests/db/job-costs.test.ts": 18,
   // Check-out PR 2: timed locally beside checkout-records in one sitting (2.6 s : 57.5 s, 6 tests), scaled to its 27, rounded up.
   "tests/db/handover-checks.test.ts": 2,
   "tests/db/large-fleet.test.ts": 1,
@@ -142,6 +148,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/return-edits-shown-total.test.ts": 18,
   "tests/db/return-time-rule.test.ts": 5,
   "tests/db/review-fixes.test.ts": 6,
+  // Issue 337: timed locally beside coupon-booked in one sitting (21.3 s : 97 s, 23 tests), scaled to its 96.
+  "tests/db/renewal-queue.test.ts": 21,
   "tests/db/review-followups.test.ts": 6,
   "tests/db/scheduled-jobs-held.test.ts": 1,
   "tests/db/scripts-dry-run.test.ts": 2,
@@ -159,10 +167,17 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/swap-later-months.test.ts": 36,
   "tests/db/swap-manual-price.test.ts": 3,
   "tests/db/tax-profile-in-use.test.ts": 3,
+  // Team invites 1: about twice the local times, until a CI run is read.
+  "tests/db/membership-writers.test.ts": 2,
+  "tests/db/team-invites-races.test.ts": 90,
+  "tests/db/team-invites-speed.test.ts": 30,
+  "tests/db/team-invites.test.ts": 80,
   "tests/db/team.test.ts": 2,
   "tests/db/tenant-isolation.test.ts": 26,
   "tests/db/test-users.test.ts": 2,
   "tests/db/unit-lock-rules.test.ts": 260,
   "tests/db/unused-day-prices.test.ts": 26,
+  // Issue 337: timed locally beside coupon-booked in one sitting (19.8 s : 97 s, 14 tests), scaled to its 96.
+  "tests/db/update-renewal.test.ts": 20,
   "tests/db/users-table.test.ts": 14,
 };
