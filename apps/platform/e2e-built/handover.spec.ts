@@ -2008,7 +2008,12 @@ test("a mechanic on the bike card: charges by the vehicle alone, sees only Saved
     // Escape (a phone's Back), a tap beside it, and a browser that closes it all the same.
     for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
     await page.mouse.click(180, 10);
-    await page.locator("dialog[open]").evaluate((d: HTMLDialogElement) => d.close());
+    // A tap that lands on the page before it is open again takes the focus
+    // away: closed for good, the sheet still gives it back to its button.
+    await page.locator("dialog[open]").evaluate((d: HTMLDialogElement) => {
+      d.close();
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
     await page.waitForTimeout(300);
     await expect(sheet).toBeVisible();
     await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("80");
