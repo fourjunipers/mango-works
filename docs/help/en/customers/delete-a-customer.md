@@ -59,6 +59,10 @@ Money owed or in credit does not stop a delete. It needs a second tick, **Delete
 
 A deleted customer is not in the list and can't be picked for an order.
 
+In a shop with papers: **"Tax papers already issued keep the name, address and tax ID, because the law asks for it."**
+
+If a tax paper is missing, the page says so first: 1 tax paper is still missing. Make it first. You can still delete, but the paper made later would lack the address and tax ID.
+
 ## A customer with Do not rent
 
 The warning goes too. The page says: **"The mark and its reason go too, so the shop won't be warned about this customer again."**

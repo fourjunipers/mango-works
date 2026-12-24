@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Panel } from "@/components/action-form";
@@ -23,7 +23,7 @@ export function SwitchPapers({ slug, settings }: { slug: string; settings: Paper
   const [seen, setSeen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<SwitchAnswer | null>(null);
-  const [pending, start] = useTransition();
+  const [pending, setPending] = useState(false);
   const ready = settings.legalName !== "" && settings.address !== "";
   return (
     <Panel title={t("title")}>
@@ -89,17 +89,18 @@ export function SwitchPapers({ slug, settings }: { slug: string; settings: Paper
             type="button"
             className="h-11 px-4"
             disabled={pending}
-            onClick={() =>
-              start(async () => {
-                const said = await answered<SwitchAnswer>(
-                  () => switchPapersOnAction(slug, settings.version),
-                  { ok: false, reason: "no_answer" },
-                );
-                setAsking(false);
-                setAnswer(said);
-                router.refresh();
-              })
-            }
+            onClick={async () => {
+              setPending(true);
+              const said = await answered<SwitchAnswer>(
+                () => switchPapersOnAction(slug, settings.version),
+                { ok: false, reason: "no_answer" },
+              );
+              // Together: a dialog that closes while still locked opens again.
+              setPending(false);
+              setAsking(false);
+              setAnswer(said);
+              router.refresh();
+            }}
           >
             {t(pending ? "working" : "yes")}
           </Button>

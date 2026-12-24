@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { PaymentPaper as Paper } from "@/lib/papers-data";
 import { MakePaper } from "./make-paper";
@@ -66,9 +66,16 @@ export function NewPapers({ slug, papers }: { slug: string; papers: Paper[] }) {
   const shown = papers.filter(
     (p) => seen.fresh.includes(p.paymentId) && (p.state === "made" || p.state === "missing"),
   );
+  // "Take payment" can be far down a phone's page: the number comes to them.
+  const box = useRef<HTMLDivElement>(null);
+  const newest = seen.fresh.join();
+  useEffect(() => {
+    if (newest) box.current?.scrollIntoView({ block: "center" });
+  }, [newest]);
   if (shown.length === 0) return null;
   return (
     <div
+      ref={box}
       role="status"
       data-testid="new-papers"
       className="mb-4 rounded-lg border bg-leaf-soft px-3 py-1 text-foreground"

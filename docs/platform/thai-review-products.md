@@ -3351,3 +3351,140 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## Papers screens (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. The names of the papers are the printed ones (`lib/papers/templates/v1/labels.ts`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.title` | Papers | เอกสาร |
+| `Papers.intro` | Tax invoices, receipts, credit notes and deposit slips of your shop. | ใบกำกับภาษี ใบเสร็จรับเงิน ใบลดหนี้ และใบรับเงินประกันของร้าน |
+| `Papers.off` | Papers are not switched on. Payments get no paper number yet. | ยังไม่ได้เปิดใช้เอกสาร การชำระเงินจึงยังไม่มีเลขที่เอกสาร |
+| `Papers.offOwner` | The shop's owner switches them on in Settings › Papers. | เจ้าของร้านเปิดใช้ได้ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.toSettings` | Open Settings › Papers | เปิด ตั้งค่าร้าน › เอกสาร |
+| `Papers.kind.TI` | Tax invoice / Receipt | ใบกำกับภาษี/ใบเสร็จรับเงิน |
+| `Papers.kind.RC` | Receipt | ใบเสร็จรับเงิน |
+| `Papers.kind.CN` | Credit note | ใบลดหนี้ |
+| `Papers.kind.RF` | Refund receipt | ใบรับเงินคืน |
+| `Papers.kind.DP` | Deposit slip | ใบรับเงินประกันความเสียหาย |
+| `Papers.kind.DR` | Deposit return slip | ใบคืนเงินประกันความเสียหาย |
+| `Papers.kind.INV` | Invoice | ใบแจ้งหนี้ |
+| `Papers.show` | Show | ดู |
+| `Papers.print` | Print | พิมพ์ |
+| `Papers.showOf` | Show {code} | ดู {code} |
+| `Papers.printOf` | Print {code} | พิมพ์ {code} |
+| `Papers.newTab` | opens in a new tab | เปิดในแท็บใหม่ |
+| `Papers.missing` | Paper missing | ยังไม่มีเอกสาร |
+| `Papers.beforeSwitch` | Taken before papers were switched on | รับเงินก่อนเปิดใช้เอกสาร |
+| `Papers.unread` | The papers of this order can't be shown right now. The payments are complete. | ตอนนี้แสดงเอกสารของออเดอร์นี้ไม่ได้ รายการชำระเงินครบถ้วน |
+| `Papers.make.button` | Make paper | ออกเอกสาร |
+| `Papers.make.working` | Making… | กำลังออกเอกสาร… |
+| `Papers.make.done` | Paper made: {code} | ออกเอกสารแล้ว: {code} |
+| `Papers.make.refused.name_unprintable` | The customer's name, address or tax ID has letters that can't be printed. Write it in Thai or English letters, then make the paper again. | ชื่อ ที่อยู่ หรือเลขประจำตัวผู้เสียภาษีของลูกค้ามีตัวอักษรที่พิมพ์ไม่ได้ แก้เป็นตัวอักษรไทยหรืออังกฤษ แล้วออกเอกสารอีกครั้ง |
+| `Papers.make.refused.shop_unprintable` | The shop's own details have letters that can't be printed. The owner corrects them in Settings › Papers. | ข้อมูลของร้านมีตัวอักษรที่พิมพ์ไม่ได้ เจ้าของร้านแก้ได้ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.make.refused.too_long` | A name or a text on this order is too long for a paper. Make it shorter, then try again. | ชื่อหรือข้อความในออเดอร์นี้ยาวเกินไปสำหรับเอกสาร ทำให้สั้นลงแล้วลองอีกครั้ง |
+| `Papers.make.refused.invoice_missing` | The paper of the payment that was given back is missing too. Make that one first. | การชำระเงินที่คืนไปก็ยังไม่มีเอกสารเช่นกัน ออกเอกสารนั้นก่อน |
+| `Papers.make.refused.try_again` | Someone else was working on this order. No paper was made: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ออกเอกสาร ลองอีกครั้ง |
+| `Papers.make.refused.not_allowed` | Your role can't make papers in this shop, or can't any more. | ตำแหน่งของคุณออกเอกสารในร้านนี้ไม่ได้ หรือไม่ได้แล้ว |
+| `Papers.make.refused.not_found` | This payment isn't in this shop. | ไม่พบการชำระเงินนี้ในร้านนี้ |
+| `Papers.make.refused.not_missing` | This paper isn't missing any more. Someone may have just made it. | เอกสารนี้ไม่ได้ขาดแล้ว อาจมีคนเพิ่งออกให้ |
+| `Papers.make.refused.failed` | The paper could not be made. The payment is safe. Try again; if it fails again, tell Mango Works. | ออกเอกสารไม่ได้ การชำระเงินไม่ได้รับผลกระทบ ลองอีกครั้ง ถ้ายังไม่ได้ แจ้ง Mango Works |
+| `Papers.make.refused.no_answer` | No answer came back. The paper may have been made: look here again before you press once more. | ไม่ได้รับคำตอบกลับ เอกสารอาจออกแล้ว ดูที่นี่อีกครั้งก่อนกดซ้ำ |
+| `Papers.missingList.title` | {count, plural, one {# paper is missing} other {# papers are missing}} | {count, plural, other {ยังไม่มีเอกสาร # รายการ}} |
+| `Papers.missingList.help` | The money is recorded. Only the paper wasn't made. | บันทึกเงินไว้แล้ว มีเพียงเอกสารที่ยังไม่ได้ออก |
+| `Papers.list.title` | All papers | เอกสารทั้งหมด |
+| `Papers.list.none` | No papers here. | ไม่มีเอกสาร |
+| `Papers.list.walkIn` | Walk-in customer | ลูกค้าทั่วไป |
+| `Papers.list.order` | Order #{number} | ออเดอร์ #{number} |
+| `Papers.list.corrects` | for {code} | ของ {code} |
+| `Papers.list.canceled` | Canceled | ยกเลิก |
+| `Papers.list.older` | Older papers | เอกสารเก่ากว่า |
+| `Papers.list.newest` | Back to the newest | กลับไปที่ล่าสุด |
+| `Papers.filter.kind` | Kind | ประเภท |
+| `Papers.filter.all` | All kinds | ทุกประเภท |
+| `Papers.filter.from` | From | ตั้งแต่ |
+| `Papers.filter.to` | To | ถึง |
+| `Papers.filter.apply` | Show these | แสดง |
+| `Papers.filter.clear` | Clear | ล้าง |
+| `Papers.problem.failed` | The papers can't be read right now. Try again in a moment. | ตอนนี้อ่านเอกสารไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.problem.not_allowed` | Only owners and managers see this page. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ดูหน้านี้ได้ |
+| `Papers.problem.not_found` | Only owners and managers see this page. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ดูหน้านี้ได้ |
+| `Papers.csv.date` | Date | วันที่ |
+| `Papers.csv.number` | Paper number | เลขที่เอกสาร |
+| `Papers.csv.kind` | Kind | ประเภท |
+| `Papers.csv.customer` | Customer | ลูกค้า |
+| `Papers.csv.order` | Order number | เลขที่ออเดอร์ |
+| `Papers.csv.sales` | Sales | ยอดขาย |
+| `Papers.csv.beforeVat` | Before VAT | ก่อน VAT |
+| `Papers.csv.vat` | VAT | VAT |
+| `Papers.csv.deposits` | Deposits | เงินมัดจำ |
+| `Papers.csv.currency` | Currency | สกุลเงิน |
+| `Papers.csv.corrects` | Corrects paper | อ้างถึงเอกสาร |
+| `Papers.csv.status` | Status | สถานะ |
+| `Papers.csv.issued` | Issued | ออกแล้ว |
+| `Papers.pdf.notFound` | This paper isn't in your shop, or your role can't open it. | ไม่พบเอกสารนี้ในร้านของคุณ หรือตำแหน่งของคุณเปิดไม่ได้ |
+| `Papers.pdf.failed` | This paper can't be shown right now. Try again in a moment. | ตอนนี้แสดงเอกสารนี้ไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.pdf.detailsMissing` | Save the shop's legal name and address first, in Settings › Papers. | บันทึกชื่อตามกฎหมายและที่อยู่ของร้านก่อน ที่ ตั้งค่าร้าน › เอกสาร |
+| `Settings.nav.papers` | Papers | เอกสาร |
+| `Settings.papers.title` | Papers | เอกสาร |
+| `Settings.papers.intro` | Your shop's details on tax invoices, receipts and deposit slips. | ข้อมูลของร้านบนใบกำกับภาษี ใบเสร็จรับเงิน และใบรับเงินประกัน |
+| `Settings.papers.unread` | The settings can't be read right now. Try again in a moment. | ตอนนี้อ่านการตั้งค่าไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Settings.papers.on` | Papers are on since {date}. Every payment gets its paper. | เปิดใช้เอกสารตั้งแต่ {date} ทุกการชำระเงินจะมีเอกสาร |
+| `Settings.papers.toList` | See all papers | ดูเอกสารทั้งหมด |
+| `Settings.papers.details.title` | The shop on the paper | ข้อมูลร้านบนเอกสาร |
+| `Settings.papers.details.intro` | A change counts for new papers. Papers already made stay as they are. | การแก้ไขมีผลกับเอกสารใหม่ เอกสารที่ออกแล้วจะคงเดิม |
+| `Settings.papers.details.legalName` | Legal name | ชื่อตามกฎหมาย |
+| `Settings.papers.details.legalNameHelp` | As it is registered, with “Co., Ltd.” if it has that. | ตามที่จดทะเบียนไว้ รวม “บริษัท … จำกัด” ถ้ามี |
+| `Settings.papers.details.address` | Address | ที่อยู่ |
+| `Settings.papers.details.vat` | The shop is registered for VAT | ร้านจดทะเบียนภาษีมูลค่าเพิ่ม (VAT) |
+| `Settings.papers.details.vatHelp` | Then payments with VAT get a tax invoice. Without it they get a receipt. | การชำระเงินที่มี VAT จะได้ใบกำกับภาษี ถ้าไม่ได้จดทะเบียนจะได้ใบเสร็จรับเงิน |
+| `Settings.papers.details.taxId` | Tax ID | เลขประจำตัวผู้เสียภาษี |
+| `Settings.papers.details.branch` | Head office or branch | สำนักงานใหญ่หรือสาขา |
+| `Settings.papers.details.branchNone` | Not set | ยังไม่ระบุ |
+| `Settings.papers.details.headOffice` | Head office | สำนักงานใหญ่ |
+| `Settings.papers.details.branchNumbered` | Branch | สาขา |
+| `Settings.papers.details.branchNumber` | Branch number | เลขที่สาขา |
+| `Settings.papers.details.branchNumberHelp` | The five digits it is registered with, like 00001. | ตัวเลขห้าหลักตามที่จดทะเบียน เช่น 00001 |
+| `Settings.papers.numbers.title` | First numbers | เลขที่เริ่มต้น |
+| `Settings.papers.numbers.intro` | Only if you go on from your own paper book. Empty: it starts at 1. | ใช้เมื่อต้องการนับต่อจากเล่มเอกสารเดิมเท่านั้น เว้นว่าง: เริ่มที่ 1 |
+| `Settings.papers.numbers.started` | Papers were made already, so this stays. | ออกเอกสารไปแล้ว จึงเปลี่ยนไม่ได้ |
+| `Settings.papers.save` | Save details | บันทึกข้อมูล |
+| `Settings.papers.switch.title` | Switch papers on | เปิดใช้เอกสาร |
+| `Settings.papers.switch.once` | This can't be undone. From then on every payment, refund and deposit gets a paper with its own number, and no number may be left out. | เปิดแล้วปิดไม่ได้ จากนั้นทุกการชำระเงิน การคืนเงิน และเงินมัดจำจะมีเอกสารพร้อมเลขที่ และห้ามข้ามเลขที่ |
+| `Settings.papers.switch.first` | Save the legal name and the address first. | บันทึกชื่อตามกฎหมายและที่อยู่ก่อน |
+| `Settings.papers.switch.look` | 1. Look at a sample with the details you saved. | 1. ดูตัวอย่างที่ใช้ข้อมูลที่บันทึกไว้ |
+| `Settings.papers.switch.sample` | Show the sample | ดูตัวอย่าง |
+| `Settings.papers.switch.then` | 2. If everything on it is right, switch papers on. | 2. ถ้าทุกอย่างถูกต้อง ให้เปิดใช้เอกสาร |
+| `Settings.papers.switch.button` | Switch papers on | เปิดใช้เอกสาร |
+| `Settings.papers.switch.askTitle` | Switch papers on for good? | เปิดใช้เอกสารอย่างถาวรใช่ไหม |
+| `Settings.papers.switch.ask` | Is every detail on the sample right? You can't switch papers off again. | ข้อมูลทุกอย่างบนตัวอย่างถูกต้องแล้วใช่ไหม เปิดแล้วจะปิดไม่ได้อีก |
+| `Settings.papers.switch.yes` | Yes, switch on | ใช่ เปิดใช้ |
+| `Settings.papers.switch.no` | Not now | ยังไม่เปิด |
+| `Settings.papers.switch.working` | Switching on… | กำลังเปิดใช้… |
+| `Settings.papers.switch.refused.papers_not_open` | Papers can't be switched on yet. Mango Works opens them for your shop first. Your details are saved. | ยังเปิดใช้เอกสารไม่ได้ Mango Works ต้องเปิดให้ร้านของคุณก่อน ข้อมูลของคุณบันทึกไว้แล้ว |
+| `Settings.papers.switch.refused.detail_missing` | A detail is missing. A shop registered for VAT also needs the tax ID, and head office or branch. Save it above, then look at the sample again. | ข้อมูลยังไม่ครบ ร้านที่จดทะเบียน VAT ต้องมีเลขประจำตัวผู้เสียภาษี และสำนักงานใหญ่หรือสาขาด้วย บันทึกด้านบน แล้วดูตัวอย่างอีกครั้ง |
+| `Settings.papers.switch.refused.tax_profile_unfit` | The shop isn't registered for VAT, but a tax rate above 0% is still in Settings › Pricing and tax. Archive it there, or tick that the shop is registered. | ร้านไม่ได้จดทะเบียน VAT แต่ยังมีอัตราภาษีมากกว่า 0% ที่ ตั้งค่าร้าน › ราคาและภาษี เก็บอัตรานั้นเข้าคลัง หรือเลือกว่าร้านจดทะเบียนแล้ว |
+| `Settings.papers.switch.refused.deposit_vat_unsettled` | Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet. | ร้านของคุณคิด VAT จากเงินมัดจำตอนรับเงิน เอกสารสำหรับกรณีนี้ยังไม่พร้อม |
+| `Settings.papers.switch.refused.changed` | The details changed after you opened this page. Look at the sample again first. | ข้อมูลเปลี่ยนไปหลังจากที่คุณเปิดหน้านี้ ดูตัวอย่างอีกครั้งก่อน |
+| `Settings.papers.switch.refused.not_allowed` | Only the shop's owner can switch papers on. | เฉพาะเจ้าของร้านเท่านั้นที่เปิดใช้เอกสารได้ |
+| `Settings.papers.switch.refused.try_again` | Someone else was saving these settings. Nothing was switched on: try again. | มีคนอื่นกำลังบันทึกการตั้งค่านี้อยู่ ยังไม่ได้เปิดใช้ ลองอีกครั้ง |
+| `Settings.papers.switch.refused.failed` | Papers were not switched on. Try again in a moment. | ยังไม่ได้เปิดใช้เอกสาร ลองอีกครั้งในอีกสักครู่ |
+| `Settings.papers.switch.refused.no_answer` | No answer came back. Papers may be on: reload this page and look. | ไม่ได้รับคำตอบกลับ เอกสารอาจเปิดใช้แล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `Settings.papers.errors.ownerOnly` | Only the shop's owner can change this. | เฉพาะเจ้าของร้านเท่านั้นที่แก้ไขได้ |
+| `Settings.papers.errors.saveFailed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `Settings.papers.errors.tryAgain` | Someone else was saving these settings. Try again. | มีคนอื่นกำลังบันทึกการตั้งค่านี้อยู่ ลองอีกครั้ง |
+| `Settings.papers.errors.tooLong` | This is too long. | ข้อความนี้ยาวเกินไป |
+| `Settings.papers.errors.unprintable` | This has letters that can't be printed. Use Thai or English letters. | มีตัวอักษรที่พิมพ์ไม่ได้ ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Settings.papers.errors.branch` | Type the five digits, like 00001. | ใส่ตัวเลขห้าหลัก เช่น 00001 |
+| `Settings.papers.errors.firstNumber` | Type a whole number from 1 to 999999999. | ใส่จำนวนเต็มตั้งแต่ 1 ถึง 999999999 |
+| `Settings.papers.errors.started` | Papers of this kind were made already, so the first number stays. | ออกเอกสารประเภทนี้ไปแล้ว จึงเปลี่ยนเลขที่เริ่มต้นไม่ได้ |
+| `Settings.papers.errors.needed` | A paper needs this. It can't be empty while papers are on. | เอกสารต้องมีข้อมูลนี้ เว้นว่างไม่ได้เมื่อเปิดใช้เอกสารแล้ว |
+| `Settings.papers.errors.taxProfile` | A tax rate above 0% is still in Settings › Pricing and tax. Archive it there first. | ยังมีอัตราภาษีมากกว่า 0% ที่ ตั้งค่าร้าน › ราคาและภาษี เก็บอัตรานั้นเข้าคลังก่อน |
+| `Settings.papers.errors.depositVat` | Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet. | ร้านของคุณคิด VAT จากเงินมัดจำตอนรับเงิน เอกสารสำหรับกรณีนี้ยังไม่พร้อม |
+| `Customers.delete.papers.missing` | {count, plural, one {# tax paper is still missing. Make it first.} other {# tax papers are still missing. Make them first.}} | {count, plural, other {ยังไม่มีเอกสารภาษี # รายการ ออกเอกสารก่อน}} |
+| `Customers.delete.papers.unread` | Whether a tax paper is still missing can't be read right now. Look at Papers first. | ตอนนี้ตรวจไม่ได้ว่ายังขาดเอกสารภาษีหรือไม่ ดูที่หน้าเอกสารก่อน |
+| `Customers.delete.papers.open` | Open Papers | เปิดหน้าเอกสาร |
+| `Customers.delete.papers.stay` | Tax papers already issued keep the name, address and tax ID, because the law asks for it. | เอกสารภาษีที่ออกแล้วยังมีชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษี เพราะกฎหมายกำหนดไว้ |
+
+New help articles in Thai (`docs/help/th/`, drafts for Korn): `orders/papers.md`, `orders/see-all-papers.md`, `shop-settings/papers.md`; new rows in `team/what-each-role-can-do.md`; two sentences in `customers/delete-a-customer.md`.
