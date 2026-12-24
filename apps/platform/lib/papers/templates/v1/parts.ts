@@ -23,8 +23,10 @@ export type Job = { sheet: Sheet; paper: Paper; copy: boolean };
 /** Thai with English beside it, or English alone. */
 export const say = (paper: Paper, [th, en]: Label, between = " / ") =>
   paper.content.language === "th" ? `${th}${between}${en}` : en;
+/** "−500.00" for a credit line of an order's paper. */
 export const money = (paper: Paper, minor: number) =>
-  formatAmount(minor, paper.currency_exponent);
+  (minor < 0 ? "−" : "") +
+  formatAmount(Math.abs(minor), paper.currency_exponent);
 const withCurrency = (paper: Paper, minor: number) =>
   `${money(paper, minor)} ${paper.currency}`;
 
@@ -132,9 +134,9 @@ export function head({ sheet, paper, copy }: Job) {
 
 const VALUE = { x: MARGIN + 185, width: WIDTH - 185, size: 10 } as const;
 
-/** How many lines a detail's value takes when printed. */
-export const linesOf = ({ sheet }: Job, value: string) =>
-  sheet.lines(value, VALUE.width, VALUE).length;
+/** "How to pay" as detail() prints it, without blank lines. */
+export const howToPayLines = (sheet: Sheet, text: string) =>
+  sheet.filledLines(text, VALUE.width, VALUE);
 
 /** One line of a detail: its name, then what it is. */
 export function detail(

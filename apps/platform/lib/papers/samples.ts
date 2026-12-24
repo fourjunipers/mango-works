@@ -126,7 +126,7 @@ const content = (more: Partial<PaperContent>): PaperContent => ({
   corrects: null,
   reason: null,
   reason_typed: null,
-  deposit_slip_number: null,
+  deposit_slip_numbers: null,
   deposit_held_after: null,
   deposit_return: null,
   bill: null,
@@ -414,7 +414,7 @@ export const samples: readonly Sample[] = [
         ],
         rate_groups: [],
         payment: { method: "cash", at: "2026-12-27T10:20" },
-        deposit_slip_number: "DP-2026-00011",
+        deposit_slip_numbers: [{ number: "DP-2026-00011", amount: null }],
         deposit_held_after: 0,
         deposit_return: {
           taken: 300000,
@@ -494,6 +494,7 @@ export const samples: readonly Sample[] = [
           order_total: 150000,
           paid: 50000,
           due: 100000,
+          credit: 0,
           due_on: "2026-12-27",
           papers: [
             { number: "TI-2026-00046", date: "2026-12-24", total: 50000 },
@@ -531,6 +532,7 @@ export const samples: readonly Sample[] = [
           order_total: 3300,
           paid: 3300,
           due: 0,
+          credit: 0,
           due_on: null,
           papers: [
             { number: "TI-2026-00001", date: "2026-12-20", total: 1100 },
@@ -543,7 +545,7 @@ export const samples: readonly Sample[] = [
   {
     name: "15-tax-invoice-footer-branch",
     about:
-      "Three last lines, a company with a branch and no tax ID, two VAT rates, and a name typed with the tone marks before the vowels",
+      "Three last lines, a company with a branch and (on purpose) no address and no tax ID, two VAT rates, and a name typed with the tone marks before the vowels",
     copy: false,
     paper: paper({
       number: "TI-2026-00047",
@@ -597,7 +599,7 @@ export const samples: readonly Sample[] = [
         ],
         rate_groups: [],
         payment: { method: "transfer", at: "2026-12-28T16:30" },
-        deposit_slip_number: "DP-2026-00011",
+        deposit_slip_numbers: [{ number: "DP-2026-00011", amount: null }],
         deposit_held_after: 30000,
         deposit_return: {
           taken: 300000,
@@ -606,6 +608,41 @@ export const samples: readonly Sample[] = [
             { charge: "fuel", title: null, amount: 40000 },
           ],
           returned_earlier: 100000,
+        },
+      }),
+    }),
+  },
+  {
+    name: "17-deposit-return-two-slips",
+    about:
+      "The rest of two deposits; the damage charge that 1,200.00 was kept for was removed later, so it says where that money went",
+    copy: false,
+    paper: paper({
+      kind: "deposit_return_slip",
+      number: "DR-2026-00013",
+      date: "2026-12-29",
+      total: 180000,
+      content: content({
+        lines: [
+          line({
+            kind: "deposit",
+            charge: null,
+            title: null,
+            amount: 180000,
+            rates: [null],
+          }),
+        ],
+        rate_groups: [],
+        payment: { method: "cash", at: "2026-12-29T11:00" },
+        deposit_slip_numbers: [
+          { number: "DP-2026-00011", amount: 200000 },
+          { number: "DP-2026-00014", amount: 100000 },
+        ],
+        deposit_held_after: 0,
+        deposit_return: {
+          taken: 300000,
+          kept: [{ charge: null, title: null, amount: 120000 }],
+          returned_earlier: 0,
         },
       }),
     }),

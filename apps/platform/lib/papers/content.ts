@@ -10,7 +10,8 @@
  *  - Keys are snake_case, as in the outbox's payloads, because SQL builds it.
  *  - **Money is a whole number of the currency's smallest unit** (satang;
  *    yen as they are), never negative: the kind of paper says which way the
- *    money went. **A jsonb number, or the same whole number as text**
+ *    money went. One exception: a credit charge's line, and a rate group, on
+ *    an invoice or order summary (`SignedMinor`). **A jsonb number, or the same whole number as text**
  *    ("150000"), as platform_private.payment_vat() writes it: parsePaper()
  *    hands on numbers. At most `limits.money`.
  *  - **Text is never empty**, not even a space or an invisible sign: what
@@ -88,6 +89,8 @@ export type PaperKind = (typeof paperKinds)[number];
 
 /** Whole smallest units: 150000 is ฿1,500.00; 3300 is ¥3,300. */
 export type Minor = number;
+/** The same, and below 0 on an invoice or order summary. */
+export type SignedMinor = number;
 /** "2026-12-24", at the order's place. */
 export type LocalDate = string;
 /** "2026-12-24T10:00", at the order's place, 24 hours, no zone. */
@@ -151,7 +154,9 @@ export type PaperContent = {
    * `bill.order_total`), and each rate stands once. **The VAT is the rate's**
    * by payment_vat()'s formula: to the unit on a payment's paper; on an
    * invoice or order summary, whose charges were each rounded by themselves,
-   * within one unit for each line. Empty for deposit slips and agreements.
+   * within one unit for each line. There a group may be below 0 (its VAT is
+   * that of its size, below 0 too), and a rate whose lines cancel out stays,
+   * with a gross of 0. Empty for deposit slips and agreements.
    */
   rate_groups: RateGroup[];
   /** Whether the shop's prices include VAT: how `list_price` is worded. */
@@ -164,8 +169,13 @@ export type PaperContent = {
   reason: PaperReason | null;
   /** Why, as somebody typed it. **Personal: may be erased.** */
   reason_typed: string | null;
-  /** Deposit return slip: the number of the deposit's own slip. */
-  deposit_slip_number: string | null;
+  /**
+   * Deposit return slip: every deposit slip that `deposit_return.taken`
+   * comes from, oldest first, each once. Several each say their amount, and
+   * these add up to `taken`; one alone may leave it null. null on every
+   * other kind.
+   */
+  deposit_slip_numbers: { number: string; amount: Minor | null }[] | null;
   /** Deposit slips: what the shop still holds after this paper. */
   deposit_held_after: Minor | null;
   /** Deposit return slip: where the deposit went. Else null. */
@@ -187,7 +197,12 @@ export type Seller = {
   branch: Branch | null;
   phone: string | null;
   email: string | null;
-  /** The shop's own last lines on every paper: three at most, printed. */
+  /**
+   * The shop's own last lines on every paper, three printed ones at most;
+   * blank lines are dropped. **A text of the shop's (this, `how_to_pay`)
+   * that shopTextProblems() (shop-texts.ts) has not measured is never frozen
+   * into a paper**: the paper would have its number and never be printed.
+   */
   footer: string | null;
   /**
    * Invoice only, null on every other kind: how to pay, in the shop's own
@@ -259,8 +274,11 @@ export type PaperLine = {
   list_price: Minor | null;
   /** What was taken off, above 0. Shown under the title. */
   discount: Minor | null;
-  /** What this paper's money put on the line, **VAT included**. */
-  amount: Minor;
+  /**
+   * What this paper's money put on the line, **VAT included**. Below 0 only
+   * on an invoice or order summary: a credit charge ("early return").
+   */
+  amount: SignedMinor;
   /**
    * The rates in it. Two for a charge that is taxed in part. Each is one of
    * `rate_groups`, "no VAT" too (a line of 0 may name any; a deposit slip
@@ -271,9 +289,9 @@ export type PaperLine = {
 
 export type RateGroup = {
   rate_bp: RateBp;
-  gross: Minor;
-  net: Minor;
-  vat: Minor;
+  gross: SignedMinor;
+  net: SignedMinor;
+  vat: SignedMinor;
 };
 
 export type PaymentDetails = {
@@ -311,9 +329,13 @@ export type PaperReason =
 export type DepositReturn = {
   /** Every deposit taken on the order until then. */
   taken: Minor;
-  /** What the shop kept, one entry for each charge it paid. */
+  /**
+   * What the shop kept, one entry for each charge it paid. The charge was
+   * removed later: `charge` and `title` are null, and the slip says "Moved
+   * to the order's credit".
+   */
   kept: {
-    charge: ChargeSort;
+    charge: ChargeSort | null;
     /** The charge's text, as on its receipt. **Never a person's name.** */
     title: string | null;
     amount: Minor;
@@ -325,8 +347,13 @@ export type DepositReturn = {
 export type Bill = {
   order_total: Minor;
   paid: Minor;
-  /** order_total − paid; the `total` of an invoice. */
+  /**
+   * What is still owed; the `total` of an invoice, and then above 0:
+   * order_total − paid = due − credit, and one of the two is 0.
+   */
   due: Minor;
+  /** What was paid beyond the order's total. */
+  credit: Minor;
   /**
    * Invoice: the day the oldest open charge is or was due, by the order's
    * own rules. null prints nothing. Always null on an order summary.

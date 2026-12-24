@@ -73,9 +73,9 @@ export async function drawPaper(
   if (passportNumber !== null) {
     const problem = textProblem(passportNumber, limits.code);
     // Blank is none: the line to fill in by hand is printed.
-    if (problem === "empty") passportNumber = null;
+    if (problem?.code === "empty") passportNumber = null;
     else if (problem)
-      throw new PaperContentError([`passport number: ${problem}`]);
+      throw new PaperContentError([`passport number: ${problem.message}`]);
   }
   assertPrintable(
     { ...content, buyer: { ...content.buyer, passport_encrypted: null } },

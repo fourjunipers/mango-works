@@ -19,19 +19,20 @@ const passes =
     }
   };
 /** The database's own functions write whole numbers as text: "150000". */
-const minor = z
-  .union([
-    z.number(),
-    z
-      .string()
-      .regex(/^(0|[1-9]\d{0,15})$/)
-      .transform(Number),
-  ])
-  .pipe(z.int().min(0).max(limits.money));
+const whole = z.union([
+  z.number(),
+  z
+    .string()
+    .regex(/^(0|-?[1-9]\d{0,15})$/)
+    .transform(Number),
+]);
+const minor = whole.pipe(z.int().min(0).max(limits.money));
+/** Below 0 on an invoice or order summary only: a credit charge. */
+const signed = whole.pipe(z.int().min(-limits.money).max(limits.money));
 const text = (most: number) =>
   z.string().superRefine((value, at) => {
-    const message = textProblem(value, most);
-    if (message) at.addIssue({ code: "custom", message });
+    const problem = textProblem(value, most);
+    if (problem) at.addIssue({ code: "custom", message: problem.message });
   });
 const name = text(limits.name);
 const address = text(limits.address);
@@ -105,13 +106,18 @@ const paperShape = z.strictObject({
         quantity: z.int().min(1).nullable(),
         list_price: minor.nullable(),
         discount: minor.nullable(),
-        amount: minor,
+        amount: signed,
         rates: z.array(rate).min(1).max(limits.rates),
       }),
       limits.lines,
     ),
     rate_groups: list(
-      z.strictObject({ rate_bp: rate, gross: minor, net: minor, vat: minor }),
+      z.strictObject({
+        rate_bp: rate,
+        gross: signed,
+        net: signed,
+        vat: signed,
+      }),
       limits.rates,
     ),
     prices_include_vat: z.boolean(),
@@ -148,13 +154,20 @@ const paperShape = z.strictObject({
       ])
       .nullable(),
     reason_typed: text(limits.note).nullable(),
-    deposit_slip_number: number.nullable(),
+    deposit_slip_numbers: list(
+      z.strictObject({ number, amount: minor.nullable() }),
+      limits.papers,
+    ).nullable(),
     deposit_held_after: minor.nullable(),
     deposit_return: z
       .strictObject({
         taken: minor,
         kept: list(
-          z.strictObject({ charge, title: title.nullable(), amount: minor }),
+          z.strictObject({
+            charge: charge.nullable(),
+            title: title.nullable(),
+            amount: minor,
+          }),
           limits.lines,
         ),
         returned_earlier: minor,
@@ -165,6 +178,7 @@ const paperShape = z.strictObject({
         order_total: minor,
         paid: minor,
         due: minor,
+        credit: minor,
         due_on: date.nullable(),
         papers: list(
           z.strictObject({ number, date, total: minor }),
@@ -215,10 +229,12 @@ const lettersIn = (value: unknown): number =>
 /**
  * The ledger's own sum (platform_private.payment_vat(), and vatOfGross() in
  * @mango/core/payment-vat): the VAT inside a gross amount, half up. Written
- * down here, like every sum a frozen paper is held to.
+ * down here, like every sum a frozen paper is held to. An amount below 0
+ * is rounded on its size.
  */
 function vatInside(gross: number, bp: number | null): number {
   if (bp === null) return 0;
+  if (gross < 0) return -vatInside(-gross, bp);
   const [g, r] = [BigInt(gross), BigInt(bp)];
   const whole = BigInt(10000) + r;
   const two = BigInt(2);
@@ -312,10 +328,6 @@ export function readPaper(value: unknown): Paper {
     slip === (content.deposit_held_after !== null),
     "content.deposit_held_after: on a deposit slip only",
   );
-  must(
-    content.deposit_slip_number === null || kind === "deposit_return_slip",
-    "content.deposit_slip_number: on a deposit return slip only",
-  );
 
   // Where the deposit went.
   const back = content.deposit_return;
@@ -323,7 +335,33 @@ export function readPaper(value: unknown): Paper {
     (back !== null) === (kind === "deposit_return_slip"),
     "content.deposit_return: on a deposit return slip only",
   );
-  if (back && kind === "deposit_return_slip")
+  const slips = content.deposit_slip_numbers;
+  must(
+    kind === "deposit_return_slip"
+      ? slips !== null && slips.length > 0
+      : slips === null,
+    "content.deposit_slip_numbers: on a deposit return slip, and only there",
+  );
+  if (back && kind === "deposit_return_slip") {
+    if (slips && slips.length > 0) {
+      // One slip is the whole sum, said or not; several each say their part.
+      const amounts = slips.map((s) => s.amount);
+      must(
+        amounts.length === 1 && amounts[0] === null
+          ? true
+          : amounts.every((a) => a !== null) &&
+              sum(amounts.map((a) => a ?? 0)) === back.taken,
+        "content.deposit_slip_numbers: don't add up to what was taken",
+      );
+      must(
+        new Set(slips.map((s) => s.number)).size === slips.length,
+        "content.deposit_slip_numbers: a slip stands there twice",
+      );
+    }
+    must(
+      back.kept.every((k) => k.charge !== null || k.title === null),
+      "content.deposit_return.kept: a title without its charge",
+    );
     must(
       back.taken -
         sum(back.kept.map((k) => k.amount)) -
@@ -332,18 +370,31 @@ export function readPaper(value: unknown): Paper {
         content.deposit_held_after,
       "content.deposit_return: doesn't add up to what is still held",
     );
+  }
 
   // The figures.
   if (content.bill) {
-    const { order_total, paid, due } = content.bill;
+    const { order_total, paid, due, credit } = content.bill;
     must(
-      order_total - paid === due,
-      "content.bill: total less paid is not due",
+      order_total - paid === due - credit,
+      "content.bill: total less paid is not due less credit",
+    );
+    must(due === 0 || credit === 0, "content.bill: due and credit at once");
+    must(
+      kind !== "invoice" || due > 0,
+      "content.bill.due: an invoice asks for money",
     );
     must(
       paper.total === (kind === "invoice" ? due : order_total),
       "total: not the bill's",
     );
+  }
+  if (!billed) {
+    for (const [i, line] of content.lines.entries())
+      must(line.amount >= 0, `content.lines.${i}.amount: below 0`);
+    for (const [i, group] of content.rate_groups.entries())
+      for (const part of ["gross", "net", "vat"] as const)
+        must(group[part] >= 0, `content.rate_groups.${i}.${part}: below 0`);
   }
   const whole = content.bill?.order_total ?? paper.total;
   if (agreement)

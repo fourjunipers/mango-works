@@ -7,9 +7,9 @@
 import type { Paper } from "../../content";
 import { PaperContentError } from "../../errors";
 import { formatDate, formatShortDate } from "../../format";
-import { MARGIN, SOFT, WIDTH } from "../../sheet";
+import { FEW_LINES, MARGIN, SOFT, WIDTH } from "../../sheet";
 import type { TemplateSet } from "../index";
-import { titles, words } from "./labels";
+import { titles, words, type Label } from "./labels";
 import {
   buyer,
   chargeTitle,
@@ -17,7 +17,7 @@ import {
   detail,
   figures,
   head,
-  linesOf,
+  howToPayLines,
   money,
   notice,
   payment,
@@ -26,18 +26,30 @@ import {
   times,
   totalFigure,
   vatFigures,
+  type Figure,
   type Job,
 } from "./parts";
 
 /** A line to fill in by hand. */
 const BY_HAND = "........................................................";
 
+/** The figures and how the money moved: never on two pages. */
+function settled(job: Job, by: Label, rows: Figure[], more?: () => void) {
+  job.sheet.keep(() => {
+    figures(job, rows);
+    payment(job, by);
+    more?.();
+  });
+}
+
 function taxInvoice(job: Job) {
   head(job);
   buyer(job);
   table(job, { rates: true });
-  figures(job, [...vatFigures(job.paper), totalFigure(job.paper, words.total)]);
-  payment(job, words.paidBy);
+  settled(job, words.paidBy, [
+    ...vatFigures(job.paper),
+    totalFigure(job.paper, words.total),
+  ]);
 }
 
 /** A rate of 0% is told apart from "no VAT"; without either, no column. */
@@ -48,8 +60,7 @@ function receipt(job: Job) {
   head(job);
   buyer(job);
   table(job, { rates: showsRates(job.paper) });
-  figures(job, [totalFigure(job.paper, words.total)]);
-  payment(job, words.paidBy);
+  settled(job, words.paidBy, [totalFigure(job.paper, words.total)]);
 }
 
 function creditNote(job: Job) {
@@ -59,7 +70,7 @@ function creditNote(job: Job) {
   corrects(job);
   table(job, { rates: true });
   const values = paper.content.corrects?.figures;
-  figures(job, [
+  settled(job, words.returnedBy, [
     ...(values
       ? [
           {
@@ -80,7 +91,6 @@ function creditNote(job: Job) {
     ...vatFigures(paper).slice(1),
     totalFigure(paper, words.totalReturned),
   ]);
-  payment(job, words.returnedBy);
 }
 
 function refundReceipt(job: Job) {
@@ -88,20 +98,31 @@ function refundReceipt(job: Job) {
   buyer(job);
   corrects(job);
   table(job, { rates: showsRates(job.paper) });
-  figures(job, [totalFigure(job.paper, words.totalReturned)]);
-  payment(job, words.returnedBy);
+  settled(job, words.returnedBy, [totalFigure(job.paper, words.totalReturned)]);
 }
 
 function depositSlip(job: Job) {
   const { paper } = job;
-  const { deposit_slip_number, deposit_held_after, deposit_return } =
+  const { deposit_slip_numbers, deposit_held_after, deposit_return } =
     paper.content;
   const taken = paper.kind === "deposit_slip";
   head(job);
   notice(job, words.notASale);
   buyer(job);
-  if (deposit_slip_number) {
-    detail(job, say(paper, words.depositSlip), deposit_slip_number, true);
+  if (deposit_slip_numbers) {
+    const several = deposit_slip_numbers.length > 1;
+    detail(
+      job,
+      say(paper, words.depositSlip),
+      deposit_slip_numbers
+        .map(({ number, amount }) =>
+          several
+            ? `${number}  ·  ${money(paper, amount ?? 0)} ${paper.currency}`
+            : number,
+        )
+        .join("\n"),
+      true,
+    );
     job.sheet.gap(8);
   }
   table(job, { rates: false });
@@ -110,35 +131,42 @@ function depositSlip(job: Job) {
     label,
     amount: money(paper, value),
   });
-  figures(job, [
-    ...(deposit_return
-      ? [
-          amount(say(paper, words.depositTaken), deposit_return.taken),
-          ...deposit_return.kept.map((kept) =>
-            amount(
-              `${say(paper, words.keptFor)}: ${chargeTitle(paper, kept)}`,
-              kept.amount,
+  settled(
+    job,
+    taken ? words.paidBy : words.returnedBy,
+    [
+      ...(deposit_return
+        ? [
+            amount(say(paper, words.depositTaken), deposit_return.taken),
+            ...deposit_return.kept.map((kept) =>
+              amount(
+                kept.charge === null
+                  ? say(paper, words.movedToCredit)
+                  : `${say(paper, words.keptFor)}: ${chargeTitle(paper, kept)}`,
+                kept.amount,
+              ),
             ),
-          ),
-          ...(deposit_return.returned_earlier > 0
-            ? [
-                amount(
-                  say(paper, words.returnedEarlier),
-                  deposit_return.returned_earlier,
-                ),
-              ]
-            : []),
-        ]
-      : []),
-    totalFigure(paper, taken ? words.total : words.totalReturned),
-  ]);
-  payment(job, taken ? words.paidBy : words.returnedBy);
-  if (deposit_held_after !== null)
-    detail(
-      job,
-      say(paper, words.stillHeld),
-      `${money(paper, deposit_held_after)} ${paper.currency}`,
-    );
+            ...(deposit_return.returned_earlier > 0
+              ? [
+                  amount(
+                    say(paper, words.returnedEarlier),
+                    deposit_return.returned_earlier,
+                  ),
+                ]
+              : []),
+          ]
+        : []),
+      totalFigure(paper, taken ? words.total : words.totalReturned),
+    ],
+    () => {
+      if (deposit_held_after !== null)
+        detail(
+          job,
+          say(paper, words.stillHeld),
+          `${money(paper, deposit_held_after)} ${paper.currency}`,
+        );
+    },
+  );
 }
 
 function invoice(job: Job) {
@@ -150,8 +178,8 @@ function invoice(job: Job) {
   table(job, { rates: showsRates(paper) });
   const bill = content.bill!;
   const taxed = showsRates(paper);
-  const howToPay = content.seller.how_to_pay?.trim() ?? null;
-  if (howToPay && linesOf(job, howToPay) > 3)
+  const howToPay = howToPayLines(sheet, content.seller.how_to_pay ?? "");
+  if (howToPay.length > FEW_LINES)
     throw new PaperContentError([
       "content.seller.how_to_pay: more than three lines",
     ]);
@@ -162,6 +190,14 @@ function invoice(job: Job) {
       amount: money(paper, bill.order_total),
     },
     { label: say(paper, words.paid), amount: money(paper, bill.paid) },
+    ...(bill.credit > 0
+      ? [
+          {
+            label: say(paper, words.credit),
+            amount: `${money(paper, bill.credit)} ${paper.currency}`,
+          },
+        ]
+      : []),
     {
       label: say(paper, words.due),
       amount: `${money(paper, bill.due)} ${paper.currency}`,
@@ -178,8 +214,9 @@ function invoice(job: Job) {
         formatDate(bill.due_on, content.language),
         true,
       );
-    if (howToPay) detail(job, say(paper, words.howToPay), howToPay);
-    if (bill.due_on || howToPay) sheet.gap(8);
+    if (howToPay.length > 0)
+      detail(job, say(paper, words.howToPay), howToPay.join("\n"));
+    if (bill.due_on || howToPay.length > 0) sheet.gap(8);
   });
   if (bill.papers.length === 0) return;
   const rows = bill.papers.map(
