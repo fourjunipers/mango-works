@@ -913,7 +913,12 @@ revoke all on function platform_private.clear_old_tries()
 revoke all on function platform_private.take_sign_in_try(text, text, text)
   from public, anon, authenticated, service_role;
 
--- 10. End check -------------------------------------------------------------------------------
+-- 10. What jobs and renewals cost: not tracked --------------------------------------------------
+-- No screen has this switch. What is saved stays saved.
+alter table platform.tenants alter column track_maintenance_costs set default false;
+update platform.tenants set track_maintenance_costs = false where track_maintenance_costs;
+
+-- 11. End check -------------------------------------------------------------------------------
 do $check$
 declare
   v_bad text;
@@ -952,6 +957,9 @@ begin
       where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e');
   if v_bad is not null then
     raise exception 'a visitor may still write in public: %', v_bad;
+  end if;
+  if exists (select from platform.tenants where track_maintenance_costs) then
+    raise exception 'a shop still tracks costs';
   end if;
 end;
 $check$;

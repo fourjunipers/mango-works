@@ -32,7 +32,7 @@ import {
 } from "@/lib/fleet-data";
 import { readShopOrderSettings } from "@/lib/order-data";
 import { currentRenewals } from "@/lib/renewals";
-import { canManageFleet, canSeeArea } from "@/lib/roles";
+import { canSeeArea } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
 import { mayChargeByUnit } from "@/lib/staff-charges";
 import { getUnitBookings } from "@/lib/unit-bookings-data";
@@ -188,7 +188,7 @@ export default async function BikeCardPage({
               fromKm(unit.current_odometer_km, tenant.distanceUnit),
             )}
             status={unit.status}
-            showCost={canManageFleet(role)}
+            showCost={jobs.renewalCost}
             inFleet={!hasLeftFleet(unit.status)}
             mayCharge={mayChargeByUnit(role)}
             ticked={ticked}
