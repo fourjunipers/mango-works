@@ -139,10 +139,10 @@ describe("a colleague saved meanwhile", () => {
     const gate = await closedGate();
     const tag = randomUUID().slice(0, 8);
     const first = sqlBackground(
-      `begin; ${call("owner", "first", `a-${tag}`)} ${gate.wait(`held-${tag}`)} ${end};`,
+      `begin; ${call("owner", `first ${base}`, `a-${tag}`)} ${gate.wait(`held-${tag}`)} ${end};`,
     );
     await holding(`held-${tag}`, first);
-    const second = sqlBackground(`begin; ${call("manager", "second", `b-${tag}`)} commit;`);
+    const second = sqlBackground(`begin; ${call("manager", `second ${base}`, `b-${tag}`)} commit;`);
     await seenWaitingForLock(`b-${tag}`);
     await gate.open();
     const read = ({ out, failed }: { out: string; failed: string }) => {
@@ -166,15 +166,15 @@ describe("a colleague saved meanwhile", () => {
       { ok: false, reason: "stale", version: 2 },
     ]);
     expect((await versionsOf(mine)).map((v) => v.texts)).toEqual([
-      { en: plain("first") },
-      { en: plain("first") },
+      { en: plain("first 0") },
+      { en: plain("first 1") },
     ]);
   });
 
   it("the first one of the two fails after all: the second is saved", async () => {
     const mine = await fresh("agree-race-undone");
     expect((await together(mine, 0, "rollback"))[1]).toEqual({ ok: true, version: 1 });
-    expect((await versionsOf(mine)).map((v) => v.texts)).toEqual([{ en: plain("second") }]);
+    expect((await versionsOf(mine)).map((v) => v.texts)).toEqual([{ en: plain("second 0") }]);
   });
 });
 

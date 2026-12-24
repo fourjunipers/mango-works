@@ -34,6 +34,7 @@ import { exactlyOne } from "@mango/db/rows";
 import { km, reserved } from "./checkout";
 import { tried } from "./fleet-care";
 import { addStaffCharge } from "./staff-charges";
+import { full, save } from "./agreement-terms";
 
 type Row = Record<string, unknown>;
 type Fixture = TestTenant & {
@@ -550,6 +551,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   });
   if (invited.error) throw new Error(invited.error.message);
   const invitationId = (invited.data as { invitation_id: string }).invitation_id;
+  // The agreement: a version, through its function (the only writer).
+  const agreed = await save(tenant.members.owner.db, tenant.id, 0, { en: full });
+  if (!("ok" in agreed && agreed.ok)) throw new Error(JSON.stringify(agreed));
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -955,6 +959,15 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  // The agreement's texts: nobody is granted a write.
+  agreement_versions: (t, userId) => ({
+    tenant_id: t.id,
+    version: 2,
+    format: 1,
+    texts: { en: full },
+    hash: `\\x${"ab".repeat(32)}`,
+    created_by: userId,
+  }),
   team_invitations: (t, userId) => ({
     tenant_id: t.id,
     role: "manager",
@@ -1023,6 +1036,7 @@ const changes: Record<string, Row> = {
   order_lines: { amount: 0 },
   order_counters: { next_number: 999 },
   team_invitations: { role: "manager" },
+  agreement_versions: { texts: {} },
   audit_events: { action: "hijacked" },
 };
 
@@ -1073,6 +1087,7 @@ afterAll(async () => {
 describe("every tenant table", () => {
   it("is found by the report", () => {
     expect(tables.map((t) => t.table_name)).toEqual([
+      "agreement_versions",
       "audit_events",
       "cash_close_items",
       "cash_closes",
