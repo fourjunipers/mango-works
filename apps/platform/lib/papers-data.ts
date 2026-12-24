@@ -26,6 +26,8 @@ export type PapersFilters = {
 
 export type ListedPaper = {
   id: string;
+  /** null: an invoice, which no payment made. */
+  paymentId: string | null;
   kind: PaperKindCode;
   code: string;
   date: string;
@@ -73,6 +75,7 @@ const listAnswer = z.object({
   documents: z.array(
     z.object({
       document_id: z.string(),
+      payment_id: z.string().nullable(),
       kind,
       code: z.string(),
       date: z.string(),
@@ -166,6 +169,7 @@ export async function papersPage(
       next,
       papers: documents.map((d) => ({
         id: d.document_id,
+        paymentId: d.payment_id,
         kind: d.kind,
         code: d.code,
         date: d.date,

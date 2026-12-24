@@ -1,17 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { papersCsv } from "./papers-csv";
-import type { ListedPaper } from "./papers-data";
+import { describe, expect, it, vi } from "vitest";
+import { papersCsv, type FiledPaper } from "./papers-csv";
 import { papersQuery, parsePapersQuery } from "./papers-query";
 
-const paper = (more: Partial<ListedPaper>): ListedPaper => ({
-  id: "d", kind: "TI", code: "TI-2026-00001", date: "2026-12-24", total: 107_000, vat: 7_000,
+vi.mock("server-only", () => ({}));
+
+const paper = (more: Partial<FiledPaper>): FiledPaper => ({
+  id: "d", paymentId: "p", fromDeposit: false, kind: "TI", code: "TI-2026-00001", date: "2026-12-24", total: 107_000, vat: 7_000,
   currency: "THB", canceled: false, orderId: "o", orderNumber: 12, buyer: "Anna", corrects: null, ...more,
 });
 const words = {
   columns: Array.from({ length: 12 }, (_, i) => `c${i + 1}`),
   kind: (k: string) => k, walkIn: "Walk-in customer", issued: "Issued", canceled: "Canceled",
 };
-const rows = (papers: ListedPaper[]) => papersCsv(papers, words).split("\r\n").slice(1, -1);
+const rows = (papers: FiledPaper[]) => papersCsv(papers, words).split("\r\n").slice(1, -1);
 
 describe("the bookkeeper's CSV", () => {
   it("money in, money given back with a minus, deposits in their own column, a canceled paper with no amount", () => {
@@ -30,6 +31,18 @@ describe("the bookkeeper's CSV", () => {
       "2026-12-24,TI-2026-00001,TI,Anna,12,,,,,THB,,Canceled",
       "2026-12-24,TI-2026-00001,TI,Anna,12,1100,1000,100,,JPY,,Issued",
     ]);
+  });
+
+  it("3,000 taken, 1,200 kept, 1,800 given back come to 0 under deposits, as on the Sales page; the kept part is a sale", () => {
+    const file = rows([
+      paper({ kind: "DP", total: 300_000, vat: 0 }),
+      paper({ total: 120_000, vat: 7_850, fromDeposit: true }),
+      paper({ kind: "DR", total: 180_000, vat: 0 }),
+      // Canceled: it counts nowhere, the paper in its place does.
+      paper({ total: 120_000, vat: 7_850, fromDeposit: true, canceled: true }),
+    ]).map((l) => l.split(","));
+    expect(file.map((l) => l[8])).toEqual(["3000.00", "-1200.00", "-1800.00", ""]);
+    expect(file.map((l) => l[5])).toEqual(["", "1200.00", "", ""]);
   });
 
   it("a name that a spreadsheet would run as a formula is text; the file starts with its mark", () => {

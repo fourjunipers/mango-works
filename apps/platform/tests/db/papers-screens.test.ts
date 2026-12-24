@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { exportPapers } from "../../lib/papers-csv";
+import { exportPapers, papersCsv } from "../../lib/papers-csv";
 import {
   makePaper,
   missingTaxPapers,
@@ -17,6 +17,7 @@ import {
 import { canPapers } from "../../lib/papers-permissions";
 import { readPaperSettings, savePaperSettings, switchPapersOn } from "../../lib/papers-settings";
 import { roles } from "../../lib/roles";
+import { exportSales } from "../../lib/sales-csv";
 import { createCustomer, createTenant, deleteTenant, serviceClient, sqlValue, type Db, type TestTenant } from "./helpers";
 import { addCharge, ledger, makeOrder, serverPays, taken } from "./ledger";
 import { BANGKOK, openSwitch, SELLER, shopPapers, switchOn } from "./papers";
@@ -130,6 +131,101 @@ describe("the Papers page", () => {
     const file = await exportPapers(as(shop, "manager"), shop.id, {}, 2);
     expect(ready(file).map((p) => p.code).sort()).toEqual((await shopPapers(shop)).map((p) => p.code).sort());
     expect(await exportPapers(as(shop, "staff"), shop.id, {})).toEqual({ kind: "not_allowed" });
+  });
+});
+
+describe("the bookkeeper's file against the Sales page's", () => {
+  it("a deposit kept in part, twice, whole, and given back: the month's sums agree in sales, VAT and deposits; a canceled paper counts nowhere", async () => {
+    const t = await createTenant("papers-screens-6", BANGKOK);
+    try {
+      await switchOn(t);
+      const db = as(t, "owner");
+      const move = async (order_id: string, kind: string, amount: number, day: number, source?: string) =>
+        taken(
+          await ledger(serviceClient(), "record_deposit", t, {
+            order_id, kind, amount, source: "system", received_at: `2035-02-0${day}T03:00:00Z`,
+            ...(kind === "deposit_capture" ? {} : { method: "cash" }),
+            ...(source ? { deposit_source_id: source } : {}),
+          }),
+        ).payment_id;
+      const owing = async (total: number) => {
+        const id = await makeOrder(t);
+        await addCharge(t, id, { kind: "late_return", total, groups: [[700, total]] });
+        return id;
+      };
+      const read = async () => {
+        const file = ready(await exportPapers(db, t.id, { from: "2035-02-01", to: "2035-02-28" }, 3));
+        const lines = papersCsv(file, {
+          columns: Array.from({ length: 12 }, (_, i) => `c${i}`),
+          kind: (k) => k, walkIn: "w", issued: "i", canceled: "x",
+        }).trim().split("\r\n").slice(1).map((l) => l.split(","));
+        const sum = (i: number, order?: string) =>
+          lines.filter((l) => !order || l[4] === order).reduce((n, l) => n + Math.round(Number(l[i]) * 100), 0);
+        return { file, sum, sales: sum(5), vat: sum(7), deposits: sum(8) };
+      };
+
+      // 3,000 taken, 1,200 kept, 1,800 given back.
+      const one = await owing(120_000);
+      const d1 = await move(one, "deposit_in", 300_000, 1);
+      const kept = await move(one, "deposit_capture", 120_000, 2, d1);
+      await move(one, "deposit_out", 180_000, 2, d1);
+      const first = await read();
+      expect([first.sales, first.deposits]).toEqual([120_000, 0]);
+      // Kept in two parts, 500 still held.
+      const two = await owing(100_000);
+      const d2 = await move(two, "deposit_in", 150_000, 3);
+      await move(two, "deposit_capture", 40_000, 4, d2);
+      await move(two, "deposit_capture", 60_000, 5, d2);
+      // Everything kept, beside an ordinary payment.
+      const three = await owing(250_000);
+      const d3 = await move(three, "deposit_in", 200_000, 6);
+      await move(three, "deposit_capture", 200_000, 7, d3);
+      await serverPays(t, three, 50_000, { received_at: "2035-02-08T03:00:00Z" });
+
+      const all = await read();
+      expect(all.deposits).toBe(50_000);
+      const sales = await exportSales(db as never, t.id, {
+        from: "2035-02-01", to: "2035-02-28", compare_from: "2035-01-01", compare_to: "2035-01-31",
+      });
+      if (sales.kind !== "ready") throw new Error(sales.kind);
+      const total = (column: "sales" | "vat" | "deposits") => sales.rows.reduce((n, r) => n + r[column], 0);
+      expect(all).toMatchObject({ sales: total("sales"), vat: total("vat"), deposits: total("deposits") });
+
+      sqlValue(`update platform.documents set status = 'canceled', canceled_at = now(), cancel_reason = 'A test'
+        where payment_id = '${kept}';`);
+      const after = await read();
+      expect([after.sales, after.deposits]).toEqual([all.sales - 120_000, all.deposits + 120_000]);
+    } finally {
+      await deleteTenant(t);
+    }
+  }, 120_000);
+});
+
+describe("a refund for a look", () => {
+  it("a helmet of 500 without VAT refunded on an invoice with VAT: listed with its order and its credit note, whose VAT is 32.71", async () => {
+    const t = await createTenant("papers-screens-7", BANGKOK);
+    try {
+      await switchOn(t);
+      const id = await makeOrder(t);
+      await addCharge(t, id, { total: 150_000, groups: [[700, 150_000]] });
+      await serverPays(t, id, 150_000);
+      expect(ready(await papersPage(as(t, "manager"), t.id, {})).look).toEqual([]);
+      await addCharge(t, id, { kind: "difference", total: -50_000 });
+      const refund = taken(
+        await ledger(serviceClient(), "record_refund", t, {
+          order_id: id, amount: 50_000, method: "cash", source: "system", received_at: "2035-02-02T03:00:00Z",
+        }),
+      ).payment_id;
+      const page = ready(await papersPage(as(t, "manager"), t.id, { kind: "DP" }));
+      const note = (await shopPapers(t)).find((p) => p.payment_id === refund)!;
+      expect(page.look).toMatchObject([
+        { paymentId: refund, orderId: id, amount: 50_000, currency: "THB", paper: { id: note.id, code: note.code } },
+      ]);
+      const [listed] = ready(await papersPage(as(t, "manager"), t.id, { kind: "CN" })).papers;
+      expect(listed).toMatchObject({ code: note.code, vat: 3_271 });
+    } finally {
+      await deleteTenant(t);
+    }
   });
 });
 
