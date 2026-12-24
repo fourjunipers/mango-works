@@ -2111,10 +2111,10 @@ isOneToOne: false
 "open_jobs":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
-"order_deposits":
+"order_buyer":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
-"order_buyer":
+"order_deposits":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "order_documents":
