@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { createClient } from "@mango/db/platform-server";
 import { isSlip, paperKinds, type PaperKindCode } from "./papers-kinds";
-import { isTryAgain } from "./try-again";
+import { isOrderTryAgain } from "./try-again";
 
 /**
  * What the screens read and make of a shop's papers (part 2.1), as the
@@ -305,7 +305,7 @@ export async function makePaper(
     p_payment_id: paymentId,
   });
   if (error) {
-    if (isTryAgain(error)) return { ok: false, reason: "try_again" };
+    if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
     failed("make_missing_paper", error.code);
     // No code: nobody knows whether it was made.
     return { ok: false, reason: error.code ? "failed" : "no_answer" };

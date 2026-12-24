@@ -2,7 +2,7 @@ import "server-only";
 import type { createClient } from "@mango/db/platform-server";
 import { moneyPaperKinds, type PaperKindCode } from "./papers-kinds";
 import type { PapersRead } from "./papers-data";
-import { isTryAgain } from "./try-again";
+import { isOrderTryAgain } from "./try-again";
 
 /**
  * Settings › Papers (part 2.1): the seller's details, the first numbers and
@@ -71,7 +71,7 @@ const longest = { legal_name: 200, address: 500, tax_id: 40 } as const;
 const boxOf = (detail: string) => (detail in longest || detail === "branch" ? detail : "form");
 
 function errorKey(error: { code?: string }): string {
-  if (isTryAgain(error)) return "errors.tryAgain";
+  if (isOrderTryAgain(error)) return "errors.tryAgain";
   log("save", error.code);
   return "errors.saveFailed";
 }
@@ -184,7 +184,7 @@ export async function switchPapersOn(
     },
   });
   if (error) {
-    if (isTryAgain(error)) return { ok: false, reason: "try_again" };
+    if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
     log("switch", error.code);
     return { ok: false, reason: error.code ? "failed" : "no_answer" };
   }
