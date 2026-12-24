@@ -407,6 +407,47 @@ describe("finish_upload()", () => {
     expect(answerOf(await there(file))).toEqual({ ok: true, state: "ready", changed: false, remove: false });
   });
 
+  it("Drive has a file whose row is closed as deleted: the row is 'to delete' again, listed, and the server is told to remove the file", async () => {
+    // By the file work after its 5 minutes, and by 'I deleted it in Drive myself'.
+    for (const how of ["work", "said"]) {
+      const file = await sentTo();
+      answerOf(await call(a.members.staff.db, "delete_file", { p_tenant_id: a.id, p_file_id: file.id }));
+      age(file.id, 6);
+      if (how === "work") answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }));
+      else answerOf(await call(a.members.owner.db, "say_file_gone", { p_tenant_id: a.id, p_file_id: file.id }));
+      expect(fileRow(file.id).state).toBe("deleted");
+      expect(answerOf(await there(file))).toEqual({ ok: true, state: "to_delete", changed: true, remove: true, delete_reason: "by_hand" });
+      expect(fileRow(file.id)).toMatchObject({ state: "to_delete", gone_at: null, said_gone_by: null, deleted_by: a.members.staff.id, delete_problem: null });
+      const listed = answerOf(await call(a.members.owner.db, "files_to_delete", { p_tenant_id: a.id }));
+      expect((listed.files as { id: string }[]).some((f) => f.id === file.id), how).toBe(true);
+      // 'Not there' reopens nothing.
+      age(file.id, 6);
+      answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }));
+      expect(answerOf(await server("finish_upload", { p_file_id: file.id, p_outcome: "not_there", p_root_readable: true }))).toMatchObject({ state: "deleted", changed: false, remove: false });
+    }
+  });
+
+  it("each send keeps its own type: what Drive holds must be one send whole, and the row takes that send's type", async () => {
+    const print = hex();
+    const asJpeg = await sentTo({ print, mime: "image/jpeg" });
+    const asPng = { sha: hex(), size: 2222 };
+    expect(answerOf(await start(a.members.owner, a, { print, mime: "image/png", ...asPng }))).toMatchObject({ ok: true, file_id: asJpeg.id, existing: true });
+    expect(fileRow(asJpeg.id).sends).toEqual([
+      { size: asJpeg.size, sha256: asJpeg.sha, mime: "image/jpeg" },
+      { size: 2222, sha256: asPng.sha, mime: "image/png" },
+    ]);
+    // The PNG arrived first: a good photo, not 'checks failed'.
+    expect(answerOf(await there({ id: asJpeg.id, ...asPng }, { p_mime: "image/png" }))).toMatchObject({ state: "ready", remove: false });
+    expect(fileRow(asJpeg.id)).toMatchObject({ state: "ready", mime: "image/png", size: 2222, sha256: asPng.sha });
+    expect(answerOf(await call(a.members.owner.db, "open_file", { p_secret: SECRET, p_tenant_id: a.id, p_file_id: asJpeg.id }))).toMatchObject({ mime: "image/png" });
+
+    // One send's bytes under the other send's type is no send of ours.
+    const mixed = await sentTo({ print: hex(), mime: "image/jpeg" });
+    const other = { sha: hex(), size: 3333 };
+    answerOf(await start(a.members.owner, a, { print: fileRow(mixed.id).original_fingerprint!, mime: "image/webp", ...other }));
+    expect(answerOf(await there(mixed, { p_mime: "image/webp" }))).toMatchObject({ state: "to_delete", remove: true });
+  });
+
   it("the checksum of either send is accepted", async () => {
     const print = hex();
     const file = await sentTo({ print });
@@ -425,7 +466,7 @@ describe("finish_upload()", () => {
     ["no size said", { p_size: null }],
   ])("%s: 'to delete' with the reason, never 'failed', and the server is told to remove it", async (_what, more) => {
     const file = await sentTo();
-    expect(answerOf(await there(file, more))).toEqual({ ok: true, state: "to_delete", changed: true, remove: true });
+    expect(answerOf(await there(file, more))).toEqual({ ok: true, state: "to_delete", changed: true, remove: true, delete_reason: "checks_failed" });
     expect(fileRow(file.id)).toMatchObject({ state: "to_delete", delete_reason: "checks_failed", deleted_by: null, original_fingerprint: null });
   });
 
@@ -455,7 +496,7 @@ describe("finish_upload()", () => {
   it("a finish after a delete sees 'to delete' and tells the server to remove the file", async () => {
     const file = await sentTo();
     answerOf(await call(a.members.owner.db, "delete_file", { p_tenant_id: a.id, p_file_id: file.id }));
-    expect(answerOf(await there(file))).toEqual({ ok: true, state: "to_delete", changed: false, remove: true });
+    expect(answerOf(await there(file))).toEqual({ ok: true, state: "to_delete", changed: false, remove: true, delete_reason: "by_hand" });
   });
 
   it("refuses an unknown file and an outcome it does not know", async () => {
@@ -591,8 +632,25 @@ describe("finish_delete()", () => {
     return file;
   };
 
+  it("gone, within 5 minutes of the last send: the row is not closed; it stays listed with why, and closes when the 5 minutes are over", async () => {
+    // A send may still be on its way to Drive: 'nothing there' now says nothing about a minute from now.
+    const file = await marked();
+    expect(answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }))).toEqual({ ok: true, state: "to_delete", changed: true });
+    expect(fileRow(file.id)).toMatchObject({ state: "to_delete", delete_problem: "just_sent", gone_at: null });
+    const listed = answerOf(await call(a.members.owner.db, "files_to_delete", { p_tenant_id: a.id }));
+    expect((listed.files as { id: string; delete_problem: string }[]).find((f) => f.id === file.id)).toMatchObject({ delete_problem: "just_sent" });
+    // Told again: still not closed, and nothing new to write.
+    expect(answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }))).toEqual({ ok: true, state: "to_delete", changed: false });
+    // 4 minutes: not yet. 6 minutes: closed.
+    age(file.id, 4);
+    expect(answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }))).toMatchObject({ state: "to_delete" });
+    age(file.id, 2);
+    expect(answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }))).toEqual({ ok: true, state: "deleted", changed: true });
+  });
+
   it("gone: 'deleted', with when", async () => {
     const file = await marked();
+    age(file.id, 6);
     expect(answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }))).toEqual({ ok: true, state: "deleted", changed: true });
     expect(fileRow(file.id)).toMatchObject({ state: "deleted", delete_problem: null, said_gone_by: null });
     expect(fileRow(file.id).gone_at).not.toBeNull();
@@ -736,6 +794,10 @@ describe("deleting by hand", () => {
       expect(answerOf(await say(who))).toEqual({ ok: false, reason: "not_allowed" });
     expect(answerOf(await say(b.members.owner, b))).toEqual({ ok: false, reason: "not_found" });
     expect(fileRow(file.id).state).toBe("to_delete");
+    // Sent less than 5 minutes ago: a send may still arrive, so nobody can know it is gone.
+    expect(answerOf(await say(a.members.manager))).toEqual({ ok: false, reason: "just_sent" });
+    expect(fileRow(file.id).state).toBe("to_delete");
+    age(file.id, 6);
     expect(answerOf(await say(a.members.manager))).toEqual({ ok: true, changed: true });
     expect(fileRow(file.id)).toMatchObject({ state: "deleted", said_gone_by: a.members.manager.id, deleted_by: a.members.staff.id });
     expect(answerOf(await say(a.members.owner))).toEqual({ ok: true, changed: false });

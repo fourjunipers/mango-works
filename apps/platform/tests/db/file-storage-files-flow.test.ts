@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPretendDrive } from "@mango/db/testing/pretend-drive";
-import { deleteFileByHand, filesStillToDelete } from "@/lib/files/delete";
+import { deleteFileByHand, filesStillToDelete, sayFileGone } from "@/lib/files/delete";
 import { fileHeaders, openFile } from "@/lib/files/open";
 import { sendFile } from "@/lib/files/upload";
 import { runFileWork } from "@/lib/files/work";
@@ -450,5 +450,195 @@ describe("another Google account while photos are sent (change 3, with uploads)"
     await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
     expect(fileRow(lost.fileId).state).toBe("ready");
     expect(pretend.file(fileRow(lost.fileId).drive_file_id!)!.owner).toBe(whoA.sub);
+  });
+});
+
+// The cure of 24 Dec 2026 (the building plan, section 9: "It isn't closed
+// until 5 minutes after the last send").
+describe("a photo deleted while it is still being sent", () => {
+  /** A Drive that is slow to take an upload: the request waits at its door until it is let in. */
+  function slowDrive() {
+    let letIn = () => {};
+    let seen = () => {};
+    const door = new Promise<void>((resolve) => (letIn = resolve));
+    const atDoor = new Promise<void>((resolve) => (seen = resolve));
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = String(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.includes("/upload/")) {
+        seen();
+        await door;
+      }
+      return pretend.fetch(input, init);
+    };
+    return { fetcher, letIn, atDoor };
+  }
+  const sending = (fetcher: typeof fetch, record: string, more: { bytes?: Uint8Array; fingerprint?: string } = {}) =>
+    sendFile(appConfig, fetcher, member(a.members.staff), server(), {
+      tenantId: a.id,
+      recordKind: "customer",
+      recordId: record,
+      fileType: "passport",
+      bytes: more.bytes ?? photo(),
+      fingerprint: more.fingerprint ?? fingerprint(),
+    });
+  const work = (record: string) =>
+    runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record, limit: 5 });
+  const listed = async (id: string) => {
+    const list = await filesStillToDelete(member(a.members.owner), a.id);
+    return list.ok && list.files.some((f: { id: string }) => f.id === id);
+  };
+
+  it("10:00:00 sent, 10:00:05 deleted, Drive says 404 with the top folder readable, 10:00:12 Drive takes the photo: it is removed, and listed until then", async () => {
+    const record = await createCustomer(a.id);
+    const drive = slowDrive();
+    // 10:00:00: the id is noted, Drive is slow.
+    const send = sending(drive.fetcher, record);
+    await drive.atDoor;
+    const [row] = filesOf(a, record);
+    expect(row).toMatchObject({ state: "uploading" });
+    const driveId = row.drive_file_id!;
+    expect(pretend.file(driveId)).toBeNull();
+
+    // 10:00:05: somebody deletes it, and the delete route asks Drive at once.
+    expect(await deleteFileByHand(member(a.members.owner), a.id, row.id)).toMatchObject({ ok: true, state: "to_delete" });
+    expect(await work(record)).toMatchObject({ tried: 1, deleted: 0, stillToDelete: 1 });
+    // 404, and the top folder can be read: all the same, not closed.
+    expect(fileRow(row.id)).toMatchObject({ state: "to_delete", delete_problem: "just_sent" });
+    expect(await listed(row.id)).toBe(true);
+    // "I deleted it in Drive myself", in the same moment: nobody can know that yet.
+    expect(await sayFileGone(member(a.members.owner), a.id, row.id)).toEqual({ ok: false, reason: "just_sent" });
+    expect(fileRow(row.id).state).toBe("to_delete");
+
+    // 10:00:12: Drive takes the photo. The late sender removes its own photo.
+    drive.letIn();
+    expect(await send).toEqual({ ok: false, reason: "deleted", fileId: row.id });
+    expect(pretend.file(driveId)).toBeNull();
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: row.id })).toEqual({ ok: false, reason: "not_found" });
+    // Still listed: it is closed by the timer, 5 minutes after the last send.
+    expect(fileRow(row.id).state).toBe("to_delete");
+    expect(await listed(row.id)).toBe(true);
+    age(row.id, 6);
+    expect(await work(record)).toMatchObject({ tried: 1, deleted: 1 });
+    expect(fileRow(row.id).state).toBe("deleted");
+    expect(pretend.file(driveId)).toBeNull();
+    expect(await listed(row.id)).toBe(false);
+  });
+
+  it("the same, and Drive doesn't answer the late sender's removal: the passport is listed, and the timer removes it", async () => {
+    const record = await createCustomer(a.id);
+    const drive = slowDrive();
+    const send = sending(drive.fetcher, record);
+    await drive.atDoor;
+    const [row] = filesOf(a, record);
+    const driveId = row.drive_file_id!;
+    await deleteFileByHand(member(a.members.owner), a.id, row.id);
+    await work(record);
+
+    pretend.setFault("silentRemoval", true);
+    drive.letIn();
+    expect(await send).toMatchObject({ ok: false, reason: "deleted" });
+    pretend.setFault("silentRemoval", false);
+    // The passport lies in the shop's Drive: the list names it.
+    expect(pretend.file(driveId)).not.toBeNull();
+    expect(fileRow(row.id).state).toBe("to_delete");
+    expect(await listed(row.id)).toBe(true);
+    age(row.id, 6);
+    expect(await work(record)).toMatchObject({ tried: 1, deleted: 1 });
+    expect(pretend.file(driveId)).toBeNull();
+    expect(fileRow(row.id).state).toBe("deleted");
+  });
+
+  it("the row was already closed when Drive took the photo: it is listed again and removed", async () => {
+    const record = await createCustomer(a.id);
+    const drive = slowDrive();
+    const send = sending(drive.fetcher, record);
+    await drive.atDoor;
+    const [row] = filesOf(a, record);
+    const driveId = row.drive_file_id!;
+    await deleteFileByHand(member(a.members.owner), a.id, row.id);
+    // Closed, as if the 5 minutes were over while the request hung.
+    age(row.id, 6);
+    expect(await work(record)).toMatchObject({ deleted: 1 });
+    expect(fileRow(row.id).state).toBe("deleted");
+
+    pretend.setFault("silentRemoval", true);
+    drive.letIn();
+    expect(await send).toMatchObject({ ok: false, reason: "deleted" });
+    pretend.setFault("silentRemoval", false);
+    expect(pretend.file(driveId)).not.toBeNull();
+    expect(fileRow(row.id)).toMatchObject({ state: "to_delete", gone_at: null });
+    expect(await listed(row.id)).toBe(true);
+    age(row.id, 6);
+    expect(await work(record)).toMatchObject({ deleted: 1 });
+    expect(pretend.file(driveId)).toBeNull();
+  });
+
+  it("the neighbour: Drive confirmed the removal while a second send of the same photo runs under the same id, and Drive accepts it", async () => {
+    // Whether the real Drive takes a send under an id that was deleted is a
+    // question for the sitting. Here the pretend Drive does.
+    pretend.setFault("acceptDeletedIds", true);
+    try {
+      const record = await createCustomer(a.id);
+      const print = fingerprint();
+      const drive = slowDrive();
+      const late = sending(drive.fetcher, record, { fingerprint: print, bytes: photo(31_000) });
+      await drive.atDoor;
+      // The same photo once more, and this send arrives.
+      const first = await sending(pretend.fetch, record, { fingerprint: print, bytes: photo(30_000) });
+      if (!first.ok) throw new Error(first.reason);
+      const driveId = fileRow(first.fileId).drive_file_id!;
+      expect(filesOf(a, record).length).toBe(1);
+
+      await deleteFileByHand(member(a.members.owner), a.id, first.fileId);
+      // Drive removes it and says so (204). The other send is still on its way: not closed.
+      expect(await work(record)).toMatchObject({ tried: 1, deleted: 0, stillToDelete: 1 });
+      expect(pretend.file(driveId)).toBeNull();
+      expect(fileRow(first.fileId)).toMatchObject({ state: "to_delete", delete_problem: "just_sent" });
+
+      drive.letIn();
+      expect(await late).toMatchObject({ ok: false, reason: "deleted" });
+      expect(pretend.file(driveId)).toBeNull();
+      age(first.fileId, 6);
+      expect(await work(record)).toMatchObject({ tried: 1, deleted: 1 });
+      expect(fileRow(first.fileId).state).toBe("deleted");
+      expect(pretend.file(driveId)).toBeNull();
+    } finally {
+      pretend.setFault("acceptDeletedIds", false);
+    }
+  });
+});
+
+// The cure of 24 Dec 2026: each send keeps its own type.
+describe("the same photo sent once as JPEG and once as PNG", () => {
+  const png = (size = 25_000) => {
+    const bytes = photo(size);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    return bytes;
+  };
+  it("whichever arrives is a good photo, opens under its own type, and nothing is removed as 'checks failed'", async () => {
+    const record = await createCustomer(a.id);
+    const print = fingerprint();
+    // The JPEG's send hangs before Drive; the PNG's arrives.
+    let letIn = () => {};
+    const door = new Promise<void>((resolve) => (letIn = resolve));
+    const slow: typeof fetch = async (input, init) => {
+      const url = String(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.includes("/upload/")) await door;
+      return pretend.fetch(input, init);
+    };
+    const args = { tenantId: a.id, recordKind: "customer" as const, recordId: record, fileType: "passport", fingerprint: print };
+    const asJpeg = sendFile(appConfig, slow, member(a.members.owner), server(), { ...args, bytes: photo() });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const pngBytes = png();
+    const asPng = await sendFile(appConfig, pretend.fetch, member(a.members.owner), server(), { ...args, bytes: pngBytes });
+    letIn();
+    expect(asPng.ok).toBe(true);
+    expect(await asJpeg).toEqual(asPng);
+    const rows = filesOf(a, record);
+    expect(rows.map((r) => [r.state, r.mime])).toEqual([["ready", "image/png"]]);
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: rows[0].id });
+    if (!opened.ok) throw new Error(opened.reason);
+    expect(opened.mime).toBe("image/png");
+    expect(Buffer.from(opened.bytes).equals(Buffer.from(pngBytes))).toBe(true);
   });
 });

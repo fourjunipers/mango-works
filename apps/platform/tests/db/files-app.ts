@@ -62,7 +62,7 @@ export type FileRow = {
   mime: string;
   state: string;
   drive_file_id: string | null;
-  sends: { size: number; sha256: string }[];
+  sends: { size: number; sha256: string; mime?: string }[];
   original_fingerprint: string | null;
   problem: string | null;
   size: number | null;
