@@ -85,6 +85,8 @@ export type OrderViewRead = {
     created_by?: string | null;
     created_by_name: string | null;
     hold_expires_at: string | null;
+    /** The server recorded money after the hold ran out; a read of before has none. */
+    money_after_hold_at?: string | null;
     notes: string | null;
     coupon_amount: number | null;
     canceled_at: string | null;
@@ -926,6 +928,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     firstPickupAt: first,
     lastReturnAt: last,
     holdExpiresAt: o.hold_expires_at,
+    moneyAfterHoldAt: o.money_after_hold_at ?? null,
     customer: read.customer && {
       id: read.customer.id,
       name: read.customer.name,

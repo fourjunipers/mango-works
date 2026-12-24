@@ -11,12 +11,18 @@
 -- 3. platform_private.ledger_repeat(): a key is a repeat only of the same
 --     amount, method and deposit; for a split refund, of the sum of its rows.
 --     Anything else is key_reused.
+-- 4. platform_private.record_payment(), record_deposit(): on a hold that has
+--     run out, staff get hold_expired with nothing written; what the server
+--     reports is recorded (after_hold in the answer) and the order's new
+--     column money_after_hold_at is set. platform.order_view() gives it.
 --
 -- Every re-created function starts from its newest body, which the guard below
 -- compares. docs/platform/money-fixes-functions.md lists what changed in each.
 -- Owner, settings and rights stay as they were; the end check compares them.
 --
 -- Locks: no function takes a lock it did not take before (root CLAUDE.md).
+-- The migration itself takes one table lock, on platform.orders, for an
+-- instant and waited for at most 3 seconds: a new column with no default.
 -- Written once for Supabase and Neon. Deploy order: the migration first; the
 -- app reads what is new only when it is there.
 
@@ -37,7 +43,9 @@ begin
     ('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '85c8b88e9b7f33e15ea8a5c780be1f96'),
     ('platform_private.record_refund(uuid,jsonb,boolean)', 'dfaad2ef0812d06fe5e32b70bd6ef360'),
     ('platform_private.record_deposit(uuid,jsonb,boolean)', '4339c41333ff8bf8892b6782cc48f0d8'),
-    ('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)', 'f8430fd07c949dcb5474c129df2402cc')) f(name, body)
+    ('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)', 'f8430fd07c949dcb5474c129df2402cc'),
+    ('platform_private.record_payment(uuid,jsonb,boolean,uuid)', 'd389f061162bc59803ccc54fb224e138'),
+    ('platform.order_view(uuid,uuid)', '10e2f113c8137c711e63408ee3510867')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -54,7 +62,9 @@ where p.oid = any (array[
   to_regprocedure('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)'),
   to_regprocedure('platform_private.record_refund(uuid,jsonb,boolean)'),
   to_regprocedure('platform_private.record_deposit(uuid,jsonb,boolean)'),
-  to_regprocedure('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)')]);
+  to_regprocedure('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)'),
+  to_regprocedure('platform_private.record_payment(uuid,jsonb,boolean,uuid)'),
+  to_regprocedure('platform.order_view(uuid,uuid)')]);
 
 -- 1. A difference is stored once ----------------------------------------------------------------
 -- replace_charges(): one more parameter, so it is dropped and made again.
@@ -1581,164 +1591,7 @@ exception
 end;
 $function$;
 
-create or replace function platform_private.record_deposit(p_tenant_id uuid, p_deposit jsonb, p_staff boolean)
-returns jsonb
-language plpgsql
-security definer
-set search_path = ''
-set lock_timeout = '6s'
-as $function$
-declare
-  v_order_id uuid;
-  v_kind text;
-  v_amount bigint;
-  v_method text;
-  v_received timestamptz;
-  v_source text;
-  v_source_id uuid;
-  v_currency text;
-  v_repeat uuid;
-  v_from record;
-  v_left bigint;
-  v_balance bigint;
-  v_groups jsonb;
-  v_id uuid;
-  v_answer jsonb;
-  v_status text;
-begin
-  perform platform_private.ledger_request(p_deposit, array['kind', 'deposit_source_id']);
-  v_order_id := platform_private.json_uuid(p_deposit, 'order_id', 'invalid_request');
-  v_kind := p_deposit ->> 'kind';
-  v_amount := platform_private.json_whole(p_deposit, 'amount', 'invalid_request');
-  v_method := p_deposit ->> 'method';
-  v_received := platform_private.json_time(p_deposit, 'received_at', 'invalid_request');
-  v_source := case when p_staff then 'staff' else p_deposit ->> 'source' end;
-  v_source_id := platform_private.json_uuid(p_deposit, 'deposit_source_id', 'invalid_request');
-  if v_order_id is null or v_amount is null or v_amount < 1
-    or v_kind is null or v_kind not in (
-      'deposit_in', 'deposit_out', 'deposit_hold', 'deposit_release', 'deposit_capture')
-    or (v_kind in ('deposit_in', 'deposit_out', 'deposit_hold') and v_method is null)
-    or (v_kind in ('deposit_release', 'deposit_capture') and v_method is not null)
-    or (v_kind in ('deposit_in', 'deposit_hold')) <> (v_source_id is null)
-    or v_source is null or (not p_staff and v_source = 'staff')
-    or (v_received is null and not p_staff)
-  then
-    raise exception 'invalid_request' using errcode = '22023';
-  end if;
-  v_received := coalesce(v_received, clock_timestamp());
-
-  select o.currency, o.status into v_currency, v_status
-  from platform.orders o
-  where o.id = v_order_id and o.tenant_id = p_tenant_id
-  for no key update;
-  if not found then
-    return jsonb_build_object('ok', false, 'reason', 'not_found');
-  end if;
-
-  v_repeat := platform_private.ledger_repeat(p_tenant_id, v_order_id, array[v_kind], p_deposit);
-  if v_repeat is not null then
-    v_answer := platform_private.ledger_answer(p_tenant_id, v_repeat, true);
-    if v_kind = 'deposit_capture' then
-      -- The answer is the payment the capture became.
-      select platform_private.ledger_answer(p_tenant_id, p.id, true)
-        || jsonb_build_object('capture_id', v_repeat)
-      into v_answer
-      from platform.payments p
-      where p.capture_id = v_repeat;
-    end if;
-    return v_answer;
-  end if;
-
-  -- An archived order is closed for staff, whichever way the deposit moves;
-  -- what the server reports is recorded, and the order is unarchived and
-  -- flagged (below, once nothing refuses the deposit any more).
-  if v_status = 'archived' and p_staff then
-    return jsonb_build_object('ok', false, 'reason', 'order_archived');
-  end if;
-
-  if v_source_id is not null then
-    select d.id, d.kind into v_from
-    from platform.payments d
-    where d.id = v_source_id and d.tenant_id = p_tenant_id and d.order_id = v_order_id
-      and d.kind in ('deposit_in', 'deposit_hold');
-    -- Money is returned, a hold is released; either can be kept.
-    if not found
-      or (v_kind = 'deposit_out' and v_from.kind <> 'deposit_in')
-      or (v_kind = 'deposit_release' and v_from.kind <> 'deposit_hold')
-    then
-      return jsonb_build_object('ok', false, 'reason', 'invalid_deposit');
-    end if;
-    v_left := platform_private.deposit_left(v_source_id);
-    if v_amount > v_left then
-      return jsonb_build_object('ok', false, 'reason', 'deposit_exceeded', 'left', v_left);
-    end if;
-  end if;
-
-  if v_kind = 'deposit_capture' and p_staff then
-    perform platform_private.apply_order_credit(p_tenant_id, v_order_id);
-    v_balance := platform_private.order_balance(p_tenant_id, v_order_id);
-    if v_amount > greatest(v_balance, 0) then
-      return jsonb_build_object(
-        'ok', false, 'reason', 'overpayment', 'open', greatest(v_balance, 0));
-    end if;
-  end if;
-
-  if v_status = 'archived' then
-    perform platform_private.unarchive_for_ledger(v_order_id);
-  end if;
-
-  -- VAT on a deposit is the shop's setting (decision 42): on receipt, at
-  -- the default rate; or none.
-  if platform_private.deposit_needs_tax_invoice(p_tenant_id, v_kind) then
-    v_groups := platform_private.payment_vat(jsonb_build_array(jsonb_build_object(
-      'rate_bp', platform_private.default_tax_rate(p_tenant_id), 'gross', v_amount::text)));
-  end if;
-
-  insert into platform.payments (
-    tenant_id, order_id, kind, method, amount, currency, deposit_source_id, provider,
-    provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
-    rate_groups
-  )
-  values (
-    p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, v_source_id,
-    p_deposit ->> 'provider', p_deposit ->> 'provider_ref', v_source,
-    case when p_staff then platform_private.app_uid() end, v_received,
-    platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request'),
-    p_deposit ->> 'receipt_ref', p_deposit ->> 'note', v_groups
-  )
-  returning id into v_id;
-
-  if v_kind <> 'deposit_capture' then
-    return platform_private.ledger_answer(p_tenant_id, v_id, false);
-  end if;
-
-  -- The kept deposit's payment. Overpayment was judged above for staff; a
-  -- provider's capture is recorded whatever is open.
-  v_answer := platform_private.record_payment(
-    p_tenant_id,
-    jsonb_build_object(
-      'order_id', v_order_id, 'amount', v_amount,
-      'received_at', to_char(v_received at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-      || case when p_staff then '{}'::jsonb else jsonb_build_object('source', v_source) end
-      || case when p_deposit ? 'note'
-        then jsonb_build_object('note', p_deposit -> 'note') else '{}'::jsonb end,
-    p_staff,
-    v_id);
-  if (v_answer ->> 'ok')::boolean is not true then
-    -- The capture must not stand without its payment.
-    raise exception 'capture_not_recorded: %', v_answer ->> 'reason' using errcode = 'P0001';
-  end if;
-  return v_answer || jsonb_build_object('capture_id', v_id);
-exception
-  when deadlock_detected then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-  -- A row with the same provider reference, or the same idempotency key,
-  -- written at this instant for another order: everything this call did
-  -- is undone, and the next call finds that row.
-  when unique_violation then
-    return jsonb_build_object('ok', false, 'reason', 'try_again');
-end;
-$function$;
+-- record_deposit() is under 4, with both changes.
 
 -- 3. A key is a repeat only of the same money ---------------------------------------------------
 create or replace function platform_private.ledger_repeat(
@@ -1810,7 +1663,591 @@ begin
 end;
 $function$;
 
--- 4. The end check --------------------------------------------------------------------------------
+-- 4. Money on a hold that has run out ------------------------------------------------------------
+-- When the server last recorded money after the order's hold had run out.
+alter table platform.orders add column money_after_hold_at timestamptz;
+
+create or replace function platform_private.record_payment(
+  p_tenant_id uuid,
+  p_payment jsonb,
+  p_staff boolean,
+  p_capture_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_order_id uuid;
+  v_kind text;
+  v_amount bigint;
+  v_method text;
+  v_received timestamptz;
+  v_source text;
+  v_status text;
+  v_currency text;
+  v_repeat uuid;
+  v_balance bigint;
+  v_left bigint;
+  v_take bigint;
+  v_groups jsonb;
+  v_parts jsonb := '[]'::jsonb;
+  v_plan jsonb := '[]'::jsonb;
+  v_charge record;
+  v_id uuid;
+  v_hold_ends timestamptz;
+  v_cancel_reason text;
+  v_after_hold boolean := false;
+begin
+  perform platform_private.ledger_request(p_payment, array['kind']);
+  v_order_id := platform_private.json_uuid(p_payment, 'order_id', 'invalid_request');
+  v_kind := coalesce(p_payment ->> 'kind', 'payment');
+  v_amount := platform_private.json_whole(p_payment, 'amount', 'invalid_request');
+  v_method := case when p_capture_id is not null then 'deposit' else p_payment ->> 'method' end;
+  v_received := platform_private.json_time(p_payment, 'received_at', 'invalid_request');
+  v_source := case when p_staff then 'staff' else p_payment ->> 'source' end;
+  if v_order_id is null or v_amount is null or v_amount < 1
+    or v_kind not in ('payment', 'withholding')
+    or (v_kind = 'payment' and v_method is null)
+    or v_source is null or (not p_staff and v_source = 'staff')
+    -- A provider's or the system's row is dated by its caller, never now.
+    or (v_received is null and not p_staff)
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_received := coalesce(v_received, clock_timestamp());
+
+  select o.status, o.currency, o.hold_expires_at, o.cancel_reason
+  into v_status, v_currency, v_hold_ends, v_cancel_reason
+  from platform.orders o
+  where o.id = v_order_id and o.tenant_id = p_tenant_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  v_repeat := platform_private.ledger_repeat(p_tenant_id, v_order_id, array[v_kind], p_payment);
+  if v_repeat is not null then
+    return platform_private.ledger_answer(p_tenant_id, v_repeat, true);
+  end if;
+
+  if v_status = 'archived' then
+    if p_staff then
+      return jsonb_build_object('ok', false, 'reason', 'order_archived');
+    end if;
+    perform platform_private.unarchive_for_ledger(v_order_id);
+  end if;
+
+  -- Money on a hold that has run out: the vehicle is free for the next
+  -- customer. Staff are refused, with nothing written; the hold itself is
+  -- settled by the next order function (it frees units, which needs the stock
+  -- locks, and this function holds the order's row alone). What the server
+  -- reports is money that has moved: recorded and flagged, also when the order
+  -- was canceled as expired meanwhile.
+  -- A kept deposit (p_capture_id) is money the shop has already: not asked.
+  if v_kind = 'payment' and p_capture_id is null then
+    if v_status = 'new' and v_hold_ends <= clock_timestamp() then
+      if p_staff then
+        return jsonb_build_object('ok', false, 'reason', 'hold_expired');
+      end if;
+      v_after_hold := true;
+    elsif v_status = 'canceled' and v_cancel_reason = 'expired' and not p_staff then
+      v_after_hold := true;
+    end if;
+  end if;
+
+  -- Credit the order already has goes first; then this payment.
+  perform platform_private.apply_order_credit(p_tenant_id, v_order_id);
+
+  if p_staff then
+    v_balance := platform_private.order_balance(p_tenant_id, v_order_id);
+    if v_amount > greatest(v_balance, 0) then
+      return jsonb_build_object(
+        'ok', false, 'reason', 'overpayment', 'open', greatest(v_balance, 0));
+    end if;
+  end if;
+
+  v_left := v_amount;
+  for v_charge in
+    select c.charge_id, c.open
+    from platform_private.open_charges(p_tenant_id, v_order_id) c
+    order by c.pos
+  loop
+    exit when v_left = 0;
+    v_take := least(v_left, v_charge.open);
+    v_groups := platform_private.charge_split(v_charge.charge_id, v_take);
+    v_plan := v_plan || jsonb_build_object(
+      'charge_id', v_charge.charge_id, 'amount', v_take, 'groups', v_groups);
+    v_parts := v_parts || v_groups;
+    v_left := v_left - v_take;
+  end loop;
+  -- Money on no charge: taxed at the shop's default rate (K11).
+  if v_left > 0 then
+    v_parts := v_parts || jsonb_build_object(
+      'rate_bp', platform_private.default_tax_rate(p_tenant_id), 'gross', v_left::text);
+  end if;
+
+  if v_after_hold then
+    update platform.orders o set money_after_hold_at = clock_timestamp() where o.id = v_order_id;
+  end if;
+
+  insert into platform.payments (
+    tenant_id, order_id, kind, method, amount, currency, capture_id, provider, provider_ref,
+    source, recorded_by, received_at, idempotency_key, receipt_ref, note, rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, p_capture_id,
+    p_payment ->> 'provider', p_payment ->> 'provider_ref', v_source,
+    case when p_staff then platform_private.app_uid() end, v_received,
+    platform_private.json_uuid(p_payment, 'idempotency_key', 'invalid_request'),
+    p_payment ->> 'receipt_ref', p_payment ->> 'note',
+    -- A withholding is a certificate, not money: no tax invoice of its own.
+    case when v_kind = 'payment' then platform_private.payment_vat(v_parts) end
+  )
+  returning id into v_id;
+
+  insert into platform.payment_allocations (
+    tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups
+  )
+  select p_tenant_id, v_order_id, v_id, (e.value ->> 'charge_id')::uuid,
+    (e.value ->> 'amount')::bigint, 'receipt', e.value -> 'groups'
+  from jsonb_array_elements(v_plan) with ordinality e(value, ord)
+  order by e.ord;
+
+  return platform_private.ledger_answer(p_tenant_id, v_id, false)
+    || case when v_after_hold then jsonb_build_object('after_hold', true) else '{}'::jsonb end;
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+create or replace function platform_private.record_deposit(p_tenant_id uuid, p_deposit jsonb, p_staff boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_order_id uuid;
+  v_kind text;
+  v_amount bigint;
+  v_method text;
+  v_received timestamptz;
+  v_source text;
+  v_source_id uuid;
+  v_currency text;
+  v_repeat uuid;
+  v_from record;
+  v_left bigint;
+  v_balance bigint;
+  v_groups jsonb;
+  v_id uuid;
+  v_answer jsonb;
+  v_status text;
+  v_hold_ends timestamptz;
+  v_cancel_reason text;
+  v_after_hold boolean := false;
+begin
+  perform platform_private.ledger_request(p_deposit, array['kind', 'deposit_source_id']);
+  v_order_id := platform_private.json_uuid(p_deposit, 'order_id', 'invalid_request');
+  v_kind := p_deposit ->> 'kind';
+  v_amount := platform_private.json_whole(p_deposit, 'amount', 'invalid_request');
+  v_method := p_deposit ->> 'method';
+  v_received := platform_private.json_time(p_deposit, 'received_at', 'invalid_request');
+  v_source := case when p_staff then 'staff' else p_deposit ->> 'source' end;
+  v_source_id := platform_private.json_uuid(p_deposit, 'deposit_source_id', 'invalid_request');
+  if v_order_id is null or v_amount is null or v_amount < 1
+    or v_kind is null or v_kind not in (
+      'deposit_in', 'deposit_out', 'deposit_hold', 'deposit_release', 'deposit_capture')
+    or (v_kind in ('deposit_in', 'deposit_out', 'deposit_hold') and v_method is null)
+    or (v_kind in ('deposit_release', 'deposit_capture') and v_method is not null)
+    or (v_kind in ('deposit_in', 'deposit_hold')) <> (v_source_id is null)
+    or v_source is null or (not p_staff and v_source = 'staff')
+    or (v_received is null and not p_staff)
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_received := coalesce(v_received, clock_timestamp());
+
+  select o.currency, o.status, o.hold_expires_at, o.cancel_reason
+  into v_currency, v_status, v_hold_ends, v_cancel_reason
+  from platform.orders o
+  where o.id = v_order_id and o.tenant_id = p_tenant_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  v_repeat := platform_private.ledger_repeat(p_tenant_id, v_order_id, array[v_kind], p_deposit);
+  if v_repeat is not null then
+    v_answer := platform_private.ledger_answer(p_tenant_id, v_repeat, true);
+    if v_kind = 'deposit_capture' then
+      -- The answer is the payment the capture became.
+      select platform_private.ledger_answer(p_tenant_id, p.id, true)
+        || jsonb_build_object('capture_id', v_repeat)
+      into v_answer
+      from platform.payments p
+      where p.capture_id = v_repeat;
+    end if;
+    return v_answer;
+  end if;
+
+  -- An archived order is closed for staff, whichever way the deposit moves;
+  -- what the server reports is recorded, and the order is unarchived and
+  -- flagged (below, once nothing refuses the deposit any more).
+  if v_status = 'archived' and p_staff then
+    return jsonb_build_object('ok', false, 'reason', 'order_archived');
+  end if;
+
+  -- A new deposit on a hold that has run out: the vehicle is free for the next
+  -- customer. Staff are refused, with nothing written; the hold itself is
+  -- settled by the next order function (it frees units, which needs the stock
+  -- locks, and this function holds the order's row alone). What the server
+  -- reports is money that has moved: recorded and flagged, also when the order
+  -- was canceled as expired meanwhile.
+  -- One given back, released or kept is money the shop has already: not asked.
+  if v_kind in ('deposit_in', 'deposit_hold') then
+    if v_status = 'new' and v_hold_ends <= clock_timestamp() then
+      if p_staff then
+        return jsonb_build_object('ok', false, 'reason', 'hold_expired');
+      end if;
+      v_after_hold := true;
+    elsif v_status = 'canceled' and v_cancel_reason = 'expired' and not p_staff then
+      v_after_hold := true;
+    end if;
+  end if;
+
+  if v_source_id is not null then
+    select d.id, d.kind into v_from
+    from platform.payments d
+    where d.id = v_source_id and d.tenant_id = p_tenant_id and d.order_id = v_order_id
+      and d.kind in ('deposit_in', 'deposit_hold');
+    -- Money is returned, a hold is released; either can be kept.
+    if not found
+      or (v_kind = 'deposit_out' and v_from.kind <> 'deposit_in')
+      or (v_kind = 'deposit_release' and v_from.kind <> 'deposit_hold')
+    then
+      return jsonb_build_object('ok', false, 'reason', 'invalid_deposit');
+    end if;
+    v_left := platform_private.deposit_left(v_source_id);
+    if v_amount > v_left then
+      return jsonb_build_object('ok', false, 'reason', 'deposit_exceeded', 'left', v_left);
+    end if;
+  end if;
+
+  if v_kind = 'deposit_capture' and p_staff then
+    perform platform_private.apply_order_credit(p_tenant_id, v_order_id);
+    v_balance := platform_private.order_balance(p_tenant_id, v_order_id);
+    if v_amount > greatest(v_balance, 0) then
+      return jsonb_build_object(
+        'ok', false, 'reason', 'overpayment', 'open', greatest(v_balance, 0));
+    end if;
+  end if;
+
+  if v_status = 'archived' then
+    perform platform_private.unarchive_for_ledger(v_order_id);
+  end if;
+
+  -- VAT on a deposit is the shop's setting (decision 42): on receipt, at
+  -- the default rate; or none.
+  if platform_private.deposit_needs_tax_invoice(p_tenant_id, v_kind) then
+    v_groups := platform_private.payment_vat(jsonb_build_array(jsonb_build_object(
+      'rate_bp', platform_private.default_tax_rate(p_tenant_id), 'gross', v_amount::text)));
+  end if;
+
+  if v_after_hold then
+    update platform.orders o set money_after_hold_at = clock_timestamp() where o.id = v_order_id;
+  end if;
+
+  insert into platform.payments (
+    tenant_id, order_id, kind, method, amount, currency, deposit_source_id, provider,
+    provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
+    rate_groups
+  )
+  values (
+    p_tenant_id, v_order_id, v_kind, v_method, v_amount, v_currency, v_source_id,
+    p_deposit ->> 'provider', p_deposit ->> 'provider_ref', v_source,
+    case when p_staff then platform_private.app_uid() end, v_received,
+    platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request'),
+    p_deposit ->> 'receipt_ref', p_deposit ->> 'note', v_groups
+  )
+  returning id into v_id;
+
+  if v_kind <> 'deposit_capture' then
+    return platform_private.ledger_answer(p_tenant_id, v_id, false)
+      || case when v_after_hold then jsonb_build_object('after_hold', true) else '{}'::jsonb end;
+  end if;
+
+  -- The kept deposit's payment. Overpayment was judged above for staff; a
+  -- provider's capture is recorded whatever is open.
+  v_answer := platform_private.record_payment(
+    p_tenant_id,
+    jsonb_build_object(
+      'order_id', v_order_id, 'amount', v_amount,
+      'received_at', to_char(v_received at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+      || case when p_staff then '{}'::jsonb else jsonb_build_object('source', v_source) end
+      || case when p_deposit ? 'note'
+        then jsonb_build_object('note', p_deposit -> 'note') else '{}'::jsonb end,
+    p_staff,
+    v_id);
+  if (v_answer ->> 'ok')::boolean is not true then
+    -- The capture must not stand without its payment.
+    raise exception 'capture_not_recorded: %', v_answer ->> 'reason' using errcode = 'P0001';
+  end if;
+  return v_answer || jsonb_build_object('capture_id', v_id);
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  -- A row with the same provider reference, or the same idempotency key,
+  -- written at this instant for another order: everything this call did
+  -- is undone, and the next call finds that row.
+  when unique_violation then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+create or replace function platform.order_view(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_role text := platform_private.read_role(p_tenant_id);
+  v_service boolean;
+  v_order platform.orders;
+  v_now timestamptz := now();
+  v_tz text;
+  v_risk jsonb;
+begin
+  if not platform_private.reads_orders(v_role) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  v_service := v_role = 'service_role';
+  select * into v_order from platform.orders o
+  where o.id = p_order_id and o.tenant_id = p_tenant_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  v_tz := platform_private.order_time_zone(p_tenant_id, p_order_id);
+  -- The order's at-risk reasons, once: { rental id: [...] }.
+  select coalesce(jsonb_object_agg(k.id, k.reasons), '{}'::jsonb) into v_risk
+  from (
+    select a.rental_id::text as id, jsonb_agg(jsonb_build_object(
+        'reason', a.reason, 'unit_id', a.unit_id, 'since', a.since,
+        'other_order_id', a.other_order_id, 'short_by_minutes', a.short_by_minutes)
+      order by a.reason, a.unit_id) as reasons
+    from platform_private.at_risk(p_tenant_id, v_now, p_order_id) a
+    group by a.rental_id
+  ) k;
+
+  return jsonb_build_object(
+    'ok', true,
+    'order', jsonb_build_object(
+      'id', v_order.id, 'number', v_order.number, 'code', v_order.code,
+      'status', v_order.status,
+      'state', platform_private.order_state(p_tenant_id, p_order_id),
+      'channel', v_order.channel, 'mode', v_order.mode, 'currency', v_order.currency,
+      'time_zone', v_tz,
+      'location_name', (
+        select l.name from platform.rentals n
+        join platform.locations l on l.id = n.location_id and l.tenant_id = p_tenant_id
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+        order by n.position, n.id limit 1),
+      'created_at', v_order.created_at, 'created_by', v_order.created_by,
+      'created_by_name', platform_private.person_name(v_order.created_by),
+      'hold_expires_at', v_order.hold_expires_at, 'notes', v_order.notes,
+      'coupon_id', v_order.coupon_id, 'coupon_amount', v_order.coupon_amount,
+      'archived_at', v_order.archived_at, 'canceled_at', v_order.canceled_at,
+      'cancelled_by', v_order.cancelled_by, 'cancel_reason', v_order.cancel_reason,
+      'no_show', v_order.no_show,
+      'cancel_recorded_by_name', (
+        select platform_private.person_name(a.actor) from platform.audit_events a
+        where a.tenant_id = p_tenant_id and a.entity = 'bookings'
+          and a.entity_id = p_order_id::text and a.action = 'cancel'
+          and a.after ? 'cancelled_by'
+        order by a.at desc, a.id desc limit 1),
+      'payment_after_archive_at', v_order.payment_after_archive_at,
+      'money_after_hold_at', v_order.money_after_hold_at,
+      -- The rules the order was made with (CR2, plan §7.1).
+      'charge_rules', v_order.charge_rules),
+    'customer', (
+      select jsonb_build_object(
+        'id', c.id, 'name', c.full_name, 'phone', c.phone, 'email', c.email,
+        'line_id', c.line_id, 'nationality', c.nationality, 'language', c.language,
+        'notes', c.notes,
+        'completed_rentals', platform_private.completed_rentals(p_tenant_id, c.id))
+      from platform.customers c
+      where c.id = v_order.customer_id and c.tenant_id = p_tenant_id),
+    'rentals', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', n.id, 'parent_rental_id', n.parent_rental_id, 'position', n.position,
+          'product_id', n.product_id, 'product_name', p.name, 'product_type', n.product_type,
+          -- The rental's product now (issue 333, point 3): what the screen
+          -- names wherever it means the bike. product_id and product_name
+          -- above stay as booked.
+          'current_product_id', coalesce(cp.id, n.product_id),
+          'current_product_name', coalesce(cp.name, p.name),
+          'location_id', n.location_id, 'quantity', n.quantity, 'status', n.status,
+          'stage', case
+            when n.status <> 'booked' then case when n.status = 'draft' and v_order.status = 'new'
+              then 'held' else n.status end
+            else coalesce(s.stage, 'canceled') end,
+          'starts_at', n.starts_at, 'ends_at', n.ends_at,
+          'picked_up_at', n.picked_up_at, 'returned_at', n.returned_at,
+          'canceled_at', n.canceled_at,
+          'units', coalesce(uu.units, '[]'::jsonb),
+          'shortage', coalesce(s.shortage, false),
+          'overdue', coalesce(s.overdue, false),
+          'at_risk', coalesce(v_risk -> (n.id::text), '[]'::jsonb))
+        order by n.position, n.id)
+      from platform.rentals n
+      join platform.products p on p.id = n.product_id and p.tenant_id = p_tenant_id
+      left join lateral (
+        select
+          case
+            when bool_or(r.state = 'out') then 'out'
+            when bool_or(r.state = 'held') then 'held'
+            when bool_or(r.state = 'reserved') then 'reserved'
+            when bool_or(r.state = 'returned') then 'returned'
+          end as stage,
+          bool_or(r.state in ('held', 'reserved', 'out')) as live,
+          bool_or(r.state in ('held', 'reserved', 'out') and r.shortage > 0) as shortage,
+          bool_or(r.state = 'out' and r.ends_at < v_now) as overdue
+        from platform.reservations r
+        where r.tenant_id = p_tenant_id and r.rental_id = n.id
+      ) s on true
+      -- The rental's units now: those of its live reservations; once none
+      -- is live, those of the reservations it was returned from (a swap's
+      -- old one left out).
+      left join lateral (
+        select jsonb_agg(e.value order by r.created_at, r.id, e.ord) as units
+        from platform.reservations r
+        cross join lateral jsonb_array_elements(
+          platform_private.reservation_units(p_tenant_id, r.id)) with ordinality e(value, ord)
+        where r.tenant_id = p_tenant_id and r.rental_id = n.id and r.swapped_at is null
+          and case when coalesce(s.live, false) then r.state in ('held', 'reserved', 'out')
+            else r.state = 'returned' end
+      ) uu on true
+      -- The rental's product now (issue 333, point 3), by the reservations
+      -- its units above come from: the live ones'; once none is live, that
+      -- of the reservations it was returned from (a swap's old one left
+      -- out). Named only when they all agree: a rental of several units
+      -- whose reservations name more than one product (one unit of two
+      -- moved to another product) has no one current product, and neither
+      -- has a rental with no such reservation (a draft, a cancelled or an
+      -- expired one): product_id is null here and the rental keeps its
+      -- booked product. A swap (swap_rental_unit()) and a unit moved to
+      -- another product (move_unit(), which takes along every live
+      -- reservation with a block of the unit's still ahead, a rental that
+      -- is out included) change the reservation's product, never the
+      -- rental's.
+      left join lateral (
+        select case when count(distinct r.product_id) = 1
+          then (array_agg(r.product_id))[1] end as product_id
+        from platform.reservations r
+        where r.tenant_id = p_tenant_id and r.rental_id = n.id and r.swapped_at is null
+          and case when coalesce(s.live, false) then r.state in ('held', 'reserved', 'out')
+            else r.state = 'returned' end
+      ) cr on true
+      left join platform.products cp
+        on cp.id = coalesce(cr.product_id, n.product_id) and cp.tenant_id = p_tenant_id
+      where n.tenant_id = p_tenant_id and n.order_id = p_order_id), '[]'::jsonb),
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', l.id, 'charge_id', l.charge_id, 'rental_id', l.rental_id, 'kind', l.kind,
+          'product_id', l.product_id, 'product_name', p.name, 'product_type', l.product_type,
+          'period_start', l.period_start, 'period_end', l.period_end, 'closed_at', l.closed_at,
+          'quantity', l.quantity, 'list_price', l.list_price, 'amount', l.amount,
+          'discount_total', l.discount_total, 'tax_rate_bp', l.tax_rate_bp,
+          'tax_inclusive', l.tax_inclusive, 'tax_amount', l.tax_amount, 'deposit', l.deposit,
+          'override_reason', l.override_reason, 'note', l.note, 'position', l.position,
+          -- A staff price change, with or without its reason (Mark, 4 Dec
+          -- 2026): marked by who changed it.
+          'price_changed', l.override_by is not null,
+          'periods', l.snapshot -> 'periods',
+          'void', c.status = 'void')
+        order by c.created_at, l.position, l.id)
+      from platform.order_lines l
+      join platform.order_charges c on c.id = l.charge_id and c.tenant_id = p_tenant_id
+      left join platform.products p on p.id = l.product_id and p.tenant_id = p_tenant_id
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id), '[]'::jsonb),
+    'charges', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', c.id, 'kind', c.kind, 'status', c.status, 'due_at', c.due_at,
+          'priced_at', c.priced_at, 'created_at', c.created_at, 'voided_at', c.voided_at,
+          'total', c.total, 'tax_total', c.tax_total, 'deposit', c.deposit,
+          'rate_groups', c.rate_groups,
+          'swap_at', case when c.kind = 'swap' then c.priced_at end)
+        order by coalesce(c.due_at, c.created_at), c.created_at, c.id)
+      from platform.order_charges c
+      where c.tenant_id = p_tenant_id and c.order_id = p_order_id
+        -- Never a ฿0 difference that only stores the returning-discount
+        -- decision (issue 122): it is not a charge to show.
+        and not platform_private.is_flag_only_charge(c.kind, c.total)), '[]'::jsonb),
+    'money', platform_private.order_money_core(p_tenant_id, p_order_id),
+    'payments', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'id', p.id, 'kind', p.kind, 'method', p.method, 'amount', p.amount,
+          'received_at', p.received_at, 'source', p.source,
+          'recorded_by_name', platform_private.person_name(p.recorded_by),
+          'reversed', exists (
+            select 1 from platform.payments v
+            where v.tenant_id = p_tenant_id and v.kind = 'reversal'
+              and v.reverses_payment_id = p.id),
+          'vat', (
+            select sum((g ->> 'vat')::bigint) from jsonb_array_elements(
+              case when jsonb_typeof(p.rate_groups) = 'array' then p.rate_groups
+              else '[]'::jsonb end) g))
+        order by p.received_at, p.created_at, p.id)
+      from platform.payments p
+      where p.tenant_id = p_tenant_id and p.order_id = p_order_id
+        and p.kind in (
+          'payment', 'refund', 'withholding', 'reversal', 'chargeback', 'credit_write_off')),
+      '[]'::jsonb),
+    'deposits', platform_private.order_deposits(p_tenant_id, p_order_id),
+    'blockers', platform_private.pickup_blockers(
+      p_tenant_id, p_order_id,
+      array(select n.id from platform.rentals n
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked')),
+    'settings', (
+      select jsonb_build_object(
+        'late_return_grace_minutes', t.late_return_grace_minutes,
+        'time_step_minutes', t.time_step_minutes,
+        -- The Moto Mangos no-show wait (CR2, plan Q3).
+        'no_show_wait_minutes', t.no_show_wait_minutes)
+      from platform.tenants t where t.id = p_tenant_id),
+    'may', jsonb_build_object(
+      'work', true,
+      -- As store_charges() takes a price change: never from the server
+      -- (review of PR 110). A manual swap price is the one the server may
+      -- still send (swap_rental_unit(), Mark, 3 Dec 2026); no screen of the
+      -- server's reads this.
+      'change_price', platform_private.staff_may(p_tenant_id, 'change_price'),
+      'waive_late_charge', not v_service
+        and platform_private.staff_may(p_tenant_id, 'waive_late_charge'),
+      'edit_return_time', not v_service
+        and platform_private.staff_may(p_tenant_id, 'edit_return_time'),
+      'revert', not v_service and platform_private.staff_may(p_tenant_id, 'revert'),
+      'refund', v_service or platform_private.staff_may(p_tenant_id, 'refund'),
+      'write_off_credit', v_service or platform_private.staff_may(p_tenant_id, 'write_off_credit'),
+      'archive', v_service or v_role = any (platform_private.booking_roles('order_settings')::text[]))
+  );
+end;
+$function$;
+
+-- 5. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -1821,7 +2258,7 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and array(select unnest(p.proconfig) order by 1)
         = array(select unnest(b.proconfig) order by 1)
-  ) <> 4 then
+  ) <> 6 then
     raise exception 'money-fixes: a re-created function is not what it was apart from its body';
   end if;
   if to_regprocedure('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)') is not null

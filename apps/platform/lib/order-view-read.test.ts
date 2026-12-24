@@ -823,6 +823,14 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     expect(of("archived")).not.toContain("refund");
   });
 
+  it("carries when money came in after the hold; a read without it has none", () => {
+    const at = "2026-11-27T03:00:00Z";
+    expect(orderViewFrom(read(), NOW).moneyAfterHoldAt).toBeNull();
+    expect(
+      orderViewFrom(read({ order: { ...read().order, money_after_hold_at: at } }), NOW).moneyAfterHoldAt,
+    ).toBe(at);
+  });
+
   it("never offers revert, refund or write-off when the database would refuse them", () => {
     const paid = read({
       rentals: [rental("r1", { stage: "out", picked_up_at: "2026-11-27T03:00:00Z" })],

@@ -53,7 +53,7 @@ const server = (fn: Fn, request: Request) =>
 const row = (orderId: string) =>
   JSON.parse(
     sql(`select jsonb_build_object('status', o.status, 'archived', o.archived_at is not null,
-      'after_archive', o.payment_after_archive_at is not null, 
+      'after_archive', o.payment_after_archive_at is not null, 'after_hold', o.money_after_hold_at is not null,
       'payments', (select count(*) from platform.payments p where p.order_id = o.id))
       from platform.orders o where o.id = '${orderId}';`).out,
   ) as Record<string, unknown>;
@@ -256,5 +256,138 @@ describe("a key used again", () => {
     };
     taken(await ledger(service, "record_reversal", shop, reversal));
     expect((await ledger(service, "record_reversal", shop, reversal)).data).toMatchObject({ repeat: true });
+  });
+});
+
+describe("a hold that has run out", () => {
+  async function held(paid = false) {
+    const bike = await vehicle(shop);
+    const b = await order(shop, [{ product: bike.id, from: minutes(2000), to: minutes(3000) }], {
+      action: "hold",
+      charge: 3000,
+    });
+    if (paid) await serverPays(shop, b.orderId, 100);
+    return b.orderId;
+  }
+
+  it("staff: no payment and no deposit is recorded, hold_expired, nothing written and the hold not settled", async () => {
+    const orderId = await held();
+    runOut(orderId);
+    const before = row(orderId);
+    for (const [fn, request] of [
+      ["record_payment", { amount: 3000 }],
+      ["record_deposit", { kind: "deposit_in", amount: 1000 }],
+    ] as [Fn, Request][]) {
+      expect((await staff(fn, { order_id: orderId, ...request })).data).toEqual({
+        ok: false,
+        reason: "hold_expired",
+      });
+      expect(row(orderId)).toEqual(before);
+    }
+    expect(statusOf(orderId)).toBe("new");
+  });
+
+  it("one second before the end both are accepted, with no flag", async () => {
+    const orderId = await held();
+    // Enough for the two calls; the clock itself is what is judged.
+    sql(`update platform.orders set hold_expires_at = clock_timestamp() + interval '20 seconds' where id = '${orderId}';`);
+    expect(taken(await staff("record_payment", { order_id: orderId, amount: 3000 }))).not.toHaveProperty("after_hold");
+    taken(await staff("record_deposit", { order_id: orderId, kind: "deposit_in", amount: 1000 }));
+    expect(row(orderId)).toMatchObject({ status: "new", after_hold: false, payments: 2 });
+    const exact = sql(`
+      begin;
+      update platform.orders set hold_expires_at = clock_timestamp() + interval '1 second' where id = '${orderId}';
+      select set_config('request.jwt.claims', '{"sub":"${shop.members.owner.id}","role":"authenticated"}', true);
+      select platform_private.record_deposit('${shop.id}', jsonb_build_object('order_id', '${orderId}',
+        'kind', 'deposit_in', 'amount', 5, 'method', 'cash'), true) ->> 'ok';
+      select pg_sleep(1);
+      select platform_private.record_deposit('${shop.id}', jsonb_build_object('order_id', '${orderId}',
+        'kind', 'deposit_in', 'amount', 5, 'method', 'cash'), true) ->> 'reason';
+      rollback;`);
+    expect(exact.failed).toBe("");
+    expect(exact.out.split("\n").filter((l) => l === "true" || l === "hold_expired")).toEqual(["true", "hold_expired"]);
+  });
+
+  it("the server's payment and deposit are recorded, answered after_hold and flagged on the order", async () => {
+    for (const [fn, request] of [
+      ["record_payment", { amount: 3000 }],
+      ["record_deposit", { kind: "deposit_in", amount: 1000 }],
+      ["record_deposit", { kind: "deposit_hold", amount: 1000 }],
+    ] as [Fn, Request][]) {
+      const orderId = await held();
+      runOut(orderId);
+      expect(taken(await server(fn, { order_id: orderId, ...request }))).toMatchObject({ after_hold: true });
+      expect(row(orderId)).toMatchObject({ status: "new", after_hold: true, payments: 1 });
+      const view = await shop.members.staff.db.rpc("order_view", {
+        p_tenant_id: shop.id,
+        p_order_id: orderId,
+      });
+      expect(
+        Date.parse((view.data as unknown as { order: { money_after_hold_at: string } }).order.money_after_hold_at),
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  it("the server's payment on an order canceled as expired meanwhile: recorded and flagged; canceled otherwise: no flag", async () => {
+    for (const [reason, flagged] of [
+      ["expired", true],
+      ["The customer called", false],
+    ] as const) {
+      const orderId = await makeOrder(shop, "canceled");
+      sql(`update platform.orders set canceled_at = now(), cancelled_by = 'system', cancel_reason = '${reason}' where id = '${orderId}';`);
+      const answer = taken(await server("record_payment", { order_id: orderId, amount: 700 }));
+      expect(answer.after_hold ?? false).toBe(flagged);
+      expect(row(orderId)).toMatchObject({ status: "canceled", after_hold: flagged, payments: 1 });
+      expect((await money(shop, orderId)).credit).toBe(700);
+    }
+  });
+
+  it("a deposit taken before the end is kept, or given back, after it", async () => {
+    const orderId = await held();
+    const deposit = taken(await staff("record_deposit", { order_id: orderId, kind: "deposit_in", amount: 1000 }));
+    runOut(orderId);
+    taken(
+      await staff("record_deposit", {
+        order_id: orderId,
+        kind: "deposit_capture",
+        amount: 600,
+        deposit_source_id: deposit.payment_id,
+        method: null,
+      }),
+    );
+    expect((await payments(orderId)).map((p) => [p.kind, p.amount]).sort()).toEqual([
+      ["deposit_capture", 600],
+      ["deposit_in", 1000],
+      ["payment", 600],
+    ]);
+    taken(
+      await staff("record_deposit", {
+        order_id: orderId,
+        kind: "deposit_out",
+        amount: 400,
+        deposit_source_id: deposit.payment_id,
+      }),
+    );
+    expect(row(orderId)).toMatchObject({ after_hold: false, payments: 4 });
+  });
+
+  it("a repeat of a payment saved before the end gets its first answer", async () => {
+    const orderId = await held();
+    const request = { order_id: orderId, amount: 3000, idempotency_key: randomUUID() };
+    const first = taken(await staff("record_payment", request));
+    runOut(orderId);
+    expect((await staff("record_payment", request)).data).toEqual({ ...first, repeat: true });
+  });
+
+  it("a draft and a booked order take money as before", async () => {
+    for (const action of ["draft", "reserve"] as const) {
+      const bike = await vehicle(shop);
+      const b = await order(shop, [{ product: bike.id, from: minutes(2000), to: minutes(3000) }], {
+        action,
+        charge: 3000,
+      });
+      taken(await staff("record_payment", { order_id: b.orderId, amount: 3000 }));
+      expect(row(b.orderId)).toMatchObject({ after_hold: false, payments: 1 });
+    }
   });
 });

@@ -267,7 +267,9 @@ export type RefusalContext = {
     // Extra charges: on the order page, taken off there, and by the vehicle alone
     | "add_charge"
     | "void_charge"
-    | "unit_charge";
+    | "unit_charge"
+    // Take payment, Take deposit
+    | "take_money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
   /** The order's status: only a draft or a held order can take its coupon off. */
@@ -293,6 +295,8 @@ export function refusalMessageKey(
   { action, online, status, closed, unread }: RefusalContext = {},
 ) {
   if (reason === "hold_expired") {
+    // Nothing was settled there: the order is no draft yet.
+    if (action === "take_money") return online ? "hold_expired_money_online" : "hold_expired_money";
     if (action === "cancel_rental")
       return online ? "hold_expired_cancel_online" : "hold_expired_cancel";
     if (online) return "hold_expired_online";

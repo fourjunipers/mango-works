@@ -2754,6 +2754,8 @@
       "hold_expired_cancel": "The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to.",
       "hold_expired_cancel_online": "The hold ran out, and the whole order was canceled as expired. There is nothing left to cancel.",
       "hold_expired_coupon": "The hold ran out, so the coupon wasn't changed. The order is a draft now.",
+      "hold_expired_money": "The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it.",
+      "hold_expired_money_online": "The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there.",
       "stale": "The order changed since you opened it. Reload and try again.",
       "bookings_changed": "The bookings changed meanwhile. Reload and try again.",
       "unit_taken": "That vehicle is already booked for these dates.",
@@ -2885,9 +2887,11 @@
       "notFound": "This order doesn't exist in this shop."
     },
     "hold": {
+      "moneyAfter": "Money came in after the hold ran out. Check that the vehicle is still free.",
       "ranOut": "The hold has run out: the vehicles are no longer held. Confirm to see what the shop's system says, or hold it again."
     },
     "money": {
+      "nothingReserved": "No vehicle is reserved. Reserve the order first.",
       "paymentTitle": "Take payment",
       "refundTitle": "Refund credit",
       "depositTitle": "Take deposit",

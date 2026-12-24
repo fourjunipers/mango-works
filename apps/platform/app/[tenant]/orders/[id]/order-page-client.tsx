@@ -39,6 +39,8 @@ import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import {
   holdRanOut,
+  moneyAfterHold,
+  nothingReserved,
   revertChoices,
   type DepositSource,
 } from "@/lib/order-page";
@@ -287,6 +289,15 @@ export function OrderPageClient({
                 {t("hold.ranOut")}
               </p>
             )}
+            {moneyAfterHold(order) && (
+              <p
+                role="status"
+                data-testid="money-after-hold"
+                className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+              >
+                {t("hold.moneyAfter")}
+              </p>
+            )}
             {pending && (
               <p role="status" className="sr-only">
                 {t("working")}
@@ -498,10 +509,13 @@ export function OrderPageClient({
                   return { stays: offer !== null };
                 },
               )
-            : send(() =>
-                dialog?.kind === "deposit_in"
-                  ? recordDeposit(base, { ...money, kind: "deposit_in" })
-                  : takePayment(base, money),
+            : send(
+                () =>
+                  dialog?.kind === "deposit_in"
+                    ? recordDeposit(base, { ...money, kind: "deposit_in" })
+                    : takePayment(base, money),
+                undefined,
+                "take_money",
               )
         }
       />
@@ -816,6 +830,14 @@ function MoneyForm({
                 later: f.money(order.payments.dueLater),
               })}
       </p>
+      {nothingReserved(order, kind) && (
+        <p
+          data-testid="nothing-reserved"
+          className="mb-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("nothingReserved")}
+        </p>
+      )}
       <AmountField
         id="money-amount"
         label={t("amount")}

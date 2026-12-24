@@ -278,9 +278,9 @@ const PINNED: Record<string, string> = {
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "f8d2fc438da30e6891764c3da7b29351",
+    "87f115e9dba380ae59f9f4e0d244e3f3",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
-    "d389f061162bc59803ccc54fb224e138",
+    "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
   // chosen by VAT rate, and a last refund's VAT may move by a satang so that
   // an invoice refunded whole comes to 0.00. sales_moves() reads the amount
