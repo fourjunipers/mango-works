@@ -60,13 +60,33 @@ describe("shrinkPhoto", () => {
     expect(done.fingerprint).toBe(createHash("sha256").update(original).digest("hex"));
   });
 
-  it("a small JPEG is sent as it is: nothing is drawn", async () => {
+  it("a small JPEG is redrawn too: what is sent is never the file as it was chosen, so the place where it was taken stays behind", async () => {
+    // A JPEG that carries where it was taken (EXIF), small in both senses.
     const original = jpeg(300_000);
+    const place = new TextEncoder().encode("Exif\0\0GPS 13.7563N 100.5018E");
+    original.set(place, 20);
     const { asked, decode } = picture(1200, 900, () => 999);
     const done = await shrinkPhoto(original, decode);
     if (!done.ok) throw new Error(done.reason);
-    expect(asked).toEqual([]);
-    expect(done.bytes).toBe(original);
+    expect(asked).toEqual([{ width: 1200, height: 900, quality: 0.85 }]);
+    expect(done.bytes).not.toBe(original);
+    const sent = Buffer.from(done.bytes).toString("latin1");
+    expect(sent).not.toContain("Exif");
+    expect(sent).not.toContain("13.7563N");
+    // The fingerprint is still the original's.
+    expect(done.fingerprint).toBe(createHash("sha256").update(original).digest("hex"));
+  });
+
+  it("a PNG and a WebP are redrawn as JPEG", async () => {
+    for (const head of [[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]]) {
+      const original = new Uint8Array(50_000);
+      original.set(head);
+      const { asked, decode } = picture(640, 480, () => 40_000);
+      const done = await shrinkPhoto(original, decode);
+      if (!done.ok) throw new Error(done.reason);
+      expect(asked.length).toBe(1);
+      expect(sniff(done.bytes)).toBe("image/jpeg");
+    }
   });
 
   it("still too heavy: lower quality, then smaller, until it fits in 4 MB", async () => {
@@ -99,14 +119,30 @@ describe("shrinkPhoto", () => {
     expect(await shrinkPhoto(heavy, decode)).toEqual({ ok: false, reason: "too_big" });
   });
 
-  it("not a picture at all, or one the browser can't read: refused before anything is sent", async () => {
+  it("not a picture at all: refused before anything is sent", async () => {
     const html = new TextEncoder().encode("<html></html>");
     const { decode } = picture(1, 1, () => 1);
     expect(await shrinkPhoto(html, decode)).toEqual({ ok: false, reason: "not_a_photo" });
-    const broken = async (): Promise<Picture> => {
+  });
+
+  it("a photo the browser can't redraw is refused in words, never sent as it is: large or small", async () => {
+    const cantRead = async (): Promise<Picture> => {
       throw new Error("decode");
     };
-    expect(await shrinkPhoto(jpeg(6_000_000), broken)).toEqual({ ok: false, reason: "not_a_photo" });
+    const cantDraw = async (): Promise<Picture> => ({
+      width: 800,
+      height: 600,
+      encode: async () => {
+        throw new Error("no canvas");
+      },
+    });
+    // A canvas that gives back something that is no JPEG (or the photo itself).
+    const original = jpeg(200_000);
+    const givesBack = (bytes: Uint8Array) => async (): Promise<Picture> => ({ width: 800, height: 600, encode: async () => bytes });
+    for (const size of [200_000, 6_000_000])
+      for (const decode of [cantRead, cantDraw, givesBack(new TextEncoder().encode("data:,")), givesBack(new Uint8Array())])
+        expect(await shrinkPhoto(jpeg(size), decode)).toEqual({ ok: false, reason: "cant_redraw" });
+    expect(await shrinkPhoto(original, givesBack(original))).toEqual({ ok: false, reason: "cant_redraw" });
   });
 });
 
