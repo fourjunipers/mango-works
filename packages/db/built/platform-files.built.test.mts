@@ -43,6 +43,7 @@ import {
   startPassThroughProxy,
   type RunningApp,
 } from "../testing/built-app.mts";
+import { addPasswordUser } from "../testing/password-user.ts";
 import { Jar, steps } from "../testing/built-sign-in-steps.mts";
 import { pretendCode } from "../testing/pretend-drive.mjs";
 import { pretendDriveInBuild } from "../testing/pretend-drive-names.mts";
@@ -243,7 +244,7 @@ let env: NodeJS.ProcessEnv;
 let port = 0;
 let output = "";
 const jar = new Jar();
-const { post, get, lastMail } = steps(() => app);
+const { post, get } = steps(() => app);
 
 const connection = async (tenant: string) =>
   (
@@ -319,9 +320,9 @@ beforeAll(async () => {
   void _none;
   await start(missing);
 
-  // One owner of shop A, signed in through the app.
-  expect((await post("/auth/api/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Files" })).status).toBe(200);
-  await get(lastMail(EMAIL).url);
+  // One owner of shop A, signed in through the app. Nobody can sign up with a
+  // password there: the account brings one, as the demo and test accounts do.
+  await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Files" });
   expect((await post("/auth/api/sign-in/email", { email: EMAIL, password: PASSWORD }, jar)).status).toBe(200);
   await withStackDb((c) =>
     c.query(
