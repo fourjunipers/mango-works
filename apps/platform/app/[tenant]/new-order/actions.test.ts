@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   booked: vi.fn(),
   planned: vi.fn(),
+  counted: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -96,7 +97,9 @@ vi.mock("@/lib/staff-booking", () => ({
   staffCaller: (db: object) => ({ staffCallerOf: db }),
 }));
 
-const { addCustomer, findCustomers, placeOrder, priceDraft } = await import("./actions");
+vi.mock("@/lib/free-count-data", () => ({ readFreeCounts: state.counted }));
+
+const { addCustomer, findCustomers, freeForLines, placeOrder, priceDraft } = await import("./actions");
 
 const KEY = "00000000-0000-4000-8000-0000000000aa";
 /**
@@ -145,6 +148,7 @@ beforeEach(() => {
   state.rpc.mockReset();
   state.booked.mockReset();
   state.planned.mockReset();
+  state.counted.mockReset();
   state.booked.mockResolvedValue({ ok: true, booking_id: "o1", number: 7, lines: [] });
 });
 
@@ -226,6 +230,58 @@ describe("placeOrder()", () => {
     expect(await placeOrder("bsr", draft(), "reserve", KEY, SHOWN)).toMatchObject({
       refusal: { reason: "server_error" },
     });
+    logged.mockRestore();
+  });
+});
+
+// A draft holds no bike: create_order() refuses one that names a plate
+// (invalid_request; tests/db/new-order-free-count.test.ts proves it).
+describe("placeOrder(): the bike chosen by its plate", () => {
+  const PLATE = "00000000-0000-4000-8000-0000000000b1";
+  const named = () => {
+    const d = draft();
+    d.lines[0].unitId = PLATE;
+    return d;
+  };
+
+  it("Save as draft sends no plate", async () => {
+    expect(await placeOrder("bsr", named(), "draft", KEY, SHOWN)).toMatchObject({ ok: true });
+    expect(state.booked.mock.calls[0][2].lines[0]).not.toHaveProperty("unitIds");
+  });
+
+  it("Reserve and Hold send it", async () => {
+    for (const how of ["reserve", "hold"] as const) {
+      await placeOrder("bsr", named(), how, KEY, SHOWN);
+      expect(state.booked.mock.lastCall?.[2].lines[0].unitIds).toEqual([PLATE]);
+    }
+  });
+});
+
+describe("freeForLines()", () => {
+  const dates = { pickupAt: "2026-12-05T03:00:00.000Z", returnAt: "2026-12-06T03:00:00.000Z" };
+
+  it("counts all lines in one call", async () => {
+    state.counted.mockResolvedValue({ overbooking: false, lines: [], next: {} });
+    const { locationId, lines } = draft();
+    expect(await freeForLines("bsr", locationId, [...lines, ...lines], dates)).toEqual({
+      overbooking: false,
+      lines: [],
+      next: {},
+    });
+    expect(state.counted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mechanic, another shape or a failed read: no count, never an error on the screen", async () => {
+    const { locationId, lines } = draft();
+    state.role = "mechanic";
+    expect(await freeForLines("bsr", locationId, lines, dates)).toBeNull();
+    state.role = "staff";
+    expect(await freeForLines("bsr", "x", lines, dates)).toBeNull();
+    expect(await freeForLines("bsr", locationId, [{ ...lines[0], quantity: 0 }], dates)).toBeNull();
+    expect(state.counted).not.toHaveBeenCalled();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.counted.mockRejectedValueOnce(Object.assign(new Error("boom"), { code: "57014" }));
+    expect(await freeForLines("bsr", locationId, lines, dates)).toBeNull();
     logged.mockRestore();
   });
 });

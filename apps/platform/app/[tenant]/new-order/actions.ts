@@ -26,6 +26,8 @@ import {
 } from "@/lib/customers";
 import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-problem";
 import { customerCall } from "@/lib/customers-data";
+import type { CountLine } from "@/lib/free-count";
+import { readFreeCounts, type CountAnswer } from "@/lib/free-count-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
 import {
@@ -46,6 +48,8 @@ import {
  * member who may change a price (checked here and by the database). Owners, managers and staff (booking_roles('orders')); the
  * database checks the role again.
  */
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function member(slug: string) {
   const { membership } = await requireMembership(slug);
@@ -117,7 +121,8 @@ function errorRefusal(error: unknown) {
   return refusalOfError({ code: e?.code, message: String(e?.message ?? error) });
 }
 
-function bookingOf(draft: NewOrderDraft): StaffBooking {
+/** `plates`: false for a draft, which holds no bike (create_order() refuses one that names it). */
+function bookingOf(draft: NewOrderDraft, plates = true): StaffBooking {
   const priceChanges = draft.lines.flatMap((l, line) =>
     l.price ? [{ line, amount: BigInt(l.price.amount), reason: l.price.reason.trim() }] : [],
   );
@@ -134,7 +139,7 @@ function bookingOf(draft: NewOrderDraft): StaffBooking {
       end: new Date(l.returnAt),
       quantity: l.quantity,
       ...(l.parent === null ? {} : { parent: l.parent }),
-      ...(l.unitId ? { unitIds: [l.unitId] } : {}),
+      ...(l.unitId && plates ? { unitIds: [l.unitId] } : {}),
     })),
   };
 }
@@ -290,7 +295,7 @@ export async function placeOrder(
     // The pricing reads on the member's own client; create_order through
     // the price writer (staffCaller(), neon-move-plan.md row 5.3).
     answer = await bookAsStaff(staffCaller(m.db as unknown as StaffDb), tenantId, {
-      ...bookingOf(draft),
+      ...bookingOf(draft, how !== "draft"),
       hold: how === "hold",
       draft: how === "draft",
       idempotencyKey,
@@ -323,6 +328,45 @@ export async function placeOrder(
     return refused(refusal, overlapOf(rows, line.unitId));
   }
   return refused(refusal);
+}
+
+/**
+ * What each line of the order finds free for its own dates, the order's
+ * other lines taken off, and what keeps the rest (lib/free-count.ts): one
+ * call for all lines. Null: no answer, and the screen shows no count; the
+ * database decides at Reserve as always.
+ */
+export async function freeForLines(
+  slug: string,
+  locationId: string,
+  lines: readonly CountLine[],
+  /** The dates the next line from the search would have. */
+  nextDates: { pickupAt: string; returnAt: string },
+): Promise<CountAnswer | null> {
+  const m = await member(slug);
+  if (!m || !UUID.test(locationId) || !Array.isArray(lines) || lines.length > 200) return null;
+  const dated = (d: { pickupAt: string; returnAt: string }) =>
+    Date.parse(d?.returnAt) > Date.parse(d?.pickupAt);
+  if (
+    !dated(nextDates) ||
+    !lines.every(
+      (l) =>
+        UUID.test(l.productId) &&
+        (l.unitId === null || UUID.test(l.unitId)) &&
+        Number.isInteger(l.quantity) &&
+        l.quantity >= 1 &&
+        l.quantity <= 1000 &&
+        Number.isFinite(Date.parse(l.pickupAt)) &&
+        Number.isFinite(Date.parse(l.returnAt)),
+    )
+  )
+    return null;
+  try {
+    return await readFreeCounts(m.db, m.membership.tenant.id, locationId, lines, { nextDates });
+  } catch (error) {
+    reasonOfError(error as { code?: string; message: string }, "free count");
+    return null;
+  }
 }
 
 /** Free counts of the shop's products at a place over the line's dates (search to add). */
