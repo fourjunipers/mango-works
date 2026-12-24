@@ -32,6 +32,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 24 Dec 2026: PRs 379-382, sales reports, papers and emails
+
+- **PR 379** `9ee20ee`: sign-in rules for the second way of signing in (Better Auth, switched on nowhere yet): accounts are made by email link, Google and LINE only. No migration.
+- **PR 380** `ade6965`: the help articles and PROGRESS lines marked "This PR" below. No migration.
+- **PR 381** `d34e12db`: sales reports: **Sales**, **Money owed**, **Cash paid out**, the list with CSV, sales on the Dashboard, five help articles. Migrations `20270101003000` to `20270101003030`, on staging, not on live. `sales_moves()` was made about 30% faster before the merge.
+  - **Known:** `money_owed()` takes up to 448 of its 500 ms in CI. The browser test "a mechanic on the bike card" sometimes loses the focus; no charge is lost.
+- **PR 382** `eabcdd0f`: papers drawn as PDF with pdfkit 0.21 and Sarabun, only a sample route, closed on every deployed site. An email is sent once, with the facts of that moment: `start_outbox_send()` decides just before each send. Migration `20270101003200`, on staging, not on live. Sending is off.
+  - **Open:** 6 messages wait in staging's outbox and need a decision before sending is switched on. Korn checks the Thai words.
+- **Decisions** (Mark, 24 Dec 2026): in `docs/platform/SPEC.md`, change request 60.
+
 ## 23-24 Dec 2026: PRs 353-378, check-out, cash, customers, fleet care, team invitations, extra charges
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
@@ -167,7 +177,7 @@ The figures are staging's after each push.
 - `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
 - Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
 - To watch: new stack shard 5 of 11 took 10 min 49 s.
-- Being built: sales reports, papers and file storage.
+- Being built: ~~sales reports, papers and~~ file storage (24 Dec 2026: sales reports merged as PR 381, papers as PR 382).
 
 ### D. `main`'s counts after PR 377 (`0153e706`, from its run)
 
@@ -372,7 +382,7 @@ Issue links: [#333](https://github.com/fourjunipers/mango-works/issues/333) (ope
   - Q1: warnings only at pickup (the block, the override and the "Service due" tag are parked for a later tier).
   - Q2: starting a job doesn't set Maintenance (the job's hold blocks the vehicle; the status stays manual).
   - Q3: average km per day is parked.
-  - Q4: standard cost per task is parked with profit per vehicle (Free stores only typed parts and labour).
+  - Q4: standard cost per task is parked with profit per vehicle (Free stores only typed parts and labour). (24 Dec 2026: there is to be no profit per vehicle.)
   - Q5: editing a renewal: whoever may record one (all but drivers); its cost, owner and manager only; delete stays owner and manager.
   - Q6: a garage paid from the drawer is not linked to the cash close for now.
   - Separately: "Staff can enter and see job costs" sits under Settings > Fleet care.
