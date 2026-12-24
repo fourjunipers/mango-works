@@ -39,12 +39,11 @@ Migrations `20270101003320` (platform), `20270101003330` (Moto Mangos) and `2027
 - **Locking a person** (`disable_user()`) always holds, and `enable_user()` is the way back: `docs/platform/lock-a-person.md`. Every reader of the caller's own membership leaves a locked person out; `locked-member.test.ts` calls every function and reads every table as one.
 - **A change of a member's role** asks for a sign-in of the last 10 minutes, as removing one does. The team list gives addresses to owners, managers and staff only.
 - **Sign-in tries** are counted in the database per address and per email (`platform_private.tries`). They count from the day of the move to the new stack; on Supabase its own limits apply. Better Auth's own counter reads Netlify's client address header.
-- **An emailed sign-in link** opens a page with a button, in both apps; the button signs in. Our own mail templates in Supabase are needed for it: `docs/platform/sign-in-mail.md`.
+- **An emailed sign-in link** opens a page with a button, in both apps; the button, an ordinary form to `/auth/confirm/finish`, signs in. Our own mail templates in Supabase are needed for it: `docs/platform/sign-in-mail.md`.
 - **On Supabase, an address's first confirmation by link** ends the password the account had.
 - **Moto Mangos:** a visitor's role writes no table in `public`. A shop reads a customer's profile while the bike is out and until 14 days after the booked end. Every admin action leaves a record (`public.admin_actions`, Admin › Record). Google reviews are counted over all servers (10 a minute and 40 a day per address, 300 a day for all). Texts have a limit on their length.
 - **What jobs and renewals cost is off for every shop**, and Settings has no card for it (`tenants.track_maintenance_costs`; the component and the functions stay). Saved costs stay saved.
 - **The demo's platform admin** has its own password, `DEMO_ADMIN_PASSWORD`; without it the seed makes none.
-- **Known limit:** if ending the old password fails twice at a first confirmation, the person is signed out and asks for a new link; that link no longer counts as the first.
 - To try on staging before the release: the list in this branch's report to the coordinator, and `docs/platform/sign-in-mail.md`.
 - Thai to review (Korn): the lines of this branch in `messages/th.json` of both apps (role change, too many tries, the sign-in page with the button, a renewal that can't be saved, the Cash report's note). The other eight languages of Moto Mangos' sign-in page are our own translations.
 
