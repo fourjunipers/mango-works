@@ -55,7 +55,9 @@ describe("signInWithPassword", () => {
 
   it("uses the browser client with the public address and anon key", async () => {
     await signInWithPassword({ email: "a@b.test", password: "pw" });
-    expect(created.args).toEqual([["http://127.0.0.1:54321", "anon-key"]]);
+    expect(created.args).toEqual([
+      ["http://127.0.0.1:54321", "anon-key", { cookieOptions: {} }],
+    ]);
   });
 });
 

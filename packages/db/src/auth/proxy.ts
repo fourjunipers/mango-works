@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabaseAnonKey, supabaseUrl } from "../env";
+import { secureCookie } from "./secure-cookie";
 import { onBetterAuth } from "./switch";
 
 /**
@@ -94,6 +95,9 @@ export async function refreshSession(
   let response = respond();
 
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
+    cookieOptions: secureCookie(
+      request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol,
+    ),
     cookies: {
       getAll() {
         return request.cookies.getAll();
