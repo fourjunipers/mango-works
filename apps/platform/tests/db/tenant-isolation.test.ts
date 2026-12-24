@@ -85,12 +85,14 @@ const tenantColumn = (table: string) =>
 
 /**
  * Tables that nobody signed in is granted at all (the order counter, the
- * team invitations, read through their functions alone): a
+ * papers' counters, the team invitations, read through their functions
+ * alone): a
  * member's read is refused outright, which shows them nothing.
  */
 const closedToMembers = new Set([
   "order_counters",
   "team_invitations",
+  "document_counters",
   // File storage, part 1 (20270101003600): read through their functions alone.
   "files",
   "file_access_log",
@@ -594,6 +596,23 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (handed.error) throw new Error(handed.error.message);
   if (!(handed.data as { ok: boolean }).ok)
     throw new Error(JSON.stringify(handed.data));
+  // Papers 1.2. Written only by their functions; papers stay off in these
+  // shops (no on_since), so the trigger on payments does nothing here.
+  sqlValue(`
+    insert into platform.document_settings (tenant_id, legal_name)
+    values ('${tenant.id}', 'Isolation Ltd.');
+    insert into platform.document_counters (tenant_id, kind, year, next_number)
+    values ('${tenant.id}', 'TI', 2027, 2);
+    insert into platform.order_buyers (tenant_id, order_id, customer_id, name)
+    values ('${tenant.id}', '${order.id}', '${customer.id}', 'Isolation Buyer');
+    insert into platform.documents (
+      tenant_id, order_id, customer_id, payment_id, kind, year, number, code, doc_date,
+      issued_at, currency, currency_exponent, total, content, template_version)
+    values (
+      '${tenant.id}', '${order.id}', '${customer.id}', '${payment.payment_id}', 'TI', 2027, 1,
+      'TI-2027-00001', '2027-04-01', '2027-04-01T03:00:00Z', '${tenant.currency}',
+      platform_private.currency_exponent('${tenant.currency}'), 500,
+      '{}'::jsonb, 1);`);
   // An extra charge typed on that vehicle, through its function (the only
   // writer): 20270101002950.
   const typed = await addStaffCharge(tenant.members.owner.db, tenant, {
@@ -973,6 +992,33 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  document_settings: (t) => ({ tenant_id: t.id, legal_name: "Forged Ltd." }),
+  document_counters: (t) => ({
+    tenant_id: t.id,
+    kind: "RC",
+    year: 2027,
+    next_number: 99,
+  }),
+  documents: (t) => ({
+    tenant_id: t.id,
+    order_id: t.orderId,
+    payment_id: t.paymentId,
+    kind: "RC",
+    year: 2027,
+    number: 99,
+    code: "RC-2027-00099",
+    doc_date: "2027-04-02",
+    issued_at: "2027-04-02T03:00:00Z",
+    currency: t.currency,
+    total: 100,
+    content: {},
+    template_version: 1,
+  }),
+  order_buyers: (t) => ({
+    tenant_id: t.id,
+    order_id: t.checkedOut.orderId,
+    name: "Forged Buyer",
+  }),
   team_invitations: (t, userId) => ({
     tenant_id: t.id,
     role: "manager",
@@ -1062,6 +1108,10 @@ const changes: Record<string, Row> = {
   order_charges: { status: "void" },
   order_lines: { amount: 0 },
   order_counters: { next_number: 999 },
+  document_settings: { legal_name: "Hijacked" },
+  document_counters: { next_number: 999 },
+  documents: { total: 1 },
+  order_buyers: { name: "Hijacked" },
   team_invitations: { role: "manager" },
   // File storage, part 1.
   files: { state: "deleted" },
@@ -1125,6 +1175,9 @@ describe("every tenant table", () => {
       "coupon_redemptions",
       "coupons",
       "customers",
+      "document_counters",
+      "document_settings",
+      "documents",
       "file_access_log",
       "files",
       "inspections",
@@ -1137,6 +1190,7 @@ describe("every tenant table", () => {
       "memberships",
       "notification_outbox",
       "odometer_readings",
+      "order_buyers",
       "order_charges",
       "order_counters",
       "order_lines",
