@@ -189,7 +189,7 @@ export async function runFileWork(
     budgetMs?: number;
     /** The run's deadline, as a time: no file is started after it, and every call to Google is cut off at it. */
     until?: number;
-    /** The shops whose Drive was silent in this run: their files are left out, and it is added to. */
+    /** The shops whose Drive was silent in this run: in a run over every shop their files are left out; it is added to. */
     silent?: Set<string>;
   } = {},
 ): Promise<FileWorkReport> {
@@ -204,7 +204,11 @@ export async function runFileWork(
       ...(tenantId ? { p_tenant_id: tenantId } : {}),
       ...(recordKind ? { p_record_kind: recordKind } : {}),
       ...(recordId ? { p_record_id: recordId } : {}),
-      ...(silent.size > 0 ? { p_skip_tenant_ids: [...silent] } : {}),
+      // The timer's run over every shop leaves a silent shop out. A run for one
+      // shop (a record's page, "Check now", a delete) goes on with that shop's
+      // other files: one stuck file never holds the others back, and the
+      // run's deadline bounds it.
+      ...(!tenantId && silent.size > 0 ? { p_skip_tenant_ids: [...silent] } : {}),
     });
     const answer = (next.data ?? {}) as { ok?: unknown; file?: unknown; token?: unknown; root_folder_id?: unknown; folder_id?: unknown };
     if (next.error || answer.ok !== true) return { ...report, stopped: true };

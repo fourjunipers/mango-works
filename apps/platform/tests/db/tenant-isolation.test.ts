@@ -560,9 +560,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   // functions will write them).
   const fileId = sqlValue(`
     insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state,
-      drive_file_id, last_send_at, created_by, created_at, ready_at, size, sha256)
+      drive_file_id, root_folder_id, folder_id, last_send_at, created_by, created_at, ready_at, size, sha256)
     values ('${tenant.id}', 'customer', gen_random_uuid(), 'passport', 'image/jpeg', 'ready',
-      'fixture-drive-id', now(), '${tenant.members.owner.id}', now(), now(), 1000, repeat('0f', 32))
+      'fixture-drive-id', 'fixture-root', 'fixture-folder', now(), '${tenant.members.owner.id}', now(), now(), 1000, repeat('0f', 32))
     returning id;`).split("\n")[0];
   sqlValue(`
     insert into platform.file_access_log (tenant_id, file_id, user_id, action)

@@ -285,7 +285,7 @@ describe("the daily check", () => {
   it("with the wrong secret it reads nothing and says so without the secret", async () => {
     const wrong = { ...config, dbSecret: newSecret() };
     const report = await runDriveChecks(wrong, pretend.fetch, server(), {});
-    expect(report).toEqual({ tried: 0, ok: 0, disconnected: 0, noAnswer: 0, unreadable: 0, failed: true });
+    expect(report).toEqual({ tried: 0, ok: 0, disconnected: 0, noAnswer: 0, unreadable: 0, skipped: 0, failed: true });
   });
 
   it("access removed at Google: this shop is disconnected as 'revoked' and its token deleted; the other shop is as it was", async () => {

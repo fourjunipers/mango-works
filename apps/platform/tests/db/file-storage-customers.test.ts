@@ -705,9 +705,14 @@ describe("rekey_passport_numbers(): who may call it", () => {
       const called = await callPublic(who.db, "rekey_passport_numbers", { p_secret: SECRET, p_key_id: "k2", p_written: [], p_after: null, p_limit: 5 });
       expect(called.error?.code).toBe("42501");
     }
-    const byAddress = await callPublic(anonClient(), "rekey_passport_numbers", { p_secret: SECRET, p_key_id: "k2", p_written: "[]", p_limit: 5 }, { get: true });
+    const byAddress = await callPublic(anonClient(), "rekey_passport_numbers", { p_secret: SECRET, p_key_id: "k2", p_written: "[]", p_after: randomUUID(), p_limit: 5 }, { get: true });
     expect(byAddress.data).toBeNull();
-    expect(byAddress.error).not.toBeNull();
+    // Our own refusal, before the secret is judged or a row is looked for: Postgres would
+    // refuse the row lock in a read-only transaction with the same code, but later.
+    expect(byAddress.error?.code).toBe("25006");
+    expect(byAddress.error?.message).toBe("use_post");
+    const wrongByAddress = await callPublic(anonClient(), "rekey_passport_numbers", { p_secret: "wrong", p_key_id: "k2", p_written: "[]", p_after: randomUUID(), p_limit: 5 }, { get: true });
+    expect(wrongByAddress.error?.code).toBe("25006");
     expect(
       sqlValue(
         `select string_agg(a.grantee::regrole::text, ',' order by 1) from pg_proc p, aclexplode(p.proacl) a

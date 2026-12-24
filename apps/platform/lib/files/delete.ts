@@ -70,7 +70,12 @@ export type FileToDelete = {
   reason: string;
   deletedAt: string;
   deletedBy: string | null;
-  /** Why it is still there, after a try: no_drive, no_answer, refused, folder_unreadable, just_sent. */
+  /**
+   * Why it is still there, after a try: no_drive, no_answer, refused,
+   * folder_unreadable, just_sent, or top_folder_gone (Drive answers 404 for it
+   * and for the top folder it was sent under: only "I deleted it in Drive
+   * myself" closes it).
+   */
   problem: string | null;
 };
 

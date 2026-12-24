@@ -296,6 +296,18 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(jar.names()).not.toContain("mw_drive_connect");
   });
 
+  it("a signed-out return from Google: to the sign-in page with no code, no state and no next in any address of ours", async () => {
+    // The review of 24 Dec 2026, point 4: the proxy used to send this to /login?next=<the return, with code and state>.
+    const back = await fetch(`${app.origin}/api/storage/google/callback?code=made-up-code-0123456789&state=${"ab".repeat(32)}`, { redirect: "manual" });
+    expect(back.status).toBe(303);
+    const to = new URL(back.headers.get("location")!);
+    expect(to.pathname).toBe("/login");
+    expect(to.search).toBe("");
+    expect(back.headers.get("cache-control")).toBe("no-store");
+    expect(back.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(JSON.stringify([...back.headers])).not.toContain("made-up-code");
+  });
+
   it("Connect answers with Google's address and a cookie only the return address gets", async () => {
     const answer = await fetch(`${app.origin}/api/storage/google/connect`, {
       method: "POST",
@@ -361,7 +373,7 @@ describe("with all five settings, against the pretend Drive", () => {
     const done = await work(`Bearer ${TIMER_PASSWORD}`);
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({
-      checks: { tried: expect.any(Number), ok: expect.any(Number), disconnected: 0, noAnswer: 0, unreadable: 0, failed: false },
+      checks: { tried: expect.any(Number), ok: expect.any(Number), disconnected: 0, noAnswer: 0, unreadable: 0, skipped: 0, failed: false },
       files: {
         tried: expect.any(Number),
         finished: expect.any(Number),
@@ -410,6 +422,14 @@ describe("with all five settings, against the pretend Drive", () => {
         expect(refused.status).toBe(403);
       }
       expect((await openPhoto(fileId, B.slug)).status).toBe(404);
+      expect(await logLines(fileId)).toEqual([]);
+
+      // A HEAD request or a prefetch opens nothing and writes no log line (the review, point 7).
+      const head = await fetch(`${app.origin}/api/files/${fileId}?shop=${A.slug}`, { method: "HEAD", redirect: "manual", headers: { cookie: jar.header(), "sec-fetch-site": "same-origin" } });
+      expect(head.status).toBe(405);
+      const ahead = await fetch(`${app.origin}/api/files/${fileId}?shop=${A.slug}`, { redirect: "manual", headers: { cookie: jar.header(), "sec-fetch-site": "same-origin", "sec-purpose": "prefetch" } });
+      expect(ahead.status).toBe(204);
+      expect((await ahead.arrayBuffer()).byteLength).toBe(0);
       expect(await logLines(fileId)).toEqual([]);
 
       const opened = await openPhoto(fileId, A.slug);

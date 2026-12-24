@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { signInProvider } from "@mango/db/auth/switch";
-import { FILE_CONTENT_POLICY, FILE_ROUTE, securityHeaders } from "./lib/security-headers";
+import { FILE_CONTENT_POLICY, DRIVE_RETURN_REFERRER, DRIVE_RETURN_ROUTE, FILE_ROUTE, securityHeaders } from "./lib/security-headers";
 
 // The sign-in switch, checked as the config loads: a wrong value of
 // NEXT_PUBLIC_MW_SIGN_IN fails the build, not the first request (Neon step
@@ -42,6 +42,11 @@ const nextConfig: NextConfig = {
       {
         source: FILE_ROUTE,
         headers: [{ key: "Content-Security-Policy", value: FILE_CONTENT_POLICY }],
+      },
+      // Google's return address, with a code and a state in it: no referrer at all.
+      {
+        source: DRIVE_RETURN_ROUTE,
+        headers: [{ key: "Referrer-Policy", value: DRIVE_RETURN_REFERRER }],
       },
     ];
   },
