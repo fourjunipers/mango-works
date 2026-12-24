@@ -556,7 +556,7 @@ describe("Change dates: Confirm commits only the total it showed", () => {
   // E2: a booked order, the list price raised before Confirm.
   for (const t of twins) {
     const n = week();
-    it(`E2: booked, shown ฿900 for 3 days; the list price goes to ฿350 (฿1,050): total_changed, nothing written; previewed again, ฿1,050 commits${t.label}`, async () => {
+    it(`E2: booked, shown ฿900 for 3 days; the list price goes to ฿350 (the added day alone, ฿950): total_changed, nothing written; previewed again, ฿950 commits${t.label}`, async () => {
       const o = await made({ ...twoDays(n, t.d), status: "booked" });
       const dates = datesOf(o, o.start, day(n, t.d + 3));
       const shown = await previewDates(o, dates);
@@ -568,8 +568,8 @@ describe("Change dates: Confirm commits only the total it showed", () => {
       await perDay(o.product, 350);
       await refusedUnwritten(o, () => confirmShownDates(o, dates, shown));
       const again = await previewDates(o, dates);
-      expect(again.total).toBe(thb(1050));
-      landed(o, await confirmShownDates(o, dates, again), thb(1050));
+      expect(again.total).toBe(thb(950));
+      landed(o, await confirmShownDates(o, dates, again), thb(950));
     });
   }
 
@@ -611,10 +611,11 @@ describe("Change dates: Confirm commits only the total it showed", () => {
   }
 
   // E5: a monthly rate. One month at ฿6,000 made two months (two month
-  // charges, ฿12,000 shown); the monthly rate goes to ฿6,600 (฿13,200).
+  // charges, ฿12,000 shown); the monthly rate goes to ฿6,600: the
+  // booked month stays ฿6,000 (Mark, 24 Dec 2026), ฿12,600.
   for (const t of twins) {
     const n = week(10);
-    it(`E5: monthly, booked one month at ฿6,000, shown two months at ฿12,000; the rate goes to ฿6,600 (฿13,200): total_changed, nothing written; previewed again, ฿13,200 commits${t.label}`, async () => {
+    it(`E5: monthly, booked one month at ฿6,000, shown two months at ฿12,000; the rate goes to ฿6,600 (the added month alone, ฿12,600): total_changed, nothing written; previewed again, ฿12,600 commits${t.label}`, async () => {
       const bike = (await vehicle(shop, 1)).id;
       await perMonth(bike, 6000);
       const start = day(n, t.d);
@@ -631,8 +632,8 @@ describe("Change dates: Confirm commits only the total it showed", () => {
       await perMonth(bike, 6600);
       await refusedUnwritten(o, () => confirmShownDates(o, dates, shown));
       const again = await previewDates(o, dates);
-      expect(again.total).toBe(thb(13200));
-      landed(o, await confirmShownDates(o, dates, again), thb(13200));
+      expect(again.total).toBe(thb(12600));
+      landed(o, await confirmShownDates(o, dates, again), thb(12600));
       expect(
         Number(
           sqlValue(
@@ -837,7 +838,7 @@ describe("cancel a rental, shown first and compared on Confirm", () => {
   // X: shown before the price went up, so refused; shown again, then stored.
   for (const t of twins) {
     const n = week();
-    it(`X: two bikes booked for 2 days (฿1,200); the list price goes to ฿350; one cancelled: the ฿600 shown is refused, then the ฿700 shown commits${t.label}`, async () => {
+    it(`X: two bikes booked for 2 days (฿1,200); the list price goes to ฿350; one cancelled: the one that stays keeps its booked ฿600, and the ฿600 shown commits${t.label}`, async () => {
       const o = await made({ ...twoDays(n, t.d), status: "booked", bikes: 2 });
       expect(orderTotal(o.orderId)).toBe(thb(1200));
       const last = o.rentalIds[o.rentalIds.length - 1];
@@ -851,16 +852,10 @@ describe("cancel a rental, shown first and compared on Confirm", () => {
       const first = await shownNow();
       expect([first.before, first.total]).toEqual([thb(1200), thb(600)]);
       await perDay(o.product, 350);
-      const before = written(o.orderId);
-      expect(await confirm(first)).toEqual({
-        sent: false,
-        answer: { ok: false, reason: "total_changed" },
-      });
-      expect(written(o.orderId)).toBe(before);
       const second = await shownNow();
-      expect([second.before, second.total]).toEqual([thb(1200), thb(700)]);
-      expect(await confirm(second)).toMatchObject({ sent: true, answer: { ok: true } });
-      expect(orderTotal(o.orderId)).toBe(thb(700));
+      expect([second.before, second.total]).toEqual([thb(1200), thb(600)]);
+      expect(await confirm(first)).toMatchObject({ sent: true, answer: { ok: true } });
+      expect(orderTotal(o.orderId)).toBe(thb(600));
     });
   }
 });

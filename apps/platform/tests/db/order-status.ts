@@ -411,6 +411,17 @@ export const setStaff = (
   if (done.failed) throw new Error(done.failed);
 };
 
+/**
+ * An order's lines as old ones without a full copy of their price. A change
+ * that leaves a rental's dates alone keeps its booked price by that copy
+ * (Mark, 24 Dec 2026); without one it is priced on today's list, which is
+ * how a test gets a re-price on the same dates, and its difference.
+ */
+export const withoutPriceCopy = (orderId: string) => {
+  const done = sql(`update platform.order_lines set snapshot = snapshot - 'pricing' where order_id = '${orderId}' and snapshot is not null;`);
+  if (done.failed) throw new Error(done.failed);
+};
+
 /** The order's hold, and its reservations', as if it ran out a minute ago. */
 export const runOut = (orderId: string) => {
   const done = sql(`

@@ -531,6 +531,22 @@ describe("the added time is the list's longer rental less its shorter one", () =
   // A list that gets cheaper by the day: 1 day ฿400, 3 days ฿900 (฿300
   // each), 7 days ฿1,400 (฿200 each).
   const list = [400, 700, 900, 1100, 1250, 1350, 1400];
+  type Out = Order & { start: Date };
+  /** Handed over an hour ago, for `long`. */
+  async function handedOver(long: number, early: number, setUp: (id: string) => Promise<unknown>): Promise<Out> {
+    const start = new Date(Date.now() - 3_600_000 - early * 60_000);
+    const o = await booked([{ start, end: new Date(start.getTime() + long) }], { setUp });
+    expect(await call("pick_up", { p_order_id: o.id })).toMatchObject({ ok: true });
+    sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${o.id}';`);
+    return { ...o, start };
+  }
+  async function extend(o: Out, long: number) {
+    const end = new Date(o.start.getTime() + long);
+    const built = await extensionFor(await ctxOf(o.id), o.rentals[0], end);
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const shown = { total: built.preview.total, periods: built.preview.periods.map((x) => x.total) };
+    expect(await confirmExtend(await ctxOf(o.id), o.rentals[0], end, shown, send)).toMatchObject({ answer: { ok: true } });
+  }
   for (const t of twins) {
     it(`Extend (the bike is out) and Change dates ask the same: 3 days ฿900, made 5: ฿350 more${t.label}`, async () => {
       const n = week();
@@ -539,16 +555,26 @@ describe("the added time is the list's longer rental less its shorter one", () =
       await move(o, 0, day(n, t.d), day(n, t.d + 5));
       expect(costs(o, 0)).toBe(1250);
 
-      const start = new Date(Date.now() - 3_600_000 - t.d * 60_000);
-      const out = await booked([{ start, end: new Date(start.getTime() + 3 * DAY) }], { setUp: (id) => listed(id, list) });
-      expect(await call("pick_up", { p_order_id: out.id })).toMatchObject({ ok: true });
-      sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${out.id}';`);
-      const end = new Date(start.getTime() + 5 * DAY);
-      const built = await extensionFor(await ctxOf(out.id), out.rentals[0], end);
-      if (!built.ok) throw new Error(JSON.stringify(built));
-      const shown = { total: built.preview.total, periods: built.preview.periods.map((x) => x.total) };
-      expect(await confirmExtend(await ctxOf(out.id), out.rentals[0], end, shown, send)).toMatchObject({ answer: { ok: true } });
+      const out = await handedOver(3 * DAY, t.d, (id) => listed(id, list));
+      await extend(out, 5 * DAY);
       expect(costs(out, 0)).toBe(1250);
+    });
+
+    it(`Extend, the bike out: 10 days at ฿300 made 11, now ฿350: ฿3,350${t.label}`, async () => {
+      const o = await handedOver(10 * DAY, t.d, (id) => priced(id, 300));
+      await priced(o.product, 350);
+      await extend(o, 11 * DAY);
+      expect(costs(o, 0)).toBe(3350);
+    });
+
+    it(`Extend by the month: 40 days are 2 months at ฿9,000, now ฿9,500: 50 days cost nothing more, 70 days one month at ฿9,500, ฿27,500${t.label}`, async () => {
+      const o = await handedOver(40 * DAY, t.d, (id) => priced(id, 9000, "month"));
+      expect(costs(o, 0)).toBe(18000);
+      await priced(o.product, 9500, "month");
+      await extend(o, 50 * DAY);
+      expect(costs(o, 0)).toBe(18000);
+      await extend(o, 70 * DAY);
+      expect(costs(o, 0)).toBe(27500);
     });
   }
 });

@@ -3,9 +3,9 @@ import { defaultOrderSettings } from "./order-settings";
 import { allPages, keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
 import {
+  bookedDepositOf,
   bookedLineOf,
   daysOf,
-  bookedDepositOf,
   lengthened,
   linesInForce,
   nameProducts,
@@ -3535,13 +3535,17 @@ async function repricePart(
     request.quote = {
       ...request.quote,
       deposit: {
-        shop: depositAsked?.mode === "fixed_per_order" ? depositAsked : addedDeposit(
-          request.quote.deposit.shop,
-          plain.lines
-            .filter((l) => types.get(l.productId) === "vehicle")
-            .map((l) => ({ amount: l.amount, taxRateBp: l.taxRateBp })),
-          request.quote.taxInclusive,
-        ),
+        // The sum an addition asked, kept as it is.
+        shop:
+          depositAsked?.mode === "fixed_per_order"
+            ? depositAsked
+            : addedDeposit(
+                request.quote.deposit.shop,
+                plain.lines
+                  .filter((l) => types.get(l.productId) === "vehicle")
+                  .map((l) => ({ amount: l.amount, taxRateBp: l.taxRateBp })),
+                request.quote.taxInclusive,
+              ),
       },
     };
   }

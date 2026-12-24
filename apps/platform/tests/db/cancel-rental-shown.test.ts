@@ -211,7 +211,7 @@ describe("the plan's examples: what is shown is what the page then says", () => 
       });
     });
 
-    it(`2b: the price went from ฿300 to ฿350: ฿3,300 becomes ฿3,500${t.label}`, async () => {
+    it(`2b: the price went from ฿300 to ฿350: ฿3,300 becomes ฿3,000, the booked price${t.label}`, async () => {
       const n = week(2);
       const o = await booked([
         { start: day(n, t.d), end: day(n, t.d + 10) },
@@ -219,8 +219,7 @@ describe("the plan's examples: what is shown is what the page then says", () => 
       ]);
       await perDay(o.product, 350);
       expect(await proved(o.orderId, o.rentals[1])).toMatchObject({
-        before: thb(3300), total: thb(3500),
-        changed: [{ rentalId: o.rentals[0], before: thb(3000), after: thb(3500), why: ["price"] }],
+        before: thb(3300), total: thb(3000), changed: [],
       });
     });
 

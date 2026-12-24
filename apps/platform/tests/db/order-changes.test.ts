@@ -43,7 +43,7 @@ import {
   sqlBackground,
   type TestTenant,
 } from "./helpers";
-import { between, customer, minutes, name, vehicle } from "./order-status";
+import { between, customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -4162,6 +4162,7 @@ describe("the billed period line (issues 138, 139)", () => {
       // A→B: the bike's price goes up and the order is re-priced (its own
       // dates again): the paid ฿600 stays, a ฿200 difference beside it.
       await price(own.id, thb(400));
+      withoutPriceCopy(o.orderId);
       await moveTo(o.orderId, o.rentalIds[0], start, end);
       expect(open(o.orderId).map((c) => [c.kind, c.total])).toEqual([
         ["booking", thb(600)],
@@ -4371,6 +4372,7 @@ describe("the billed period line (issues 138, 139)", () => {
         const o = await book([{ product: own.id, start, end }]);
         await pay(o.orderId, thb(600));
         await untaxed(own.id);
+        withoutPriceCopy(o.orderId);
         await moveTo(o.orderId, o.rentalIds[0], start, end);
         // One call, two differences: up (not taxable, the new line) and
         // down (7%, the old line taken back).
@@ -4424,6 +4426,7 @@ describe("the billed period line (issues 138, 139)", () => {
         const rentalId = answer.lines.flatMap((l) => l.rental_ids)[0];
         await pay(orderId, thb(450));
         await untaxed(own.id);
+        withoutPriceCopy(orderId);
         await moveTo(orderId, rentalId, start, end);
         expect(openWithVat(orderId).map(([k, t]) => [k, t])).toEqual([
           ["booking", thb(450)],

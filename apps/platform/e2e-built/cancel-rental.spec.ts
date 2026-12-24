@@ -257,7 +257,7 @@ test("a coupon that comes off: ฿1,600 becomes ฿900, the bike that stays ฿8
   await canceled(page, orderId, 900);
 });
 
-test("a price that changed since the booking: canceling makes the order dearer, and says so", async ({ page }) => {
+test("a price that changed since the booking: the bike that stays keeps its booked price", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 10, 1);
@@ -266,12 +266,10 @@ test("a price that changed since the booking: canceling makes the order dearer, 
     await look(page, orderId, "example-2b");
     await open(page);
     await expect(sheet(page).getByTestId("cancel-before")).toContainText("3,300.00");
-    await expect(sheet(page).getByTestId("cancel-total")).toContainText("3,500.00");
-    await expect(sheet(page).getByTestId("cancel-dearer")).toContainText("200.00 more expensive");
-    await expect(sheet(page).getByTestId("cancel-changed")).toContainText(
-      "The shop's price has changed since this was booked.",
-    );
-    await canceled(page, orderId, 3500);
+    await expect(sheet(page).getByTestId("cancel-total")).toContainText("3,000.00");
+    await expect(sheet(page).getByTestId("cancel-dearer")).toHaveCount(0);
+    await expect(sheet(page).getByTestId("cancel-changed")).toHaveCount(0);
+    await canceled(page, orderId, 3000);
   } finally {
     await setPrice(300);
   }
