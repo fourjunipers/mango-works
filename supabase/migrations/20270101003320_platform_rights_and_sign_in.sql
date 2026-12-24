@@ -7,7 +7,8 @@
 --  5. platform_private.disable_user(): the lock.
 --  6. platform_private.enable_user(): the way back.
 --  7. platform.tenant_members(): names for everybody, addresses for the desk.
---  8. The end check.
+--  8. Moto Mangos: a visitor writes nothing; a customer's contacts.
+--  9. The end check.
 --
 -- THE LOCK ALWAYS HOLDS. disable_user() first sets disabled_at, puts the
 -- profile's role back to customer and ends the sessions; then it removes the
@@ -756,7 +757,29 @@ as $$
   order by m.role, coalesce(p.name, case when me.sees_email then u.email end), m.id;
 $$;
 
--- 8. End check --------------------------------------------------------------------------------
+-- 8. Moto Mangos ------------------------------------------------------------------------------
+-- Every form a signed-out person can send goes through the server.
+revoke insert, update, delete, truncate, references, trigger
+  on all tables in schema public from anon;
+
+-- A shop's member reads a customer's profile while the vehicle is out
+-- (picked_up, overdue too), and for 14 days after the booked end of a booking
+-- the shop had agreed to: lost things, a deposit to give back. Never for a
+-- request, a declined, an expired or a canceled booking, or a no-show. The
+-- booking's own row stays readable as before.
+alter policy "Members read profiles of their shop's customers" on public.profiles
+using (
+  exists (
+    select 1 from public.bookings b
+    where b.customer_id = profiles.id
+      and public.is_shop_member(b.shop_id)
+      and (b.status = 'picked_up'
+        or (b.status in ('confirmed_unpaid', 'paid', 'returned')
+          and b.end_at > now() - interval '14 days'))
+  )
+);
+
+-- 9. End check --------------------------------------------------------------------------------
 do $check$
 declare
   v_bad text;
@@ -779,6 +802,19 @@ begin
       or p.proacl is null);
   if v_bad is not null then
     raise exception 'granted to somebody, or not as it should be: %', v_bad;
+  end if;
+  select string_agg(c.relname || ' ' || r.privilege, ', ') into v_bad
+  from pg_class c,
+       unnest(array['insert', 'update', 'delete', 'truncate', 'references', 'trigger']) as r(privilege)
+  where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm', 'f')
+    and (has_table_privilege('anon', c.oid, r.privilege)
+      or (r.privilege in ('insert', 'update', 'references')
+          and has_any_column_privilege('anon', c.oid, r.privilege)))
+    -- An extension's own (spatial_ref_sys) are not ours to change.
+    and not exists (select from pg_depend d
+      where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e');
+  if v_bad is not null then
+    raise exception 'a visitor may still write in public: %', v_bad;
   end if;
 end;
 $check$;
