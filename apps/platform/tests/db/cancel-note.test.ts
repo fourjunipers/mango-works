@@ -67,9 +67,9 @@ describe("the reason of a cancel, in the shop's own words", () => {
     expect(stored(order).status).not.toBe("canceled");
     expect(await cancel(order, "ก".repeat(500))).toMatchObject({ ok: true });
     expect(stored(order).note).toHaveLength(500);
-    expect(() =>
-      sql(`update platform.orders set cancel_note = repeat('x', 501) where id = '${order}';`),
-    ).toThrow(/orders_cancel_note_check/);
+    expect(
+      sql(`update platform.orders set cancel_note = repeat('x', 501) where id = '${order}';`).failed,
+    ).toContain("orders_cancel_note_check");
   });
 
   it("a press sent again keeps the first reason", async () => {
