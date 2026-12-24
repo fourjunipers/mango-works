@@ -47,17 +47,24 @@ function Row({
   row,
   currency,
   timezone,
+  asOf,
   manyPlaces,
 }: {
   slug: string;
   row: OwedRow;
   currency: string;
+  /** The day it was read, there. */
+  asOf: string;
   timezone: string;
   manyPlaces: boolean;
 }) {
   const t = useTranslations("Reports");
-  const { money, day } = useReportText();
-  const onDay = (at: string) => day(dayAt(new Date(at), timezone));
+  const { money, day, date } = useReportText();
+  const onDay = (at: string) => {
+    const on = dayAt(new Date(at), timezone);
+    // Another year's day says which.
+    return on.slice(0, 4) === asOf.slice(0, 4) ? day(on) : date(on);
+  };
   const when = {
     due_now: row.due_since && t("owed.since", { day: onDay(row.due_since) }),
     due_later: row.next_due && t("owed.next", { day: onDay(row.next_due) }),
@@ -177,6 +184,7 @@ export function OwedView({
                 row={row}
                 currency={data.currency}
                 timezone={timezone}
+                asOf={dayAt(new Date(data.as_of), timezone)}
                 manyPlaces={manyPlaces}
               />
             ))}

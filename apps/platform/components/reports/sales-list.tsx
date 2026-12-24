@@ -14,6 +14,7 @@ import { momentText } from "@/lib/report-format";
 import type {
   Read,
   ReadProblem,
+  SalesCursor,
   SalesFilters,
   SalesPage,
   SalesRow,
@@ -23,7 +24,9 @@ import { cn } from "@/lib/utils";
 import { Figure, ReadFailed, ReportSection, useReportText } from "./bits";
 
 const HEADING = "sales-list";
-const lost: Read<SalesPage> = { kind: "failed" };
+/** Longer than any page of 50 takes; after it nobody waits any more. */
+const WITHIN_MS = 30_000;
+type NoRows = { kind: ReadProblem | "noAnswer" };
 
 /**
  * One row of the ledger: a card of two lines on a phone, one line from
@@ -98,13 +101,16 @@ function Row({
   );
 }
 
-/** The four sums, of every row of the period, as the database gave them. */
+/** The sums, of every row of the period, as the database gave them. */
 function Sums({
   totals,
   currency,
+  method,
 }: {
   totals: SalesSummary["totals"];
   currency: string;
+  /** Filtered by one: rows without a method are in none of the sums. */
+  method: boolean;
 }) {
   const t = useTranslations("Reports.list");
   const { money } = useReportText();
@@ -118,12 +124,15 @@ function Sums({
           muted
           label={t("deposits")}
           value={money(totals.deposits, currency)}
+          sub={method && t("depositsWithout")}
         />{" "}
-        <Figure
-          muted
-          label={t("credit")}
-          value={money(totals.credit_kept, currency)}
-        />{" "}
+        {!method && (
+          <Figure
+            muted
+            label={t("credit")}
+            value={money(totals.credit_kept, currency)}
+          />
+        )}{" "}
         <Figure
           muted
           label={t("tax")}
@@ -159,45 +168,47 @@ export function SalesList({
     from,
     rows: from.kind === "ready" ? from.data.rows : [],
     next: from.kind === "ready" ? from.data.next : null,
+    /** The page asked for and not answered yet, by where it starts. */
+    asked: null as SalesCursor | null,
+    failed: null as NoRows | null,
+    /** The first of the rows that came last. */
+    fresh: null as number | null,
   });
+  // One state, so an answer lands on the list it was asked for or nowhere.
   const [state, setState] = useState(() => start(first));
-  const [failed, setFailed] = useState<{ kind: ReadProblem } | null>(null);
-  const [busy, setBusy] = useState(false);
   const list = useRef<HTMLUListElement>(null);
-  /** The first row that was asked for, until it is there. */
-  const wanted = useRef<number | null>(null);
   // The page was read again: its first rows are the list's new start.
-  if (state.from !== first) {
-    setState(start(first));
-    setFailed(null);
-  }
-  const { rows, next } = state;
+  if (state.from !== first) setState(start(first));
+  const { rows, next, failed, fresh } = state;
+  const busy = state.asked !== null;
   // The button may be gone: the keyboard goes on at the first new row.
   useEffect(() => {
-    const at = wanted.current;
-    if (at === null || rows.length <= at) return;
-    wanted.current = null;
-    list.current?.querySelectorAll<HTMLAnchorElement>("a")[at]?.focus();
-  }, [rows.length]);
+    if (fresh !== null)
+      list.current?.querySelectorAll<HTMLAnchorElement>("a")[fresh]?.focus();
+  }, [fresh]);
 
   const more = async () => {
     if (!next || busy) return;
-    setBusy(true);
-    const answer = await answered(() => moreSales(slug, filters, next), lost);
-    setBusy(false);
-    if (answer.kind !== "ready") return setFailed({ kind: answer.kind });
-    setFailed(null);
-    wanted.current = rows.length;
-    setState((now) =>
-      // Read again meanwhile: these rows belong to the older list.
-      now.from === first && now.next === next
-        ? {
-            from: first,
-            rows: [...now.rows, ...answer.data.rows],
-            next: answer.data.next,
-          }
-        : now,
+    setState((now) => (now.from === first ? { ...now, asked: next } : now));
+    const answer = await answered<Read<SalesPage> | NoRows>(
+      () => moreSales(slug, filters, next).catch(() => ({ kind: "failed" })),
+      { kind: "noAnswer" },
+      WITHIN_MS,
     );
+    setState((now) => {
+      // Read again meanwhile: rows or a failure, it is the older list's.
+      if (now.from !== first || now.asked !== next) return now;
+      if (!("data" in answer))
+        return { ...now, asked: null, failed: { kind: answer.kind } };
+      return {
+        from: first,
+        rows: [...now.rows, ...answer.data.rows],
+        next: answer.data.next,
+        asked: null,
+        failed: null,
+        fresh: now.rows.length,
+      };
+    });
   };
 
   const all = totals.kind === "ready" ? totals.data : null;
@@ -249,7 +260,9 @@ export function SalesList({
             >
               {failed.kind === "failed"
                 ? t("list.moreFailed")
-                : t(`problem.${failed.kind}`)}
+                : failed.kind === "noAnswer"
+                  ? t("list.noAnswer")
+                  : t(`problem.${failed.kind}`)}
             </FocusedAlert>
           )}{" "}
           {next && (
@@ -275,7 +288,11 @@ export function SalesList({
         </>
       )}{" "}
       {all ? (
-        <Sums totals={all} currency={currency} />
+        <Sums
+          totals={all}
+          currency={currency}
+          method={filters.method !== undefined}
+        />
       ) : (
         <p className="mt-3 border-t pt-3 text-sm text-destructive">
           {t("list.noSums")}

@@ -249,7 +249,7 @@ export function FilterProblem({
         href={`/${slug}/reports/${report}`}
         className="inline-flex min-h-11 items-center rounded-md border bg-card px-3 font-medium text-foreground hover:bg-muted"
       >
-        {t("clear")}
+        {t(report === "owed" ? "clearOwed" : "clear")}
       </Link>
     </div>
   );

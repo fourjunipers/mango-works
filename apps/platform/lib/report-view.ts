@@ -13,7 +13,8 @@ export type ReportPlace = { id: string; name: string; timezone: string };
  */
 export type CashBox =
   | { kind: "days" }
-  | { kind: "day"; place: ReportPlace; choose: boolean };
+  | { kind: "day"; place: ReportPlace; choose: boolean }
+  | { kind: "unknown" };
 
 export function cashBox(
   query: ReportQuery,
@@ -23,10 +24,11 @@ export function cashBox(
   if (query.method || query.who) return null;
   if (period.from !== period.to) return { kind: "days" };
   const id = query.place ?? query.drawer ?? places[0]?.id;
-  // The default location comes first. One that is not the shop's is not
-  // swapped for another one's comparison.
+  if (!id) return null;
+  // The default location comes first. One that is not the shop's is said,
+  // and not swapped for another one's comparison.
   const place = places.find((p) => p.id === id);
-  if (!place) return null;
+  if (!place) return { kind: "unknown" };
   return { kind: "day", place, choose: !query.place && places.length > 1 };
 }
 
@@ -81,6 +83,10 @@ export function chosenPlace(
     : places.find((p) => p.id === query.place);
 }
 
+/**
+ * Today at the chosen location, or at the default one when all are shown;
+ * and the earliest day it still is at any location the page is about.
+ */
 export function todayAt(
   place: ReportPlace | null,
   places: ReportPlace[],
@@ -88,5 +94,6 @@ export function todayAt(
   now: Date,
 ): [today: string, earliest: string] {
   const today = dayAt(now, place?.timezone ?? timezone);
-  return [today, today];
+  const all = place ? [] : places.map((p) => dayAt(now, p.timezone));
+  return [today, [today, ...all].sort()[0]];
 }

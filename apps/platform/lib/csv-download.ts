@@ -6,11 +6,19 @@
  */
 export type CsvAnswer =
   | { kind: "ready"; file: Blob; name: string; rows: number }
-  | { kind: "changed" | "not_allowed" | "signIn" | "failed" };
+  | { kind: "changed" | "not_allowed" | "signIn" | "failed" | "noAnswer" };
+
+/** The whole file, over a slow phone too; after it nobody waits any more. */
+const WITHIN_MS = 60_000;
 
 export async function fetchCsv(href: string): Promise<CsvAnswer> {
+  const late = new AbortController();
+  const timer = setTimeout(() => late.abort(), WITHIN_MS);
   try {
-    const answer = await fetch(href, { cache: "no-store" });
+    const answer = await fetch(href, {
+      cache: "no-store",
+      signal: late.signal,
+    });
     if (answer.status === 409) return { kind: "changed" };
     // Not found is what anyone who may not see the reports is told.
     if (answer.status === 404) return { kind: "not_allowed" };
@@ -34,6 +42,8 @@ export async function fetchCsv(href: string): Promise<CsvAnswer> {
       return { kind: "failed" };
     return { kind: "ready", file, name, rows: Number(rows) };
   } catch {
-    return { kind: "failed" };
+    return { kind: late.signal.aborted ? "noAnswer" : "failed" };
+  } finally {
+    clearTimeout(timer);
   }
 }

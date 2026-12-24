@@ -63,6 +63,15 @@ export function parseReportQuery(
   return { ...query, problem };
 }
 
+/** An address's query as a page gets it: a name given twice is a list. */
+export const queryParams = (search: URLSearchParams) =>
+  Object.fromEntries(
+    [...new Set(search.keys())].map((name) => {
+      const all = search.getAll(name);
+      return [name, all.length > 1 ? all : all[0]];
+    }),
+  );
+
 /** The address of a report, with some of the query changed. */
 export function reportHref(
   slug: string,

@@ -3646,7 +3646,7 @@
       "noAnswer": "No answer came in time. The rows above are still right. Try again.",
       "changed": "The figures changed while this list was read. Refresh the page.",
       "sums": "All {count, plural, one {# row} other {# rows}} of this period",
-      "sumsHelp": "Four separate sums. Only Sales is the total at the top.",
+      "sumsHelp": "Separate sums. Only Sales is the total at the top.",
       "noSums": "The sums could not be read.",
       "sales": "Sales",
       "deposits": "Deposits",

@@ -160,6 +160,18 @@ export function CashCheckCard({
   );
 }
 
+/** The address names a location to compare that the shop does not have. */
+export function CashUnknownPlace({ children }: { children: ReactNode }) {
+  const t = useTranslations("Reports.cash");
+  return (
+    <ReportSection id={HEADING} title={t("title")}>
+      <div className="space-y-3">
+        {children} <ReadFailed kind="not_found" heading={HEADING} />
+      </div>
+    </ReportSection>
+  );
+}
+
 /** Several days have several closes: one is opened first. */
 export function CashOneDay() {
   const t = useTranslations("Reports.cash");

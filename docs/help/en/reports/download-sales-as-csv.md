@@ -36,6 +36,7 @@ The file's name has the first and the last day in it, and "filtered" when a filt
 Before it is saved, the rows are compared with the page's own count and sums. A file that is not whole is never saved.
 
 - **"The figures changed. Try again."** A payment came in while the file was made.
-- **"The file could not be made. Nothing was downloaded. Try again."** If it happens again with a long period, choose a shorter one.
+- **"The file could not be made. Nothing was downloaded. Try again. Choose a shorter period if it fails again."** A long period makes a big file.
+- **"No answer came in time. Nothing was downloaded. Try again. Choose a shorter period if it happens again."** It waits one minute.
 - **"Please sign in again. Nothing was downloaded."**
 - **"Only owners and managers of this shop can download this. Nothing was downloaded."** Your role has changed.

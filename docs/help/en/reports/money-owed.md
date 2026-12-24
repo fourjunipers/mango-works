@@ -35,5 +35,6 @@ An order on hold counts as due until its hold runs out. Drafts and requests nobo
 
 - **"No order owes anything, and the shop holds no credit or deposit."**
 - **"There are no orders on this page of the list."** The list got shorter. Press **Back to the first page**.
+- **"The address of this page has a filter that can't be read, so nothing is shown."** Press **Show the whole shop**.
 - **"This is not the whole shop."** One location is chosen.
 - **"These figures could not be read. Nothing is shown, because it might be wrong."** Press **Try again**.

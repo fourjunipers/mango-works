@@ -19,13 +19,16 @@ export type SalesPeriod = {
   to: string;
   compareFrom: string;
   compareTo: string;
-  /** "today": it ends today, which is still running. "ahead": it ends later. */
-  unfinished: "today" | "ahead" | null;
+  /**
+   * "today": it ends today, which is still running. "ahead": it ends later.
+   * "elsewhere": its last day is over here, and not yet at every location.
+   */
+  unfinished: "today" | "ahead" | "elsewhere" | null;
   /**
    * What to say of the other side. "wholeDay" and "wholeDays": it is
-   * finished and the period is not. "today" and "ahead": it isn't either.
+   * finished and the period is not. The others: it isn't either.
    */
-  compareNote: "wholeDay" | "wholeDays" | "today" | "ahead" | null;
+  compareNote: "wholeDay" | "wholeDays" | SalesPeriod["unfinished"];
 };
 
 export type PeriodProblem = "missing" | "invalid" | "order" | "tooLong";
@@ -104,13 +107,25 @@ function range(
   }
 }
 
-/** Whether a range that ends on `to` is over, as of `today`. */
-const running = (to: string, today: string): SalesPeriod["unfinished"] =>
-  to < today ? null : to === today ? "today" : "ahead";
+/** Whether a range that ends on `to` is over, here and at every location. */
+const running = (
+  to: string,
+  today: string,
+  earliest: string,
+): SalesPeriod["unfinished"] =>
+  to > today
+    ? "ahead"
+    : to === today
+      ? "today"
+      : to >= earliest
+        ? "elsewhere"
+        : null;
 
 /**
  * The period and its comparison, on `today`. Own dates that are no period
  * are a problem to be said: nothing is swapped or cut in silence.
+ * `earliest`: the day it still is at the location furthest behind, when the
+ * page is about several.
  */
 export function resolvePeriod(
   choice: PeriodChoice,
@@ -118,7 +133,6 @@ export function resolvePeriod(
   own: { from?: string; to?: string } = {},
   earliest = today,
 ): SalesPeriod | { problem: PeriodProblem } {
-  void earliest;
   let dates;
   if (choice === "own") {
     const { from, to } = own;
@@ -134,18 +148,18 @@ export function resolvePeriod(
       compareTo: addDays(from, -1),
     };
   } else dates = range(choice, today);
-  const unfinished = running(dates.to, today);
+  const unfinished = running(dates.to, today, earliest);
   return {
     choice,
     ...dates,
     unfinished,
     compareNote:
-      running(dates.compareTo, today) ??
-      (unfinished === "today"
-        ? "wholeDay"
+      running(dates.compareTo, today, earliest) ??
+      (unfinished === null
+        ? null
         : unfinished === "ahead"
           ? "wholeDays"
-          : null),
+          : "wholeDay"),
   };
 }
 

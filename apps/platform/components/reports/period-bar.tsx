@@ -14,6 +14,7 @@ import {
 } from "@/lib/sales-period";
 import { cn } from "@/lib/utils";
 import { ChoiceLink, useReportText } from "./bits";
+import { OwnDatesForm } from "./own-dates-form";
 
 /** "Dec 1, 2026 to Dec 23, 2026"; one day alone has its weekday. */
 export function useRange() {
@@ -82,7 +83,12 @@ export function PeriodBar({
               </ChoiceLink>
             ))}
         </nav>
-        <details key={query.period} open={own} className="open:w-full">
+        {/* Other dates shown are another form: the boxes start from them. */}
+        <details
+          key={`${query.period} ${from} ${to}`}
+          open={own}
+          className="open:w-full"
+        >
           <summary
             className={cn(
               "inline-flex min-h-11 cursor-pointer list-none items-center rounded-md border bg-card px-3 text-sm hover:bg-muted [&::-webkit-details-marker]:hidden",
@@ -91,7 +97,7 @@ export function PeriodBar({
           >
             {t("own")}
           </summary>
-          <form
+          <OwnDatesForm
             action={`/${slug}/reports/${report}`}
             className="mt-3 grid max-w-xl gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
           >
@@ -130,7 +136,7 @@ export function PeriodBar({
             >
               {t("show")}
             </button>
-          </form>
+          </OwnDatesForm>
           {problem && (
             <FocusedAlert
               answer={`${problem} ${query.from} ${query.to}`}

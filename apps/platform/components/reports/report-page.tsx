@@ -32,7 +32,8 @@ export function ReportPage({
           </div>
         }
       />
-      <div className="space-y-4">{children}</div>
+      {/* An email or a place's name may be one long word: it wraps. */}
+      <div className="space-y-4 wrap-anywhere">{children}</div>
     </>
   );
 }

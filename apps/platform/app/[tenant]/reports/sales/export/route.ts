@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { getTranslations } from "next-intl/server";
 import { requireReports } from "@/lib/report-access";
-import { parseReportQuery } from "@/lib/report-query";
+import { parseReportQuery, queryParams } from "@/lib/report-query";
 import { salesFilters } from "@/lib/report-view";
 import { exportSales, salesCsv } from "@/lib/sales-csv";
 import { resolvePeriod } from "@/lib/sales-period";
@@ -41,8 +41,9 @@ export async function GET(
 ) {
   const { tenant: slug } = await params;
   const { db, tenantId } = await requireReports(slug);
-  const asked = new URL(request.url).searchParams;
-  const query = parseReportQuery(Object.fromEntries(asked));
+  const query = parseReportQuery(
+    queryParams(new URL(request.url).searchParams),
+  );
   if (query.problem || query.period !== "own") return refuse("invalid", 400);
   const period = resolvePeriod("own", query.to, query);
   if ("problem" in period) return refuse("invalid", 400);

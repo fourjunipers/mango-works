@@ -12,9 +12,9 @@ import { PeriodBar, PeriodLine } from "@/components/reports/period-bar";
 import { ReportPage } from "@/components/reports/report-page";
 import { getReportPlaces, requireReports } from "@/lib/report-access";
 import { parseReportQuery, reportHref } from "@/lib/report-query";
-import { chosenPlace } from "@/lib/report-view";
+import { chosenPlace, todayAt } from "@/lib/report-view";
 import { cashOutByKind } from "@/lib/sales-data";
-import { dayAt, resolvePeriod } from "@/lib/sales-period";
+import { resolvePeriod } from "@/lib/sales-period";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Reports");
@@ -59,8 +59,8 @@ export default async function CashOutPage({
         </ReportSection>
       </ReportPage>
     );
-  const today = dayAt(new Date(), place?.timezone ?? timezone);
-  const period = resolvePeriod(query.period, today, query);
+  const [today, earliest] = todayAt(place, places, timezone, new Date());
+  const period = resolvePeriod(query.period, today, query, earliest);
   const bar = (
     <>
       <PeriodBar

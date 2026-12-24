@@ -6,7 +6,11 @@ import {
   ReadFailed,
   ReportSection,
 } from "@/components/reports/bits";
-import { CashCheckCard, CashOneDay } from "@/components/reports/cash-check";
+import {
+  CashCheckCard,
+  CashOneDay,
+  CashUnknownPlace,
+} from "@/components/reports/cash-check";
 import { CsvButton } from "@/components/reports/csv-button";
 import { FilterNote, SalesFilterSheet } from "@/components/reports/filters";
 import { PeriodBar, PeriodLine } from "@/components/reports/period-bar";
@@ -19,9 +23,14 @@ import {
   requireReports,
 } from "@/lib/report-access";
 import { parseReportQuery, reportHref } from "@/lib/report-query";
-import { cashBox, chosenPlace, salesFilters } from "@/lib/report-view";
+import {
+  cashBox,
+  chosenPlace,
+  salesFilters,
+  todayAt,
+} from "@/lib/report-view";
 import { salesCashCheck, salesRows, salesSummary } from "@/lib/sales-data";
-import { dayAt, resolvePeriod } from "@/lib/sales-period";
+import { resolvePeriod } from "@/lib/sales-period";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Reports");
@@ -65,8 +74,8 @@ export default async function SalesPage({
       </ReportPage>
     );
 
-  const today = dayAt(new Date(), place?.timezone ?? timezone);
-  const period = resolvePeriod(query.period, today, query);
+  const [today, earliest] = todayAt(place, places, timezone, new Date());
+  const period = resolvePeriod(query.period, today, query, earliest);
   const bar = (
     <div className="flex flex-wrap items-start justify-between gap-2">
       <PeriodBar
@@ -105,6 +114,14 @@ export default async function SalesPage({
       }),
   ].filter((part) => typeof part === "string");
 
+  const drawers = (current: string | null) => (
+    <PlaceLinks
+      label={t("cash.place")}
+      places={places}
+      current={current}
+      href={(drawer) => reportHref(slug, "sales", query, { drawer })}
+    />
+  );
   return (
     <ReportPage {...page}>
       {bar}
@@ -112,6 +129,9 @@ export default async function SalesPage({
       <FilterNote parts={on} method={query.method !== null} />
       <SalesFigures slug={slug} query={query} period={period} read={summary} />
       {box?.kind === "days" && <CashOneDay />}
+      {box?.kind === "unknown" && (
+        <CashUnknownPlace>{drawers(null)}</CashUnknownPlace>
+      )}
       {box?.kind === "day" && check && (
         <CashCheckCard
           slug={slug}
@@ -119,14 +139,7 @@ export default async function SalesPage({
           place={box.place.name}
           day={period.from}
         >
-          {box.choose && (
-            <PlaceLinks
-              label={t("cash.place")}
-              places={places}
-              current={box.place.id}
-              href={(drawer) => reportHref(slug, "sales", query, { drawer })}
-            />
-          )}
+          {box.choose && drawers(box.place.id)}
         </CashCheckCard>
       )}
       <CsvButton

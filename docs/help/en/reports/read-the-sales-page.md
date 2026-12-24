@@ -27,7 +27,7 @@ Owners and managers. Nobody else has the link, and the address answers them "Pag
 
 ## Filters
 
-Press **Filters** to choose a location (if you have several), a **Method**, or who recorded the payment. A filtered page says **"This is not the whole of the shop's sales."** With a method chosen, rows without one are left out.
+Press **Filters** to choose a location (if you have several), a **Method**, or who recorded the payment. A filtered page says **"This is not the whole of the shop's sales."** With a method chosen, rows without one are left out: deposits the shop kept, money the bank took back or returned, and credit written off. Their lines are not shown then, and the Deposits sum at the foot says **"Without deposits the shop kept or the bank returned."**
 
 ## What the period is compared with
 
@@ -35,6 +35,7 @@ Press **Filters** to choose a location (if you have several), a **Method**, or w
 - This month with the same dates of last month: 1 to 23 December with 1 to 23 November.
 - Own dates with the same number of days just before.
 - Today is still running, and the earlier period ends with a whole day. The page says so: **"not finished: today is still running"**.
+- With locations in several time zones a day is over when it is over at all of them. Until then the page says **"not finished: the last day is still running at one of the locations"**.
 - When last month is shorter, it stops at its last day: 1 to 31 March is compared with 1 to 28 February.
 - When last month is longer, its last day is left out: on 30 April, "This month" is compared with 1 to 30 March, so 31 March is not in it. To compare whole months, open each with **Own dates**.
 
@@ -53,6 +54,7 @@ VAT is worked out for each payment and rounded. Example: 1,070.00 has 70.00 VAT.
 - **"These figures could not be read. Nothing is shown, because it might be wrong."** Press **Try again**.
 - **"The sums could not be read."** Refresh the page.
 - **"The next rows could not be read. The rows above are still right."** Press **Show 50 more** again.
+- **"No answer came in time. The rows above are still right. Try again."** It waits half a minute.
 - **"The figures changed while this list was read. Refresh the page."** A payment came in meanwhile.
 - **"Choose the first and the last day."**, **"The last day is before the first day."**, **"Choose 366 days at most."** or **"One of the dates is not a date this report can show."** Correct the dates.
 - **"The address of this page has a filter that can't be read, so nothing is shown."** Press **Show all of today**.

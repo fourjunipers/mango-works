@@ -37,6 +37,8 @@ Example for 22 December. The report has 1,970.00 in cash, the close has 2,170.00
 ## What the sentences mean
 
 - **"The next close counts it."**: the money came in after the last close.
+- **"A close on or after {day} counts it."**: the day you opened has not come yet. A close of that day or a later one counts the money.
+- **"It is counted only if the first close is made by {day}, and then by a close on or after that day."**: the day has not come, and this location has never been closed.
 - **"It is counted only if the first close is made today."**: this location has never been closed. Close today, or this money is in no close.
 - **"No close counts it."**: it is from before the first close.
 - **"was counted in the close of"**: press **Open this close** to see it.
@@ -50,4 +52,5 @@ Example for 22 December. The report has 1,970.00 in cash, the close has 2,170.00
 
 - **"This day has not been closed."** There is nothing to compare with yet. See [Close the day](../cash/close-the-day.md).
 - **"Open one day to compare its cash with the cash close."** The page shows several days.
+- **"That location is not one of this shop's."** Choose a location in the box.
 - **"The comparison with the cash close could not be made for this day, so no figure is shown."** The payments don't explain the whole difference. Press **Try again**. If it stays, tell support the day and the location.
