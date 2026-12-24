@@ -9,7 +9,7 @@ import { BuyerForm, PaperToLines } from "@/components/papers/buyer-form";
 import { MakeAgain } from "@/components/papers/make-again";
 import { readOrderBuyer } from "@/lib/papers-buyer";
 import { orderPapers } from "@/lib/papers-data";
-import { isPaperId } from "@/lib/papers-pdf";
+import { isPaperId } from "@/lib/papers-kinds";
 import { canPapers } from "@/lib/papers-permissions";
 import { requireMembership } from "@/lib/session";
 

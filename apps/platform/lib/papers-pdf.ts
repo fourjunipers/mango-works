@@ -14,6 +14,7 @@ import { drawPaper } from "./papers/draw";
 import { PaperContentError } from "./papers/errors";
 import { papersAreLive } from "./papers/live";
 import { LATEST_TEMPLATE } from "./papers/templates/index";
+import { isPaperId } from "./papers-kinds";
 import { markPrinted } from "./papers-print";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -34,9 +35,6 @@ type Options = {
   /** false: readable content, for tests. */
   compress?: boolean;
 };
-
-export const isPaperId = (id: string) =>
-  /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
 
 const failed = (step: string, code: string): PdfAnswer => {
   // Never what is on the paper: names and addresses.

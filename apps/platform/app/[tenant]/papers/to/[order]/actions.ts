@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { FormState } from "@/components/action-form";
 import { reissuePaper, saveOrderBuyer, type AgainAnswer, type Buyer } from "@/lib/papers-buyer";
-import { isPaperId } from "@/lib/papers-pdf";
+import { isPaperId } from "@/lib/papers-kinds";
 import { canPapers } from "@/lib/papers-permissions";
 import { requireMembership } from "@/lib/session";
 
