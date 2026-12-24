@@ -1,6 +1,6 @@
 import { filesConfig } from "@/lib/files/config";
 import { fileHeaders, openFile } from "@/lib/files/open";
-import { answer, isSlug, isUuid, memberDb, memberOf, notHere, statusOf } from "@/lib/files/requests";
+import { answer, isSlug, isUuid, memberDb, memberOf, notHere, serverDb, statusOf } from "@/lib/files/requests";
 
 /**
  * Opening one file (file storage part 2): /api/files/<id>?shop=<slug>. Our
@@ -41,7 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const member = await memberOf(shop);
   if (member instanceof Response) return member;
 
-  const opened = await openFile(config, fetch, await memberDb(), { tenantId: member.tenantId, fileId: id });
+  const opened = await openFile(config, fetch, await memberDb(), serverDb(), { tenantId: member.tenantId, fileId: id });
   if (!opened.ok) return answer(opened, statusOf(opened.reason));
   return new Response(Buffer.from(opened.bytes), { status: 200, headers: fileHeaders(opened) });
 }

@@ -21,8 +21,11 @@ import type { RecordKind } from "@/lib/files/upload";
  * - When a photo does not arrive the page says so in words, with no button:
  *   "This photo didn't arrive. Refresh the page and add it again."
  * - The page opens first and asks Drive afterwards: while a photo is "still
- *   being checked", our server is asked once to finish it.
+ *   being checked", our server is asked to finish it, at once and then every
+ *   minute (the database lets a file rest for 5 minutes after a try).
  */
+const ASK_AGAIN_MS = 60_000;
+
 export type RecordFileRow = {
   id: string;
   fileType: string;
@@ -67,21 +70,32 @@ export function RecordFiles({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const checking = files.filter((file) => file.state === "uploading").length;
+  /** The list as it was when a send's time was up: until a new list comes, that photo is counted here. */
+  const [unlisted, setUnlisted] = useState<RecordFileRow[] | null>(null);
+  const listed = files.filter((file) => file.state === "uploading").length;
+  const checking = listed + (unlisted === files ? 1 : 0);
 
   // Once on screen: ask our server to finish what is still being checked.
-  const asked = useRef(false);
+  const unfinished = listed > 0 && connected;
   useEffect(() => {
-    if (checking === 0 || asked.current || !connected) return;
-    asked.current = true;
-    void fetch("/api/files/settle", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ shop: slug, recordKind, recordId }),
-    })
-      .then((response) => (response.ok ? router.refresh() : undefined))
-      .catch(() => undefined);
-  }, [checking, connected, slug, recordKind, recordId, router]);
+    if (!unfinished) return;
+    let left = false;
+    const ask = () =>
+      void fetch("/api/files/settle", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shop: slug, recordKind, recordId }),
+      })
+        .then((response) => (response.ok && !left ? router.refresh() : undefined))
+        .catch(() => undefined);
+    ask();
+    // Not from a tab nobody looks at.
+    const again = setInterval(() => (document.hidden ? undefined : ask()), ASK_AGAIN_MS);
+    return () => {
+      left = true;
+      clearInterval(again);
+    };
+  }, [unfinished, slug, recordKind, recordId, router]);
 
   async function add(file: File) {
     setBusy(true);
@@ -100,9 +114,11 @@ export function RecordFiles({
       form.set("fingerprint", shrunk.fingerprint);
       form.set("file", new Blob([shrunk.bytes as Uint8Array<ArrayBuffer>]));
       const response = await fetch("/api/files", { method: "POST", body: form });
-      const answer = (await response.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
+      const answer = (await response.json().catch(() => null)) as { ok?: boolean; reason?: string; checking?: boolean } | null;
       if (answer?.ok === true) return router.refresh();
-      refused(answer?.reason);
+      // The time was up and the photo may have arrived: the one line "still being checked" says it.
+      if (answer?.checking === true) setUnlisted(files);
+      else refused(answer?.reason);
       // A row may have been written: the list shows it as "being checked".
       router.refresh();
     } catch {

@@ -764,7 +764,8 @@ grant execute on function public.finish_delete(text, uuid, text, text, text) to 
 -- comes out. Only a ready file of a connected shop opens, for owner, manager
 -- and staff. It takes no lock:
 -- "open_file() reads the state; one already on its way finishes."
--- {ok, drive_file_id, token, mime, file_type, record_kind, size, sha256}, or
+-- {ok, drive_file_id, token, mime, file_type, record_kind, size, sha256,
+-- root_folder_id}, or
 -- {ok: false, reason}: not_allowed, not_found, not_connected.
 create function platform.open_file(p_secret text, p_tenant_id uuid, p_file_id uuid)
 returns jsonb
@@ -816,7 +817,9 @@ begin
     'file_type', v_file.file_type,
     'record_kind', v_file.record_kind,
     'size', v_file.size,
-    'sha256', v_file.sha256);
+    'sha256', v_file.sha256,
+    -- For the 404 rule, should Drive say the file is gone.
+    'root_folder_id', v_file.root_folder_id);
 end;
 $function$;
 

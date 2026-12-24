@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
+import { dbWithDeadline, withDeadline } from "./deadline";
 import { saysAll, type Drive, type DriveFile } from "./drive";
 import type { Fetch } from "./google";
 import { afterRemoval404, askTopFolder, driveFor } from "./session";
@@ -27,7 +28,15 @@ import { isOrderTryAgain } from "../try-again";
  * A lost answer, a silent Google or a full Drive leaves the row "uploading":
  * the next opening of the page, "Check now" or the timer finishes it by
  * asking Drive (work.ts). Nothing is marked failed here.
+ *
+ * One deadline for all of it (SEND_BUDGET_MS), as the hourly run has: every
+ * call to Google and to the database is cut off at it, the check of the
+ * connection and a second round included. The host cuts a page's request
+ * after a while, and then nobody is told anything.
  */
+/** How long one send may take, everything in it together. */
+export const SEND_BUDGET_MS = 20_000;
+
 /** What a file can hang on. One kind today; the database names it on every row. */
 export type RecordKind = "customer";
 
@@ -69,6 +78,8 @@ export type Sent =
         | "failed";
       /** The row, when one was written: the page shows it as "being checked". */
       fileId?: string;
+      /** The row is still "being checked": the photo may have arrived, so the page never says "didn't arrive". */
+      checking?: true;
     };
 
 type Row = Record<string, unknown>;
@@ -125,10 +136,15 @@ export async function removeNow(
 export async function sendFile(
   config: FilesConfig,
   fetcher: Fetch,
-  memberDb: FilesDb,
-  serverDb: FilesDb,
+  asMember: FilesDb,
+  asServer: FilesDb,
   sending: Sending,
+  /** `until`: the deadline, as a time. The route counts from the moment it was asked. */
+  { until = Date.now() + SEND_BUDGET_MS }: { until?: number } = {},
 ): Promise<Sent> {
+  const capped = withDeadline(fetcher, until);
+  const memberDb = dbWithDeadline(asMember, until);
+  const serverDb = dbWithDeadline(asServer, until);
   const { bytes } = sending;
   if (bytes.length === 0) return { ok: false, reason: "not_a_photo" };
   if (bytes.length > MAX_FILE_BYTES) return { ok: false, reason: "too_big" };
@@ -148,10 +164,14 @@ export async function sendFile(
   const checkOnce = async () => {
     if (checked) return false;
     checked = true;
-    await runDriveChecks(config, fetcher, serverDb, { tenantId: sending.tenantId, budgetMs: 8_000 });
+    await runDriveChecks(config, capped, serverDb, { tenantId: sending.tenantId, until: Math.min(until, Date.now() + 8_000) });
     return true;
   };
+  /** The row of the round before, while it is still "being checked". */
+  let unfinished: string | undefined;
   for (let round = 0; round < 3; round += 1) {
+    // The time is up between two rounds: the first one's row is being checked.
+    if (unfinished && Date.now() >= until) return { ok: false, reason: "no_answer", fileId: unfinished, checking: true };
     const started = await memberDb.rpc("start_upload", {
       p_secret: config.dbSecret,
       p_tenant_id: sending.tenantId,
@@ -163,6 +183,7 @@ export async function sendFile(
       p_sha256: sha256,
       p_fingerprint: sending.fingerprint,
     });
+    if (started.error && unfinished && Date.now() >= until) return { ok: false, reason: "no_answer", fileId: unfinished, checking: true };
     if (started.error) return { ok: false, reason: isOrderTryAgain(started.error) ? "try_again" : "failed" };
     const row = (started.data ?? {}) as Row;
     if (row.ok !== true) {
@@ -189,8 +210,12 @@ export async function sendFile(
     const rootFolderId = text(row.root_folder_id);
     if (!fileId || !token || !folderId) return { ok: false, reason: "failed" };
 
-    const session = await driveFor(config, fetcher, sending.tenantId, token);
-    if (!session.ok) return { ok: false, reason: session.reason === "no_answer" ? "no_answer" : "not_connected", fileId };
+    unfinished = row.state === "uploading" ? fileId : undefined;
+    /** Nothing more can be said now. A row being sent heals by itself: the file work asks Drive. */
+    const noAnswer = (): Sent => ({ ok: false, reason: "no_answer", fileId, ...(unfinished ? { checking: true } : {}) });
+
+    const session = await driveFor(config, capped, sending.tenantId, token);
+    if (!session.ok) return session.reason === "no_answer" ? noAnswer() : { ok: false, reason: "not_connected", fileId };
     const { api } = session;
     const finish = async (args: Record<string, unknown>) => {
       const done = await serverDb.rpc("finish_upload", { p_secret: config.dbSecret, p_file_id: fileId, ...args });
@@ -204,19 +229,19 @@ export async function sendFile(
       const held = known ? await api.get(known) : null;
       if (held?.ok) {
         const told = await finish(seenInDrive(held.value));
-        if (!told || told.unsure === true) return { ok: false, reason: "no_answer", fileId };
+        if (!told || told.unsure === true) return noAnswer();
         if (told.state === "ready" && told.problem === null) return { ok: true, fileId };
         continue; // In the bin, or another file by now: the row has a problem; a new row.
       }
       if (held && held.reason === "not_found") {
         // Believed only with the answer of the top folder that file was
         // sent under; then a new row.
-        if ((await askTopFolder(api, rootFolderId)) !== "readable") return { ok: false, reason: "no_answer", fileId };
+        if ((await askTopFolder(api, rootFolderId)) !== "readable") return noAnswer();
         const told = await finish({ p_outcome: "not_there", p_readable_root: rootFolderId });
-        if (!told || told.changed !== true) return { ok: false, reason: "no_answer", fileId };
+        if (!told || told.changed !== true) return noAnswer();
         continue;
       }
-      return { ok: false, reason: "no_answer", fileId };
+      return noAnswer();
     }
     if (row.state !== "uploading") return { ok: false, reason: "failed" };
 
@@ -224,7 +249,7 @@ export async function sendFile(
     let driveFileId = text(row.drive_file_id);
     if (!driveFileId) {
       const reserved = await api.reserveId();
-      if (!reserved.ok) return { ok: false, reason: "no_answer", fileId };
+      if (!reserved.ok) return noAnswer();
       const noted = await serverDb.rpc("set_drive_id", {
         p_secret: config.dbSecret,
         p_file_id: fileId,
@@ -233,9 +258,13 @@ export async function sendFile(
       const answer = (noted.data ?? {}) as Row;
       // Another send of this photo was faster and has arrived: the start
       // finds its ready row now, and Drive is asked about that one.
-      if (!noted.error && answer.reason === "not_uploading" && answer.state === "ready") continue;
+      if (!noted.error && answer.reason === "not_uploading" && answer.state === "ready") {
+        unfinished = undefined;
+        continue;
+      }
       const stands = text(answer.drive_file_id);
-      if (noted.error || !stands) return { ok: false, reason: "failed", fileId };
+      if (noted.error) return noAnswer();
+      if (!stands) return { ok: false, reason: "failed", fileId };
       driveFileId = stands;
     }
 
@@ -254,9 +283,9 @@ export async function sendFile(
       // send goes round once more, into the new one.
       if (upload.reason === "not_found" && (await checkOnce())) continue;
       // 409: a send of this photo already put the file there.
-      if (upload.reason !== "conflict") return { ok: false, reason: "no_answer", fileId };
+      if (upload.reason !== "conflict") return noAnswer();
       const there = await api.get(driveFileId);
-      if (!there.ok) return { ok: false, reason: "no_answer", fileId };
+      if (!there.ok) return noAnswer();
       held = there.value;
     }
 
@@ -266,13 +295,14 @@ export async function sendFile(
     // file work asks again.
     if (!saysAll(held!)) {
       const asked = await api.get(driveFileId);
-      if (!asked.ok || !saysAll(asked.value)) return { ok: false, reason: "no_answer", fileId };
+      if (!asked.ok || !saysAll(asked.value)) return noAnswer();
       held = asked.value;
     }
     const told = await finish(seenInDrive(held!));
-    if (!told || told.unsure === true) return { ok: false, reason: "no_answer", fileId };
+    if (!told || told.unsure === true) return noAnswer();
     if (told.state === "ready") return { ok: true, fileId };
     if (told.remove === true) {
+      unfinished = undefined;
       await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);
       // It arrived in the bin: our folder lies there. The same, once.
       if (told.delete_reason === "checks_failed" && held!.trashed === true && (await checkOnce())) continue;

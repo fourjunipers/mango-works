@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
+import { withDeadline } from "./deadline";
 import type { Fetch } from "./google";
-import { driveFor } from "./session";
+import { askTopFolder, driveFor } from "./session";
+import { seenInDrive } from "./upload";
 import { FILE_MIMES, extensionOf, sniff, type FileMime } from "./sniff";
 import { FILE_CONTENT_POLICY } from "../security-headers";
 import { isOrderTryAgain } from "../try-again";
@@ -16,7 +18,14 @@ import { isOrderTryAgain } from "../try-again";
  * What comes out is only what went in: the bytes must have the size and the
  * checksum the row was made ready with, and be of the type the row says, by
  * their own first bytes. Our own type and name are used, never Drive's.
+ *
+ * A file that turns out to be gone, or to be another one, is marked so on its
+ * row ("This file is no longer in Google Drive"), by the same rules as
+ * everywhere: Drive is asked about it, and a 404 is believed only with the
+ * answer of the top folder it was sent under.
  */
+const OPEN_BUDGET_MS = 20_000;
+
 export type Opened =
   | {
       ok: true;
@@ -42,6 +51,7 @@ export async function openFile(
   config: FilesConfig,
   fetcher: Fetch,
   memberDb: FilesDb,
+  serverDb: FilesDb,
   { tenantId, fileId }: { tenantId: string; fileId: string },
 ): Promise<Opened> {
   const { data, error } = await memberDb.rpc("open_file", {
@@ -68,12 +78,25 @@ export async function openFile(
   )
     return { ok: false, reason: "failed" };
 
-  const session = await driveFor(config, fetcher, tenantId, row.token);
+  const session = await driveFor(config, withDeadline(fetcher, Date.now() + OPEN_BUDGET_MS), tenantId, row.token);
   if (!session.ok) return { ok: false, reason: session.reason === "no_answer" ? "no_answer" : "not_connected" };
+  const { api } = session;
+  const driveFileId = row.drive_file_id;
+  const rootFolderId = typeof row.root_folder_id === "string" ? row.root_folder_id : null;
+  const notInDrive = async (): Promise<Opened> => {
+    const held = await api.get(driveFileId);
+    const seen = held.ok
+      ? seenInDrive(held.value)
+      : held.reason === "not_found" && (await askTopFolder(api, rootFolderId)) === "readable"
+        ? { p_outcome: "not_there", p_readable_root: rootFolderId }
+        : null;
+    // Only a mark: if it can't be written now, the next opening writes it.
+    if (seen) await serverDb.rpc("finish_upload", { p_secret: config.dbSecret, p_file_id: fileId, ...seen });
+    return { ok: false, reason: "not_in_drive" };
+  };
   // Never more than the row's size is read: a larger file is not the one we sent.
-  const got = await session.api.download(row.drive_file_id, row.size);
-  if (!got.ok)
-    return { ok: false, reason: got.reason === "not_found" || got.reason === "too_big" ? "not_in_drive" : "no_answer" };
+  const got = await api.download(driveFileId, row.size);
+  if (!got.ok) return got.reason === "not_found" || got.reason === "too_big" ? notInDrive() : { ok: false, reason: "no_answer" };
 
   const bytes = got.value;
   if (
@@ -81,7 +104,7 @@ export async function openFile(
     createHash("sha256").update(bytes).digest("hex") !== row.sha256 ||
     sniff(bytes) !== mime
   )
-    return { ok: false, reason: "not_in_drive" };
+    return notInDrive();
 
   return {
     ok: true,

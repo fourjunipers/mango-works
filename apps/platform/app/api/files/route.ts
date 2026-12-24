@@ -1,7 +1,7 @@
 import { filesConfig } from "@/lib/files/config";
 import { answer, fromOurSite, isSlug, isUuid, memberDb, memberOf, notHere, serverDb, statusOf } from "@/lib/files/requests";
 import { MAX_FILE_BYTES } from "@/lib/files/sniff";
-import { sendFile } from "@/lib/files/upload";
+import { SEND_BUDGET_MS, sendFile } from "@/lib/files/upload";
 
 /**
  * Sending one photo (file storage part 2). A form from our own page: shop,
@@ -13,6 +13,8 @@ import { sendFile } from "@/lib/files/upload";
 export async function POST(request: Request) {
   const config = filesConfig();
   if (!config) return notHere();
+  // One deadline for the whole request, counted from here.
+  const until = Date.now() + SEND_BUDGET_MS;
   if (!fromOurSite(request, config)) return answer({ ok: false, reason: "not_allowed" }, 403);
   // The form adds a little to the file; more than that is not read at all.
   const length = Number(request.headers.get("content-length"));
@@ -52,6 +54,6 @@ export async function POST(request: Request) {
     fileType,
     bytes: new Uint8Array(await file.arrayBuffer()),
     fingerprint,
-  });
+  }, { until });
   return sent.ok ? answer(sent) : answer(sent, statusOf(sent.reason));
 }

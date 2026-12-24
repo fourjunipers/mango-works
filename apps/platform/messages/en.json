@@ -3962,7 +3962,7 @@
       "no_answer": "Google did not answer. Refresh the page and connect again.",
       "state_expired": "That took longer than 10 minutes. Connect again.",
       "failed": "Google Drive was not connected. Refresh the page and connect again.",
-      "sign_in_again": "Google Drive was not connected: for this you must have signed in a short while ago. Sign out, sign in again, and connect again."
+      "sign_in_again": "Google Drive was not connected. Your sign-in has ended. Sign in again."
     },
     "check": {
       "title": "Check now",
@@ -4022,7 +4022,7 @@
     },
     "problem": {
       "not_allowed": "You can't do that.",
-      "sign_in_again": "For this you must have signed in a short while ago. Sign out, sign in again, and come back to this page.",
+      "sign_in_again": "Your sign-in has ended. Sign in again.",
       "signed_out": "You are signed out. Sign in and come back to this page.",
       "just_sent": "This file was sent less than 5 minutes ago. Wait a few minutes, then refresh the page.",
       "not_connected": "Google Drive is not connected.",
