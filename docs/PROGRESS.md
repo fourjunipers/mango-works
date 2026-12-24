@@ -41,6 +41,7 @@ The plan is one-order-page.md; the deposit in "To pay", one payment window and t
 - **Keep the money** keeps only the amount the screen said (`lib/keep-the-money.ts`); sales don't change (`tests/db/cancel-money.test.ts`).
 - **The reason** (`orders.cancel_note`, migration `20270101003500`; the number is set at the join): optional, own words, at most 500 characters. Written by `cancel_order()`, which has a fifth parameter; emptied by `restore_order()`. A customer's delete leaves it, as it leaves an order's notes.
 - **Known:** the shop setting "no-show wait" is no longer used by the staff app (nobody picks "no-show" there); the reports still say "Credit written off".
+- **Known, older than this branch:** the payment window opened right after a lost answer can suggest the old amount: `MoneyForm` fixes it on opening, and the page may be read again a moment later. On a busy PC the built-app tests of it fail with and without this branch (`lost-answers.spec.ts` "the sheet closed after a lost answer" and "the connection is gone altogether", `cancel-rental.spec.ts` "Change dates, the answer lost": 18 of 25 with it, 15 of 25 on `a9db882`).
 
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
