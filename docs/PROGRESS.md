@@ -42,6 +42,8 @@ Parts C and F of the one-page order plan. App code and `@mango/core` only: no mi
 - **Save as draft** sent the chosen plate, and `create_order()` refuses a draft that names one (`invalid_request`). It is left out now.
 - **The pencil** (`packages/core/src/line-price.ts`): the price typed is per day, hour, week or month, as the line shows it; the server works out the total. It replaces "Change price", its two fields and the optional reason. Only lower prices: higher ones come with part G.
 - **Known limits.** Where two lines of one model only partly overlap, or a shop has buffers, the count can say 1 too many; Reserve then refuses in words. A line held up only by the shop's own buffer names no order.
+- **Speed:** one call for 10 lines, on a local stack: 38 ms when free, 88 ms when all are short.
+- **Red before this branch too** (a9db882, installed Chrome on Windows, every time): `cancel-rental.spec.ts` "Change dates, the answer lost and the sheet closed", `handover.spec.ts` "the vehicle went out and the answer was lost" and "a lost answer with no deposit ticked". The order page keeps its old state after a lost answer.
 
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
