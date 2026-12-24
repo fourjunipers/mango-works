@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { getTranslations } from "next-intl/server";
 import type { Database } from "@mango/db/database.types";
 import { allPages } from "@mango/db/paged";
 import { createClient } from "@mango/db/platform-server";
@@ -13,6 +14,7 @@ import type {
 import type { CashClose, EntryDetails, Person, VoidedEntry } from "./cash-view";
 import { asCashDb, isNotThere, readPreview } from "./cash-save";
 import type { EntryKind } from "./cash-requests";
+import { compareMembers, memberName } from "./member-name";
 import { fromLocalInput } from "./shop-time";
 
 /**
@@ -24,16 +26,17 @@ export const getPreview = cache(
     readPreview(asCashDb(await createClient()), tenantId, locationId),
 );
 
-/** The team, for "who" and for the two lists of people. */
+/** The team, for "who" and for the two lists of people (the rule of lib/member-name.ts). */
 export async function getPeople(tenantId: string): Promise<Person[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("tenant_members", {
     p_tenant_id: tenantId,
   });
   if (error) throw error;
-  return data
-    .map((m) => ({ id: m.user_id, name: m.name || m.email }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const t = await getTranslations("Team");
+  return [...data]
+    .sort(compareMembers)
+    .map((m) => ({ id: m.user_id, name: memberName(m) ?? t("noName") }));
 }
 
 const CHUNK = 100;

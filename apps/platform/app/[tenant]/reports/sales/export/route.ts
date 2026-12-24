@@ -57,6 +57,7 @@ export async function GET(
 
   const t = await getTranslations("Reports");
   const tOrder = await getTranslations("OrderPage");
+  const tTeam = await getTranslations("Team");
   const tStaff = await getTranslations("StaffCharges");
   const body = new TextEncoder().encode(
     salesCsv(file.rows, file.currency, {
@@ -65,6 +66,7 @@ export async function GET(
       method: (method) => t(`method.${method}`),
       extra: tOrder("chargeName.staff_charge"),
       reason: (reason) => tStaff(`reason.${reason}`),
+      noName: tTeam("noName"),
     }),
   );
   const some = query.place || query.method || query.who ? "-filtered" : "";
