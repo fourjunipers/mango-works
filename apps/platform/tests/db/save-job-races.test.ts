@@ -40,6 +40,7 @@ import {
   blocksOf,
   closeJob,
   costOf,
+  costSettings,
   jobRow,
   logJob,
   NEW_YORK_SHOP,
@@ -598,6 +599,7 @@ describe("the vehicle", () => {
 describe("a cost and the shop's currency", () => {
   it("the currency changes while the cost is on its way: try_again, never an amount in another currency", async () => {
     const small = await createTenant("save-race-currency", BANGKOK_SHOP);
+    costSettings(small.id, true, true);
     try {
       const who = small.members.mechanic.db;
       const made = await ok(

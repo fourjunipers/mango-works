@@ -319,11 +319,12 @@ const USER_KEYS = [
   "platform.team_invitations.withdrawn_by no action",
   "platform.unit_blocks.created_by no action",
   "platform.unit_renewals.recorded_by no action",
+  "public.admin_actions.actor_id no action",
   "public.profiles.id cascade",
 ];
 
 describe("the keys", () => {
-  it("the 8 keys moved from auth.users and the 7 new ones on Phase 3's plain ids point at platform.users", () => {
+  it("the 8 keys moved from auth.users and the ones made since point at platform.users", () => {
     const out = sqlValue(`
       select r.relnamespace::regnamespace || '.' || r.relname || '.' || a.attname || ' ' ||
         case c.confdeltype when 'a' then 'no action' when 'c' then 'cascade'

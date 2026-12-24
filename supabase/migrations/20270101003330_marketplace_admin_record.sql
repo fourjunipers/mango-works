@@ -17,7 +17,7 @@ create table public.admin_actions (
   id bigint generated always as identity primary key,
   at timestamptz not null default clock_timestamp(),
   -- Who: the row in platform.users stays when a person is locked or wiped.
-  actor_id uuid not null references platform.users (id) on delete restrict,
+  actor_id uuid not null references platform.users (id),
   action text not null check (length(action) between 1 and 60),
   state text not null check (state in ('started', 'done', 'failed')),
   -- The "started" row that this one ends.
