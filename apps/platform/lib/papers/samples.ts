@@ -33,6 +33,7 @@ const thaiShop: Seller = {
   phone: "+66 2 000 0000",
   email: "hello@sample-scooters.example",
   footer: "ขอบคุณที่ใช้บริการ",
+  how_to_pay: null,
 };
 
 const smallShop: Seller = {
@@ -54,6 +55,7 @@ const yenShop: Seller = {
   phone: "+81 3 0000 0000",
   email: "hello@sample-cycles.example",
   footer: null,
+  how_to_pay: null,
 };
 
 const person = (name: string, more: Partial<Buyer> = {}): Buyer => ({
@@ -474,19 +476,25 @@ export const samples: readonly Sample[] = [
   {
     name: "13-invoice",
     about:
-      "A bill for what is still owed: not a receipt, not a tax invoice (case E)",
+      "A bill for what is still owed, by when and how to pay: not a receipt, not a tax invoice (case E)",
     copy: false,
     paper: paper({
       kind: "invoice",
       number: "INV-2026-00001",
       total: 100000,
       content: content({
+        seller: {
+          ...thaiShop,
+          how_to_pay:
+            "KBank 000-0-00000-0, Sample Scooters Co., Ltd.\nPromptPay 0000000000000",
+        },
         buyer: company,
         payment: null,
         bill: {
           order_total: 150000,
           paid: 50000,
           due: 100000,
+          due_on: "2026-12-27",
           papers: [
             { number: "TI-2026-00046", date: "2026-12-24", total: 50000 },
           ],
@@ -523,6 +531,7 @@ export const samples: readonly Sample[] = [
           order_total: 3300,
           paid: 3300,
           due: 0,
+          due_on: null,
           papers: [
             { number: "TI-2026-00001", date: "2026-12-20", total: 1100 },
             { number: "TI-2026-00002", date: "2026-12-24", total: 2200 },

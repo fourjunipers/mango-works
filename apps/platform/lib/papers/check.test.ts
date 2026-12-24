@@ -143,7 +143,13 @@ describe("the VAT is the rate's", () => {
       const line = p.content.lines[0]!;
       p.content.lines = charges.map((c) => ({ ...line, amount: c.gross }));
       p.content.rate_groups = [{ rate_bp: 700, gross, net: gross - vat, vat }];
-      p.content.bill = { order_total: gross, paid: 0, due: gross, papers: [] };
+      p.content.bill = {
+        order_total: gross,
+        paid: 0,
+        due: gross,
+        due_on: null,
+        papers: [],
+      };
       p.total = gross;
     });
   it("an invoice may add up several roundings: a satang for each line, no more", () => {
@@ -507,7 +513,7 @@ describe("the deposit return slip says where the deposit went", () => {
 
 describe("an invoice says how to pay, and by when", () => {
   const INVOICE = "13-invoice";
-  it("a pin: both may be missing", () => {
+  it("both may be missing", () => {
     expect(
       problems(
         change(INVOICE, (p) => {

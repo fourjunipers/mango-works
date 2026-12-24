@@ -108,6 +108,8 @@ export const words = {
   orderTotal: ["ยอดรวมของออเดอร์", "Order total"],
   paid: ["ชำระแล้ว", "Paid"],
   due: ["ยอดค้างชำระ", "Amount due"],
+  dueOn: ["ครบกำหนด", "Due"],
+  howToPay: ["วิธีชำระเงิน", "How to pay"],
   papersIssued: ["เอกสารที่ออกแล้ว", "Papers already issued"],
   nationality: ["สัญชาติ", "Nationality"],
   address: ["ที่อยู่", "Address"],

@@ -5,6 +5,7 @@
  * beside this one.
  */
 import type { Paper } from "../../content";
+import { PaperContentError } from "../../errors";
 import { formatDate, formatShortDate } from "../../format";
 import { MARGIN, SOFT, WIDTH } from "../../sheet";
 import type { TemplateSet } from "../index";
@@ -16,6 +17,7 @@ import {
   detail,
   figures,
   head,
+  linesOf,
   money,
   notice,
   payment,
@@ -148,7 +150,12 @@ function invoice(job: Job) {
   table(job, { rates: showsRates(paper) });
   const bill = content.bill!;
   const taxed = showsRates(paper);
-  figures(job, [
+  const howToPay = content.seller.how_to_pay?.trim() ?? null;
+  if (howToPay && linesOf(job, howToPay) > 3)
+    throw new PaperContentError([
+      "content.seller.how_to_pay: more than three lines",
+    ]);
+  const amounts = [
     ...(taxed ? vatFigures(paper) : []),
     {
       label: say(paper, words.orderTotal),
@@ -160,7 +167,20 @@ function invoice(job: Job) {
       amount: `${money(paper, bill.due)} ${paper.currency}`,
       bold: true,
     },
-  ]);
+  ];
+  // What is owed, by when and how to pay it: never on two pages.
+  sheet.keep(() => {
+    figures(job, amounts);
+    if (bill.due_on)
+      detail(
+        job,
+        say(paper, words.dueOn),
+        formatDate(bill.due_on, content.language),
+        true,
+      );
+    if (howToPay) detail(job, say(paper, words.howToPay), howToPay);
+    if (bill.due_on || howToPay) sheet.gap(8);
+  });
   if (bill.papers.length === 0) return;
   const rows = bill.papers.map(
     (p) => () =>

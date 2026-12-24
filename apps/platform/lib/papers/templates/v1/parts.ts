@@ -130,6 +130,12 @@ export function head({ sheet, paper, copy }: Job) {
   sheet.repeat(full, short);
 }
 
+const VALUE = { x: MARGIN + 185, width: WIDTH - 185, size: 10 } as const;
+
+/** How many lines a detail's value takes when printed. */
+export const linesOf = ({ sheet }: Job, value: string) =>
+  sheet.lines(value, VALUE.width, VALUE).length;
+
 /** One line of a detail: its name, then what it is. */
 export function detail(
   { sheet }: Job,
@@ -139,7 +145,7 @@ export function detail(
 ) {
   sheet.row([
     { text: label, x: MARGIN, width: 175, size: 9, color: SOFT },
-    { text: value, x: MARGIN + 185, width: WIDTH - 185, size: 10, bold },
+    { text: value, ...VALUE, bold },
   ]);
 }
 

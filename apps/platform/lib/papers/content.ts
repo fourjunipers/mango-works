@@ -47,6 +47,8 @@ export const limits = {
   contact: 320,
   /** And three lines when printed. */
   footer: 500,
+  /** And three lines when printed. */
+  how_to_pay: 300,
   /** A line's, a vehicle's, one piece of damage. */
   title: 500,
   /** A typed reason. */
@@ -187,6 +189,16 @@ export type Seller = {
   email: string | null;
   /** The shop's own last lines on every paper: three at most, printed. */
   footer: string | null;
+  /**
+   * Invoice only, null on every other kind: how to pay, in the shop's own
+   * words ("KBank 000-0-00000-0, Sample Scooters Co., Ltd."), three printed
+   * lines at most. null prints nothing.
+   *
+   * **Typed in Settings, Documents, by the owner only and with a history
+   * line, because whoever changes a bank account there changes where money
+   * goes.**
+   */
+  how_to_pay: string | null;
 };
 
 export type Branch =
@@ -315,6 +327,11 @@ export type Bill = {
   paid: Minor;
   /** order_total − paid; the `total` of an invoice. */
   due: Minor;
+  /**
+   * Invoice: the day the oldest open charge is or was due, by the order's
+   * own rules. null prints nothing. Always null on an order summary.
+   */
+  due_on: LocalDate | null;
   /** Papers already issued for the order, in the order they were made. */
   papers: { number: string; date: LocalDate; total: Minor }[];
 };

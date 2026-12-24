@@ -83,6 +83,7 @@ const paperShape = z.strictObject({
       phone: contact.nullable(),
       email: contact.nullable(),
       footer: text(limits.footer).nullable(),
+      how_to_pay: text(limits.how_to_pay).nullable(),
     }),
     buyer: z.strictObject({
       name: name.nullable(),
@@ -164,6 +165,7 @@ const paperShape = z.strictObject({
         order_total: minor,
         paid: minor,
         due: minor,
+        due_on: date.nullable(),
         papers: list(
           z.strictObject({ number, date, total: minor }),
           limits.papers,
@@ -271,6 +273,14 @@ export function readPaper(value: unknown): Paper {
   must(
     (content.bill !== null) === billed,
     "content.bill: on an invoice or order summary only",
+  );
+  must(
+    kind === "invoice" || content.seller.how_to_pay === null,
+    "content.seller.how_to_pay: on an invoice only",
+  );
+  must(
+    kind === "invoice" || !content.bill?.due_on,
+    "content.bill.due_on: on an invoice only",
   );
   must(
     (content.corrects !== null) === corrects,
