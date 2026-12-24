@@ -44,7 +44,7 @@ function wordsOf(line: string): Words {
 
 export function readTerms(text: string): Block[] {
   const blocks: Block[] = [];
-  let open: Extract<Block, { kind: "paragraph" }> | null = null;
+  let open = null as Extract<Block, { kind: "paragraph" }> | null;
   for (const typed of text.split("\n")) {
     const line = typed.trim();
     const spaces = typed.length - typed.trimStart().length;
