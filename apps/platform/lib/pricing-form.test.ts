@@ -90,7 +90,12 @@ describe("ways of pricing per type (decision 29)", () => {
   it("offers only what the database allows", () => {
     expect(methodsFor.vehicle).toEqual(["tiered", "per_period"]);
     expect(methodsFor.gear).toEqual(["tiered", "per_period", "fixed"]);
-    expect(methodsFor.service).toEqual(["per_period", "fixed", "free"]);
+    expect(methodsFor.service).toEqual([
+      "tiered",
+      "per_period",
+      "fixed",
+      "free",
+    ]);
     expect(methodsFor.sale_item).toEqual(["fixed"]);
   });
 

@@ -580,7 +580,7 @@ export async function getProduct(tenantId: string, id: string) {
   const { data, error } = await atMostOne(
     supabase
       .from("products")
-      .select("id, name, type, tracking, description, retired_at")
+      .select("id, name, type, tracking, description, retired_at, damage_cover")
       .eq("tenant_id", tenantId)
       .eq("id", id),
   );

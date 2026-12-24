@@ -205,6 +205,7 @@ describe("the General form", () => {
       name: "Helmet M",
       description: null,
       track_units: true,
+      damage_cover: false,
     });
     expect(
       generalSchema.safeParse({ type: "service", name: "Cover" }).data,
@@ -213,7 +214,17 @@ describe("the General form", () => {
       name: "Cover",
       description: null,
       track_units: false,
+      damage_cover: false,
     });
+  });
+
+  it("a service may be ticked as damage cover, and nothing else may", () => {
+    const read = (type: string) =>
+      generalSchema.safeParse({ type, name: "Cover", damage_cover: "on" });
+    expect(read("service").data?.damage_cover).toBe(true);
+    // The box is on a service's form only: a hand-made request is refused.
+    for (const type of ["gear", "sale_item"])
+      expect(read(type).success, type).toBe(false);
   });
 
   it("refuses a vehicle, an unknown type and a missing name", () => {
