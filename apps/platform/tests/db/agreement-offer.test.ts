@@ -17,7 +17,7 @@ import {
 import { asStaff, taken } from "./ledger";
 import { asSeen, cancelRental, changeDates, chargesOf, creditLine, periodLine, plainCharge } from "./order-edits";
 import { bookWithDeposit, keysIn, orderView } from "./order-reads";
-import { answer, between, cancel, customer, minutes, order, pickUp, runOut, vehicle } from "./order-status";
+import { answer, between, cancel, customer, order, pickUp, runOut, vehicle } from "./order-status";
 import { saveSettings, SELLER } from "./papers";
 import { extendRental, extension, gear, swapCharge, swapUnit } from "./rental-changes";
 import { booked, type Offer, offerAs, offerOf, run, shopWithTerms, th } from "./signed-agreements";
@@ -403,7 +403,8 @@ describe("who, and which order", () => {
     }
   });
   it("an online order whose hold ran out: hold_expired, and nothing is changed; a shop's own hold counts on", async () => {
-    const o = await booked(shop, { action: "hold", rentals: [{ from: minutes(DAY), to: minutes(2 * DAY) }] });
+    const { start: from, end: to } = between(DAY, 2 * DAY);
+    const o = await booked(shop, { action: "hold", rentals: [{ from, to }] });
     runOut(o.orderId);
     expect(await offerAs(staff(), shop, o.orderId)).toMatchObject({ ok: true });
     run(`begin; set local session_replication_role = replica; update platform.orders set channel = 'booking_page' where id = '${o.orderId}'; commit;`);

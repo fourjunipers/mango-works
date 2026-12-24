@@ -12,7 +12,7 @@ import { baht, person, THAILAND } from "./customer-merge";
 import {
   anonClient, createTenant, deleteTenant, serviceClient, sql, sqlValue, type TestTenant,
 } from "./helpers";
-import { answer, cancel, minutes, runOut } from "./order-status";
+import { answer, between, cancel, runOut } from "./order-status";
 import {
   booked, countOf, DETAILS, offerOf, RECORD, request, run, shopWithTerms, sign, signAs, signNow, stored,
   STROKES, th, whileCovered,
@@ -185,7 +185,8 @@ describe("a changed order, and changed terms", () => {
     }
   });
   it("an online order whose hold ran out: order_changed, no offer, and the order is as before", async () => {
-    const o = await booked(shop, { action: "hold", rentals: [{ from: minutes(1_440), to: minutes(2_880) }] });
+    const { start: from, end: to } = between(1_440, 2_880);
+    const o = await booked(shop, { action: "hold", rentals: [{ from, to }] });
     const sent = request(o.orderId, await offerOf(shop, o.orderId));
     runOut(o.orderId);
     run(`begin; set local session_replication_role = replica; update platform.orders set channel = 'booking_page' where id = '${o.orderId}'; commit;`);
