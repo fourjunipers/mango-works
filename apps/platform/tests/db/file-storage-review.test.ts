@@ -255,14 +255,20 @@ describe("a file is judged against the folder noted on its row", () => {
     }
   });
 
+  it("in today's folder, which is not the row's: a failed check", async () => {
+    const file = await uploading();
+    expect(answerOf(await there(file, { p_parents: ["docs-noted-4"] }))).toMatchObject({ ok: true, state: "to_delete", remove: true, delete_reason: "checks_failed" });
+  });
+
+  // Since the second look (cure 4): folders that Drive did not say are "no
+  // answer yet", never a failed check (file-storage-cures.test.ts).
   it.each([
-    ["today's folder, which is not the row's", ["docs-noted-4"]],
     ["no folder", []],
     ["nothing said", null],
     ["not a list", DOCS],
-  ])("in %s: a failed check", async (_name, parents) => {
+  ])("%s: no answer yet, nothing is removed", async (_name, parents) => {
     const file = await uploading();
-    expect(answerOf(await there(file, { p_parents: parents }))).toMatchObject({ ok: true, state: "to_delete", remove: true, delete_reason: "checks_failed" });
+    expect(answerOf(await there(file, { p_parents: parents }))).toEqual({ ok: true, state: "uploading", changed: false, remove: false, unsure: true });
   });
 
   it("one of several folders is enough", async () => {

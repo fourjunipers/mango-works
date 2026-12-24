@@ -918,7 +918,7 @@ describe("definitions and grants (pins: these can't be red before the migration 
       [
         `finish_delete(text,uuid,text,text,text) true v ${pin} anon`,
         `finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) true v ${pin} anon`,
-        `next_file_work(text,uuid,text,uuid,uuid[]) true v ${pin} anon`,
+        `next_file_work(text,uuid,text,uuid,uuid[],boolean) true v ${pin} anon`,
         `set_drive_id(text,uuid,text) true v ${pin} anon`,
         `platform.delete_file(uuid,uuid) true v ${pin} authenticated`,
         `platform.files_to_delete(uuid) true s ${pin} authenticated`,
