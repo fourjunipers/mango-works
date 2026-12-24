@@ -81,6 +81,8 @@ export type OrderPageHandlers = {
   onAddCharge?: () => void;
   onRemoveCharge?: (chargeId: string) => void;
   onKeepFromDeposit?: (charge: ChargeView) => void;
+  /** An order without a customer gets one; left out when it can't. */
+  onAddCustomer?: () => void;
 };
 
 /**
@@ -163,8 +165,13 @@ export function OrderPageView({
         />
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
-        <div className="@4xl:col-span-2">
-          <CustomerCard customer={order.customer} profile={customerProfile} />
+        {/* Takes the focus once a customer was added: the button is gone then. */}
+        <div id="order-customer" tabIndex={-1} className="scroll-mt-20 @4xl:col-span-2">
+          <CustomerCard
+            customer={order.customer}
+            profile={customerProfile}
+            onAdd={handlers.onAddCustomer}
+          />
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
