@@ -11,7 +11,7 @@ const look = {
   fine: "bg-muted text-muted-foreground",
 } as const;
 const shape =
-  "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium";
+  "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium";
 
 /** A task's state as a small label: words, not colour alone. */
 export function StateBadge({ state }: { state: ServiceStateName }) {
