@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { reviewCatalogRequest, saveCatalogEntry } from "@/app/admin/actions";
+import { AdminActionForm } from "@/components/admin-action-form";
 import { Button } from "@/components/ui/button";
 import { textareaClass } from "@/components/form-kit";
 import { requireAdmin } from "@/lib/auth/session";
@@ -56,7 +57,7 @@ export default async function AdminCatalogEntryPage({
             Check the details below, add a licensed or own stock photo, save,
             then approve.
           </p>
-          <form action={reviewCatalogRequest} className="space-y-2">
+          <AdminActionForm action={reviewCatalogRequest} className="space-y-2">
             <input type="hidden" name="id" value={entry.id} />
             <label htmlFor="review-notes" className="text-sm font-medium">
               Notes for the vendor (optional)
@@ -86,7 +87,7 @@ export default async function AdminCatalogEntryPage({
                 Reject
               </Button>
             </div>
-          </form>
+          </AdminActionForm>
         </section>
       )}
 
