@@ -32,6 +32,7 @@
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
+import { isOnlineChannel } from "./order-refusals";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
@@ -842,7 +843,11 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const reserved = live.find((r) => r.stage === "reserved");
   const out = live.find((r) => r.stage === "out");
   if (status === "held")
-    main = { action: "confirm", rentalId: null, productName: null };
+    // A customer's unpaid online hold is not the team's to confirm: the
+    // payment does it (order_caller() refuses it too).
+    main = isOnlineChannel(o.channel)
+      ? null
+      : { action: "confirm", rentalId: null, productName: null };
   else if (status === "draft")
     main = { action: "reserve", rentalId: null, productName: null };
   else if (status === "canceled")

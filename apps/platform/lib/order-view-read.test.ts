@@ -793,6 +793,19 @@ describe("the people an order names", () => {
 });
 
 describe("stage 9: the menu's coupon and unarchive entries", () => {
+  it("offers Confirm on the team's own hold, never on a customer's unpaid online one (order_caller() refuses it)", () => {
+    const held = (channel: string) =>
+      orderViewFrom(
+        read({
+          order: { ...read().order, status: "new", display_status: "new", channel } as OrderViewRead["order"],
+        }),
+        NOW,
+      ).main;
+    expect(held("walk_in")).toMatchObject({ action: "confirm" });
+    for (const channel of ["booking_page", "marketplace", "api"])
+      expect(held(channel), channel).toBeNull();
+  });
+
   it("offers the coupon only on a held or draft order", () => {
     const of = (status: string) =>
       orderViewFrom(read({ order: { ...read().order, status, state: "reserved" } }), NOW)

@@ -9,7 +9,7 @@ updated: 2026-11-26
 
 # Use a shared price list on a product
 
-A shared price list is one set of prices for several products. Change it once, and every product on it follows. Create lists first: [Create a price list](../price-lists/create-a-price-list.md).
+A shared price list is one set of prices for several products. Change it once, and every product on it follows. A service, such as damage cover, can use one too. Create lists first: [Create a price list](../price-lists/create-a-price-list.md).
 
 A list holds either **Amounts** (the price for each length, in money) or **Multipliers of a base price** (each product on it sets its own base price, which the list multiplies).
 

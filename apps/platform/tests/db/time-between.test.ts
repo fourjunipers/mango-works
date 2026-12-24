@@ -345,24 +345,50 @@ describe("late, or in repair: never offered online, whatever the time between", 
   });
 });
 
+describe("a bike that staff are waiting for (an order saved short)", () => {
+  it("one bike, 24 hours between, a staff order from Friday 20:00 saved 1 short: Wednesday 10:00 to Friday 10:00 is not shown and not booked online; for staff the count is as before", async () => {
+    sql(`update platform.tenants set allow_overbooking = true where id = '${shop.id}';`);
+    try {
+      const bike = await vehicle(shop, 1, { after: DAY });
+      const spare = await vehicle(shop, 1, { after: DAY });
+      for (const { id } of [bike, spare]) {
+        // Out from Saturday 10:00: a full day after Friday 10:00.
+        expect(await counter(id, at("13T10:00"), at("15T10:00"))).toMatchObject({ ok: true });
+      }
+      const wednesday = [at("10T10:00"), at("12T10:00")] as const;
+      expect(await free(service, bike.id, ...wednesday)).toBe(1);
+      expect(await counter(bike.id, at("12T20:00"), at("14T10:00"))).toMatchObject({ ok: true });
+      expect(
+        sqlValue(`select sum(shortage) from platform.reservations where product_id = '${bike.id}' and state = 'reserved';`),
+      ).toBe("1");
+      // Shown, then booked, by the booking page and by Moto Mangos.
+      expect(await free(service, bike.id, ...wednesday)).toBe(0);
+      expect(await online(bike.id, ...wednesday)).toMatchObject({ ok: false, reason: "unavailable" });
+      await list(bike.id, 1);
+      expect(await online(bike.id, ...wednesday, "marketplace")).toMatchObject({ ok: false, reason: "unavailable" });
+      // Without the order that is short, the same days are booked.
+      expect(await online(spare.id, ...wednesday)).toMatchObject({ ok: true });
+      // Staff: only what is owed in the rental's own time counts.
+      expect(await free(staff(), bike.id, ...wednesday)).toBe(1);
+      expect(await free(staff(), bike.id, at("12T19:00"), at("12T21:00"))).toBe(0);
+      expect(await counter(bike.id, ...wednesday)).toMatchObject({ ok: true });
+    } finally {
+      sql(`update platform.tenants set allow_overbooking = false where id = '${shop.id}';`);
+    }
+  });
+});
+
 describe("which bike staff get", () => {
-  it("first one that keeps the time between; a close one only when there is no other", async () => {
+  it("the best fit, as before: the bike back last, also when that is closer than the time between", async () => {
     // One bike back on Monday 10:00 (the closest fit), the other never out.
     const bike = await rented(DAY, 2);
     const close = bike.unitIds[0][0];
     const other = bike.units.find((u) => u !== close)!;
     const span = [at("08T10:30"), at("08T18:00")] as const;
     const first = await counter(bike.id, ...span);
-    expect((first.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([other]);
+    expect((first.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([close]);
     const second = await counter(bike.id, ...span);
-    expect((second.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([close]);
-  });
-
-  it("among bikes that keep it, still the best fit (as before)", async () => {
-    const bike = await rented(2 * HOUR, 2);
-    const used = bike.unitIds[0][0];
-    const answer = await counter(bike.id, at("08T12:00"), at("08T18:00"));
-    expect((answer.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([used]);
+    expect((second.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([other]);
   });
 });
 
@@ -379,29 +405,28 @@ describe("the line for staff: Next pickup of this bike", () => {
     expect(await nextPickup(wanted(none.id, at("08T10:30"), at("08T18:00")))).toBeNull();
   });
 
-  it("New order: another bike keeps the time, so there is no line; the bike it names is the bike it gives", async () => {
+  it("New order: the bike it speaks of is the bike the order gets", async () => {
+    // Two bikes, one with a pickup on Tuesday 09:00: the best fit.
     const bike = await rented(DAY, 2, at("09T09:00"), at("12T10:00"));
     const close = bike.unitIds[0][0];
+    const other = bike.units.find((u) => u !== close)!;
     const span = [at("08T10:30"), at("08T18:00")] as const;
+    const tuesday = at("09T09:00").toISOString();
+    expect(await nextPickup(wanted(bike.id, ...span))).toBe(tuesday);
+    expect(await nextPickup(wanted(bike.id, ...span, other))).toBeNull();
+    const made = await counter(bike.id, ...span);
+    expect((made.lines as { unit_ids: string[] }[])[0].unit_ids).toEqual([close]);
     expect(await nextPickup(wanted(bike.id, ...span))).toBeNull();
-    expect(await nextPickup(wanted(bike.id, ...span, close))).toBe(at("09T09:00").toISOString());
-    expect(await counter(bike.id, ...span)).toMatchObject({ ok: true });
-    expect(await nextPickup(wanted(bike.id, ...span))).toBe(at("09T09:00").toISOString());
   });
 
   it("New order with several lines: the second bike it would get, and never one another line names", async () => {
-    // Three bikes: two with a pickup on Tuesday 09:00, one never out.
+    // Three bikes: one with a pickup on Tuesday 09:00, two never out.
     const bike = await rented(DAY, 3, at("09T09:00"), at("12T10:00"));
-    await order(shop, [{ product: bike.id, from: at("09T09:00"), to: at("12T10:00") }]);
     const base = wanted(bike.id, at("08T10:30"), at("08T18:00"));
-    const taken = sql(
-      `select b.unit_id from platform.unit_blocks b join platform.units u on u.id = b.unit_id where u.product_id = '${bike.id}';`,
-    ).out.split("\n");
-    const spare = bike.units.find((u) => !taken.includes(u))!;
     const tuesday = at("09T09:00").toISOString();
-    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [] })).toBeNull();
-    expect(await nextPickup({ ...base, nth: 2 })).toBe(tuesday);
-    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [spare] })).toBe(tuesday);
+    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [] })).toBe(tuesday);
+    expect(await nextPickup({ ...base, nth: 2 })).toBeNull();
+    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [bike.unitIds[0][0]] })).toBeNull();
     expect(await nextPickup({ ...base, nth: 4 })).toBeNull();
     await expect(nextPickup({ ...base, not_unit_ids: "x" })).rejects.toThrow("invalid_request");
   });
@@ -578,16 +603,90 @@ describe("staff change an order from the booking page like any other", () => {
     expect(await addLine(o.orderId, o.bike.id, at("01T10:00"), at("05T09:30"), other)).toMatchObject({ ok: true });
   });
 
-  it("a hold nobody has paid: staff can change it and can't confirm it", async () => {
+  /** Every change staff can ask for, but the cancel and the confirm. */
+  const changes = (o: { bike: { id: string; units: string[] }; orderId: string; rentalId: string; unit: string }) => {
+    const other = o.bike.units.find((u) => u !== o.unit)!;
+    const ask = (fn: string, more: Record<string, unknown>) => () =>
+      call(staff(), fn, { p_tenant_id: shop.id, p_order_id: o.orderId, ...more });
+    return {
+      dates: () => dates(o.orderId, o.rentalId, at("01T10:00"), at("04T10:00")),
+      bike: ask("assign_order_units", { p_rental_id: o.rentalId, p_unit_ids: [other] }),
+      // As the order page adds them: to a held order through save_order(), to a booked one through add_to_order().
+      extras: (held = false) =>
+        held
+          ? ask("save_order", {
+              p_request: { lines: [{ ...wanted(o.bike.id, at("10T10:00"), at("11T10:00")), quantity: 1 }] },
+            })()
+          : addLine(o.orderId, o.bike.id, at("10T10:00"), at("11T10:00")),
+      customer: () => customerTo(o.orderId),
+      "one bike off": ask("cancel_rental", { p_rental_id: o.rentalId, p_request: { priced_as: "booked" } }),
+    };
+  };
+  const all = (orderId: string) =>
+    sql(`select jsonb_build_object(
+      'order', (select to_jsonb(o) from platform.orders o where o.id = '${orderId}'),
+      'rentals', (select jsonb_agg(to_jsonb(n) order by n.id) from platform.rentals n where n.order_id = '${orderId}'),
+      'reservations', (select jsonb_agg(to_jsonb(r) order by r.id) from platform.reservations r where r.booking_id = '${orderId}'),
+      'blocks', (select jsonb_agg(to_jsonb(b) order by b.id) from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id where r.booking_id = '${orderId}'),
+      'charges', (select jsonb_agg(to_jsonb(c) order by c.id) from platform.order_charges c where c.order_id = '${orderId}'));`).out;
+
+  it("still held (not paid or confirmed yet): every change and the confirm are refused online_hold, with nothing written; the cancel works", async () => {
     const o = await booked("booking_page", true);
-    expect(await customerTo(o.orderId)).toMatchObject({ ok: true });
-    for (const role of ["staff", "owner"] as const)
+    const before = all(o.orderId);
+    for (const [what, change] of Object.entries(changes(o)))
+      expect(await change(true), what).toMatchObject({ ok: false, reason: "online_hold" });
+    expect(await changes(o).extras()).toMatchObject({ ok: false, reason: "not_booked" });
+    expect(
+      await call(staff(), "swap_order_coupon", {
+        p_tenant_id: shop.id,
+        p_order_id: o.orderId,
+        p_request: { priced_as: "booked", coupon_id: null, coupon_amount: null },
+      }),
+      "coupon",
+    ).toMatchObject({ ok: false, reason: "online_hold" });
+    for (const role of ["staff", "manager", "owner"] as const)
       expect(
         await call(shop.members[role].db, "confirm_order", { p_tenant_id: shop.id, p_order_id: o.orderId }),
-      ).toMatchObject({ ok: false, reason: "not_allowed" });
-    expect(sqlValue(`select status from platform.orders where id = '${o.orderId}';`)).toBe("new");
+        role,
+      ).toMatchObject({ ok: false, reason: "online_hold" });
+    expect(all(o.orderId)).toBe(before);
     expect(
-      await call(service, "confirm_order", { p_tenant_id: shop.id, p_order_id: o.orderId }),
+      await call(staff(), "cancel_order", { p_tenant_id: shop.id, p_order_id: o.orderId }),
+    ).toMatchObject({ ok: true });
+    expect(sqlValue(`select status from platform.orders where id = '${o.orderId}';`)).toBe("canceled");
+  });
+
+  it("the server confirms the hold, and then each of the same changes works", async () => {
+    for (const what of ["dates", "bike", "extras", "customer", "one bike off"] as const) {
+      const o = await booked("booking_page", true);
+      expect(
+        await call(service, "confirm_order", { p_tenant_id: shop.id, p_order_id: o.orderId }),
+      ).toMatchObject({ ok: true });
+      if (what === "one bike off") {
+        // The last one is the cancel's: a second is added first, then taken off.
+        const added = await changes(o).extras();
+        o.rentalId = (added.lines as { rental_id?: string; rental_ids?: string[] }[])[0].rental_id ?? "";
+      }
+      const answer = await changes(o)[what]();
+      expect(answer, `${what}: ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
+    }
+  });
+
+  it("the team's own hold is changed and confirmed as before", async () => {
+    const bike = await vehicle(shop, 2, { after: DAY });
+    const made = await call(staff(), "create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in",
+        mode: "staff",
+        action: "hold",
+        lines: [{ ...wanted(bike.id, at("01T10:00"), at("03T10:00")), quantity: 1 }],
+      },
+    });
+    expect(made).toMatchObject({ ok: true });
+    expect(await customerTo(String(made.order_id))).toMatchObject({ ok: true });
+    expect(
+      await call(staff(), "confirm_order", { p_tenant_id: shop.id, p_order_id: String(made.order_id) }),
     ).toMatchObject({ ok: true });
   });
 

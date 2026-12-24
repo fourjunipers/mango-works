@@ -24,7 +24,7 @@ Who can do this: owners and managers. Staff, mechanics and drivers can open a pr
    - Car: Sedan, SUV, Pickup, Van, Hatchback, Convertible
    - Off-road: ATV, UTV, Dirt bike
    - Boat or jet ski: Jet ski, Speedboat, Pontoon
-6. Optional: **Description**, **Can be booked online**, **Buffer before pickup (hours)** and **Buffer after return (hours)** (decimals are fine: 0.5 is half an hour; up to 168 hours), **Minimum age** (a whole number from 14 to 99) and **Licence class**.
+6. Optional: **Description**, **Can be booked online**, **Time between online bookings (hours)** (blank uses the shop's time, 0 is none, 0.5 is half an hour; up to 168 hours; see [Set your booking rules](../booking-rules/set-booking-rules.md)), **Minimum age** (a whole number from 14 to 99) and **Licence class**.
 7. Press **Save product**.
 
    If you came here from **Add vehicle** (with **Product not here? Add it first**), there is no "What are you adding?" choice, and the button reads **Save and add a vehicle** instead: it saves the product and takes you back to adding the vehicle.
@@ -44,7 +44,7 @@ To add a similar product, open one and press **Duplicate**: the new product star
 - **"Required."** The name, or a category for a motorbike or car, is missing.
 - **"Too long."** The name is over 120 characters, or the description over 2,000.
 - **"Choose one of the categories in the list."** Pick a category shown for the chosen kind.
-- **"Enter the hours as a number, like 2 or 0.5 (168 at most). Use a dot for decimals; a comma only separates thousands, so 0,5 is not read as a half."** Check the buffers: write half an hour as 0.5, not 0,5.
+- **"Enter the hours as a number, like 2 or 0.5 (168 at most). Use a dot for decimals; a comma only separates thousands, so 0,5 is not read as a half."** Check the time between: write half an hour as 0.5, not 0,5.
 - **"Enter a whole number in range."** Check the minimum age: a whole number from 14 to 99, with no decimal point.
 - **"You can't make that change."** Only owners and managers can create or change products.
 - **"Couldn't save. Please try again."** Reload the page and try again.
