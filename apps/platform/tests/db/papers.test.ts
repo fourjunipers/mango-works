@@ -310,7 +310,7 @@ describe("the figures: every row of section 3's table, to the satang", () => {
   it("F. An extension after the receipt: ฿1,000.00 more makes a second tax invoice (1,000.00 / 934.58 / 65.42); total and paid 2,500.00, VAT 163.55", async () => {
     const { order } = await rentalOrder();
     await pay(bkk, order, thb(1500));
-    const more = await addCharge(bkk, order, {
+    await addCharge(bkk, order, {
       kind: "extension",
       total: thb(1000),
       groups: [[VAT_7, thb(1000)]],
