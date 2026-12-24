@@ -844,7 +844,9 @@ for each row execute function platform_private.audit_row('tenant_id');
 -- WHICH PAPER A LEDGER ROW IS DUE, the one place that says so. Answers a
 -- kind ('TI', 'RC', 'CN', 'RF', 'DP', 'DR'), or in small letters why the row
 -- gets none: 'before_switch', 'none' (the kind of row never has one),
--- 'undone', 'marketplace', 'withholds_tax'. It does not look whether the
+-- 'undone', 'reversed' (a refund or a deposit return that the server
+-- reversed: the money never left; one that has its paper already keeps it),
+-- 'marketplace', 'withholds_tax'. It does not look whether the
 -- paper exists.
 --
 -- The kind of paper follows the sale, not the shop: a payment with no VAT
@@ -890,6 +892,13 @@ begin
       and u.kind = 'refund' and u.typed_wrong
   ) then
     return 'undone';
+  end if;
+  if v_row.kind in ('refund', 'deposit_out') and exists (
+    select 1 from platform.payments v
+    where v.tenant_id = p_tenant_id and v.kind = 'reversal'
+      and v.reverses_payment_id = v_row.id
+  ) then
+    return 'reversed';
   end if;
   select o.channel into v_channel from platform.orders o
   where o.tenant_id = p_tenant_id and o.id = v_row.order_id;
@@ -1406,13 +1415,20 @@ begin
   end if;
   if p_kind in ('CN', 'RF') then
     -- A second note on one invoice starts from what the first one left
-    -- (until Korn 17 is answered), and names the earlier notes.
+    -- (until Korn 17 is answered), and names the earlier notes. The note of
+    -- a refund that the server had reversed by the time of this one does
+    -- not count: that money never left, and the ledger counts it back too.
     select coalesce(sum(platform_private.paper_net(e.content)), 0),
       coalesce(jsonb_agg(e.code order by e.year, e.number), '[]'::jsonb)
     into v_earlier_net, v_earlier
     from platform.documents e
     where e.tenant_id = p_tenant_id and e.corrects_document_id = v_of.id
-      and e.status = 'issued' and e.kind in ('CN', 'RF');
+      and e.status = 'issued' and e.kind in ('CN', 'RF')
+      and not exists (
+        select 1 from platform.payments v
+        where v.tenant_id = p_tenant_id and v.kind = 'reversal'
+          and v.reverses_payment_id = e.payment_id
+          and v.created_at <= v_row.created_at);
     if jsonb_array_length(v_earlier) > 200
       or platform_private.paper_net(v_of.content) - v_earlier_net
         < v_row.amount - platform_private.paper_vat(jsonb_build_object('rate_groups', v_groups))
@@ -1481,7 +1497,13 @@ begin
     where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
       and p.kind = 'deposit_out' and p.id <> v_row.id
       and p.created_at <= v_row.created_at
-      and platform_private.paper_deposit_slip(p_tenant_id, p.id) is not null;
+      and platform_private.paper_deposit_slip(p_tenant_id, p.id) is not null
+      -- A return the server had reversed by then is counted back: the
+      -- shop holds that money again.
+      and not exists (
+        select 1 from platform.payments v
+        where v.tenant_id = p_tenant_id and v.kind = 'reversal'
+          and v.reverses_payment_id = p.id and v.created_at <= v_row.created_at);
     -- What was kept: the payments made from such a deposit, by the charge
     -- each paid, as that charge stands on its receipt. A charge removed
     -- since has no name here (the money moved to the order's credit); kept
@@ -1916,7 +1938,7 @@ grant execute on function platform.make_missing_paper(uuid, uuid)
 
 -- An order's papers, and for each ledger row that could have one where it
 -- stands: 'made', 'missing', or why there is none ('before_switch', 'none',
--- 'undone', 'marketplace', 'withholds_tax').
+-- 'undone', 'reversed', 'marketplace', 'withholds_tax').
 create function platform.order_documents(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
