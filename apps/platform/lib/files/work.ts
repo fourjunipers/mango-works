@@ -232,7 +232,8 @@ export async function runFileWork(
       }
       const told = await call("finish_delete", gone ? { p_outcome: "gone" } : { p_outcome: "still_there", p_problem: problem });
       if (!told) return { ...report, stopped: true };
-      if (gone) report.deleted += 1;
+      // "Gone" closes a row only 5 minutes after its last send (the database's rule).
+      if (gone && told.state === "deleted") report.deleted += 1;
       else report.stillToDelete += 1;
       continue;
     }

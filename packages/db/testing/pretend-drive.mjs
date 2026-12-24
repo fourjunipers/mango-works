@@ -68,6 +68,12 @@ export const emptyState = () => ({
     silentRemoval: false,
     /** A removal is done, and its answer is lost. */
     loseRemovalAnswer: false,
+    /**
+     * A send under an id whose file was deleted is taken (the worst case;
+     * whether the real Drive does is a question for the sitting). Without
+     * it such a send is refused, as an id that was never reserved.
+     */
+    acceptDeletedIds: false,
     /** The token endpoint answers a code as this account: { sub, email }. */
     answerAs: null,
     /** The next n refreshes give a new refresh token with the access token. */
@@ -348,6 +354,7 @@ export function createPretendDrive(store) {
         }
         if (!file) return done(driveError(404, "notFound", `File not found: ${id}.`));
         delete state.files[id];
+        if (state.faults.acceptDeletedIds) state.reserved[id] = file.owner;
         if (state.faults.loseRemovalAnswer) {
           save(state);
           throw new TypeError("fetch failed");

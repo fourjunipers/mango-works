@@ -58,6 +58,8 @@ export type Sent =
         | "no_answer"
         /** Drive holds something else than what was sent: removed again. */
         | "checks_failed"
+        /** The photo was deleted while it was being sent: removed from Drive again. */
+        | "deleted"
         | "try_again"
         | "failed";
       /** The row, when one was written: the page shows it as "being checked". */
@@ -84,7 +86,9 @@ export const seenInDrive = (file: DriveFile, folderId: string | null) => ({
 /**
  * A row that became "to delete" at its finish: removed from Drive now, and
  * the row told. A removal that fails leaves it listed under "Still to
- * delete"; the timer tries again.
+ * delete"; the timer tries again. True only when the row is closed: the
+ * database keeps a row that was sent less than 5 minutes ago listed, because
+ * a send may still arrive (the building plan, section 9).
  */
 export async function removeNow(
   config: FilesConfig,
@@ -103,13 +107,15 @@ export async function removeNow(
       problem = "folder_unreadable";
     } else if (removed.reason !== "no_answer") problem = "refused";
   }
-  await serverDb.rpc("finish_delete", {
+  const told = await serverDb.rpc("finish_delete", {
     p_secret: config.dbSecret,
     p_file_id: fileId,
     p_outcome: gone ? "gone" : "still_there",
     ...(gone ? {} : { p_problem: problem }),
   });
-  return gone;
+  // The database closes a row only 5 minutes after its last send: until
+  // then it stays listed, whatever Drive said.
+  return gone && !told.error && ((told.data ?? {}) as Row).state === "deleted";
 }
 
 export async function sendFile(
@@ -236,7 +242,7 @@ export async function sendFile(
     if (told.state === "ready") return { ok: true, fileId };
     if (told.remove === true) {
       await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);
-      return { ok: false, reason: "checks_failed", fileId };
+      return { ok: false, reason: told.delete_reason === "checks_failed" ? "checks_failed" : "deleted", fileId };
     }
     return { ok: false, reason: "failed", fileId };
   }

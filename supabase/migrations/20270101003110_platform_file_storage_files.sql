@@ -40,6 +40,11 @@
 --   to delete'."
 --   "A file is listed from the moment it is marked, not only after Google
 --   refuses."
+--   "It isn't closed until 5 minutes after the last send" (section 9): a
+--   send may still be on its way to Drive, so "gone" closes a row only
+--   then, whoever says it; and a file Drive has although its row is closed
+--   makes the row "to delete" again. The database holds this, not the
+--   caller.
 --   "It notes the time of each try, takes the one tried longest ago, and
 --   leaves a file alone for 5 minutes after a try."
 --
@@ -196,7 +201,9 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'no_folder');
   end if;
 
-  v_send := jsonb_build_object('size', p_size, 'sha256', p_sha256);
+  -- Each send keeps its own type: the same photo may come once as JPEG
+  -- and once as PNG, and either may be the one Drive holds.
+  v_send := jsonb_build_object('size', p_size, 'sha256', p_sha256, 'mime', p_mime);
   loop
     v_round := v_round + 1;
     -- Only a row that is uploading, or ready without a problem, has a
@@ -325,8 +332,8 @@ grant execute on function public.set_drive_id(text, uuid, text) to anon;
 --     in the same run, the app could still read its own top folder.
 -- {ok, state, changed, remove}; remove: the row is "to delete", so our
 -- server removes the file from Drive now.
---   uploading + there, all fits (size and checksum of one of the row's
---     sends, the folder, the type, not in the bin): ready.
+--   uploading + there, all fits (size, checksum and type of one of the
+--     row's sends, the folder, not in the bin): ready, with that send's type.
 --   uploading + there, something does not fit: to_delete (checks_failed).
 --   uploading + not_there: failed, but only 5 minutes after the last send
 --     and only with the top folder readable.
@@ -335,6 +342,9 @@ grant execute on function public.set_drive_id(text, uuid, text) to anon;
 --     "not_in_drive".
 --   failed + there: Drive has a file of a row we gave up: to_delete.
 --   to_delete: nothing changes; remove is true.
+--   deleted + there: a send arrived after the row was closed: to_delete
+--     again, remove is true.
+-- With remove comes delete_reason (by_hand, checks_failed, ...).
 -- A row that fails, gets a problem or is to be deleted loses its fingerprint.
 create function public.finish_upload(
   p_secret text,
@@ -375,11 +385,27 @@ begin
   v_now := clock_timestamp();
 
   if v_file.state = 'to_delete' then
-    return jsonb_build_object('ok', true, 'state', 'to_delete', 'changed', false, 'remove', true);
+    return jsonb_build_object(
+      'ok', true, 'state', 'to_delete', 'changed', false, 'remove', true,
+      'delete_reason', v_file.delete_reason);
   end if;
-  if v_file.state = 'deleted' or v_file.drive_file_id is null then
+  if v_file.drive_file_id is null then
     return jsonb_build_object(
       'ok', true, 'state', v_file.state, 'changed', false, 'remove', false);
+  end if;
+  -- Closed as deleted, and Drive has it: a send arrived after all. The row
+  -- is "to delete" again, listed, and the caller removes the file now.
+  if v_file.state = 'deleted' then
+    if p_outcome <> 'there' then
+      return jsonb_build_object(
+        'ok', true, 'state', 'deleted', 'changed', false, 'remove', false);
+    end if;
+    update platform.files f
+    set state = 'to_delete', gone_at = null, said_gone_by = null, delete_problem = null
+    where f.id = p_file_id;
+    return jsonb_build_object(
+      'ok', true, 'state', 'to_delete', 'changed', true, 'remove', true,
+      'delete_reason', v_file.delete_reason);
   end if;
 
   if p_outcome = 'there' then
@@ -388,13 +414,15 @@ begin
         and exists (
           select 1
           from jsonb_array_elements(v_file.sends) e
-          where (e ->> 'size')::bigint = p_size and e ->> 'sha256' = p_sha256)
+          where (e ->> 'size')::bigint = p_size
+            and e ->> 'sha256' = p_sha256
+            and e ->> 'mime' = p_mime)
         and p_in_folder is true
-        and p_mime is not distinct from v_file.mime
         and p_trashed is false;
       if v_fits then
         update platform.files f
-        set state = 'ready', size = p_size, sha256 = p_sha256, ready_at = v_now, problem = null
+        set state = 'ready', size = p_size, sha256 = p_sha256, mime = p_mime, ready_at = v_now,
+            problem = null
         where f.id = p_file_id;
         return jsonb_build_object(
           'ok', true, 'state', 'ready', 'changed', true, 'remove', false);
@@ -404,7 +432,8 @@ begin
           deleted_at = v_now, original_fingerprint = null
       where f.id = p_file_id;
       return jsonb_build_object(
-        'ok', true, 'state', 'to_delete', 'changed', true, 'remove', true);
+        'ok', true, 'state', 'to_delete', 'changed', true, 'remove', true,
+        'delete_reason', 'checks_failed');
     end if;
 
     if v_file.state = 'failed' then
@@ -413,7 +442,8 @@ begin
           deleted_at = v_now, original_fingerprint = null
       where f.id = p_file_id;
       return jsonb_build_object(
-        'ok', true, 'state', 'to_delete', 'changed', true, 'remove', true);
+        'ok', true, 'state', 'to_delete', 'changed', true, 'remove', true,
+        'delete_reason', 'checks_failed');
     end if;
 
     -- ready
@@ -570,7 +600,10 @@ grant execute on function public.next_file_work(text, uuid, text, uuid) to anon;
 -- Only our server: "Deleted, or still there." p_outcome 'gone': Drive removed
 -- it, or answered 404 while the app could read its own top folder.
 -- 'still_there': with why (no_drive, no_answer, refused, folder_unreadable).
--- Only a file that is marked can become "deleted". {ok, state, changed}.
+-- Only a file that is marked can become "deleted", and only 5 minutes after
+-- its last send: before that "gone" leaves it "to delete" with the problem
+-- just_sent, whether Drive answered 404 or confirmed a removal.
+-- {ok, state, changed}.
 create function public.finish_delete(
   p_secret text,
   p_file_id uuid,
@@ -609,6 +642,16 @@ begin
   end if;
 
   if p_outcome = 'gone' then
+    -- "It isn't closed until 5 minutes after the last send": that send, or
+    -- a second one of the same photo under the same id, may still arrive.
+    -- The row stays listed and is tried again.
+    if v_file.last_send_at > clock_timestamp() - interval '5 minutes' then
+      if v_file.delete_problem is not distinct from 'just_sent' then
+        return jsonb_build_object('ok', true, 'state', 'to_delete', 'changed', false);
+      end if;
+      update platform.files f set delete_problem = 'just_sent' where f.id = p_file_id;
+      return jsonb_build_object('ok', true, 'state', 'to_delete', 'changed', true);
+    end if;
     update platform.files f
     set state = 'deleted', gone_at = clock_timestamp(), delete_problem = null
     where f.id = p_file_id;
@@ -766,7 +809,8 @@ grant execute on function platform.delete_file(uuid, uuid) to authenticated;
 
 -- "I deleted it in Drive myself": owner and manager, for a file under "Still
 -- to delete". Records who said so. {ok, changed}, or {ok: false, reason}:
--- not_allowed, not_found, not_marked.
+-- not_allowed, not_found, not_marked, just_sent (sent less than 5 minutes
+-- ago).
 create function platform.say_file_gone(p_tenant_id uuid, p_file_id uuid)
 returns jsonb
 language plpgsql
@@ -801,6 +845,10 @@ begin
   end if;
   if v_file.state <> 'to_delete' then
     return jsonb_build_object('ok', false, 'reason', 'not_marked');
+  end if;
+  -- Sent less than 5 minutes ago: a send may still arrive in Drive.
+  if v_file.last_send_at > clock_timestamp() - interval '5 minutes' then
+    return jsonb_build_object('ok', false, 'reason', 'just_sent');
   end if;
 
   update platform.files f

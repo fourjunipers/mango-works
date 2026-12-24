@@ -16,6 +16,7 @@ export type PretendFaults = {
   loseUploadAnswer: number;
   silentRemoval: boolean;
   loseRemovalAnswer: boolean;
+  acceptDeletedIds: boolean;
   answerAs: { sub: string; email: string } | null;
   rotateRefresh: number;
 };

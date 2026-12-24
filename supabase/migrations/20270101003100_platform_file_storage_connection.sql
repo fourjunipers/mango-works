@@ -283,7 +283,7 @@ create table platform.files (
   deleted_at timestamptz,
   -- Why it is still to delete, after a try.
   delete_problem text constraint files_delete_problem_check check (
-    delete_problem in ('no_drive', 'no_answer', 'refused', 'folder_unreadable')),
+    delete_problem in ('no_drive', 'no_answer', 'refused', 'folder_unreadable', 'just_sent')),
   -- Gone from Drive: when, and who said so ("I deleted it in Drive myself").
   gone_at timestamptz,
   said_gone_by uuid constraint files_said_gone_by_fkey references platform.users (id),

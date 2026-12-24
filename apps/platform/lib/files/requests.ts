@@ -98,6 +98,8 @@ export function statusOf(reason: string): number {
     case "customer_deleted":
     case "not_connected":
     case "not_marked":
+    case "just_sent":
+    case "deleted":
     case "checks_failed":
     case "drive_full":
       return 409;

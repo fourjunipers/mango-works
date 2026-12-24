@@ -41,12 +41,21 @@ export async function sayFileGone(
   db: FilesDb,
   tenantId: string,
   fileId: string,
-): Promise<{ ok: true; changed: boolean } | { ok: false; reason: "not_allowed" | "not_found" | "not_marked" | "try_again" | "failed" }> {
+): Promise<
+  | { ok: true; changed: boolean }
+  /** just_sent: sent less than 5 minutes ago, a send may still arrive in Drive. */
+  | { ok: false; reason: "not_allowed" | "not_found" | "not_marked" | "just_sent" | "try_again" | "failed" }
+> {
   const { data, error } = await db.rpc("say_file_gone", { p_tenant_id: tenantId, p_file_id: fileId });
   if (error) return { ok: false, reason: failure(error) };
   const answer = (data ?? {}) as Record<string, unknown>;
   if (answer.ok === true) return { ok: true, changed: answer.changed === true };
-  if (answer.reason === "not_allowed" || answer.reason === "not_found" || answer.reason === "not_marked")
+  if (
+    answer.reason === "not_allowed" ||
+    answer.reason === "not_found" ||
+    answer.reason === "not_marked" ||
+    answer.reason === "just_sent"
+  )
     return { ok: false, reason: answer.reason };
   return { ok: false, reason: "failed" };
 }
@@ -61,7 +70,7 @@ export type FileToDelete = {
   reason: string;
   deletedAt: string;
   deletedBy: string | null;
-  /** Why it is still there, after a try: no_drive, no_answer, refused, folder_unreadable. */
+  /** Why it is still there, after a try: no_drive, no_answer, refused, folder_unreadable, just_sent. */
   problem: string | null;
 };
 

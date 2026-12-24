@@ -224,6 +224,8 @@ describe("sending", () => {
     const print = fingerprint();
     const first = await send({ recordId: record, bytes, fingerprint: print });
     if (!first.ok) throw new Error(first.reason);
+    // Sent a while ago: a row is closed only 5 minutes after its last send.
+    age(first.fileId, 6);
     await deleteFileByHand(member(a.members.owner), a.id, first.fileId);
     await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
     expect(fileRow(first.fileId).state).toBe("deleted");
@@ -284,7 +286,11 @@ describe("sending", () => {
     });
     expect(done).toMatchObject({ ok: false, reason: "checks_failed" });
     expect(inDrive().length).toBe(before);
-    expect(filesOf(a, record).map((f) => [f.state, f.delete_reason])).toEqual([["deleted", "checks_failed"]]);
+    // Gone from Drive at once; the row is closed 5 minutes after its last send.
+    expect(filesOf(a, record).map((f) => [f.state, f.delete_reason, f.delete_problem])).toEqual([["to_delete", "checks_failed", "just_sent"]]);
+    age(filesOf(a, record)[0].id, 6);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(filesOf(a, record).map((f) => f.state)).toEqual(["deleted"]);
 
     // The same, and Drive doesn't answer the removal.
     const other = await createCustomer(a.id);
@@ -361,8 +367,11 @@ describe("sending", () => {
     expect(pretend.file(driveId)).not.toBeNull();
     await deleteFileByHand(member(a.members.staff), a.id, lost.fileId);
     await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
-    expect(fileRow(lost.fileId).state).toBe("deleted");
     expect(pretend.file(driveId)).toBeNull();
+    expect(fileRow(lost.fileId)).toMatchObject({ state: "to_delete", delete_problem: "just_sent" });
+    age(lost.fileId, 6);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(fileRow(lost.fileId).state).toBe("deleted");
   });
 });
 
