@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AddCustomerSheet, type AddCustomerFrom } from "@/components/order/add-customer";
 import {
@@ -47,6 +46,7 @@ import {
 import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import { useReadAgain } from "@/lib/use-read-again";
 import {
   holdRanOut,
   revertChoices,
@@ -178,7 +178,7 @@ export function OrderPageClient({
   payments: { id: string; amount: number; receivedAt: string }[];
 }) {
   const t = useTranslations("OrderActions");
-  const router = useRouter();
+  const readAgain = useReadAgain();
   const [pending, start] = useTransition();
   const [failed, setFailed] = useState<Failed[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -214,6 +214,11 @@ export function OrderPageClient({
     changeNow.current = change;
     shownNow.current = waitingShown;
   });
+  // A sheet that got a refusal or no answer is closed: the order is read again.
+  const sheetOpen = dialog !== null || change !== null;
+  useEffect(() => {
+    if (!sheetOpen) readAgain.ifOld();
+  }, [sheetOpen, readAgain]);
   // Once a charge is removed its button goes, and its line takes the focus:
   // here, after the sheet has given it back to that button.
   const focusNext = useRef<string | null>(null);
@@ -265,7 +270,11 @@ export function OrderPageClient({
           closeIt();
         }
       }
-      router.refresh();
+      // No answer: the page keeps what was sent, so it isn't read again
+      // until the next answer comes or the sheet is closed.
+      if (answer.ok || answer.refusal.reason !== "no_answer") return readAgain.now();
+      readAgain.later();
+      if (openNow.current === null && changeNow.current === null) readAgain.ifOld();
     });
     return true;
   };
@@ -652,11 +661,12 @@ export function OrderPageClient({
         onSent={(sentFrom) => clearFor(sends(sentFrom))}
         onDone={(sentFrom) => {
           setChange((now) => (now === sentFrom ? null : now));
-          router.refresh();
+          readAgain.now();
         }}
+        onRefused={readAgain.later}
         onRefusedClosed={(refused, sentFrom) => {
           setFailed((all) => [...all, { ok: false, ...refused, late: sends(sentFrom) }]);
-          router.refresh();
+          readAgain.ifOld();
         }}
         slug={slug}
         order={order}

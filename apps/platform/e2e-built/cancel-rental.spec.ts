@@ -360,3 +360,51 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
   }
   await canceled(page, orderId, 900);
 });
+
+/** The next press is stored, and its answer lost. */
+async function answerLost(page: Page) {
+  let lost = false;
+  await page.route("**/orders/**", async (route: Route) => {
+    if (route.request().method() !== "POST" || lost) return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort("failed");
+  });
+}
+const back = (page: Page) => sheet(page).getByRole("button", { name: "Back" }).click();
+
+test("the answer is lost and the sheet closed: the page shows the rental canceled, and Take payment asks what is owed now", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const orderId = await reserve(page, 3, 3);
+  await open(page);
+  await expect(confirm(page)).toBeEnabled();
+  await answerLost(page);
+  await confirm(page).click();
+  await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  expect(await stored(orderId)).toMatchObject({ states: ["booked", "canceled"], total: thb(900) });
+  await back(page);
+  await expect(page.getByRole("button", { name: "Cancel rental", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
+  await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^900(\.00)?$/);
+});
+
+test("Change dates, the answer lost and the sheet closed: the page shows the new price", async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const orderId = await reserve(page, 3, 3);
+  await page.getByRole("button", { name: "Change dates", exact: true }).first().click();
+  await sheet(page).getByLabel("Return: Date").first().fill(dayFromNow(7));
+  const save = sheet(page).getByTestId("dates-confirm");
+  await expect(save).toBeEnabled();
+  await answerLost(page);
+  await save.click();
+  await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  const { total } = await stored(orderId);
+  expect(total).toBeGreaterThan(thb(1800));
+  await back(page);
+  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
+  await expect(sheet(page).getByLabel("Amount")).toHaveValue(new RegExp(`^${total / 100}(\\.00)?$`));
+});

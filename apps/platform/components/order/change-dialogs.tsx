@@ -139,6 +139,8 @@ export type ChangeDialogsProps = {
   onDone: (sentFrom: ChangeOpen) => void;
   /** A Confirm is on its way, from this dialog. */
   onSent?: (sentFrom: ChangeOpen) => void;
+  /** A refusal, or no answer: the page may be old. It reads itself again once the dialog is closed. */
+  onRefused?: () => void;
   /** A refusal, or no answer, that came after its dialog was closed. */
   onRefusedClosed?: (
     refused: Refusal & Pick<RefusalContext, "action">,
@@ -231,6 +233,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         props.onDone(sentFrom);
       } else {
         const refused = { refusal: result.refusal, overlap: result.overlap };
+        props.onRefused?.();
         if (openNow.current === sentFrom || !props.onRefusedClosed) setRefusal(refused);
         else props.onRefusedClosed({ ...refused, action }, sentFrom);
       }

@@ -332,7 +332,6 @@ describe("what the page does with an answer", () => {
       notice: "repeatVoided",
     });
     for (const reason of [
-      "no_answer",
       "key_reused",
       "closed_since",
       "collected_since",
@@ -343,12 +342,13 @@ describe("what the page does with an answer", () => {
         notice: null,
       });
   });
-  it("only keeps the form open on 'please try again'", () => {
-    expect(outcomeOf({ ok: false, reason: "try_again" })).toEqual({
-      close: false,
-      refresh: false,
-      notice: null,
-    });
+  it("only keeps the form open on 'please try again', and after a lost answer: the form has the key", () => {
+    for (const reason of ["try_again", "no_answer"])
+      expect(outcomeOf({ ok: false, reason })).toEqual({
+        close: false,
+        refresh: false,
+        notice: null,
+      });
   });
 });
 
