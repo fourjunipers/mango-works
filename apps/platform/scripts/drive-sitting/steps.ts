@@ -379,3 +379,153 @@ export async function sendUnderDeletedId(s: Sitting): Promise<Result> {
     left_behind: left,
   });
 }
+
+/**
+ * Question 3c (the review of 24 Dec 2026): after the access was removed at
+ * Google and given again, do the folder the app made before and a file in
+ * it answer 200 or 404? If Google answers 404 for them although they are
+ * still in the Drive, a 404 for a file says nothing once its top folder is
+ * gone: the app then never calls such a file deleted (it stays under "Still
+ * to delete" until somebody says "I deleted it in Drive myself").
+ */
+export async function oldFolderAndFile(s: Sitting, sameAccount: boolean): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.folderId || !s.fileId) return safe({ connected: true, needs_question_1: true });
+  const d = api(s);
+  const folder = await d.get(s.folderId);
+  const folderStatus = s.lastStatus;
+  const file = await d.get(s.fileId);
+  const fileStatus = s.lastStatus;
+  return safe({
+    same_account: sameAccount,
+    old_top_folder: word(folder),
+    old_top_folder_status: folderStatus,
+    old_top_folder_answers_200: folderStatus === 200,
+    old_file: word(file),
+    old_file_status: fileStatus,
+    old_file_answers_200: fileStatus === 200,
+  });
+}
+
+/**
+ * Question 7: is the checksum in the upload's own answer every time? Ten
+ * small made-up files, counted. Where it is missing the app asks Drive once
+ * more, and never removes a photo for a checksum Drive has not said.
+ */
+export async function checksumEveryTime(s: Sitting, uploads = 10): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.folderId) return safe({ connected: true, needs_question_1: true });
+  const d = api(s);
+  let sent = 0;
+  let withChecksum = 0;
+  let right = 0;
+  let withSize = 0;
+  for (let i = 0; i < uploads; i += 1) {
+    const reserved = await d.reserveId();
+    if (!reserved.ok) continue;
+    const bytes = madeUpPhoto(20_000);
+    const done = await d.upload({
+      id: reserved.value,
+      name: "2026-12-24 passport.jpg",
+      mime: "image/jpeg",
+      folderId: s.folderId,
+      bytes,
+      labels: { mw_file: `sitting-7-${i}` },
+    });
+    if (!done.ok) continue;
+    s.made.push(reserved.value);
+    sent += 1;
+    if (done.value.sha256 !== null) withChecksum += 1;
+    if (done.value.sha256 === sha256(bytes)) right += 1;
+    if (done.value.size !== null) withSize += 1;
+  }
+  return safe({
+    uploads,
+    sent,
+    checksum_in_answer: withChecksum,
+    checksum_right: right,
+    size_in_answer: withSize,
+    every_time: sent === uploads && right === uploads,
+  });
+}
+
+/**
+ * Question 8: what does an upload into a folder that was deleted answer?
+ * The app sends a photo into the folder noted on its row; if that folder is
+ * gone, the photo must not land somewhere else without a word.
+ */
+export async function uploadIntoDeletedFolder(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  const d = api(s);
+  const folder = await d.createFolder("Mango Works sitting (deleted folder)");
+  if (!folder.ok) return safe({ folder_made: false, folder_answer: folder.reason, status: s.lastStatus });
+  const removed = await d.remove(folder.value);
+  if (!removed.ok) {
+    s.made.push(folder.value);
+    return safe({ folder_made: true, folder_deleted: removed.reason, status: s.lastStatus });
+  }
+  const reserved = await d.reserveId();
+  if (!reserved.ok) return safe({ folder_made: true, folder_deleted: "ok", id_reserved: false, status: s.lastStatus });
+  const sent = await d.upload({
+    id: reserved.value,
+    name: "2026-12-24 passport.jpg",
+    mime: "image/jpeg",
+    folderId: folder.value,
+    bytes: madeUpPhoto(20_000),
+    labels: { mw_file: "sitting-8" },
+  });
+  const status = s.lastStatus;
+  let left = false;
+  if (sent.ok) {
+    const again = await d.remove(reserved.value);
+    left = !again.ok;
+    if (left) s.made.push(reserved.value);
+  }
+  return safe({
+    folder_made: true,
+    folder_deleted: "ok",
+    upload: word(sent),
+    upload_status: status,
+    a_file_was_made: sent.ok,
+    left_behind: left,
+  });
+}
+
+/**
+ * Question 9: does a code used twice kill the first token? Google's return
+ * is exchanged once, as always, and then once more with the same code. Then
+ * the tokens of the FIRST exchange are tried: one call to Drive with its
+ * access token, and one refresh with its refresh token.
+ *
+ * `first` is what the first exchange gave, for the page to go on with (in
+ * memory only); the result holds no token.
+ */
+type Exchanged = { ok: true; refreshToken: string; accessToken: string } | { ok: false; reason: string };
+export async function codeUsedTwice<E extends Exchanged>(
+  s: Sitting,
+  exchange: () => Promise<E>,
+  refresh: (refreshToken: string) => Promise<{ ok: boolean }>,
+): Promise<{ result: Result; first: Extract<E, { ok: true }> | null }> {
+  const first = await exchange();
+  if (!first.ok) return { result: safe({ first_exchange: first.reason, status: s.lastStatus }), first: null };
+  const second = await exchange();
+  const secondStatus = s.lastStatus;
+  s.accessToken = first.accessToken;
+  const read = await api(s).reserveId();
+  const readStatus = s.lastStatus;
+  const again = await refresh(first.refreshToken);
+  const refreshStatus = s.lastStatus;
+  return {
+    result: safe({
+      first_exchange: "ok",
+      second_exchange: second.ok ? "ok" : second.reason,
+      second_status: secondStatus,
+      first_access_token_works_after: read.ok,
+      first_access_status: readStatus,
+      first_refresh_token_works_after: again.ok,
+      refresh_status: refreshStatus,
+      a_code_used_twice_kills_the_first_token: !read.ok || !again.ok,
+    }),
+    first: first as Extract<E, { ok: true }>,
+  };
+}

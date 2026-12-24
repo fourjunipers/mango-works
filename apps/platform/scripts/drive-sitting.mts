@@ -3,7 +3,8 @@
  * plan, revision 2, sections 11 and 12 step 6). A throwaway page on
  * http://localhost:3200, one button per question. It talks to Google's real
  * sign-in and Drive through the app's own code (lib/files/google.ts,
- * drive.ts): what it finds decides four rules of file storage.
+ * drive.ts): what it finds decides rules of file storage. The buttons 3c, 7,
+ * 8 and 9 were added after the review of 24 Dec 2026.
  *
  * HOW TO START IT (Mark):
  * 1. Stop anything on port 3200 (the platform's dev server uses it).
@@ -33,15 +34,19 @@ import { accessToken, authorizationUrl, exchangeCode, pkceChallenge } from "../l
 import {
   afterRemoval,
   checksumAndBin,
+  checksumEveryTime,
   cleanUp,
+  codeUsedTwice,
   folderToMove,
   newSitting,
   oldFileOpens,
+  oldFolderAndFile,
   oneRequest,
   safe,
   sendAfterMove,
   sendUnderDeletedId,
   timings,
+  uploadIntoDeletedFolder,
   type Result,
 } from "./drive-sitting/steps.ts";
 
@@ -76,7 +81,8 @@ const sitting = newSitting(fetch);
 let refreshToken: string | null = null;
 let accountId: string | null = null;
 let firstAccountId: string | null = null;
-let pending: { stateHash: Buffer; verifier: string } | null = null;
+/** `twice`: the return is for question 9, which uses Google's code two times. */
+let pending: { stateHash: Buffer; verifier: string; twice: boolean } | null = null;
 const answers: Record<string, Result> = {};
 
 function note(question: string, result: Result) {
@@ -94,7 +100,8 @@ async function refresh(): Promise<string> {
   return "ok";
 }
 
-const QUESTIONS: Record<string, { label: string; hint: string; run: () => Promise<Result> }> = {
+/** `viaGoogle`: the button goes to Google's sign-in first, and the answer is noted on the return. */
+const QUESTIONS: Record<string, { label: string; hint: string; run: () => Promise<Result>; viaGoogle?: true }> = {
   q1: {
     label: "1. One request with id, folder and labels? A second one refused with 409?",
     hint: "Makes one folder and one made-up file in the test Drive.",
@@ -114,6 +121,11 @@ const QUESTIONS: Record<string, { label: string; hint: string; run: () => Promis
     label: "3b. Reconnected: does the old file open?",
     hint: "First press 'Connect the test account' again (same account). Then press.",
     run: () => oldFileOpens(sitting, accountId !== null && accountId === firstAccountId),
+  },
+  q3c: {
+    label: "3c. Reconnected: do the old top folder and an old file answer 200 or 404?",
+    hint: "After 3a and 'Connect the test account' (same account). The folder and the file are those of question 1.",
+    run: () => oldFolderAndFile(sitting, accountId !== null && accountId === firstAccountId),
   },
   q4a: {
     label: "4a. Make a folder to rename and move",
@@ -140,6 +152,28 @@ const QUESTIONS: Record<string, { label: string; hint: string; run: () => Promis
       await refresh();
       return sendUnderDeletedId(sitting);
     },
+  },
+  q7: {
+    label: "7. Is the checksum in the upload's own answer every time?",
+    hint: "After question 1. Ten small made-up files, one after the other; counts only.",
+    run: async () => {
+      await refresh();
+      return checksumEveryTime(sitting);
+    },
+  },
+  q8: {
+    label: "8. What does an upload into a deleted folder answer?",
+    hint: "Makes a folder, deletes it, and sends one made-up file into it.",
+    run: async () => {
+      await refresh();
+      return uploadIntoDeletedFolder(sitting);
+    },
+  },
+  q9: {
+    label: "9. Does a code used twice kill the first token?",
+    hint: "Goes to Google's sign-in once more (TEST account, all three boxes ticked) and uses the code it returns with two times. If the answer is yes, press 'Connect the test account' again before 'Delete what the sitting made'.",
+    viaGoogle: true,
+    run: async () => safe({ not_asked: true }),
   },
   end: {
     label: "Delete what the sitting made",
@@ -215,7 +249,28 @@ const server = http.createServer(async (req, res) => {
         return home(res);
       }
       if (!code) {
-        note("connect", safe({ our_own_return: true, said_no_at_google: true }));
+        note(waiting.twice ? "q9" : "connect", safe({ our_own_return: true, said_no_at_google: true }));
+        return home(res);
+      }
+      if (waiting.twice) {
+        // Question 9: the same code, two times; then the first exchange's tokens are tried.
+        const twice = await codeUsedTwice(
+          sitting,
+          () => exchangeCode(config, sitting.fetch, { code, verifier: waiting.verifier }),
+          (token) => accessToken(config, sitting.fetch, token),
+        );
+        if (twice.first) {
+          refreshToken = twice.first.refreshToken;
+          sitting.accessToken = twice.first.accessToken;
+          accountId = twice.first.account.id;
+          firstAccountId ??= twice.first.account.id;
+        }
+        // Killed: the page is not connected any more, and says so.
+        if (twice.result.a_code_used_twice_kills_the_first_token === true) {
+          refreshToken = null;
+          sitting.accessToken = null;
+        }
+        note("q9", twice.result);
         return home(res);
       }
       const got = await exchangeCode(config, sitting.fetch, { code, verifier: waiting.verifier });
@@ -244,11 +299,17 @@ const server = http.createServer(async (req, res) => {
       if (url.pathname === "/connect") {
         const state = randomBytes(32).toString("hex");
         const verifier = randomBytes(32).toString("base64url");
-        pending = { stateHash: createHash("sha256").update(state).digest(), verifier };
+        pending = { stateHash: createHash("sha256").update(state).digest(), verifier, twice: false };
         return send(res, 303, "", { location: authorizationUrl(config, { state, challenge: pkceChallenge(verifier) }) });
       }
       const key = /^\/ask\/([a-z0-9]+)$/.exec(url.pathname)?.[1];
       const question = key ? QUESTIONS[key] : undefined;
+      if (key && question?.viaGoogle) {
+        const state = randomBytes(32).toString("hex");
+        const verifier = randomBytes(32).toString("base64url");
+        pending = { stateHash: createHash("sha256").update(state).digest(), verifier, twice: true };
+        return send(res, 303, "", { location: authorizationUrl(config, { state, challenge: pkceChallenge(verifier) }) });
+      }
       if (key && question) {
         if (busy) return home(res);
         busy = true;
