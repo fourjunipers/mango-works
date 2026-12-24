@@ -703,6 +703,55 @@ describe("what each paper says", () => {
       has(text, part);
     hasFigure(pages, "1,000.00", "500.00");
   });
+  it("an invoice: how to pay in the shop's words, and the due date, under the amount due", async () => {
+    const { paper } = sample("13-invoice");
+    const [page] = await readSample("13-invoice");
+    const rows = rowsOf(page!).map(letters);
+    const at = (part: string) =>
+      rows.findIndex((r) => r.includes(letters(part)));
+    const due = at("Amount due");
+    expect(due).toBeGreaterThan(-1);
+    expect(at("ครบกำหนด / Due")).toBeGreaterThan(due);
+    expect(rows[at("ครบกำหนด / Due")]).toContain("27Dec2026");
+    expect(at("วิธีชำระเงิน / How to pay")).toBeGreaterThan(due);
+    for (const line of paper.content.seller.how_to_pay!.split("\n"))
+      expect(at(line), line).toBeGreaterThan(due);
+  });
+  it("an invoice without them prints neither label", async () => {
+    const text = paperText(
+      await read(
+        change("13-invoice", (p) => {
+          p.content.seller.how_to_pay = null;
+          p.content.bill!.due_on = null;
+        }),
+      ),
+    );
+    hasNot(text, "How to pay");
+    hasNot(text, "ครบกำหนด");
+  });
+  it("how to pay: three printed lines at most, a fourth is refused by name", async () => {
+    const at = (text: string) =>
+      read(change("13-invoice", (p) => (p.content.seller.how_to_pay = text)));
+    has(paperText(await at("one\ntwo\nthree")), "three");
+    for (const text of ["a\nb\nc\nd", "word ".repeat(60).trim()])
+      await expect(at(text)).rejects.toMatchObject({
+        name: "PaperContentError",
+        problems: ["content.seller.how_to_pay: more than three lines"],
+      });
+  });
+  it("how to pay never stands on another page than the amount due", async () => {
+    for (let lines = 1; lines <= 50; lines++) {
+      const pages = await read(
+        change("13-invoice", (p) => {
+          p.content.buyer.address = Array(lines).fill("a").join("\n");
+        }),
+      );
+      const on = (part: string) =>
+        pages.findIndex((p) => letters(pageText(p)).includes(letters(part)));
+      expect(on("How to pay"), `${lines} lines`).toBeGreaterThan(-1);
+      expect(on("How to pay"), `${lines} lines`).toBe(on("Amount due"));
+    }
+  });
   it("yen without decimals", async () => {
     const pages = await readSample("14-order-summary-yen");
     const text = paperText(pages);

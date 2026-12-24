@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parsePaper, PaperContentError } from "./check";
 import { limits, type Paper, type PaperLine, type RateGroup } from "./content";
 import { drawPaper } from "./draw";
-import { sample } from "./samples";
+import { sample, samples } from "./samples";
 import { templates, type TemplateVersion } from "./templates/index";
 
 const change = (name: string, edit: (paper: Paper) => void) => {
@@ -502,6 +502,53 @@ describe("the deposit return slip says where the deposit went", () => {
         ),
       ),
     ).toEqual([only]);
+  });
+});
+
+describe("an invoice says how to pay, and by when", () => {
+  const INVOICE = "13-invoice";
+  it("a pin: both may be missing", () => {
+    expect(
+      problems(
+        change(INVOICE, (p) => {
+          p.content.seller.how_to_pay = null;
+          p.content.bill!.due_on = null;
+        }),
+      ),
+    ).toEqual([]);
+  });
+  it("how to pay: too long or blank is refused by name", () => {
+    const at = (text: string) =>
+      problems(change(INVOICE, (p) => (p.content.seller.how_to_pay = text)));
+    const most = limits.how_to_pay;
+    expect(at("x".repeat(most))).toEqual([]);
+    expect(at("x".repeat(most + 1))).toEqual([
+      `content.seller.how_to_pay: longer than ${most}`,
+    ]);
+    expect(at(" ")).toEqual(["content.seller.how_to_pay: empty"]);
+  });
+  it("a due date that doesn't exist is refused", () => {
+    expect(
+      problems(change(INVOICE, (p) => (p.content.bill!.due_on = "2026-02-30"))),
+    ).toEqual(["content.bill.due_on: not a date"]);
+  });
+  it.each(samples.filter((s) => s.paper.kind !== "invoice").map((s) => s.name))(
+    "how to pay on %s is refused",
+    (name) => {
+      expect(
+        problems(change(name, (p) => (p.content.seller.how_to_pay = "KBank"))),
+      ).toEqual(["content.seller.how_to_pay: on an invoice only"]);
+    },
+  );
+  it("a due date on an order summary is refused", () => {
+    expect(
+      problems(
+        change(
+          "14-order-summary-yen",
+          (p) => (p.content.bill!.due_on = "2026-12-27"),
+        ),
+      ),
+    ).toEqual(["content.bill.due_on: on an invoice only"]);
   });
 });
 
