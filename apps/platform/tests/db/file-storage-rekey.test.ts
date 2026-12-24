@@ -88,7 +88,7 @@ describe("the key change, run by our server", () => {
       "Passport numbers locked again with the newest key: 12. Can't be read (left as they are): 1. Still locked with an older key: 1. The old key must stay.",
     );
     expect(rekeyReport({ ok: true, rewritten: 3, unreadable: 0, left: 0 })).toBe(
-      "Passport numbers locked again with the newest key: 3. Can't be read (left as they are): 0. Still locked with an older key: 0. The old key may go.",
+      "Passport numbers locked again with the newest key: 3. Can't be read (left as they are): 0. Still locked with an older key: 0. No passport number needs the old key any more.",
     );
     expect(rekeyReport({ ok: false, reason: "not_allowed" })).toBe("Stopped: not_allowed. Nothing more was written.");
   });

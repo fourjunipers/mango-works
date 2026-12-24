@@ -15,8 +15,13 @@
  *    @mango/db reads for the public client).
  * 2. In apps/platform:  npm run rekey-passport-numbers
  * 3. It prints one line of counts. "Still locked with an older key: 0" means
- *    the old key may be taken out of FILES_KEYS. Run it again any time: a
- *    second run finds nothing to do.
+ *    no passport number needs the old key any more. Run it again any time:
+ *    a second run finds nothing to do.
+ *    BEFORE THE OLD KEY IS TAKEN OUT of FILES_KEYS: each shop's Drive token is
+ *    locked with these keys too. The daily check locks it again with the
+ *    newest key (lib/files/drive-check.ts), so wait until every connected
+ *    shop has had its check after the new key went in. A token the old key
+ *    locked can't be read without it, and that shop must connect again.
  * 4. Delete the file of step 1.
  *
  * WHAT IT NEVER DOES. It prints no number, locked or not, no key, no secret

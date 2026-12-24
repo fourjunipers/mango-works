@@ -89,6 +89,6 @@ export function rekeyReport(done: Rekeyed): string {
     `Passport numbers locked again with the newest key: ${done.rewritten}.`,
     `Can't be read (left as they are): ${done.unreadable}.`,
     `Still locked with an older key: ${done.left}.`,
-    done.left === 0 ? "The old key may go." : "The old key must stay.",
+    done.left === 0 ? "No passport number needs the old key any more." : "The old key must stay.",
   ].join(" ");
 }
