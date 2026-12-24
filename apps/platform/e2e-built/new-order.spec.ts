@@ -43,16 +43,22 @@ async function addBikes(model: string, plates: string[], status = "active") {
 }
 
 test.beforeAll(async () => {
-  await rows(
-    `insert into platform.tenants (id, name, slug, country, currency, locale, hold_minutes)
-     values ($1, $2, $3, 'TH', 'THB', 'th-TH', 60)`,
-    [SHOP.id, SHOP.name, SHOP.slug],
-  );
-  [{ id: placeId }] = await rows<{ id: string }>(
-    `insert into platform.locations (tenant_id, name, is_default, timezone)
-     values ($1, 'Main', true, 'Asia/Bangkok') returning id`,
-    [SHOP.id],
-  );
+  // The shop and its place in one transaction: a shop needs its place.
+  await withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query(
+      `insert into platform.tenants (id, name, slug, country, currency, locale, hold_minutes)
+       values ($1, $2, $3, 'TH', 'THB', 'th-TH', 60)`,
+      [SHOP.id, SHOP.name, SHOP.slug],
+    );
+    const place = await c.query<{ id: string }>(
+      `insert into platform.locations (tenant_id, name, is_default, timezone)
+       values ($1, 'Main', true, 'Asia/Bangkok') returning id`,
+      [SHOP.id],
+    );
+    placeId = place.rows[0].id;
+    await c.query("commit");
+  });
   for (const [model, amount, period] of [
     [CLICK, 25000, "day"],
     [FAZZIO, 30000, "day"],
@@ -149,7 +155,7 @@ async function look(page: Page, name: string, lang = "en") {
     await fits(page);
     if (!SHOTS) continue;
     await page.waitForTimeout(300);
-    await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${size.width}.png` });
+    await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${size.width}.png`, fullPage: true });
   }
   await page.setViewportSize(was);
 }
@@ -254,8 +260,8 @@ test("a draft with a plate chosen is saved, says it holds nothing, counts live, 
   await page.goto(draft);
   await expect(page.getByTestId("line-free")).toContainText(`#${number} has it until`);
   await page.getByTestId("main-action").click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Reserve", exact: true }).click();
+  // The price is shown once more, then Reserve is pressed there.
+  await page.getByTestId("change-reserve").getByTestId("reserve-confirm").click();
   await expect(page.getByTestId("refusal").first()).toContainText(`(order #${number})`);
   await look(page, "4-draft-refused");
 });
@@ -348,7 +354,7 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   // Leaving the field saves too; the list price takes the change off.
   await price.click();
   await field.fill("200");
-  await page.getByLabel("Notes").click();
+  await page.locator("#new-notes").click();
   await expect(amount).toContainText("1,000.00");
   await page.getByTestId("new-line-0-price-undo").click();
   await expect(amount).toContainText("1,250.00");
@@ -359,6 +365,15 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   await save(page, "reserve");
   await expect(page.getByTestId("history")).toContainText("Price changed");
 });
+
+/** The test's one member: a shop must keep an owner, so its check is off for this change alone. */
+const role = (to: "owner" | "staff") =>
+  withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query("update platform.memberships set role = $2 where tenant_id = $1", [SHOP.id, to]);
+    await c.query("commit");
+  });
 
 test("the pencil on a monthly rental asks for the price a month; without the right there is none", async ({
   page,
@@ -374,13 +389,13 @@ test("the pencil on a monthly rental asks for the price a month; without the rig
   await expect(page.getByTestId("new-line-0-amount")).toContainText("5,500.00");
 
   await rows("update platform.tenants set staff_can_change_price = false where id = $1", [SHOP.id]);
-  await rows("update platform.memberships set role = 'staff' where tenant_id = $1", [SHOP.id]);
+  await role("staff");
   try {
     await start(page, CLICK, 70, 72);
     await expect(line(page, 0)).toContainText(/2 days × .*250\.00/);
     await expect(price).toHaveCount(0);
   } finally {
-    await rows("update platform.memberships set role = 'owner' where tenant_id = $1", [SHOP.id]);
+    await role("owner");
   }
 });
 
