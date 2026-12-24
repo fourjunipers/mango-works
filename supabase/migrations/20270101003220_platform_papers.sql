@@ -350,25 +350,6 @@ $function$;
 revoke all on function platform_private.paper_branch(text, text)
   from public, anon, authenticated, service_role;
 
--- The shop's last lines on every paper: three lines at most when printed.
--- The database can't measure letters, so it counts by the widest one: 41 of
--- them fill the footer's line (455 points at 8 points, the widest letter
--- 11.02). A typed line counts once for every 41 letters begun.
-create function platform_private.paper_footer_fits(p_footer text)
-returns boolean
-language sql
-immutable
-set search_path = ''
-as $function$
-  select coalesce((
-    select sum(greatest(1, (char_length(l.line) + 40) / 41))
-    from string_to_table(btrim(replace(p_footer, chr(13), ''), ' ' || chr(10)), chr(10))
-      l(line)), 0) <= 3;
-$function$;
-
-revoke all on function platform_private.paper_footer_fits(text)
-  from public, anon, authenticated, service_role;
-
 -- The value before VAT of a paper: its rate groups' net.
 create function platform_private.paper_net(p_content jsonb)
 returns bigint
@@ -421,9 +402,17 @@ create table platform.document_settings (
   first_numbers jsonb not null default '{}'::jsonb
     constraint document_settings_first_numbers_check check (
       jsonb_typeof(first_numbers) = 'object'),
-  -- Three printed lines at most (paper_footer_fits()).
   footer text constraint document_settings_footer_check check (
-    char_length(footer) between 1 and 500 and platform_private.paper_footer_fits(footer)),
+    char_length(footer) between 1 and 500),
+  -- Whether our server has measured this very footer with the code that
+  -- draws it (shopTextProblems(), apps/platform/lib/papers/shop-texts.ts:
+  -- three printed lines at most). The database can't measure letters, so A
+  -- FOOTER THAT IS NOT MEASURED IS NEVER FROZEN INTO A PAPER: the paper is
+  -- made without it. Only platform.mark_footer_measured() sets it, for the
+  -- server alone; any change of the footer takes it away.
+  footer_measured boolean not null default false
+    constraint document_settings_footer_measured_check check (
+      not footer_measured or footer is not null),
   -- Since when papers are on. Set once; never emptied or moved.
   on_since timestamptz,
   on_by uuid,
@@ -665,6 +654,11 @@ begin
   if found then
     raise exception 'series_started' using errcode = '42501',
       detail = format('The series %s has begun: its letters and first number stay.', v_kind);
+  end if;
+  -- A footer that changed has not been measured, whoever changed it and
+  -- whatever the statement says (platform.mark_footer_measured()).
+  if new.footer is distinct from old.footer then
+    new.footer_measured := false;
   end if;
   return new;
 end;
@@ -1029,24 +1023,103 @@ $function$;
 revoke all on function platform_private.paper_corrects(uuid, uuid, text)
   from public, anon, authenticated, service_role;
 
--- Whether a capture took its money from a deposit the shop holds in hand (a
--- deposit_in row, which has a deposit slip), not from a hold on a card.
-create function platform_private.paper_from_cash_deposit(p_tenant_id uuid, p_capture_id uuid)
-returns boolean
+-- The deposit slip a deposit row belongs to: of a deposit taken, its own;
+-- of a deposit given back or kept (deposit_out, deposit_capture), the slip
+-- of the deposit it came out of. Null when there is none: a hold on a card,
+-- a deposit from before papers were on, or a slip that is still missing.
+create function platform_private.paper_deposit_slip(p_tenant_id uuid, p_payment_id uuid)
+returns uuid
 language sql
 stable
 security definer
 set search_path = ''
 as $function$
-  select exists (
-    select 1
-    from platform.payments c
-    join platform.payments s on s.tenant_id = c.tenant_id and s.id = c.deposit_source_id
-    where c.tenant_id = p_tenant_id and c.id = p_capture_id
-      and c.kind = 'deposit_capture' and s.kind = 'deposit_in');
+  select d.id
+  from platform.payments p
+  join platform.documents d
+    on d.tenant_id = p.tenant_id and d.kind = 'DP' and d.status = 'issued'
+    and d.payment_id = case when p.kind = 'deposit_in' then p.id else p.deposit_source_id end
+  where p.tenant_id = p_tenant_id and p.id = p_payment_id
+    and p.kind in ('deposit_in', 'deposit_out', 'deposit_capture');
 $function$;
 
-revoke all on function platform_private.paper_from_cash_deposit(uuid, uuid)
+revoke all on function platform_private.paper_deposit_slip(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
+-- WHAT A CHARGE IS CALLED ON A PAPER: its sort, for the drawing's own words,
+-- and its title. The ledger's kinds that have no sort of their own are
+-- "other" with a title in our words (English, or Thai for a Thai paper; the
+-- Thai is a draft for Korn), then the names of what the charge is about.
+-- A charge of several things has no one plate or time: left out, not guessed.
+-- A name the paper can't print or hold is left out the same way.
+create function platform_private.paper_charge(
+  p_tenant_id uuid,
+  p_charge_id uuid,
+  p_language text,
+  p_zone text
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select jsonb_build_object(
+    'charge', case
+      when c.kind in ('booking', 'period') then 'rental'
+      when c.kind = 'extension' then 'extension'
+      when c.kind = 'addition' then 'item'
+      else 'other' end,
+    'title', coalesce(
+      platform_private.paper_text(concat_ws(': ', w.words, i.names), 500, null),
+      platform_private.paper_text(w.words, 500, null)),
+    'plate', platform_private.paper_text(i.plate, 60, null),
+    'starts', case when i.periods = 1
+      then to_char(i.period_start at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+    'ends', case when i.periods = 1
+      then to_char(i.period_end at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+    'quantity', case when i.items = 1 and i.quantity >= 1 then i.quantity end,
+    'void', c.status = 'void')
+  from platform.order_charges c
+  cross join lateral (
+    select case c.kind
+      when 'early_return' then case p_language when 'th' then 'คืนก่อนกำหนด' else 'Early return' end
+      when 'late_return' then case p_language when 'th' then 'คืนล่าช้า' else 'Late return' end
+      when 'swap' then case p_language when 'th' then 'เปลี่ยนรถ' else 'Vehicle swap' end
+      when 'difference' then case p_language when 'th' then 'ปรับราคา' else 'Price change' end
+      when 'cancellation_fee'
+        then case p_language when 'th' then 'ค่าธรรมเนียมการยกเลิก' else 'Cancellation fee' end
+      when 'booking' then null when 'period' then null when 'extension' then null
+      when 'addition' then null
+      else case p_language when 'th' then 'รายการอื่น' else 'Other charge' end
+    end as words
+  ) w
+  cross join lateral (
+    select count(*) as items,
+      case when count(distinct pr.name) between 1 and 8
+        then string_agg(distinct pr.name, ', ') end as names,
+      count(distinct (l.period_start, l.period_end))
+        filter (where l.period_start is not null and l.period_end is not null) as periods,
+      min(l.period_start) as period_start, max(l.period_end) as period_end,
+      min(l.quantity) as quantity,
+      (
+        select case when count(distinct coalesce(u.plate, u.label)) = 1
+          then min(coalesce(u.plate, u.label)) end
+        from platform.order_lines l2
+        join platform.reservations v
+          on v.tenant_id = p_tenant_id and v.rental_id = l2.rental_id
+        join platform.unit_blocks k on k.tenant_id = p_tenant_id and k.reservation_id = v.id
+        join platform.units u on u.tenant_id = p_tenant_id and u.id = k.unit_id
+        where l2.tenant_id = p_tenant_id and l2.charge_id = c.id
+      ) as plate
+    from platform.order_lines l
+    left join platform.products pr on pr.tenant_id = p_tenant_id and pr.id = l.product_id
+    where l.tenant_id = p_tenant_id and l.charge_id = c.id
+  ) i
+  where c.tenant_id = p_tenant_id and c.id = p_charge_id;
+$function$;
+
+revoke all on function platform_private.paper_charge(uuid, uuid, text, text)
   from public, anon, authenticated, service_role;
 
 -- THE FROZEN CONTENT of the paper of one ledger row (MONEY), in the shape
@@ -1101,6 +1174,8 @@ declare
   v_zone text;
   v_place text;
   v_slip boolean := p_kind in ('DP', 'DR');
+  v_language text;
+  v_slips jsonb;
   v_out boolean;
   v_buyer jsonb;
   v_groups jsonb;
@@ -1133,6 +1208,9 @@ begin
   into strict v_shop
   from platform.tenants t where t.id = p_tenant_id;
   v_out := v_row.kind in ('refund', 'deposit_out');
+  -- Thai labels with English beside them, or English only: by the shop's
+  -- own language.
+  v_language := case when v_shop.locale like 'th%' then 'th' else 'en' end;
 
   -- The paper's date and times: when the money was received, at the order's
   -- place (the cash close's own place and day), written with no zone.
@@ -1243,21 +1321,14 @@ begin
     select coalesce(jsonb_agg(
       jsonb_build_object(
         'kind', 'charge',
-        'charge', case
-          when c.kind in ('booking', 'period', 'swap', 'early_return', 'late_return')
-            then 'rental'
-          when c.kind = 'extension' then 'extension'
-          when c.kind = 'addition' then 'item'
-          else 'other' end,
-        'title', platform_private.paper_text(i.title, 500, null),
-        'plate', platform_private.paper_text(i.plate, 60, null),
-        'starts', case when i.periods = 1
-          then to_char(i.period_start at time zone v_zone, 'YYYY-MM-DD"T"HH24:MI') end,
-        'ends', case when i.periods = 1
-          then to_char(i.period_end at time zone v_zone, 'YYYY-MM-DD"T"HH24:MI') end,
-        'quantity', case when i.items = 1 and i.quantity >= 1 then i.quantity end,
-        -- Not printed yet: see CHOICES (whether list_price is the line's or
-        -- one unit's is not said where a paper could rely on it).
+        'charge', k.says -> 'charge',
+        'title', k.says -> 'title',
+        'plate', k.says -> 'plate',
+        'starts', k.says -> 'starts',
+        'ends', k.says -> 'ends',
+        'quantity', k.says -> 'quantity',
+        -- Not printed yet: see CHOICES (whether order_lines.list_price is
+        -- the line's or one unit's is not said where a paper could rely on it).
         'list_price', null, 'discount', null,
         'amount', (a.value ->> 'amount')::bigint,
         'rates', coalesce((
@@ -1274,27 +1345,8 @@ begin
     join platform.order_charges c
       on c.tenant_id = p_tenant_id and c.id = (a.value ->> 'charge_id')::uuid
     cross join lateral (
-      select count(*) as items,
-        case when count(distinct pr.name) between 1 and 8
-          then string_agg(distinct pr.name, ', ') end as title,
-        count(distinct (l.period_start, l.period_end))
-          filter (where l.period_start is not null and l.period_end is not null) as periods,
-        min(l.period_start) as period_start, max(l.period_end) as period_end,
-        min(l.quantity) as quantity,
-        (
-          select case when count(distinct coalesce(u.plate, u.label)) = 1
-            then min(coalesce(u.plate, u.label)) end
-          from platform.order_lines l2
-          join platform.reservations v
-            on v.tenant_id = p_tenant_id and v.rental_id = l2.rental_id
-          join platform.unit_blocks k on k.tenant_id = p_tenant_id and k.reservation_id = v.id
-          join platform.units u on u.tenant_id = p_tenant_id and u.id = k.unit_id
-          where l2.tenant_id = p_tenant_id and l2.charge_id = c.id
-        ) as plate
-      from platform.order_lines l
-      left join platform.products pr on pr.tenant_id = p_tenant_id and pr.id = l.product_id
-      where l.tenant_id = p_tenant_id and l.charge_id = c.id
-    ) i;
+      select platform_private.paper_charge(p_tenant_id, c.id, v_language, v_zone) as says
+    ) k;
 
     if v_placed < v_row.amount then
       -- Money on no charge: at the rates the charges' lines left over.
@@ -1367,42 +1419,62 @@ begin
     end;
   end if;
 
-  -- Where the deposit stands: by the rows recorded up to this one.
+  -- Where the deposit stands: by the rows recorded up to this one, and only
+  -- of deposits that have a slip. A hold on a card, and a deposit taken
+  -- before papers were on, have none: they are on no slip and in no sum of
+  -- one (and giving such a deposit back makes no paper: paper_due()).
   if v_slip then
-    select coalesce(sum(p.amount) filter (where p.kind = 'deposit_in'), 0),
-      coalesce(sum(p.amount) filter (where p.kind = 'deposit_out' and p.id <> v_row.id), 0)
-    into v_taken, v_back
+    select coalesce(jsonb_agg(
+        jsonb_build_object('number', d.code, 'amount', d.total)
+        order by p.created_at, d.year, d.number), '[]'::jsonb),
+      coalesce(sum(d.total), 0)
+    into v_slips, v_taken
+    from platform.payments p
+    join platform.documents d
+      on d.tenant_id = p.tenant_id and d.payment_id = p.id and d.kind = 'DP'
+      and d.status = 'issued'
+    where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
+      and p.kind = 'deposit_in' and p.created_at <= v_row.created_at;
+    -- A deposit slip is being made: its own row counts, its paper is not
+    -- there yet.
+    if p_kind = 'DP' then
+      v_taken := v_taken + v_row.amount;
+    end if;
+    select coalesce(sum(p.amount), 0) into v_back
     from platform.payments p
     where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-      and p.kind in ('deposit_in', 'deposit_out')
-      and (p.id = v_row.id or p.created_at <= v_row.created_at);
-    -- What was kept: the payments made from a deposit that was taken (not
-    -- from a card's hold, which no slip was ever written for), by the charge
-    -- each paid; kept money on no charge stands by itself.
+      and p.kind = 'deposit_out' and p.id <> v_row.id
+      and p.created_at <= v_row.created_at
+      and platform_private.paper_deposit_slip(p_tenant_id, p.id) is not null;
+    -- What was kept: the payments made from such a deposit, by the charge
+    -- each paid, as that charge stands on its receipt. A charge removed
+    -- since has no name here (the money moved to the order's credit); kept
+    -- money on no charge stands the same way.
     select coalesce(jsonb_agg(jsonb_build_object(
-        'charge', k.sort, 'title', null, 'amount', k.amount) order by k.seq), '[]'::jsonb),
+        'charge', k.sort, 'title', k.title, 'amount', k.amount)
+        order by (k.sort is null), k.seq nulls last), '[]'::jsonb),
       coalesce(sum(k.amount), 0)
     into v_kept, v_kept_sum
     from (
-      select case
-          when c.kind in ('booking', 'period', 'swap', 'early_return', 'late_return')
-            then 'rental'
-          when c.kind = 'extension' then 'extension'
-          when c.kind = 'addition' then 'item'
-          else 'other' end as sort,
-        c.seq, sum(a.amount)::bigint as amount
-      from platform.payments p
-      join platform.payment_allocations a
-        on a.tenant_id = p.tenant_id and a.payment_id = p.id and a.reason = 'receipt'
-      join platform.order_charges c on c.tenant_id = a.tenant_id and c.id = a.charge_id
-      where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-        and p.kind = 'payment'
-        and platform_private.paper_from_cash_deposit(p_tenant_id, p.capture_id)
-        and p.created_at <= v_row.created_at
-      group by c.id, c.kind, c.seq
-      having sum(a.amount) > 0
+      select case when not (c.says ->> 'void')::boolean then c.says -> 'charge' end as sort,
+        case when not (c.says ->> 'void')::boolean then c.says -> 'title' end as title,
+        c.seq, c.amount
+      from (
+        select platform_private.paper_charge(p_tenant_id, a.charge_id, v_language, v_zone)
+            as says,
+          min(oc.seq) as seq, sum(a.amount)::bigint as amount
+        from platform.payments p
+        join platform.payment_allocations a
+          on a.tenant_id = p.tenant_id and a.payment_id = p.id and a.reason = 'receipt'
+        join platform.order_charges oc on oc.tenant_id = a.tenant_id and oc.id = a.charge_id
+        where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
+          and p.kind = 'payment' and p.created_at <= v_row.created_at
+          and platform_private.paper_deposit_slip(p_tenant_id, p.capture_id) is not null
+        group by a.charge_id
+        having sum(a.amount) > 0
+      ) c
       union all
-      select 'other', null, r.rest
+      select null, null, null, r.rest
       from (
         select (coalesce(sum(p.amount), 0) - coalesce((
           select sum(a.amount)
@@ -1410,20 +1482,19 @@ begin
           join platform.payment_allocations a
             on a.tenant_id = p2.tenant_id and a.payment_id = p2.id and a.reason = 'receipt'
           where p2.tenant_id = p_tenant_id and p2.order_id = v_row.order_id
-            and p2.kind = 'payment'
-            and platform_private.paper_from_cash_deposit(p_tenant_id, p2.capture_id)
-            and p2.created_at <= v_row.created_at), 0))::bigint as rest
+            and p2.kind = 'payment' and p2.created_at <= v_row.created_at
+            and platform_private.paper_deposit_slip(p_tenant_id, p2.capture_id)
+              is not null), 0))::bigint as rest
         from platform.payments p
         where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-          and p.kind = 'payment'
-          and platform_private.paper_from_cash_deposit(p_tenant_id, p.capture_id)
-          and p.created_at <= v_row.created_at
+          and p.kind = 'payment' and p.created_at <= v_row.created_at
+          and platform_private.paper_deposit_slip(p_tenant_id, p.capture_id) is not null
       ) r
       where r.rest > 0
     ) k;
     v_held := v_taken - v_kept_sum - v_back
       - case when p_kind = 'DR' then v_row.amount else 0 end;
-    if v_held < 0 then
+    if v_held < 0 or jsonb_array_length(v_slips) > 200 then
       raise exception 'paper_sum_mismatch' using errcode = 'P0001';
     end if;
   end if;
@@ -1434,9 +1505,7 @@ begin
   end if;
 
   return jsonb_build_object(
-    -- Thai labels with English beside them, or English only: by the shop's
-    -- own language.
-    'language', case when v_shop.locale like 'th%' then 'th' else 'en' end,
+    'language', v_language,
     'seller', jsonb_build_object(
       'legal_name', platform_private.paper_text(v_set.legal_name, 300, 'paper_text_unprintable'),
       -- The shop's everyday name, when it differs.
@@ -1447,7 +1516,10 @@ begin
       'branch', platform_private.paper_branch(v_set.branch, 'paper_text_unprintable'),
       'phone', null,
       'email', null,
-      'footer', platform_private.paper_text(v_set.footer, 500, 'paper_text_unprintable')),
+      'how_to_pay', null,
+      -- Only a footer our server has measured (document_settings).
+      'footer', case when v_set.footer_measured
+        then platform_private.paper_text(v_set.footer, 500, 'paper_text_unprintable') end),
     'buyer', jsonb_build_object(
       'name', platform_private.paper_text(v_buyer ->> 'name', 300, 'paper_name_unprintable'),
       'address', platform_private.paper_text(v_buyer ->> 'address', 600, 'paper_name_unprintable'),
@@ -1467,7 +1539,7 @@ begin
     'corrects', v_corrects,
     'reason', v_reason,
     'reason_typed', null,
-    'deposit_slip_number', case when p_kind = 'DR' then v_of.code end,
+    'deposit_slip_numbers', case when p_kind = 'DR' then v_slips end,
     'deposit_held_after', v_held,
     'deposit_return', case when p_kind = 'DR' then jsonb_build_object(
       'taken', v_taken, 'kept', v_kept, 'returned_earlier', v_back) end,
@@ -2139,7 +2211,9 @@ grant execute on function platform.papers_list(uuid, jsonb) to authenticated, se
 --   not_allowed
 --   unprintable            a detail in letters a paper can't print (`field`)
 --   branch_unfit           not 'head_office' and not five digits
---   footer_too_long        more than three lines when printed
+-- THE FOOTER is saved as typed and is then "not measured": it stands on no
+-- paper until our server has measured it and said so
+-- (platform.mark_footer_measured()).
 -- A text loses the spaces around it, and a blank one is saved as none.
 --   same_letters           two kinds with the same letters
 --   series_started         letters or first number of a series that has begun (`kind`)
@@ -2292,9 +2366,6 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', 'branch_unfit');
   end if;
-  if not platform_private.paper_footer_fits(v_new.footer) then
-    return jsonb_build_object('ok', false, 'reason', 'footer_too_long');
-  end if;
   if not platform_private.document_letters_ok(v_new.letters) then
     return jsonb_build_object('ok', false, 'reason', 'same_letters');
   end if;
@@ -2376,6 +2447,37 @@ begin
     'ok', true, 'on', v_new.on_since is not null, 'on_since', v_new.on_since);
 end;
 $function$;
+
+-- OUR SERVER SAYS A FOOTER FITS. Settings, Documents measures the footer
+-- with the code that draws it (shopTextProblems()) and then calls this with
+-- the very text it measured. The mark is set only while the saved footer is
+-- still that text, letter for letter; anything else answers
+--   { ok: false, reason: 'footer_changed' }   and marks nothing.
+-- For the server alone (42501 for anybody else). One lock: the settings row.
+create function platform.mark_footer_measured(p_tenant_id uuid, p_footer text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+begin
+  if platform_private.app_role() is distinct from 'service_role' then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  update platform.document_settings s
+  set footer_measured = true
+  where s.tenant_id = p_tenant_id and s.footer is not null and s.footer = p_footer;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'footer_changed');
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$function$;
+
+revoke all on function platform.mark_footer_measured(uuid, text) from public, anon;
+revoke all on function platform.mark_footer_measured(uuid, text) from authenticated;
+grant execute on function platform.mark_footer_measured(uuid, text) to service_role;
 
 revoke all on function platform.save_document_settings(uuid, jsonb)
   from public, anon, authenticated, service_role;
@@ -2494,8 +2596,6 @@ begin
         array[]::text[]),
       ('platform_private.paper_branch(text,text)', array['search_path=""'], false, 'i',
         array[]::text[]),
-      ('platform_private.paper_footer_fits(text)', array['search_path=""'], false, 'i',
-        array[]::text[]),
       ('platform_private.paper_net(jsonb)', array['search_path=""'], false, 'i',
         array[]::text[]),
       ('platform_private.paper_vat(jsonb)', array['search_path=""'], false, 'i',
@@ -2504,7 +2604,9 @@ begin
         array[]::text[]),
       ('platform_private.paper_corrects(uuid,uuid,text)', array['search_path=""'], true, 's',
         array[]::text[]),
-      ('platform_private.paper_from_cash_deposit(uuid,uuid)', array['search_path=""'], true,
+      ('platform_private.paper_deposit_slip(uuid,uuid)', array['search_path=""'], true, 's',
+        array[]::text[]),
+      ('platform_private.paper_charge(uuid,uuid,text,text)', array['search_path=""'], true,
         's', array[]::text[]),
       ('platform_private.document_settings_guard()', array['search_path=""'], true, 'v',
         array[]::text[]),
@@ -2536,7 +2638,9 @@ begin
       ('platform.papers_list(uuid,jsonb)', array['search_path=""'], true, 's',
         array['authenticated', 'service_role']),
       ('platform.save_document_settings(uuid,jsonb)',
-        array['lock_timeout=6s', 'search_path=""'], true, 'v', array['authenticated'])
+        array['lock_timeout=6s', 'search_path=""'], true, 'v', array['authenticated']),
+      ('platform.mark_footer_measured(uuid,text)',
+        array['lock_timeout=6s', 'search_path=""'], true, 'v', array['service_role'])
     ) as t(name, config, definer, volatility, grantees)
   loop
     v_oid := to_regprocedure(v.name);

@@ -3,6 +3,7 @@
  * papers on, reading a shop's papers, and the two checks of
  * documents-and-emails.md §3.
  */
+import { shopTextProblems } from "../../lib/papers/shop-texts";
 import { type Db, serviceClient, sqlValue, type TestTenant } from "./helpers";
 import type { Called } from "./ledger";
 
@@ -42,6 +43,36 @@ export async function saveSettings(
     { p_tenant_id: tenant.id, p_settings: settings } as never,
   );
   return { data: data as Called["data"], error };
+}
+
+/**
+ * What Settings, Documents will do with a footer: the owner saves it, our
+ * server measures it with the code that draws it (shopTextProblems()) and,
+ * only if nothing is wrong, tells the database that this very text fits
+ * (platform.mark_footer_measured()). Answers what the measuring found.
+ */
+export async function saveFooter(
+  tenant: TestTenant,
+  footer: string | null,
+): Promise<{ saved: Called["data"]; problems: string[]; marked: unknown }> {
+  const saved = await saveSettings(tenant.members.owner.db, tenant, { footer });
+  if (saved.error) throw new Error(saved.error.message);
+  if (!saved.data?.ok || footer === null)
+    return { saved: saved.data, problems: [], marked: null };
+  const problems = shopTextProblems({ footer, how_to_pay: null }).map(
+    (p) => p.problem,
+  );
+  if (problems.length > 0) return { saved: saved.data, problems, marked: null };
+  return { saved: saved.data, problems, marked: await markFooter(footer, tenant) };
+}
+
+/** platform.mark_footer_measured(), as our server. */
+export async function markFooter(footer: string, tenant: TestTenant, db: Db = serviceClient()) {
+  const { data, error } = await db.rpc(
+    "mark_footer_measured" as never,
+    { p_tenant_id: tenant.id, p_footer: footer } as never,
+  );
+  return error ? { error: error.code } : data;
 }
 
 /** Papers on, as the shop's owner. Throws when it is refused. */
@@ -117,11 +148,11 @@ export type Paper = {
     } | null;
     reason: string | null;
     reason_typed: string | null;
-    deposit_slip_number: string | null;
+    deposit_slip_numbers: { number: string; amount: number | null }[] | null;
     deposit_held_after: number | null;
     deposit_return: {
       taken: number;
-      kept: { charge: string; title: string | null; amount: number }[];
+      kept: { charge: string | null; title: string | null; amount: number }[];
       returned_earlier: number;
     } | null;
     bill: null;

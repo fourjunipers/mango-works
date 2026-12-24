@@ -12,7 +12,7 @@
  * the drawing's, so that a paper the database makes is one that can be drawn:
  *   platform_private.paper_text_problem()  textProblem() and unprintable()
  *   platform_private.currency_exponent()   currencyDecimals(), currencyExponent()
- *   platform_private.paper_footer_fits()   the three lines a footer may take
+ *   the footer: only one that shopTextProblems() has measured is frozen
  */
 import { currencyExponent } from "@mango/core/currency";
 import { afterAll, describe, expect, it } from "vitest";
@@ -35,8 +35,12 @@ import { addCharge, ledger, makeOrder, serverPays, taken } from "./ledger";
 import {
   brokenChecks,
   makeMissing,
+  markFooter,
   openSwitch,
+  orderDocuments,
   papers,
+  papersList,
+  saveFooter,
   saveSettings,
   SELLER,
   shopPapers,
@@ -69,6 +73,11 @@ async function shop(
     ...settings,
   });
   if (!called.data?.ok) throw new Error(JSON.stringify(called.data ?? called.error));
+  // A footer goes the way Settings, Documents will send it: measured first.
+  if (typeof settings.footer === "string") {
+    const footer = await saveFooter(tenant, settings.footer);
+    if (footer.problems.length > 0) throw new Error(footer.problems.join());
+  }
   return tenant;
 }
 
@@ -289,7 +298,7 @@ describe("every paper the trigger writes can be read and drawn", () => {
     expect(paidFrom.content.payment).toMatchObject({ method: "deposit" });
     const [first, last] = byKind("deposit_return_slip");
     expect(first.content).toMatchObject({
-      deposit_slip_number: taken1.number,
+      deposit_slip_numbers: [{ number: taken1.number, amount: 300000 }],
       deposit_held_after: 80000,
       deposit_return: {
         taken: 300000,
@@ -446,15 +455,148 @@ describe("every paper the trigger writes can be read and drawn", () => {
     });
     expect(brokenChecks(both)).toEqual([]);
   }, 120_000);
+
+  it("a deposit taken before papers were on has no slip, and giving it back makes none: nothing fails, nothing is missing, and it stands in no later slip's sums", async () => {
+    const early = await createTenant("drawn-early", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    tenants.push(early);
+    const order = await makeOrder(early);
+    // 1,000.00 taken while papers were off.
+    const before = await deposit(early, order, "deposit_in", 100000, { received_at: T1 });
+    openSwitch(early);
+    taken(
+      await saveSettings(early.members.owner.db, early, {
+        ...SELLER,
+        vat_registered: true,
+        switch_on: true,
+      }),
+    );
+    // 2,000.00 more, now with a slip.
+    const after = await deposit(early, order, "deposit_in", 200000);
+    // The old 1,000.00 go back: saved, and no paper for it.
+    const backOld = await deposit(early, order, "deposit_out", 100000, {
+      deposit_source_id: before.payment_id,
+    });
+    expect(backOld.payment_id).toBeTruthy();
+    // The 2,000.00 go back: a return slip that knows only its own deposit.
+    await deposit(early, order, "deposit_out", 200000, {
+      deposit_source_id: after.payment_id,
+      received_at: T3,
+    });
+    const all = await Promise.all((await papers(order)).map((p) => drawn(early, p.id)));
+    expect(all.map((p) => p.kind)).toEqual(["deposit_slip", "deposit_return_slip"]);
+    expect(all[0].content.deposit_held_after).toBe(200000);
+    expect(all[1].content).toMatchObject({
+      deposit_slip_numbers: [{ number: all[0].number, amount: 200000 }],
+      deposit_held_after: 0,
+      deposit_return: { taken: 200000, kept: [], returned_earlier: 0 },
+    });
+    const read = await orderDocuments(early.members.staff.db, early, order);
+    expect(read.payments?.filter((p) => p.paper === "missing")).toEqual([]);
+    expect((await papersList(early.members.manager.db, early)).missing).toEqual([]);
+  }, 120_000);
+
+  it("two deposits on one order: the return slip names both slips with their amounts; kept money whose charge was removed later has no name", async () => {
+    const two = await shop("drawn-two-slips", {
+      country: "TH",
+      currency: "THB",
+      locale: "en-TH",
+      timezone: "Asia/Bangkok",
+    });
+    const order = await makeOrder(two);
+    const first = await deposit(two, order, "deposit_in", 100000, { received_at: T1 });
+    const second = await deposit(two, order, "deposit_in", 200000);
+    // 500.00 kept for a late return, 300.00 for a lost helmet.
+    const late = await addCharge(two, order, { kind: "late_return", total: 50000 });
+    await deposit(two, order, "deposit_capture", 50000, { deposit_source_id: first.payment_id });
+    await addCharge(two, order, { kind: "addition", total: 30000 });
+    await deposit(two, order, "deposit_capture", 30000, { deposit_source_id: second.payment_id });
+    await deposit(two, order, "deposit_out", 50000, { deposit_source_id: first.payment_id });
+    const slipsOf = async () =>
+      (await Promise.all((await papers(order)).map((p) => drawn(two, p.id)))).filter((p) =>
+        p.kind.startsWith("deposit"),
+      );
+    const [one, other, back] = await slipsOf();
+    expect(back.content).toMatchObject({
+      deposit_slip_numbers: [
+        { number: one.number, amount: 100000 },
+        { number: other.number, amount: 200000 },
+      ],
+      deposit_held_after: 170000,
+      deposit_return: {
+        taken: 300000,
+        kept: [
+          { charge: "other", title: "Late return", amount: 50000 },
+          { charge: "item", title: null, amount: 30000 },
+        ],
+        returned_earlier: 0,
+      },
+    });
+    // The late-return charge is removed; the rest goes back.
+    sqlValue(`update platform.order_charges set status = 'void' where id = '${late}';`);
+    await deposit(two, order, "deposit_out", 170000, {
+      deposit_source_id: second.payment_id,
+      received_at: T3,
+    });
+    const last = (await slipsOf())[3];
+    expect(last.content).toMatchObject({
+      deposit_held_after: 0,
+      deposit_return: {
+        taken: 300000,
+        kept: [
+          { charge: "item", title: null, amount: 30000 },
+          { charge: null, title: null, amount: 50000 },
+        ],
+        returned_earlier: 50000,
+      },
+    });
+  }, 120_000);
+
+  it("the ledger's kinds with no sort of their own are 'other' with a title in our words, Thai on a Thai paper", async () => {
+    const titles = async (locale: string) => {
+      const tenant = await shop(`drawn-sorts-${locale.slice(0, 2)}`, {
+        country: "TH",
+        currency: "THB",
+        locale,
+        timezone: "Asia/Bangkok",
+      });
+      const order = await makeOrder(tenant);
+      for (const kind of ["booking", "extension", "addition", "swap", "late_return", "cancellation_fee"])
+        await addCharge(tenant, order, { kind, total: 10700, groups: [[700, 10700]] });
+      await pay(tenant, order, 6 * 10700);
+      const [row] = await papers(order);
+      return (await drawn(tenant, row.id)).content.lines.map((l) => [l.charge, l.title]);
+    };
+    expect(await titles("en-TH")).toEqual([
+      ["rental", null],
+      ["extension", null],
+      ["item", null],
+      ["other", "Vehicle swap"],
+      ["other", "Late return"],
+      ["other", "Cancellation fee"],
+    ]);
+    expect(await titles("th-TH")).toEqual([
+      ["rental", null],
+      ["extension", null],
+      ["item", null],
+      ["other", "เปลี่ยนรถ"],
+      ["other", "คืนล่าช้า"],
+      ["other", "ค่าธรรมเนียมการยกเลิก"],
+    ]);
+  }, 120_000);
 });
 
 describe("the database's checks of a paper are the drawing's", () => {
   /** What the drawing says of a text: unprintable() first, then textProblem(). */
   const drawingSays = (text: string, most: number) => {
-    const problem = textProblem(text, most);
-    if (problem?.startsWith("longer")) return "too_long";
+    const problem = textProblem(text, most)?.code ?? "";
+    if (problem === "too_long") return problem;
     if (unprintable(text).length > 0) return "unprintable";
-    return problem === null ? "" : problem === "empty" ? "empty" : "marks";
+    return problem;
   };
 
   it("every letter there is: the database and the font agree on which can be printed, and which show nothing", () => {
@@ -531,39 +673,80 @@ describe("the database's checks of a paper are the drawing's", () => {
     expect(codes.map((c) => currencyDecimals(c))).toEqual(codes.map((c) => currencyExponent(c)));
   });
 
-  it("the longest footer the database takes is drawn in three lines; one line more is refused when saved, and by the table", async () => {
-    const widest = "‰";
-    const full = [widest.repeat(41), widest.repeat(41), widest.repeat(41)].join("\n");
+  it("a footer is frozen into a paper only after our server has measured it: three printed lines at most, a fourth is saved and stands on no paper", async () => {
+    const three = "Thank you for riding with us.\nOpen every day, 08:00 to 20:00.\nwww.example.com";
     const wide = await shop(
       "drawn-footer",
       { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" },
-      { footer: full },
+      { footer: three },
     );
-    const order = await makeOrder(wide);
-    await addCharge(wide, order, { total: 10700, groups: [[700, 10700]] });
-    await pay(wide, order, 10700);
-    const [row] = await papers(order);
-    expect((await drawn(wide, row.id)).content.seller.footer).toBe(full);
-    // One long line counts as the lines it fills.
-    const owner = wide.members.owner.db;
-    expect((await saveSettings(owner, wide, { footer: widest.repeat(123) })).data).toMatchObject({
+    const footerOf = async () => {
+      const order = await makeOrder(wide);
+      await addCharge(wide, order, { total: 10700, groups: [[700, 10700]] });
+      await pay(wide, order, 10700);
+      const [row] = await papers(order);
+      return (await drawn(wide, row.id)).content.seller.footer;
+    };
+    const measured = () =>
+      sqlValue(
+        `select footer_measured from platform.document_settings where tenant_id = '${wide.id}';`,
+      );
+    expect(measured()).toBe("t");
+    expect(await footerOf()).toBe(three);
+
+    // Four lines: saved as typed, the measuring says no, nothing is marked,
+    // and the next paper is made, without a footer.
+    const four = `${three}\nA fourth line.`;
+    expect(await saveFooter(wide, four)).toMatchObject({
+      saved: { ok: true },
+      problems: ["too_many_lines"],
+      marked: null,
+    });
+    expect(measured()).toBe("f");
+    expect(await footerOf()).toBeNull();
+    // One line too long for three printed lines is the same.
+    expect((await saveFooter(wide, "word ".repeat(99).trim())).problems).toEqual([
+      "too_many_lines",
+    ]);
+    expect(await footerOf()).toBeNull();
+
+    // The mark is for the server alone, and only for the very text saved.
+    const short = "Thank you!";
+    expect((await saveSettings(wide.members.owner.db, wide, { footer: short })).data).toMatchObject({
       ok: true,
     });
-    for (const footer of ["One\nTwo\nThree\nFour", widest.repeat(124), `${widest.repeat(42)}\nTwo\nThree`])
-      expect((await saveSettings(owner, wide, { footer })).data, footer).toEqual({
-        ok: false,
-        reason: "footer_too_long",
-      });
-    expect(
-      sql(`update platform.document_settings set footer = E'1\\n2\\n3\\n4'
-           where tenant_id = '${wide.id}';`).failed,
-    ).toContain("document_settings_footer_check");
-    // Blank is none.
-    expect((await saveSettings(owner, wide, { footer: " \n " })).data).toMatchObject({ ok: true });
+    expect(measured()).toBe("f");
+    for (const who of ["owner", "manager", "staff"] as const)
+      expect(await markFooter(short, wide, wide.members[who].db), who).toEqual({ error: "42501" });
+    expect(await markFooter("Thank you", wide)).toEqual({ ok: false, reason: "footer_changed" });
+    expect(measured()).toBe("f");
+    expect(await footerOf()).toBeNull();
+    expect(await markFooter(short, wide)).toEqual({ ok: true });
+    expect(await footerOf()).toBe(short);
+    // Saving the same footer again keeps the mark; a changed one loses it.
+    await saveSettings(wide.members.owner.db, wide, { footer: short });
+    expect(measured()).toBe("t");
+    await saveSettings(wide.members.owner.db, wide, { footer: `${short} ` });
+    expect(measured()).toBe("t");
+    await saveSettings(wide.members.owner.db, wide, { footer: "Thanks!" });
+    expect(measured()).toBe("f");
+    // Blank is none; letters the font hasn't are refused when saved.
+    expect((await saveFooter(wide, " \n ")).saved).toMatchObject({ ok: true });
     expect(
       sqlValue(`select footer is null from platform.document_settings where tenant_id = '${wide.id}';`),
     ).toBe("t");
-  }, 120_000);
+    expect((await saveFooter(wide, "谢谢")).saved).toEqual({
+      ok: false,
+      reason: "unprintable",
+      field: "footer",
+    });
+    // Every footer the measuring lets through is drawn.
+    for (const footer of ["ขอบคุณที่ใช้บริการ\n\nThank you", "x".repeat(200), "‰".repeat(100)]) {
+      const sent = await saveFooter(wide, footer);
+      if (sent.problems.length === 0) expect(await footerOf(), footer).toBe(footer);
+      else expect(await footerOf(), footer).toBeNull();
+    }
+  }, 240_000);
 
   it("a name of 301 letters or of one space is never stored for a paper; a blank one that is there counts as none", async () => {
     const strict = await shop("drawn-names", {
@@ -588,6 +771,34 @@ describe("the database's checks of a paper are the drawing's", () => {
     await pay(strict, order, 10700);
     const [row] = await papers(order);
     expect((await drawn(strict, row.id)).content.buyer.name).toBe("Anna Sampleson");
+    // A name in Chinese letters is stored as typed. The payment is saved; the
+    // paper is not made and says why, on the order and on the Papers page;
+    // with a name the paper can print it is made, with the payment's date.
+    const guest = { id: await createCustomer(strict.id, "山田太郎") };
+    const theirs = await orderOf(strict, guest.id);
+    await addCharge(strict, theirs, { total: 10700, groups: [[700, 10700]] });
+    const paid = await pay(strict, theirs, 10700);
+    expect(await papers(theirs)).toEqual([]);
+    const staff = strict.members.staff.db;
+    expect(
+      (await orderDocuments(staff, strict, theirs)).payments?.map((p) => p.paper),
+    ).toEqual(["missing"]);
+    expect((await papersList(strict.members.manager.db, strict)).missing).toEqual([
+      expect.objectContaining({ payment_id: paid.payment_id }),
+    ]);
+    expect((await makeMissing(staff, strict, paid.payment_id)).data).toEqual({
+      ok: false,
+      reason: "paper_failed",
+      why: "paper_name_unprintable",
+    });
+    sqlValue(`
+      insert into platform.order_buyers (tenant_id, order_id, customer_id, name)
+      values ('${strict.id}', '${theirs}', '${guest.id}', 'Yamada Taro');`);
+    taken(await makeMissing(staff, strict, paid.payment_id));
+    const [late] = await papers(theirs);
+    expect((await drawn(strict, late.id)).content.buyer.name).toBe("Yamada Taro");
+    expect(late.doc_date).toBe("2035-03-05");
+
     // The rule itself, for a text that got past the tables: too long makes
     // no paper (it is never shortened), blank is none, the longest is kept.
     expect(

@@ -237,7 +237,9 @@ describe("the figures: every row of section 3's table, to the satang", () => {
       vat: 0,
     });
     expect(returned.corrects_document_id).toBe(slip.id);
-    expect(returned.content.deposit_slip_number).toBe(slip.code);
+    expect(returned.content.deposit_slip_numbers).toEqual([
+      { number: slip.code, amount: 300000 },
+    ]);
     expect(returned.content.deposit_held_after).toBe(0);
     expect(returned.content.deposit_return).toEqual({
       taken: 300000,
@@ -347,7 +349,13 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     expect(note.content.reason).toBe("shorter_rental");
     expect(credit).toBeTruthy();
     expect(note.content.lines).toEqual([
-      expect.objectContaining({ kind: "charge", charge: "rental", amount: 50000, rates: [700] }),
+      expect.objectContaining({
+        kind: "charge",
+        charge: "other",
+        title: "คืนก่อนกำหนด",
+        amount: 50000,
+        rates: [700],
+      }),
     ]);
     expect((await money(bkk, order)).paid).toBe(100000);
     expect(vatOf(invoice) - vatOf(note)).toBe(6542);
