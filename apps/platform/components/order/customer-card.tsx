@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import type { CustomerView } from "@/lib/order-view";
+import { Button } from "@/components/ui/button";
 import { Chip, OrderCard } from "./bits";
 
 /** The country's name in the viewer's language; the code if it has none. */
@@ -27,23 +28,40 @@ export type CustomerCardProfile = {
  * The customer card, top left (§9.1): name, contacts, earlier orders. With a
  * profile, the name opens it and a red "Do not rent" chip shows the reason:
  * a warning, nothing on the order is blocked. Without one, the card is
- * only the order's own.
+ * only the order's own. With no customer, `onAdd` gives "Add customer"; one
+ * who is there is never changed from here.
  */
 export function CustomerCard({
   customer,
   profile = null,
+  onAdd,
 }: {
   customer: CustomerView | null;
   profile?: CustomerCardProfile | null;
+  onAdd?: () => void;
 }) {
   const t = useTranslations("OrderPage.customer");
+  const tAdd = useTranslations("AddCustomer");
   const locale = useLocale();
   return (
     <OrderCard title={t("title")}>
       {!customer ? (
         <>
           <p className="text-sm">{t("none")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t("noneHelp")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {onAdd ? tAdd("help") : t("noneHelp")}
+          </p>
+          {onAdd && (
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-3 h-11 w-full sm:h-9 sm:w-auto"
+              data-testid="add-customer"
+              onClick={onAdd}
+            >
+              {tAdd("open")}
+            </Button>
+          )}
         </>
       ) : (
         <div>
