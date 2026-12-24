@@ -44,6 +44,8 @@ What the booking page needs from prices and calendar, before the page itself (`o
 - **A booking of the shop's own page**: while it is held, staff can only cancel it (`online_hold`, refused in the database); once confirmed they change it like any other. Moto Mangos' and the api's orders are as before.
 - `docs/platform/time-between-diff.md`: the real difference of the five functions created again.
 - **Known limits:** a pickup is refused before the booking's start; a shop with a "before" time could hand over that much earlier, and now can't. Change dates, when its own bike is taken, still picks the other bike without looking at the distance. `record_payment()` still takes a payment on a held online order (the screen no longer offers it). `unreserve_order()` and `restore_order()` stay closed for online orders.
+- **Checked here:** the database files of the brief one at a time, the stack tests, all unit tests, and `e2e-built/online-booking-rules.spec.ts` with the order and hand-over files in the installed Chrome. **Not run here:** `e2e/` (`booking-rules.spec.ts`, `fleet.spec.ts` and `products-stage-d5.spec.ts` were changed for the new field and the tick); it needs the Supabase stack, so CI runs it first.
+- 487 functions, aggregate `5af4eb00f3b265942c45b1ad4bb6d42f` (the standard check).
 - `docs/INTEGRATION.md` §4 and Moto Mangos' own old fields (`buffer_before_h`, `buffer_after_h`) still speak of two buffers: for the coordinator.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
