@@ -275,12 +275,14 @@ describe("every paper the trigger writes can be read and drawn", () => {
       date: "2035-03-05",
       figures: { original: 140187, difference: 28037, right: 112150 },
       earlier: [],
+      invoice_left: [{ rate_bp: 700, net: 140187, vat: 9813 }],
     });
     expect(second.content.corrects).toEqual({
       number: invoice.number,
       date: "2035-03-05",
       figures: { original: 112150, difference: 18692, right: 93458 },
       earlier: [note.number],
+      invoice_left: [{ rate_bp: 700, net: 112150, vat: 7850 }],
     });
     expect(note.content.reason).toBe("price_changed");
 
@@ -419,6 +421,7 @@ describe("every paper the trigger writes can be read and drawn", () => {
       date: "2035-03-05",
       figures: null,
       earlier: [],
+      invoice_left: null,
     });
   }, 240_000);
 

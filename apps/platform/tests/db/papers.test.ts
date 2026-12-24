@@ -345,6 +345,7 @@ describe("the figures: every row of section 3's table, to the satang", () => {
       date: "2035-03-05",
       figures: { original: 140187, difference: 46729, right: 93458 },
       earlier: [],
+      invoice_left: [{ rate_bp: 700, net: 140187, vat: 9813 }],
     });
     expect(note.content.reason).toBe("shorter_rental");
     expect(credit).toBeTruthy();
@@ -1705,7 +1706,12 @@ describe("both checks hold over a long mixed run", () => {
     for (const note of all.filter((p) => p.kind === "CN" || p.kind === "RF")) {
       const corrected = all.find((p) => p.id === note.corrects_document_id);
       expect(corrected?.order_id, note.code).toBe(note.order_id);
-      expect(corrected?.kind, note.code).toBe(note.kind === "CN" ? "TI" : "RC");
+      // A refund with no VAT in it on a tax invoice is a refund receipt that
+      // names the invoice (paper_due()).
+      const taxed = note.content.rate_groups.some((g) => (g.rate_bp ?? 0) > 0);
+      if (note.kind === "CN") expect(corrected?.kind, note.code).toBe("TI");
+      else expect(taxed, note.code).toBe(false);
+      expect(["TI", "RC"], note.code).toContain(corrected?.kind);
     }
     expect(nextNumber(run, "TI", 2035)).toBe((byKind.TI ?? 0) + 1);
   }, 600_000);
