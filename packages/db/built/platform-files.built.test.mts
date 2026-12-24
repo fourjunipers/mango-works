@@ -22,10 +22,11 @@
  * build that is there.
  */
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromium } from "@playwright/test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   REPO,
@@ -66,6 +67,8 @@ const FILES_ENV = {
   FILES_KEYS: `k1:${randomBytes(32).toString("base64")}`,
   FILES_DB_SECRET: DB_SECRET,
 };
+/** As lib/security-headers.ts sends it for a PDF. */
+const PDF_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'";
 const TIMER_PASSWORD = createHmac("sha256", Buffer.from(DB_SECRET, "hex"))
   .update("mango-works files timer v1")
   .digest("hex");
@@ -81,14 +84,40 @@ const drive = () =>
   };
 const photosInDrive = () => Object.values(drive().files).filter((f) => f.mimeType === "image/jpeg");
 
-const sendPhoto = (shop: string, more: { origin?: string; cookie?: string; bytes?: Buffer; name?: string } = {}) => {
+/**
+ * A made-up PDF of one page: a green field and the words PDF SHOWN, so a
+ * screenshot says at a glance whether a browser showed it.
+ */
+function madeUpPdf(): Buffer {
+  const stream = "0 0.7 0.2 rg 40 300 520 400 re f 1 1 1 rg BT /F1 48 Tf 110 480 Td (PDF SHOWN) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let text = "%PDF-1.4\n";
+  const at: number[] = [];
+  objects.forEach((body, i) => {
+    at.push(text.length);
+    text += `${i + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = text.length;
+  text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of at) text += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  text += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(text, "latin1");
+}
+
+const sendPhoto = (shop: string, more: { origin?: string; cookie?: string; bytes?: Buffer; name?: string; type?: string } = {}) => {
   const form = new FormData();
   form.set("shop", shop);
   form.set("recordKind", "customer");
   form.set("recordId", CUSTOMER);
   form.set("fileType", "passport");
   form.set("fingerprint", createHash("sha256").update(more.bytes ?? PHOTO).digest("hex"));
-  form.set("file", new Blob([new Uint8Array(more.bytes ?? PHOTO)], { type: "image/jpeg" }), more.name ?? "passport.jpg");
+  form.set("file", new Blob([new Uint8Array(more.bytes ?? PHOTO)], { type: more.type ?? "image/jpeg" }), more.name ?? "passport.jpg");
   return fetch(`${app.origin}/api/files`, {
     method: "POST",
     redirect: "manual",
@@ -394,7 +423,7 @@ describe("with all five settings, against the pretend Drive", () => {
       expect(await logLines(fileId)).toEqual(["opened"]);
     });
 
-    it("deleted by hand: gone from the Drive in the same request, and it opens no more", async () => {
+    it("deleted by hand: gone from the Drive in the same request, it opens no more, and the row is closed 5 minutes after its last send", async () => {
       expect((await post(`/api/files/${fileId}/delete`, { shop: B.slug }, jar)).status).toBe(404);
       // A form on another site can delete nothing, nor say a file is gone.
       for (const path of [`/api/files/${fileId}/delete`, `/api/files/${fileId}/gone`]) {
@@ -409,12 +438,115 @@ describe("with all five settings, against the pretend Drive", () => {
       expect(await fileState(fileId)).toBe("ready");
       const done = await post(`/api/files/${fileId}/delete`, { shop: A.slug }, jar);
       expect(done.status, await done.clone().text()).toBe(200);
-      expect(await done.json()).toEqual({ ok: true, state: "deleted" });
-      expect(await fileState(fileId)).toBe("deleted");
+      // Gone from the Drive at once. The row is closed 5 minutes after its
+      // last send (a send may still be on its way): listed until then.
+      expect(await done.json()).toEqual({ ok: true, state: "to_delete" });
+      expect(await fileState(fileId)).toBe("to_delete");
       expect(photosInDrive()).toEqual([]);
       expect((await openPhoto(fileId, A.slug)).status).toBe(404);
       expect(await logLines(fileId)).toEqual(["opened", "deleted"]);
+      // "I deleted it in Drive myself" can't be said yet either.
+      const said = await post(`/api/files/${fileId}/gone`, { shop: A.slug }, jar);
+      expect(said.status).toBe(409);
+      expect(await said.json()).toEqual({ ok: false, reason: "just_sent" });
+      // Six minutes later the timer closes it.
+      await withStackDb((c) =>
+        c.query("update platform.files set last_send_at = last_send_at - interval '6 minutes', last_try_at = last_try_at - interval '6 minutes' where id = $1", [fileId]),
+      );
+      const timer = await fetch(`${app.origin}/api/storage/work`, { method: "POST", headers: { authorization: `Bearer ${TIMER_PASSWORD}` } });
+      expect(((await timer.json()) as { files: { deleted: number } }).files.deleted).toBe(1);
+      expect(await fileState(fileId)).toBe("deleted");
     });
+  });
+
+  describe("a PDF", () => {
+    let pdfId = "";
+    const pdf = madeUpPdf();
+
+    it("is sent as it is, and comes back as a PDF with a policy under which a browser shows it and nothing in it runs", async () => {
+      const sent = await sendPhoto(A.slug, { bytes: pdf, name: "visa.pdf", type: "application/pdf" });
+      expect(sent.status, await sent.clone().text()).toBe(200);
+      pdfId = ((await sent.json()) as { fileId: string }).fileId;
+      const opened = await openPhoto(pdfId, A.slug);
+      expect(opened.status).toBe(200);
+      expect(opened.headers.get("content-type")).toBe("application/pdf");
+      expect(opened.headers.get("cache-control")).toBe("no-store");
+      expect(opened.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(opened.headers.get("content-security-policy")).toBe(PDF_POLICY);
+      expect(Buffer.from(await opened.arrayBuffer()).equals(pdf)).toBe(true);
+    });
+
+    // A look with the browsers installed on this machine, on request:
+    // MW_BUILT_LOOK=<folder> gets one screenshot per browser and policy, and
+    // look.json. Opened in a new tab from our own page, as part 3 will do it.
+    it.skipIf(!process.env.MW_BUILT_LOOK)("a look: opened in a new tab from our own page, in the installed Edge and Chrome", async () => {
+      const out = process.env.MW_BUILT_LOOK!;
+      mkdirSync(out, { recursive: true });
+      const policies: Record<string, string | null> = {
+        "0-as-served": null,
+        "1-sandbox": "default-src 'none'; sandbox; frame-ancestors 'none'",
+        "2-sandbox-allow-scripts": "default-src 'none'; sandbox allow-scripts; frame-ancestors 'none'",
+        "3-sandbox-allow-same-origin": "default-src 'none'; sandbox allow-same-origin; frame-ancestors 'none'",
+        "4-sandbox-allow-scripts-same-origin": "default-src 'none'; sandbox allow-scripts allow-same-origin; frame-ancestors 'none'",
+        "5-no-sandbox-default-none": "default-src 'none'; frame-ancestors 'none'",
+        "6-no-sandbox-object-self": "default-src 'none'; object-src 'self'; frame-ancestors 'none'",
+        "7-no-sandbox-object-plugin-style": "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'",
+        "8-frame-ancestors-only": "frame-ancestors 'none'",
+      };
+      const seen: Record<string, unknown> = {};
+      for (const channel of ["msedge", "chrome"]) {
+        let browser;
+        try {
+          browser = await chromium.launch({ channel, headless: false });
+        } catch {
+          seen[channel] = "not installed";
+          continue;
+        }
+        try {
+          seen[channel + "-version"] = browser.version();
+          for (const [name, policy] of Object.entries(policies)) {
+            const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+            await context.addCookies(
+              jar
+                .header()
+                .split("; ")
+                .map((pair) => ({ name: pair.slice(0, pair.indexOf("=")), value: pair.slice(pair.indexOf("=") + 1), url: app.origin })),
+            );
+            if (policy !== null)
+              await context.route("**/api/files/**", async (route) => {
+                const response = await route.fetch({ headers: { ...route.request().headers(), "sec-fetch-site": "same-origin" } });
+                await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": policy } });
+              });
+            const page = await context.newPage();
+            await page.goto(`${app.origin}/${A.slug}`);
+            const ours = new URL(page.url()).origin === app.origin;
+            const [tab] = await Promise.all([
+              context.waitForEvent("page"),
+              page.evaluate((href) => {
+                const link = document.createElement("a");
+                link.href = href;
+                link.target = "_blank";
+                link.rel = "noopener";
+                link.textContent = "Open";
+                document.body.append(link);
+                link.click();
+              }, `/api/files/${pdfId}?shop=${A.slug}`),
+            ]);
+            await tab.waitForLoadState("load").catch(() => {});
+            await tab.waitForTimeout(3000);
+            const inside = await tab
+              .evaluate(() => ({ type: document.contentType, embeds: document.querySelectorAll("embed").length, words: (document.body?.innerText ?? "").slice(0, 120) }))
+              .catch(() => "could not look inside");
+            await tab.screenshot({ path: join(out, `${channel}-${name}.png`) }).catch(() => {});
+            seen[`${channel}-${name}`] = { fromOurPage: ours, tabPath: new URL(tab.url()).pathname, inside };
+            await context.close();
+          }
+        } finally {
+          await browser.close();
+        }
+      }
+      writeFileSync(join(out, "look.json"), JSON.stringify(seen, null, 2));
+    }, 600_000);
   });
 
   it("Disconnect sends nothing to Google and deletes the token", async () => {
