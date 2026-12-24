@@ -34,6 +34,8 @@
 -- row and the allocations written with it. It may say differently:
 --   - on a credit note, "original", "right" and the earlier notes: they
 --     follow the order the notes are made in, not the refunds';
+--   - on a deposit's slip, what is held, kept and was given back already:
+--     as the ledger stands when the slip is made (paper_content());
 --   - the buyer, the seller, and a line's title and plate: as they are when
 --     the paper is made;
 --   - the reason of a refund that was on no price change or early return:
@@ -1201,9 +1203,14 @@ revoke all on function platform_private.paper_charge(uuid, uuid, text, text)
 -- each charge: money is put on a charge, never on one of its items.
 --
 -- A DEPOSIT SLIP says what the shop still holds after it, and a return slip
--- where the whole deposit went, by the rows recorded up to its own: taken,
--- less kept (one entry for each charge the kept money paid), less given back
--- earlier, less this slip.
+-- where the whole deposit went: taken, less kept (one entry for each charge
+-- the kept money paid), less given back already, less this slip. It counts
+-- EVERY ROW THE LEDGER HOLDS when it is made, never by created_at: that is
+-- when a row's transaction began, not when it got the order's row, so a
+-- return that began first and waited for another would leave the other out
+-- and say too much is held. The order's row is held from before a ledger row
+-- is written until its slip is made, so a slip made at once sees the rows
+-- before its own and none after; one made late says what is true that day.
 create function platform_private.paper_content(
   p_tenant_id uuid,
   p_payment_id uuid,
@@ -1502,8 +1509,8 @@ begin
     end;
   end if;
 
-  -- Where the deposit stands: by the rows recorded up to this one, and only
-  -- of deposits that have a slip. A hold on a card, and a deposit taken
+  -- Where the deposit stands: by all the ledger holds now (the header: never
+  -- by created_at), and only of deposits that have a slip. A hold on a card, and a deposit taken
   -- before papers were on, have none: they are on no slip and in no sum of
   -- one (and giving such a deposit back makes no paper: paper_due()).
   if v_slip then
@@ -1517,7 +1524,7 @@ begin
       on d.tenant_id = p.tenant_id and d.payment_id = p.id and d.kind = 'DP'
       and d.status = 'issued'
     where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-      and p.kind = 'deposit_in' and p.created_at <= v_row.created_at;
+      and p.kind = 'deposit_in';
     -- A deposit slip is being made: its own row counts, its paper is not
     -- there yet.
     if p_kind = 'DP' then
@@ -1527,14 +1534,13 @@ begin
     from platform.payments p
     where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
       and p.kind = 'deposit_out' and p.id <> v_row.id
-      and p.created_at <= v_row.created_at
       and platform_private.paper_deposit_slip(p_tenant_id, p.id) is not null
-      -- A return the server had reversed by then is counted back: the
-      -- shop holds that money again.
+      -- A return the server has reversed is counted back: the shop holds
+      -- that money again.
       and not exists (
         select 1 from platform.payments v
         where v.tenant_id = p_tenant_id and v.kind = 'reversal'
-          and v.reverses_payment_id = p.id and v.created_at <= v_row.created_at);
+          and v.reverses_payment_id = p.id);
     -- What was kept: the payments made from such a deposit, by the charge
     -- each paid, as that charge stands on its receipt. A charge removed
     -- since has no name here (the money moved to the order's credit); kept
@@ -1557,7 +1563,7 @@ begin
           on a.tenant_id = p.tenant_id and a.payment_id = p.id and a.reason = 'receipt'
         join platform.order_charges oc on oc.tenant_id = a.tenant_id and oc.id = a.charge_id
         where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-          and p.kind = 'payment' and p.created_at <= v_row.created_at
+          and p.kind = 'payment'
           and platform_private.paper_deposit_slip(p_tenant_id, p.capture_id) is not null
         group by a.charge_id
         having sum(a.amount) > 0
@@ -1571,12 +1577,12 @@ begin
           join platform.payment_allocations a
             on a.tenant_id = p2.tenant_id and a.payment_id = p2.id and a.reason = 'receipt'
           where p2.tenant_id = p_tenant_id and p2.order_id = v_row.order_id
-            and p2.kind = 'payment' and p2.created_at <= v_row.created_at
+            and p2.kind = 'payment'
             and platform_private.paper_deposit_slip(p_tenant_id, p2.capture_id)
               is not null), 0))::bigint as rest
         from platform.payments p
         where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-          and p.kind = 'payment' and p.created_at <= v_row.created_at
+          and p.kind = 'payment'
           and platform_private.paper_deposit_slip(p_tenant_id, p.capture_id) is not null
       ) r
       where r.rest > 0
