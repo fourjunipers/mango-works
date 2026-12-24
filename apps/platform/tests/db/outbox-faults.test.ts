@@ -54,6 +54,7 @@ import {
   type OutboxRow,
 } from "./order-jobs";
 import { answer } from "./order-status";
+import { addStaffCharge, done, voidStaffCharge } from "./staff-charges";
 
 vi.setConfig(GATE_TIMEOUTS);
 
@@ -342,6 +343,54 @@ describe("the booked end moved", () => {
     expect(ends(rows(out.orderId, "end_of_rental"))).toEqual([
       "cancelled facts_changed",
     ]);
+  });
+});
+
+// No message names an amount (lib/outbox/wording.ts): what is owed may change
+// between two tries, and the email stays true.
+describe("an extra charge typed by staff", () => {
+  it("added or removed between two tries: the same email goes, and no amount is in it or in its facts", async () => {
+    const end = at("2035-08-06");
+    const out = await outUntil(
+      shop,
+      end,
+      await person(shop, { email: "extra@example.test", language: "en" }),
+    );
+    const staff = shop.members.staff.db;
+    const unit = sqlValue(`select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id
+      where r.rental_id = '${out.rentalIds[0]}' limit 1;`);
+    const charge = async () =>
+      String(
+        done(
+          await addStaffCharge(staff, shop, {
+            order_id: out.orderId,
+            unit_id: unit,
+            reason: "fuel",
+            amount: 77_700,
+          }),
+        ).charge_id,
+      );
+    const removed = await charge();
+    await queueDue(shop, plus(end, MINUTE));
+    const fake = new FakeTransport();
+    fake.failures = 1;
+    expect(await send(fake, plus(end, 2 * MINUTE))).toMatchObject({
+      retried: 1,
+    });
+    const kept = () =>
+      sqlValue(
+        `select words::text || tried_payload::text from platform.notification_outbox where id = ${rows(out.orderId, "end_of_rental")[0]!.id};`,
+      );
+    const first = kept();
+    await charge();
+    done(await voidStaffCharge(staff, shop, removed));
+    expect(await send(fake, plus(end, 4 * MINUTE))).toMatchObject({
+      sent: 1,
+      canceled: 0,
+    });
+    expect(kept()).toBe(first);
+    expect(fake.sent[0]!.text).not.toMatch(/777|THB|฿/);
+    expect(first).not.toMatch(/777|amount|total|THB|฿/);
   });
 });
 
