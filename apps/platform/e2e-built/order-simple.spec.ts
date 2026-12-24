@@ -20,6 +20,8 @@ const PASSWORD = `correct horse battery staple ${run}`;
 const WIDTHS = [375, 1280];
 /** Set to a folder to keep pictures. */
 const SHOTS = process.env.ORDER_SHOTS;
+/** Nobody signs in as them: a shop always keeps an owner while Ploy is staff. */
+const OWNER = randomUUID();
 let userId = "";
 let cookies: Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>> = [];
 
@@ -62,6 +64,11 @@ test.beforeAll(async () => {
        values ($1, $2, 'vehicle', 'THB', 'per_period', 25000, 'day')`,
       [product.rows[0].id, SHOP.id],
     );
+    await c.query("insert into platform.users (id) values ($1)", [OWNER]);
+    await c.query("insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')", [
+      SHOP.id,
+      OWNER,
+    ]);
     await c.query("commit");
   });
 });
@@ -84,7 +91,7 @@ test.afterAll(async () => {
     for (const table of ["session", "account"])
       await c.query(`delete from better_auth.${table} where "userId" = any($1::uuid[])`, [users]);
     for (const table of ['better_auth."user"', "public.profiles", "platform.users"])
-      await c.query(`delete from ${table} where id = any($1::uuid[])`, [users]);
+      await c.query(`delete from ${table} where id = any($1::uuid[])`, [[...users, OWNER]]);
     await c.query("commit");
   });
 });
