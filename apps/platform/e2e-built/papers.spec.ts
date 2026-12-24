@@ -4,6 +4,8 @@
 // button, the Papers page and its CSV against the Sales page, Settings ›
 // Papers with its one-way switch, and the customer's delete warning.
 import { mkdirSync, readFileSync } from "node:fs";
+import { createServer, request as ask } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { expect as baseExpect, test, type Browser, type Page } from "@playwright/test";
 import { localeCookie } from "../i18n/config";
@@ -360,12 +362,37 @@ test("Settings › Papers: the owner saves the details, sees the sample, is aske
   const anna = await shop.order("Anna Smith");
   await charge(shop, anna.id, 1070);
   expect(await codeOf(await pay(shop, anna.id, 1070))).toMatch(/^TI-\d{4}-00043$/);
-  expect(errors).toEqual([]);
+  // The one refusal made up above.
+  expect(errors).toEqual([expect.stringContaining("503")]);
 
   const manager = await open(browser, "manager", PHONE);
   await missing(manager.page, "settings/papers");
   await go(manager.page, "settings/orders");
   await expect(manager.page.locator(`a[href="/${shop.slug}/settings/papers"]`)).toHaveCount(0);
+});
+
+test("Settings › Papers on two pages: the one opened earlier saves nothing over the other, and what was typed stays", async ({ browser }) => {
+  const a = (await open(browser, "owner", PHONE)).page;
+  await go(a, "settings/papers");
+  await a.getByLabel(s.details.legalName).fill("A Co., Ltd.");
+  await a.getByLabel(s.details.taxId).fill("111");
+  await button(a, s.save).click();
+  await expect(main(a)).toContainText(en.Common.saved);
+  const b = (await open(browser, "owner", PHONE)).page;
+  await go(b, "settings/papers");
+  const now = () => one<string>("select tax_id as v from platform.document_settings where tenant_id = $1", [shop.id]);
+
+  // A goes on in the same page, after a save of their own.
+  await a.getByLabel(s.details.taxId).fill("222");
+  await button(a, s.save).click();
+  await expect.poll(now).toBe("222");
+  const first = b.getByLabel(`${t.kind.TI} (TI)`);
+  await first.fill("43");
+  await button(b, s.save).click();
+  await expect(main(b).getByRole("alert")).toHaveText(s.errors.changed);
+  await expect(first).toHaveValue("43");
+  expect(await now()).toBe("222");
+  await fits(b);
 });
 
 test("deleting a customer warns of a missing tax paper, and says what issued ones keep", async ({ browser }) => {
@@ -405,11 +432,21 @@ test("one press of Print asks for the paper once, as our own page; two quick cli
   await charge(shop, anna.id, 1070);
   await pay(shop, anna.id, 1070);
   const { page } = await open(browser, "staff", DESKTOP);
-  await go(page, `orders/${anna.id}`);
+  // Counted at the server's door: the browser's own list also names what
+  // Chrome's viewer reads from the browser itself.
   const asked: string[] = [];
-  page.context().on("request", async (r) => {
-    if (r.url().includes("/pdf")) asked.push(`${r.method()} ${new URL(r.url()).search}`);
+  const app = new URL(test.info().project.use.baseURL!);
+  const door = createServer((q, a) => {
+    if (q.url!.includes("/pdf")) asked.push(`${q.method} ${new URL(q.url!, app).search}`);
+    const on = ask(new URL(q.url!, app), { method: q.method, headers: { ...q.headers, host: app.host } }, (r) => {
+      a.writeHead(r.statusCode!, r.headers);
+      r.pipe(a);
+    });
+    on.on("error", () => a.destroy());
+    q.pipe(on);
   });
+  await new Promise<void>((up) => door.listen(0, up));
+  await page.goto(`http://localhost:${(door.address() as AddressInfo).port}/${shop.slug}/orders/${anna.id}`);
   const print = page.getByTestId("payment-paper").getByRole("link", { name: /^Print/ });
   const href = (await print.getAttribute("href"))!;
   for (const press of ["click", "dblclick"] as const) {
@@ -421,6 +458,8 @@ test("one press of Print asks for the paper once, as our own page; two quick cli
     expect(asked, press).toEqual(["GET ?print=1"]);
     await page.bringToFront();
   }
+  door.closeAllConnections();
+  door.close();
   expect((await page.request.head(href)).status()).toBe(405);
   expect((await page.request.get(href, { headers: { "sec-purpose": "prefetch" } })).status()).toBe(204);
   // "Print me" is in the paper of a press, not in one asked for from elsewhere.
