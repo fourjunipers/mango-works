@@ -268,6 +268,11 @@ const REVIEWED: Record<string, string> = {
     "The file's row for no key update, then its update and the log line. Nothing else.",
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
+  // ---- File storage, part 3 (20270101003130). The trigger on a deleted job
+  // (platform_private.files_record_gone) has no locking clause: it takes the
+  // job's file rows by its one update, after the delete's own rows, last.
+  "platform.leave_file":
+    "The file's row for no key update, then its update and the log line. Nothing else (root CLAUDE.md, Lock order (file storage), class 3).",
 };
 
 /**

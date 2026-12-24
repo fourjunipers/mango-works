@@ -1,5 +1,5 @@
 /**
- * File storage parts 1 and 2 in the built platform app (the building plan, revision
+ * File storage parts 1, 2 and 3 in the built platform app (the building plan, revision
  * 2, sections 4 and 12): its real `npm run build` and `next start` against
  * the local new stack, with Google played by the pretend Drive
  * (testing/pretend-drive.mjs), loaded into `next start` by the harness and
@@ -14,6 +14,11 @@
  * - Part 2: a photo is sent, opened and deleted through the built routes;
  *   only our own page may open one; the file is in the pretend Drive and
  *   then gone from it.
+ * - Part 3: Settings > File storage and the receipts of a job, in the
+ *   installed Chrome at 375 and 1280 px, in English and Thai: targets of 44
+ *   px, nothing wider than the screen, no em dash, a receipt added, opened
+ *   and deleted through the page. MW_FILES_SCREENS=<folder> keeps a picture
+ *   of each screen there.
  * - Nothing secret is in the server's output, and the pretend Drive is in no
  *   file of the build.
  *
@@ -48,6 +53,13 @@ const A = { id: randomUUID(), name: `Files A ${run}`, slug: `files-a-${run}` };
 const B = { id: randomUUID(), name: `Files B ${run}`, slug: `files-b-${run}` };
 const OTHER_USER = randomUUID();
 const CUSTOMER = randomUUID();
+/** Part 3: a vehicle of shop A with two jobs; the second is deleted in the test. */
+const PRODUCT = randomUUID();
+const UNIT = randomUUID();
+const JOB = randomUUID();
+const GONE_JOB = randomUUID();
+/** Where a picture of each screen is kept, when asked for. */
+const SCREENS = process.env.MW_FILES_SCREENS;
 /** An invented photo: a JPEG's first bytes, then noise. Never a real document. */
 const PHOTO = Buffer.concat([
   // As a canvas makes a JPEG: the first bytes, a JFIF segment, the start of the picture's data.
@@ -135,6 +147,96 @@ const logLines = async (id: string) =>
 const fileState = async (id: string) =>
   (await withStackDb((c) => c.query<{ state: string }>("select state from platform.files where id = $1", [id]))).rows[0]?.state;
 
+/**
+ * Opens `path` in the installed Chrome as the signed-in owner, at 375 and
+ * 1280 px, in English and Thai, and holds each to the rules of every staff
+ * screen: nothing wider than the screen, every button and button-like link
+ * at least 44 px high, no em dash. `more` runs on each page before the
+ * picture is taken. MW_FILES_SCREENS keeps the pictures.
+ */
+type Page = Awaited<ReturnType<Awaited<ReturnType<typeof chromium.launch>>["newPage"]>>;
+async function chrome() {
+  try {
+    return { browser: await chromium.launch({ channel: "chrome", headless: true }), installed: true };
+  } catch {
+    return { browser: await chromium.launch({ headless: true }), installed: false };
+  }
+}
+const browsersUsed = new Set<string>();
+async function withPage<T>(size: { width: number; height: number }, locale: string, run: (page: Page) => Promise<T>): Promise<T> {
+  const { browser, installed } = await chrome();
+  browsersUsed.add(`${installed ? "installed Chrome" : "Playwright's Chromium"} ${browser.version()}`);
+  try {
+    const context = await browser.newContext({ viewport: size });
+    await context.addCookies([
+      ...jar
+        .header()
+        .split("; ")
+        .map((pair) => ({ name: pair.slice(0, pair.indexOf("=")), value: pair.slice(pair.indexOf("=") + 1), url: app.origin })),
+      { name: "mw_locale", value: locale, url: app.origin },
+    ]);
+    return await run(await context.newPage());
+  } finally {
+    await browser.close();
+  }
+}
+async function holds(page: Page, name: string) {
+  const seen = await page.evaluate(() => {
+    const main = document.querySelector("main") ?? document.body;
+    const small: string[] = [];
+    for (const el of main.querySelectorAll<HTMLElement>("button, a.inline-flex, label.inline-flex")) {
+      const box = el.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) continue;
+      if (box.height < 43.5) small.push(`${el.tagName} "${(el.innerText || "").slice(0, 30)}" ${Math.round(box.height)}px`);
+    }
+    return {
+      small,
+      wide: document.documentElement.scrollWidth - window.innerWidth,
+      text: main.innerText,
+    };
+  });
+  expect(seen.small, `${name}: smaller than 44 px`).toEqual([]);
+  expect(seen.wide, `${name}: wider than the screen`).toBeLessThanOrEqual(0);
+  expect(/[\u2013\u2014]/.test(seen.text), `${name}: a dash`).toBe(false);
+  expect(seen.text, name).not.toMatch(/try again/i);
+  return seen.text;
+}
+/** What the server drew, without its scripts (the page's words for every state travel in those). */
+const shown = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, "");
+/**
+ * "Page not found". A page that had started to stream answers 200: the
+ * words are then in what the server drew, or, when the page said so after
+ * its first wait, Next's own mark for a 404 is in the stream and the
+ * browser draws the words (seenNotFound() looks in a browser).
+ */
+const notThere = (page: { status: number; html: string }) =>
+  page.status === 404 || shown(page.html).includes("Page not found") || page.html.includes("NEXT_HTTP_ERROR_FALLBACK;404");
+const seenNotFound = (path: string) =>
+  withPage(SIZES["375"], "en", async (page) => {
+    await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+    const text = await page.evaluate(() => document.body.innerText);
+    return text.includes("Page not found") && !text.includes("Google Drive") && !text.includes("Receipt");
+  });
+const SIZES = { "375": { width: 375, height: 812 }, "1280": { width: 1280, height: 900 } } as const;
+async function look(name: string, path: string, more?: (page: Page, locale: string) => Promise<void>) {
+  const texts: Record<string, string> = {};
+  for (const locale of ["en", "th"])
+    for (const [width, size] of Object.entries(SIZES))
+      await withPage(size, locale, async (page) => {
+        const answer = await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+        expect(answer?.status(), `${name} ${locale} ${width}`).toBe(200);
+        if (more) await more(page, locale);
+        texts[`${locale}-${width}`] = await holds(page, `${name} ${locale} ${width}`);
+        if (SCREENS) {
+          mkdirSync(SCREENS, { recursive: true });
+          await page.screenshot({ path: join(SCREENS, `${name}-${locale}-${width}.png`), fullPage: true });
+        }
+      });
+  // The Thai page is in Thai, and says the same things in the same places.
+  expect(texts["th-375"]).toMatch(/[\u0e00-\u0e7f]/);
+  return texts;
+}
+
 let proxy: http.Server;
 let app: RunningApp;
 let env: NodeJS.ProcessEnv;
@@ -186,6 +288,14 @@ beforeAll(async () => {
       );
     }
     await c.query("insert into platform.customers (id, tenant_id, full_name) values ($1, $2, 'Invented Person')", [CUSTOMER, A.id]);
+    await c.query("insert into platform.products (id, tenant_id, name, vehicle_type) values ($1, $2, 'Invented scooter', 'motorbike')", [PRODUCT, A.id]);
+    await c.query(
+      `insert into platform.units (id, tenant_id, product_id, location_id, plate)
+       select $1, $2, $3, l.id, 'FILES-1' from platform.locations l where l.tenant_id = $2 and l.is_default`,
+      [UNIT, A.id, PRODUCT],
+    );
+    for (const job of [JOB, GONE_JOB])
+      await c.query("insert into platform.maintenance_jobs (id, tenant_id, unit_id) values ($1, $2, $3)", [job, A.id, UNIT]);
     await c.query("insert into platform.users (id, email) values ($1, $2)", [
       OTHER_USER,
       `built-files-other-${run}@example.test`,
@@ -250,7 +360,7 @@ afterAll(async () => {
 });
 
 describe("with a FILES_ setting missing, nothing of file storage is there", () => {
-  it("every route of file storage is a 404, for the owner and for the timer, and nothing is stored", async () => {
+  it("every route of file storage is a 404, for the owner and for the timer, and nothing is stored", { timeout: 240_000 }, async () => {
     expect((await post("/api/storage/google/connect", { shop: A.slug }, jar)).status).toBe(404);
     expect((await post("/api/storage/google/disconnect", { shop: A.slug }, jar)).status).toBe(404);
     expect((await get("/api/storage/google/callback?state=x&code=y", jar)).status).toBe(404);
@@ -264,6 +374,20 @@ describe("with a FILES_ setting missing, nothing of file storage is there", () =
     expect((await openPhoto(randomUUID(), A.slug)).status).toBe(404);
     expect((await post(`/api/files/${randomUUID()}/delete`, { shop: A.slug }, jar)).status).toBe(404);
     expect((await post(`/api/files/${randomUUID()}/gone`, { shop: A.slug }, jar)).status).toBe(404);
+    // Part 3: no route, no Settings page, no entry in Settings' menu, no receipts page.
+    expect((await post("/api/storage/check", { shop: A.slug }, jar)).status).toBe(404);
+    expect((await post(`/api/files/${randomUUID()}/leave`, { shop: A.slug }, jar)).status).toBe(404);
+    expect((await post("/api/files/settle", { shop: A.slug, recordKind: "maintenance_job", recordId: JOB }, jar)).status).toBe(404);
+    expect(notThere(await get(`/${A.slug}/settings/files`, jar))).toBe(true);
+    expect(notThere(await get(`/${A.slug}/maintenance/receipts/${JOB}`, jar))).toBe(true);
+    expect(await seenNotFound(`/${A.slug}/settings/files`)).toBe(true);
+    expect(await seenNotFound(`/${A.slug}/maintenance/receipts/${JOB}`)).toBe(true);
+    const settings = await get(`/${A.slug}/settings`, jar);
+    expect(settings.status).toBe(200);
+    expect(notThere(settings)).toBe(false);
+    expect(shown(settings.html)).toContain(`/${A.slug}/settings/fleet-care`);
+    expect(shown(settings.html)).not.toContain("/settings/files");
+    expect(shown(settings.html)).not.toContain("File storage");
     expect((await withStackDb((c) => c.query("select 1 from platform.files where tenant_id = $1", [A.id]))).rows).toEqual([]);
     expect(await connection(A.id)).toBeUndefined();
     expect(jar.names()).not.toContain("mw_drive_connect");
@@ -276,6 +400,20 @@ describe("with all five settings, against the pretend Drive", () => {
   beforeAll(async () => {
     await start(FILES_ENV);
   }, 180_000);
+
+  it("Settings, File storage, before anything is connected: says so, and offers the owner Connect", async () => {
+    const page = await get(`/${A.slug}/settings/files`, jar);
+    expect(page.status).toBe(200);
+    const words = shown(page.html);
+    expect(words).toContain("Google Drive is not connected.");
+    expect(words).toContain("Connect Google Drive");
+    expect(words).not.toContain("Disconnect Google Drive");
+    expect(words).not.toContain("Check now");
+    expect(words).toContain(`/${A.slug}/settings/files`);
+    // Not for another shop's page.
+    expect(notThere(await get(`/${B.slug}/settings/files`, jar))).toBe(true);
+    await look("settings-not-connected", `/${A.slug}/settings/files`);
+  }, 240_000);
 
   it("Connect is refused from another site, signed out, and for a shop the person does not own", async () => {
     const foreign = await fetch(`${app.origin}/api/storage/google/connect`, {
@@ -321,6 +459,9 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(cookie).toMatch(/; HttpOnly/);
     expect(cookie).toMatch(/; SameSite=Lax/i);
     expect(cookie).toMatch(/; Max-Age=600/);
+    // Beside it, the shop's name, for the return's landing page: the same narrow cookie.
+    const shopCookie = answer.headers.getSetCookie().find((c) => c.startsWith("mw_drive_shop="))!;
+    expect(shopCookie).toBe(`mw_drive_shop=${A.slug}; ${cookie.slice(cookie.indexOf("Path="))}`);
     jar.take(answer);
     const body = (await answer.json()) as { ok: boolean; url: string };
     expect(Object.keys(body).sort()).toEqual(["ok", "url"]);
@@ -341,9 +482,11 @@ describe("with all five settings, against the pretend Drive", () => {
     const state = url.searchParams.get("state")!;
     const back = await get(`/api/storage/google/callback?state=${state}&code=${encodeURIComponent(code)}`, jar);
     expect(back.status).toBe(303);
-    expect(back.location).toBe(`${app.origin}/${A.slug}?files=connected`);
+    expect(back.location).toBe(`${app.origin}/${A.slug}/settings/files?files=connected`);
     expect(back.setCookies.join()).toMatch(/mw_drive_connect=;.*Max-Age=0/);
+    expect(back.setCookies.join()).toMatch(/mw_drive_shop=;.*Max-Age=0/);
     expect(jar.names()).not.toContain("mw_drive_connect");
+    expect(jar.names()).not.toContain("mw_drive_shop");
 
     const row = await connection(A.id);
     expect(row.state).toBe("connected");
@@ -569,6 +712,197 @@ describe("with all five settings, against the pretend Drive", () => {
     }, 600_000);
   });
 
+  describe("Settings and receipts (part 3)", () => {
+    const receiptsOf = async (job: string) =>
+      (
+        await withStackDb((c) =>
+          c.query<{ id: string; state: string; drive_file_id: string | null; record_gone_at: string | null; delete_reason: string | null }>(
+            "select id, state, drive_file_id, record_gone_at, delete_reason from platform.files where tenant_id = $1 and record_kind = 'maintenance_job' and record_id = $2 order by created_at, id",
+            [A.id, job],
+          ),
+        )
+      ).rows;
+    /** A real small JPEG, as a camera would give it: made by a canvas in the browser. */
+    const realPhoto = (page: Page, colour: string) =>
+      page.evaluate(async (fill) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 640;
+        canvas.height = 480;
+        const ctx = canvas.getContext("2d")!;
+        ctx.fillStyle = fill;
+        ctx.fillRect(0, 0, 640, 480);
+        ctx.fillStyle = "#fff";
+        ctx.font = "48px sans-serif";
+        ctx.fillText("INVENTED RECEIPT", 60, 240);
+        const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), "image/jpeg", 0.9));
+        return [...new Uint8Array(await blob.arrayBuffer())];
+      }, colour);
+
+    it("Settings, File storage: the state in plain words, for the owner; nothing of it for another shop", async () => {
+      const page = await get(`/${A.slug}/settings/files`, jar);
+      expect(page.status).toBe(200);
+      for (const words of [WHO.email, "Connected to", "Check now", "Still to delete", "Nothing is waiting to be deleted.", "Disconnect Google Drive", "If you disconnect:", "Everything in your Google Drive stays there. Nothing is deleted."])
+        expect(shown(page.html), words).toContain(words);
+      expect(notThere(page)).toBe(false);
+      // Never a token, a folder's id or a Drive id on the page.
+      const row = await connection(A.id);
+      for (const hidden of [row.token!, row.root_folder_id!, ...Object.keys(drive().files)]) expect(page.html.includes(hidden)).toBe(false);
+      expect(notThere(await get(`/${B.slug}/settings/files`, jar))).toBe(true);
+      const signedOut = await get(`/${A.slug}/settings/files`);
+      expect(signedOut.status).not.toBe(200);
+    });
+
+    it("'Check now': not from another site, not signed out, not for another shop; for the owner, counts and one word", async () => {
+      const foreign = await fetch(`${app.origin}/api/storage/check`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/json", origin: "https://evil.example", cookie: jar.header() },
+        body: JSON.stringify({ shop: A.slug }),
+      });
+      expect(foreign.status).toBe(403);
+      expect((await post("/api/storage/check", { shop: A.slug })).status).not.toBe(200);
+      expect((await post("/api/storage/check", { shop: B.slug }, jar)).status).toBe(404);
+      const done = await post("/api/storage/check", { shop: A.slug }, jar);
+      expect(done.status, await done.clone().text()).toBe(200);
+      expect(done.headers.get("cache-control")).toBe("no-store");
+      expect(await done.json()).toEqual({
+        ok: true,
+        finished: expect.any(Number),
+        deleted: expect.any(Number),
+        stillToDelete: expect.any(Number),
+        connection: expect.stringMatching(/^(ok|just_checked)$/),
+      });
+    });
+
+    it("the receipts of a job, in the browser: a photo is added, listed, opened in a new tab and deleted", async () => {
+      const path = `/${A.slug}/maintenance/receipts/${JOB}`;
+      expect(notThere(await get(`/${B.slug}/maintenance/receipts/${JOB}`, jar))).toBe(true);
+      expect(notThere(await get(`/${A.slug}/maintenance/receipts/${randomUUID()}`, jar))).toBe(true);
+      expect(notThere(await get(path, jar))).toBe(false);
+      expect(await seenNotFound(`/${A.slug}/maintenance/receipts/${randomUUID()}`)).toBe(true);
+
+      await withPage(SIZES["375"], "en", async (page) => {
+        await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+        expect(await page.getByText("No receipt yet.").count()).toBe(1);
+        const bytes = Buffer.from(await realPhoto(page, "#0a6"));
+        await page.setInputFiles(`#receipt-${JOB}`, { name: "receipt.jpg", mimeType: "image/jpeg", buffer: bytes });
+        await page.getByText(/^Receipt, added on /).first().waitFor({ timeout: 30_000 });
+        const rows = await receiptsOf(JOB);
+        expect(rows.map((r) => r.state)).toEqual(["ready"]);
+        // What is in the Drive is what the browser redrew: a JPEG with no camera data in it.
+        const held = Buffer.from(drive().files[rows[0].drive_file_id!].bytes!, "base64");
+        expect(held.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true);
+        expect(held.includes(Buffer.from("Exif"))).toBe(false);
+        expect(drive().files[rows[0].drive_file_id!].name).toMatch(/^\d{4}-\d{2}-\d{2} receipt[.]jpg$/);
+
+        // "Open": a plain link, a new tab, the picture itself, one log line.
+        const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", { name: "Open" }).click()]);
+        await tab.waitForLoadState("load");
+        expect(new URL(tab.url()).pathname).toBe(`/api/files/${rows[0].id}`);
+        expect(await tab.evaluate(() => document.contentType)).toBe("image/jpeg");
+        expect(await logLines(rows[0].id)).toEqual(["opened"]);
+        await tab.close();
+
+        // A second photo that does not arrive: words, and no button to try again.
+        await page.route("**/api/files", (route) => route.abort());
+        await page.setInputFiles(`#receipt-${JOB}`, { name: "second.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await realPhoto(page, "#06a")) });
+        await page.getByText("This photo didn't arrive. Refresh the page and add it again.").waitFor({ timeout: 30_000 });
+        expect(await page.getByRole("button", { name: /try again|retry/i }).count()).toBe(0);
+        await page.unroute("**/api/files");
+        expect((await receiptsOf(JOB)).length).toBe(1);
+        await holds(page, "receipts after a failure");
+        if (SCREENS) await page.screenshot({ path: join(SCREENS, "receipts-photo-did-not-arrive-en-375.png"), fullPage: true });
+      });
+
+      await look("receipts-one", path);
+
+      await withPage(SIZES["1280"], "en", async (page) => {
+        await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page.getByRole("button", { name: "Delete" }).click();
+        await page.getByText(/^(Deleted\.|Marked for deletion)/).waitFor({ timeout: 30_000 });
+        const rows = await receiptsOf(JOB);
+        expect(rows[0].state).toMatch(/^(to_delete|deleted)$/);
+        expect(drive().files[rows[0].drive_file_id!]).toBeUndefined();
+        expect(await logLines(rows[0].id)).toEqual(["opened", "deleted"]);
+      });
+    }, 600_000);
+
+    it("a deleted job's receipt: listed in Settings, and 'Leave it in Drive' keeps it in the Drive", async () => {
+      // Two receipts on the job that is then deleted; one more job's file is made unreadable for the app.
+      const ids: string[] = [];
+      for (const fill of [1, 2]) {
+        const bytes = Buffer.concat([PHOTO.subarray(0, 24), randomBytes(5000 + fill).map((b) => (b === 0xff ? 0xfe : b))]);
+        const form = new FormData();
+        form.set("shop", A.slug);
+        form.set("recordKind", "maintenance_job");
+        form.set("recordId", GONE_JOB);
+        form.set("fileType", "receipt");
+        form.set("fingerprint", createHash("sha256").update(bytes).digest("hex"));
+        form.set("file", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "r.jpg");
+        const sent = await fetch(`${app.origin}/api/files`, { method: "POST", redirect: "manual", headers: { origin: app.origin, cookie: jar.header() }, body: form });
+        expect(sent.status, await sent.clone().text()).toBe(200);
+        ids.push(((await sent.json()) as { fileId: string }).fileId);
+      }
+      await withStackDb((c) => c.query("delete from platform.maintenance_jobs where id = $1", [GONE_JOB]));
+      expect((await receiptsOf(GONE_JOB)).map((r) => [r.state, r.record_gone_at !== null])).toEqual([["ready", true], ["ready", true]]);
+      // And one file under "Still to delete" that the app can no longer see.
+      await withStackDb((c) =>
+        c.query(
+          `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, drive_file_id, last_send_at,
+             created_by, created_at, delete_reason, deleted_at, delete_problem, last_try_at, root_folder_id, folder_id)
+           select $1, 'customer', $2, 'passport', 'image/jpeg', 'to_delete', 'made-up-unseen', now() - interval '2 days',
+             m.user_id, now() - interval '2 days', 'by_hand', now() - interval '1 day', 'top_folder_gone', now(), 'old-root', 'old-folder'
+           from platform.memberships m where m.tenant_id = $1 and m.role = 'owner' limit 1`,
+          [A.id, CUSTOMER],
+        ),
+      );
+
+      const texts = await look("settings-connected", `/${A.slug}/settings/files`);
+      for (const words of ["Files of deleted jobs and vehicles", "Leave it in Drive", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it.", "What to do: open Google Drive"])
+        expect(texts["en-375"], words).toContain(words);
+
+      // The route: not from another site, not for another shop; then the owner's word.
+      const foreign = await fetch(`${app.origin}/api/files/${ids[0]}/leave`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/json", origin: "https://evil.example", cookie: jar.header() },
+        body: JSON.stringify({ shop: A.slug }),
+      });
+      expect(foreign.status).toBe(403);
+      expect((await post(`/api/files/${ids[0]}/leave`, { shop: B.slug }, jar)).status).toBe(404);
+      expect(await fileState(ids[0])).toBe("ready");
+
+      const calls = drive().calls.length;
+      await withPage(SIZES["375"], "en", async (page) => {
+        await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page.getByRole("button", { name: "Leave it in Drive" }).first().click();
+        await expect.poll(async () => (await receiptsOf(GONE_JOB)).filter((r) => r.state === "left").length, { timeout: 30_000 }).toBe(1);
+        // "Check now", pressed on the page.
+        await page.getByRole("button", { name: "Check now" }).click();
+        await page.getByText(/^Checked\. /).waitFor({ timeout: 30_000 });
+      });
+      const rows = await receiptsOf(GONE_JOB);
+      const left = rows.find((r) => r.state === "left")!;
+      expect(drive().files[left.drive_file_id!]).toBeDefined();
+      expect(await logLines(left.id)).toEqual(["left"]);
+      expect(drive().calls.slice(calls).filter((c) => c.method === "DELETE")).toEqual([]);
+      expect((await openPhoto(left.id, A.slug)).status).toBe(404);
+
+      // "Delete" for the other one, over the route: marked with the reason that its record is gone.
+      const other = rows.find((r) => r.state === "ready")!;
+      const deleted = await post(`/api/files/${other.id}/delete`, { shop: A.slug }, jar);
+      expect(deleted.status).toBe(200);
+      expect((await receiptsOf(GONE_JOB)).find((r) => r.id === other.id)!.delete_reason).toBe("record_gone");
+      expect(drive().files[other.drive_file_id!]).toBeUndefined();
+    }, 600_000);
+
+    it("the screens were looked at in the installed Chrome", () => {
+      expect([...browsersUsed].every((b) => b.startsWith("installed Chrome")), [...browsersUsed].join()).toBe(true);
+    });
+  });
+
   it("Disconnect sends nothing to Google and deletes the token", async () => {
     const before = drive().calls.length;
     const answer = await post("/api/storage/google/disconnect", { shop: A.slug }, jar);
@@ -580,6 +914,14 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(row.token).toBeNull();
     expect((await post("/api/storage/google/disconnect", { shop: B.slug }, jar)).status).toBe(404);
   });
+
+  it("Settings, File storage, after Disconnect: says who disconnected and that only the same account connects again", async () => {
+    const texts = await look("settings-disconnected", `/${A.slug}/settings/files`);
+    expect(texts["en-1280"]).toContain("Disconnected by the owner on");
+    expect(texts["en-1280"]).toContain(`Your files are in ${WHO.email}. Sign in with that account.`);
+    expect(texts["en-1280"]).toContain("Connect Google Drive again");
+    expect(texts["en-1280"]).not.toContain("Check now");
+  }, 240_000);
 
   it("nothing secret is in the server's output", () => {
     const text = output + app.output();
