@@ -2,6 +2,16 @@ import "server-only";
 import { defaultOrderSettings } from "./order-settings";
 import { allPages, keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
+import {
+  bookedLineOf,
+  daysOf,
+  linesInForce,
+  nameProducts,
+  unchangedCharges,
+  usableBooked,
+  withBooked,
+  type BookedLine,
+} from "./booked-lines";
 import { blocksInTheWay, freeForSwap, onOrderTouching, swapWindow } from "./swap-units";
 import {
   carryOnto,
@@ -1331,10 +1341,23 @@ export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
   const live = credits
     .filter((c) => !voided.has(c.charge_id))
     .map((c) => ({ ...c, charge_batch: batchOf(c.charge_id) }));
-  return found
-    .filter(
-      (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
-    )
+  const standing = found.filter(
+    (l) => !voided.has(l.charge_id) && !isTakenBack({ ...l, charge_batch: batchOf(l.charge_id) }, live),
+  );
+  // The swap closed the bike's line it fell in. A re-price since may have
+  // written that line again (the booking's coupon and VAT are worked out
+  // over every bike on the charge), and only the database closes a line: so
+  // a line that starts before the rental's last swap is billed no more
+  // either. What was left of it is on the swap's own charge.
+  const swaps = new Set(ctx.read.charges.filter((c) => c.kind === "swap").map((c) => c.id));
+  const swappedAt = (l: BilledLine) =>
+    Math.max(
+      ...standing
+        .filter((s) => s.kind === "period" && s.rental_id === l.rental_id && swaps.has(s.charge_id) && s.period_start !== null)
+        .map((s) => Date.parse(s.period_start!)),
+    );
+  return standing
+    .filter((l) => l.kind !== "period" || l.period_start === null || Date.parse(l.period_start) >= swappedAt(l))
     .sort((a, b) => compareKey(a.period_start, b.period_start) || compareKey(a.id, b.id));
 }
 
@@ -3185,6 +3208,9 @@ export async function repriceBooking(
   };
 }
 
+/** The charges of what happened to a rental after its pickup, its days added or its bike changed. */
+const LATER_KINDS: readonly string[] = ["extension", "swap"];
+
 /** The order as repriceBooking() reads it. */
 type OrderRead = {
   coupon_id: string | null;
@@ -3207,6 +3233,7 @@ async function repricePart(
   bookedPart?: readonly string[],
 ): Promise<Built<{ repriced: Repriced; took: boolean }> | BuildRefused> {
   const { stored, order } = read;
+  const batchOf = await chargeBatches(ctx);
   const changed = [
     ...(change.dates ? [...change.dates.keys()] : []),
     ...(change.cancel ?? []),
@@ -3225,7 +3252,13 @@ async function repricePart(
     })),
     all ? (bookedPart ?? ctx.rentals.map((r) => r.id)) : changed,
   );
-  const current = stored.filter((c) => set.chargeIds.includes(c.id));
+  // What an extension or a swap charged stands by itself, beside the booked
+  // days, as long as its rental isn't changed. When the rental's own dates
+  // change, or it is canceled (its pickup undone since), its days are all
+  // priced here, or none of them: those charges are then re-priced too.
+  const laterOwn = (c: { kind: string; lines: readonly { rental_id: string | null }[] }) =>
+    LATER_KINDS.includes(c.kind) && c.lines.some((l) => l.rental_id !== null && changed.includes(l.rental_id));
+  const current = stored.filter((c) => set.chargeIds.includes(c.id) || laterOwn(c));
   const cancelled = new Set(change.cancel ?? []);
   const priceable = ctx.rentals.filter(
     (r) =>
@@ -3289,14 +3322,34 @@ async function repricePart(
       start: new Date(r.starts_at),
       end: new Date(r.ends_at),
     };
+  // The days to be priced. A rental that was handed over, extended or
+  // swapped, and whose dates don't change here, keeps the days and the
+  // price its own booked lines bill (lib/booked-lines.ts): its end date
+  // counts the days an extension has already charged.
+  const settled = (r: RentalRow) =>
+    r.picked_up_at !== null ||
+    stored.some((c) => LATER_KINDS.includes(c.kind) && c.lines.some((l) => l.rental_id === r.id));
+  const asBookedLines = new Map<string, BookedLine>();
+  const bookedDays = new Map<string, { start: Date; end: Date }>();
+  for (const r of priceable) {
+    if (draft || change.dates?.has(r.id) || !settled(r)) continue;
+    const id = String(rentalIndexOf(ctx, r.id));
+    const inForce = linesInForce(current, batchOf, r.id);
+    const days = daysOf(inForce);
+    if (days) bookedDays.set(id, days);
+    // Without a full copy of its price: today's price for those days.
+    const own = bookedLineOf(inForce, r.quantity);
+    if (own) asBookedLines.set(id, own);
+  }
   const lines: LineRequest[] = priceable.map((r) => {
     const parent =
       r.parent_rental_id && priceable.some((p) => p.id === r.parent_rental_id)
         ? String(rentalIndexOf(ctx, r.parent_rental_id))
         : null;
-    const d = datesOf(r);
+    const id = String(rentalIndexOf(ctx, r.id));
+    const d = bookedDays.get(id) ?? datesOf(r);
     return {
-      id: String(rentalIndexOf(ctx, r.id)),
+      id,
       productId: r.product_id,
       quantity: r.quantity,
       span: span(ctx, d.start, d.end),
@@ -3304,6 +3357,7 @@ async function repricePart(
     };
   });
   const pricing = await readPricing(ctx, priceable.map((r) => r.product_id));
+  const kept = usableBooked(lines, asBookedLines, pricing.settings?.tax_inclusive ?? true);
   const found = codeGiven(code)
     ? await readCoupon(ctx.db as unknown as CouponDb, ctx.tenantId, code, {
         bookingId: ctx.orderId,
@@ -3384,7 +3438,7 @@ async function repricePart(
       : asBooked;
   const request = discountRequestOf({
     pricing,
-    quote: quoteInputFor(pricing, lines),
+    quote: withBooked(quoteInputFor(pricing, lines), kept),
     now: ctx.now,
     timeZone: ctx.timeZone,
     channel: (order?.channel ?? "walk_in") as "walk_in",
@@ -3516,11 +3570,20 @@ async function repricePart(
     // Carried forward unchanged: the next re-price and addition read it.
     // A draft's is this re-price's own decision (finding 1).
     const took = draft ? tookReturningDiscount(plan.decision) : returning;
-    const context = snapshotContextFor(pricing, lines, {
+    const today = snapshotContextFor(pricing, lines, {
       pricedAt: ctx.now,
       returningDiscountAtBooking: took,
       coupons: plan.decision.coupons,
     });
+    const context = {
+      ...today,
+      lines: Object.fromEntries(
+        Object.entries(today.lines).map(([id, about]) => {
+          const b = kept.booked.get(id);
+          return [id, b ? { ...about, taxProfile: b.taxProfile } : about];
+        }),
+      ),
+    };
     // A new price: its total off spread over the charges (each line's price
     // there before it), as planStaffBooking() spreads one.
     const droppedHere = new Set(dropped);
@@ -3550,13 +3613,13 @@ async function repricePart(
           lines: [id],
           amount: offs[index],
         }));
-      const kept = carryOnto(
+      const carried = carryOnto(
         renewedDiscounts.length
           ? { ...c.quote, discounts: [...(c.quote.discounts ?? []), ...renewedDiscounts] }
           : c.quote,
         carry,
       );
-      const snapshot = snapshotQuote(kept.input, context);
+      const snapshot = snapshotQuote(carried.input, context);
       // An added rental's charge re-priced alone stays an addition (issue
       // 303, Q2): stored as a second booking charge it would ask the
       // order's deposit again on its next re-price.
@@ -3567,7 +3630,8 @@ async function repricePart(
             : bookingChargeOf(snapshot, (id) => Number(id))
           : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
       const builtLines = built.lines as Record<string, unknown>[];
-      markCarried(builtLines, kept.offs);
+      markCarried(builtLines, carried.offs);
+      nameProducts(builtLines, kept.booked);
       markChoice(builtLines, droppedHere, renewedRatios, renewed);
       return built;
     });
@@ -3759,9 +3823,15 @@ async function repricePart(
     // together (mergedCharge), not from one quote of the whole booking,
     // which a percentage coupon or VAT on top rounds differently by a minor
     // unit (a stray difference charge; review of PR 106).
-    const next = mergedCharge(planned);
+    //
+    // A month with no money on it that comes out exactly as it stands is
+    // left out on both sides: voided and counted into the difference, its
+    // price could come to what another bike's credit takes off, and then no
+    // line at all would say what that month costs.
+    const same = unchangedCharges(current, planned, (id) => rentalIndexOf(ctx, id));
+    const next = mergedCharge(planned.filter((c) => !same.planned.has(c)));
     const edit = editCharges(
-      current,
+      current.filter((c) => !same.stored.has(c.id)),
       next,
       (id) => rentalIndexOf(ctx, id),
       ctx.now.toISOString(),

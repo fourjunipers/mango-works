@@ -162,6 +162,11 @@ export function chargedPeriodStarts(
       if (whole === null) return null;
       return whole.slice(periodsBilled(basis.whole, basis.soFar));
     }
+    case "booked_and_added": {
+      const booked = chargedPeriodStarts(basis.booked, { ...span, end: basis.addedFrom });
+      const added = chargedPeriodStarts(basis.added, { ...span, start: basis.addedFrom });
+      return booked === null || added === null ? null : [...booked, ...added];
+    }
     case "late_return": {
       const days =
         basis.days === null

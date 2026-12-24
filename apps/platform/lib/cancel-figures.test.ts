@@ -168,16 +168,16 @@ describe("what stays and costs something else, with the reason", () => {
     expect(got.changed).toEqual([{ rentalId: A, before: thb(800), after: thb(700), why: ["discount"] }]);
   });
 
-  it("an extended bike that stays: its added day counted again beside its extension charge is named, never as the shop's price", () => {
+  it("an extended bike that stays: its booked days as they were, its extension beside them, nothing changed", () => {
     const got = cancelFigures(
       input({
         lines: [line(A, thb(900)), line(B, thb(900)), line(A, thb(300), { charge_id: "extension", period_start: "2026-12-28T03:00:00+00:00", period_end: "2026-12-29T03:00:00+00:00" })],
         charges: [charge("booking", thb(1800)), charge("extension", thb(300))],
-        sent: [{ total: String(thb(1200)), lines: [{ rental: 0, kind: "period", amount: String(thb(1200)), period_start: "2026-12-25T03:00:00.000Z", period_end: "2026-12-29T03:00:00.000Z" }] }],
+        sent: [sent(thb(900), [{ rental: 0, amount: thb(900) }])],
       }),
     );
-    expect([got.before, got.total]).toEqual([thb(2100), thb(1500)]);
-    expect(got.changed).toEqual([{ rentalId: A, before: thb(1200), after: thb(1500), why: ["extended"] }]);
+    expect([got.before, got.total]).toEqual([thb(2100), thb(1200)]);
+    expect(got.changed).toEqual([]);
   });
 
   it("a bike swapped or returned early since: no claim that the shop's price changed", () => {

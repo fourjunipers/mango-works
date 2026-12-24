@@ -59,11 +59,6 @@ export type CancelWhy =
   | "price"
   | "coupon_off"
   | "discount"
-  /**
-   * It was extended while out: the re-price takes its new end, and its
-   * extension charge stays beside that, as repriceBooking() works today.
-   */
-  | "extended"
   | "other";
 
 export type CancelFigures = {
@@ -193,9 +188,7 @@ export function cancelFigures(input: CancelInput): CancelFigures {
         !replaced.has(l.charge_id) &&
         l.kind !== "manual",
     );
-    const end = (lines: readonly Line[]) => Math.max(...lines.map((l) => l.end ?? 0));
-    if (listed(old) !== listed(next))
-      why.push(end(next) > end(old) && later ? "extended" : later ? "other" : "price");
+    if (listed(old) !== listed(next)) why.push(later ? "other" : "price");
     if (discount(old) !== discount(next)) why.push(off === "off" ? "coupon_off" : "discount");
     return [{ rentalId: bike, before: was, after: now, why: why.length ? why : (["other"] as CancelWhy[]) }];
   });

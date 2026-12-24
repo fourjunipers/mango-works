@@ -261,17 +261,14 @@ describe("the plan's examples: what is shown is what the page then says", () => 
       expect(await proved(o.orderId, o.rentals[1])).toMatchObject({ before: total - thb(900), total: total - thb(1800), changed: [] });
     });
 
-    // As repriceBooking() works today (it was so before the dialog): the
-    // booking is priced to the new end and the extension charge stays. The
-    // dialog says it before anything is stored. When that is cured, this
-    // case becomes ฿1,200 with nothing changed.
-    it(`a booked bike extended by a day stays: the day is counted again, and the dialog says so before Confirm${t.label}`, async () => {
+    // Each day once: the booked days as booked, the added day on its own
+    // charge (tests/db/charged-once.test.ts has every way in).
+    it(`a booked bike extended by a day stays: it keeps its ฿1,200${t.label}`, async () => {
       const d = three(week(2));
       const o = await booked([d, d]);
       await extended(o.orderId, o.rentals[0], new Date(d.end.getTime() + DAY));
       expect(await proved(o.orderId, o.rentals[1])).toMatchObject({
-        before: thb(2100), total: thb(1500),
-        changed: [{ rentalId: o.rentals[0], before: thb(1200), after: thb(1500), why: ["extended"] }],
+        before: thb(2100), total: thb(1200), changed: [],
       });
     });
 
