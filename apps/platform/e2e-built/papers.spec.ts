@@ -264,6 +264,26 @@ test("the Papers page: missing ones first with their button; by kind; not there 
   for (const path of ["papers", "settings/papers"]) await missing(staff.page, path);
 });
 
+test("a refund for a look: under the missing ones, with its order, its credit note and why; 375 px", async ({ browser }) => {
+  await papersOn(shop);
+  const anna = await shop.order("Anna Smith");
+  await charge(shop, anna.id, 1500);
+  await pay(shop, anna.id, 1500);
+  // A helmet without VAT is taken off again: the only invoice has VAT.
+  await charge(shop, anna.id, -500, "difference", false);
+  const note = await codeOf(await refund(shop, anna.id, 500));
+  const { page } = await open(browser, "manager", PHONE);
+  await go(page, "papers");
+  const row = page.getByTestId("look-refund");
+  await expect(page.getByTestId("papers-look")).toContainText(t.lookList.help);
+  await expect(row).toContainText(note);
+  await expect(row).toContainText("500.00");
+  await expect(row.locator(`a[href="/${shop.slug}/orders/${anna.id}"]`)).toBeVisible();
+  await expect(row.getByRole("link", { name: `Show ${note}` })).toBeVisible();
+  await fits(page);
+  await picture(page, "8-refund-for-a-look");
+});
+
 test("another shop's paper is not found, nor is any for a mechanic", async ({ browser }) => {
   await papersOn(shop);
   const anna = await shop.order("Anna Smith");

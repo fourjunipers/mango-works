@@ -53,12 +53,12 @@ const paid = (answer: Answer) => {
   return answer.payment_id;
 };
 
-/** Something to pay, with 7% VAT in it. */
-export async function charge(shop: SalesShop, order: string, baht: number, kind = "booking") {
+/** Something to pay, with 7% VAT in it, or with no VAT at all. */
+export async function charge(shop: SalesShop, order: string, baht: number, kind = "booking", vat = true) {
   await shop.run(
     `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, deposit, rate_groups, snapshot)
      values ($1, $2, $3, 'THB', now(), now(), $4, 0, 0, $5::jsonb, '{}'::jsonb)`,
-    [shop.id, order, kind, thb(baht), JSON.stringify([{ rate_bp: 700, gross: String(thb(baht)) }])],
+    [shop.id, order, kind, thb(baht), JSON.stringify(vat ? [{ rate_bp: 700, gross: String(thb(baht)) }] : [])],
   );
 }
 export const pay = async (shop: SalesShop, order: string, baht: number, method = "cash") =>

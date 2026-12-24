@@ -50,12 +50,25 @@ export type MissingPaper = {
   currency: string;
   at: string;
 };
+/** A refund whose VAT was taken from the invoice, for somebody to look at. */
+export type RefundToLookAt = {
+  paymentId: string;
+  orderId: string;
+  orderNumber: number;
+  amount: number;
+  currency: string;
+  at: string;
+  /** null: its paper is missing. */
+  paper: { id: string; code: string } | null;
+};
 export type PapersPage = {
   on: boolean;
   papers: ListedPaper[];
   next: PapersCursor | null;
   /** Every missing paper of the shop, oldest first, whatever the filters. */
   missing: MissingPaper[];
+  /** Refunds "for a look", newest first, whatever the filters. */
+  look: RefundToLookAt[];
 };
 
 const kind = z.enum(paperKinds);
@@ -90,6 +103,12 @@ const listAnswer = z.object({
   ),
   next: z.object({ at: z.string(), id: z.string() }).nullable(),
   missing: z.array(missingRow),
+  look: z.array(
+    missingRow.omit({ kind: true }).extend({
+      document_id: z.string().nullable(),
+      code: z.string().nullable(),
+    }),
+  ),
 });
 
 const failed = (step: string, code: string | undefined) => {
@@ -159,8 +178,8 @@ export async function papersPage(
     listAnswer,
   );
   if (read.kind !== "ready") return read;
-  const { on, documents, next, missing } = read.data;
-  const numbers = await orderNumbers(db, tenantId, [...documents, ...missing].map((r) => r.order_id));
+  const { on, documents, next, missing, look } = read.data;
+  const numbers = await orderNumbers(db, tenantId, [...documents, ...missing, ...look].map((r) => r.order_id));
   if (!numbers) return { kind: "failed" };
   return {
     kind: "ready",
@@ -190,6 +209,15 @@ export async function papersPage(
         amount: m.amount,
         currency: m.currency,
         at: m.received_at,
+      })),
+      look: look.map((l) => ({
+        paymentId: l.payment_id,
+        orderId: l.order_id,
+        orderNumber: numbers.get(l.order_id)!,
+        amount: l.amount,
+        currency: l.currency,
+        at: l.received_at,
+        paper: l.document_id && l.code ? { id: l.document_id, code: l.code } : null,
       })),
     },
   };

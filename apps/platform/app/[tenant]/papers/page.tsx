@@ -27,7 +27,8 @@ const orderLink =
 
 /**
  * Papers (documents-and-emails.md §9; part 2.1): every paper of the shop,
- * the missing ones first with their button, and the bookkeeper's CSV.
+ * the missing ones first with their button, then the refunds somebody should
+ * look at, and the bookkeeper's CSV.
  * Owners and managers; anyone else is told the page does not exist.
  */
 export default async function PapersPage({
@@ -54,7 +55,7 @@ export default async function PapersPage({
         </p>
       </>
     );
-  const { on, papers, missing, next } = read.data;
+  const { on, papers, missing, look, next } = read.data;
   if (!on)
     return (
       <>
@@ -107,6 +108,34 @@ export default async function PapersPage({
                     </p>
                   </div>
                   <MakePaper slug={slug} paymentId={m.paymentId} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {look.length > 0 && (
+          <section aria-labelledby="papers-look" data-testid="papers-look" className="rounded-lg border border-highlight-border bg-card p-4">
+            <h2 id="papers-look" className="font-semibold">
+              {t("lookList.title", { count: look.length })}
+            </h2>
+            <p className="text-sm text-muted-foreground">{t("lookList.help")}</p>
+            <ul className="mt-2 divide-y">
+              {look.map((l) => (
+                <li key={l.paymentId} data-testid="look-refund" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm">
+                      <span className="font-medium tabular-nums">{l.paper?.code ?? t("missing")}</span>{" "}
+                      <span className="tabular-nums">{money(-l.amount, l.currency)}</span>
+                    </p>
+                    <p className="flex flex-wrap items-center text-sm text-muted-foreground">
+                      {momentText(l.at, tenant.timezone, locale)}{" "}
+                      <Link href={`/${slug}/orders/${l.orderId}`} className={orderLink}>
+                        {t("list.order", { number: String(l.orderNumber) })}
+                      </Link>
+                    </p>
+                  </div>
+                  {l.paper && <PaperLinks slug={slug} id={l.paper.id} code={l.paper.code} />}
                 </li>
               ))}
             </ul>

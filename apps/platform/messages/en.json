@@ -4328,6 +4328,10 @@
       "title": "{count, plural, one {# paper is missing} other {# papers are missing}}",
       "help": "The money is recorded. Only the paper wasn't made."
     },
+    "lookList": {
+      "title": "{count, plural, one {Look at # refund} other {Look at # refunds}}",
+      "help": "The VAT on the paper follows the invoice, not what was given back, so someone should check that it is right."
+    },
     "list": {
       "title": "All papers",
       "none": "No papers here.",
