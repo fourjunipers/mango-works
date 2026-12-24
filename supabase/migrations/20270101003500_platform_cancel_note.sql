@@ -87,7 +87,7 @@ declare
   v_judged boolean := false;
   v_answer jsonb;
   -- The reason in the shop's own words: plain text, blank is none.
-  v_note text := nullif(regexp_replace(p_cancel_note, '^\s+|\s+$', '', 'g'), '');
+  v_note text := nullif(btrim(p_cancel_note, E' \t\r\n'), '');
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
