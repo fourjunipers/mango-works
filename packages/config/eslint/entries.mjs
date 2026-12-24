@@ -51,7 +51,7 @@ const SUPABASE = /^@supabase\//;
 const PAYMENT_LIBRARIES = /^(stripe|omise)(\/|$)|^@stripe\//;
 /** Into packages/payments past its entries, by name or by path. */
 const PAYMENT_PATHS =
-  /^(@mango\/|(\.\.\/)+(packages\/)?)payments\/(src|testing)(\/|$)/;
+  /^(@mango\/|(\.\.\/)+(packages\/)?)payments\/(src|tests)(\/|$)/;
 const PRETEND_PAYMENTS = /^@mango\/payments\/pretend\/?$/;
 
 /**

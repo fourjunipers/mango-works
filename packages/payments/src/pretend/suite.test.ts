@@ -1,4 +1,4 @@
-import { providerSuite, type Bench } from "../../testing/provider-suite";
+import { providerSuite, type Bench } from "../../tests/provider-suite";
 import type { Abilities } from "../types";
 import { newPretendWorld } from "./index";
 

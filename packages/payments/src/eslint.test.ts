@@ -47,6 +47,7 @@ const providers = [
   "omise",
   "../../payments/src/pretend",
   "../../../packages/payments/src/client",
+  "../../payments/tests/provider-suite",
   "@mango/payments/src/provider",
 ];
 const runtime = ["lib/x.ts", "scripts/x.mts", "next.config.ts"];

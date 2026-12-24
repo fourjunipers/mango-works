@@ -5,7 +5,7 @@
  * (suite.test.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Books } from "../../testing/books";
+import { Books } from "../../tests/books";
 import { mismatches, paymentsFor } from "../index";
 import type { Answer, OpenPage, Payments } from "../types";
 import { newPretendWorld, pretendWorld, type PretendWorld } from "./index";
@@ -241,11 +241,17 @@ describe("§7.3 messages late, twice, in the wrong order, never", () => {
     expect(world.messages.arrived()).toEqual([]);
     world.dashboard.refund((await ask(ref)).payments[0].ref, 105000);
     world.clock.minutesPass(3);
-    const order = world.messages
-      .arrived()
-      .map(({ body }) => JSON.parse(body).message as number);
+    const arrived = world.messages.arrived();
+    const order = arrived.map(({ body }) => JSON.parse(body).message as number);
     expect(order).toHaveLength(3);
     expect(order).toEqual([...order].sort((a, b) => b - a));
+    const books = new Books();
+    for (const { body, headers } of arrived) {
+      const read = await payments.readMessage(body, headers);
+      books.level(await ask(read.ok ? read.about! : ""));
+      // Right from the first one on, whichever it was.
+      expect(books.plain).toEqual(all.slice(0, 2));
+    }
   });
 
   it("late: nothing, then all of it", async () => {

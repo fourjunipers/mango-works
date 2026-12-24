@@ -6,7 +6,7 @@ export default defineConfig({
     alias: {
       // A marker package that throws outside a Server Component build.
       "server-only": fileURLToPath(
-        new URL("./testing/server-only-stub.ts", import.meta.url),
+        new URL("./tests/server-only-stub.ts", import.meta.url),
       ),
     },
   },

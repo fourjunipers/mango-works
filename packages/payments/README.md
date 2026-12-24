@@ -61,6 +61,6 @@ playing there (the plan's part 3) needs a decision first.
 1. Its code in `src/<name>/`, answering `Provider` (`src/provider.ts`), and a
    line in `paymentsFor()`. Its library is refused everywhere else by ESLint
    (`mango-entries/payment-provider-only`): add its name there.
-2. `providerSuite()` (`testing/provider-suite.ts`) with a bench that brings
+2. `providerSuite()` (`tests/provider-suite.ts`) with a bench that brings
    about what customers and banks do. What it can't bring about is named with
    the reason, and those tests are skipped by name.
