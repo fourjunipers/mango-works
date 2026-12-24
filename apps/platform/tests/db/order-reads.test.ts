@@ -24,6 +24,7 @@ import { depositStatus } from "@/lib/order-view";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { asStaff, money, serverPays, taken } from "./ledger";
 import {
+  asBookedBefore,
   answer,
   between,
   archiveOrder,
@@ -160,6 +161,7 @@ describe("bookings_at_risk: each reason (§2.6)", () => {
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(late.orderId, { after: 60 });
     const next = await order(shop, [
       {
         product: bike.id,
@@ -189,6 +191,7 @@ describe("bookings_at_risk: each reason (§2.6)", () => {
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(late.orderId, { after: 60 });
     // The next booking's block starts 30 minutes from now: a return now,
     // plus the 60-minute buffer, is clipped there by 30 minutes.
     const next = await order(shop, [
@@ -229,6 +232,7 @@ describe("bookings_at_risk: each reason (§2.6)", () => {
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(first.orderId, { after: 30 });
     await answer(pickUp(staff(shop), shop, first.orderId));
     // Back to back: the next block starts where the first's buffer ends.
     const next = await order(shop, [
@@ -1516,6 +1520,7 @@ describe("timeline: a rental still out, overdue since before the window", () => 
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(late.orderId, { after: 60 });
     await answer(pickUp(staff(shop), shop, late.orderId));
     // The buffer takes its block into the window, so it is in both of the
     // read's branches (the window's, and the overdue rentals').

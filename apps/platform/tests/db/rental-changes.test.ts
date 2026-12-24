@@ -22,6 +22,7 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { brokenInvariants, money, serverPays } from "./ledger";
 import { chargesOf } from "./order-edits";
 import {
+  asBookedBefore,
   answer,
   lateCharge,
   minutes,
@@ -72,6 +73,7 @@ async function outRental(
   const b = await order(shop, [{ product: bike.id, from: minutes(from), to: minutes(to), unit: bike.units[0] }], {
     charge: options.charge ?? 3000,
   });
+  if (options.after) asBookedBefore(b.orderId, { after: options.after });
   const picked = await answer(pickUp(staff(), shop, b.orderId));
   expect(picked.ok, JSON.stringify(picked)).toBe(true);
   // Picked up when the rental began, so any time since can be used.

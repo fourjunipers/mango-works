@@ -622,7 +622,11 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       "platform_private.normalize_coupon_code(text)",
       // Behind platform.queue_renewal_notifications(), since Phase 1a.
       "platform_private.queue_renewal_notifications(timestamp with time zone)",
+      // Behind the availability read (20270101003410): the time between
+      // online bookings.
+      "platform_private.online_window(uuid,timestamp with time zone,timestamp with time zone)",
       "platform_private.shortage_demand(uuid,uuid,tstzrange)",
+      "platform_private.time_between(uuid)",
       // In two checks on tenants (Phase 3 stage 8), so every writer of a
       // shop's row evaluates it.
       "platform_private.valid_day_list(integer[])",

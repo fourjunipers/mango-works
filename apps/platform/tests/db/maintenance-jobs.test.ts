@@ -79,6 +79,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   order,
@@ -1204,6 +1205,7 @@ describe("the hold: making one", () => {
     const o = await order(shop, [
       { product: v.id, unit: v.units[0]!, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });
@@ -2014,6 +2016,7 @@ describe("revert_return(): a job's hold in the way is named", () => {
         to: span.end,
       })),
     );
+    asBookedBefore(o.orderId, { after: 30 });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });
