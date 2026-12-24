@@ -6,7 +6,8 @@
 --  2. What this migration expects to find.
 --  3. platform.payments.vat_from_invoice: "listed for a look".
 --  4. The helpers: what is left of an invoice rate by rate, who paid the
---     charge a credit credits, and the two pure ones the planner uses.
+--     charge a credit credits, the two pure ones the planner uses, and the
+--     one place that decides a refund's VAT (refund_vat()).
 --  5. platform_private.record_refund(), re-created.
 --  6. platform_private.ledger_staff_request(), re-created: 24 hours.
 --  7. The end check.
@@ -46,12 +47,22 @@
 --      own payment's invoice (the rates it has left, largest first), and
 --      the row is marked vat_from_invoice.
 --   4. Staff named a payment (payment_id): the whole refund is one row on
---      that payment, as before. It is refused, with the right one offered
---      ({ ok: false, reason: 'refund_other_payment', payment_id }), when
---      the named payment does not have the amount of that rate left, or did
---      not pay the credited charge while one that did has it left, and ONE
---      other payment does fit. When no single payment fits, it is recorded
---      on the named one, by 3.
+--      that payment, as before. It is refused, with another one offered
+--      ({ ok: false, reason: 'refund_other_payment', payment_id }), only
+--      when ONE other payment fits the WHOLE of what the refund takes from
+--      credit charges, every rate and every credit charge together, and the
+--      named one does not (or the named one fits but did not pay the
+--      credited charges, and the other did). "Fits" is judged for each
+--      payment as if it were the one named: its own unplaced money first,
+--      then the credit charges, each rate held to what its invoice has left.
+--      Among those that fit, one that paid the credited charges comes first,
+--      then the latest. When no single payment fits, the refund is recorded
+--      on the named one, by 3, and marked. So the payment that is offered is
+--      never refused with refund_other_payment itself.
+--      THE FAULT THIS CURES: a credit of 500.00 holds 300.00 at 7% and
+--      200.00 without VAT. Payment A's invoice has only 7%, payment B's only
+--      "no VAT". Judged rate by rate, naming A answered B and naming B
+--      answered A, and neither could ever be refunded by name.
 --   5. The server's call that names a payment, and any call with a
 --      provider's reference, is recorded on that payment whatever it names
 --      (one row, never split, never refused for this): by 3 where the
@@ -60,6 +71,34 @@
 -- payment's own allocations), is held to its invoice the same way
 -- (refund_fit()): so no refund this function writes takes a rate below zero
 -- on an invoice that was not below zero already.
+--
+-- A REFUND'S VAT (refund_vat(), the one place that decides it). 300.00 is
+-- paid with 7% inside: net 280.37, VAT 19.63. Refunded are 100.00 (net
+-- 93.46, VAT 6.54) and later 200.00: by the formula net 186.92, VAT 13.08,
+-- and the two nets are 280.38, one satang more than the invoice has. So:
+--   all refunds of an invoice together never take more net or more VAT of a
+--   rate than the invoice has, and the one that empties the rate takes
+--   exactly what is left.
+-- For each rate of a refund row, with net_left and vat_left of the invoice
+-- for that rate after every earlier refund, write-off and chargeback that
+-- names it, a reversed one counted back (payment_vat_left()):
+--   VAT = the formula's (payment_vat()), but at least gross less net_left
+--         and at most vat_left; net = gross less VAT.
+-- The second refund gets VAT 13.09 and net 186.91. The row keeps what its
+-- invoice had left when it was written (platform.payments.invoice_left), so
+-- that its credit note can be checked against the same rule at any later
+-- time, whatever was recorded or reversed since.
+-- ROWS OF BEFORE THIS RULE may have taken a satang too much already, and a
+-- row by the end of the rule may take more of a rate than is left. No refund
+-- fails because of that: where the refund's gross is more than the invoice
+-- has left of the rate (net_left + vat_left), or nothing is known of the
+-- rate, the VAT is the formula's, as before; and in every case the VAT is
+-- at least 0 and at most the gross (a net_left below 0 gives VAT = gross, a
+-- vat_left below 0 gives VAT 0), so what is wrong already is never made
+-- worse. Write-offs and chargebacks keep the formula: they count against
+-- what is left, and the next refund takes what they left.
+-- The money is the same as before; only the split of a refund's amount
+-- into net and VAT can move, by a satang as a rule.
 --
 -- EXAMPLE FOR THE END. ฿1,500.00 with VAT is paid. The booking becomes
 -- ฿500.00 cheaper and a ฿500.00 helmet without VAT is added. The order is
@@ -104,7 +143,9 @@
 -- plain selects. The one table statement here adds a column with a constant
 -- default to platform.payments: a catalog change under an ACCESS EXCLUSIVE
 -- lock held for an instant, waited for at most 3 seconds (the opening
--- block); no row is rewritten and no trigger fires.
+-- block); no row is rewritten and no trigger fires. The same for
+-- invoice_left, which has no default; its check is added not valid (an
+-- instant) and validated afterwards under a lock that blocks no payment.
 --
 -- Who may call: unchanged. record_refund() and ledger_staff_request() keep
 -- their owner, settings and ACL (`create or replace`); the new functions
@@ -142,6 +183,13 @@ begin
   then
     raise exception 'refund-rule: platform.payments.vat_from_invoice is there already';
   end if;
+  if exists (
+    select 1 from information_schema.columns c
+    where c.table_schema = 'platform' and c.table_name = 'payments'
+      and c.column_name = 'invoice_left')
+  then
+    raise exception 'refund-rule: platform.payments.invoice_left is there already';
+  end if;
 end;
 $guard$;
 
@@ -159,6 +207,17 @@ where p.oid in (
 -- Papers page lists these rows for owner and manager (part 1.2).
 alter table platform.payments
   add column vat_from_invoice boolean not null default false;
+
+-- What the invoice of the payment a refund names had left when the refund
+-- was written, rate by rate, before this refund: [{ rate_bp, net, vat }]
+-- (payment_vat_left()). Written by record_refund() alone, never changed.
+-- Null on every other row and on refunds of before this rule.
+alter table platform.payments add column invoice_left jsonb;
+alter table platform.payments
+  add constraint payments_invoice_left_check check (
+    invoice_left is null or (kind = 'refund' and jsonb_typeof(invoice_left) = 'array'))
+  not valid;
+alter table platform.payments validate constraint payments_invoice_left_check;
 
 -- 4. The helpers ------------------------------------------------------------------------------
 
@@ -398,6 +457,110 @@ $function$;
 revoke all on function platform_private.refund_fit(jsonb, jsonb)
   from public, anon, authenticated, service_role;
 
+-- What is left on a payment's invoice in net and in VAT, rate by rate: its
+-- rate_groups' own net and VAT (a row without any counts as one group that
+-- is not taxable), less the net and VAT of every refund and write-off that
+-- names it and of a chargeback on it, a reversed one counted back.
+-- [{ rate_bp, net, vat }]; a rate with nothing left of either is left out.
+create function platform_private.payment_vat_left(p_payment_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  with p as (
+    select y.id, y.tenant_id, y.order_id, y.amount, y.rate_groups
+    from platform.payments y where y.id = p_payment_id
+  ),
+  parts as (
+    select (e.value ->> 'rate_bp')::integer as rate_bp,
+      coalesce((e.value ->> 'net')::bigint,
+        (e.value ->> 'gross')::bigint - coalesce((e.value ->> 'vat')::bigint, 0)) as net,
+      coalesce((e.value ->> 'vat')::bigint, 0) as vat
+    from p, jsonb_array_elements(
+      coalesce(p.rate_groups,
+        jsonb_build_array(jsonb_build_object('rate_bp', null, 'gross', p.amount::text)))) e(value)
+    union all
+    select (e.value ->> 'rate_bp')::integer,
+      -coalesce((e.value ->> 'net')::bigint,
+        (e.value ->> 'gross')::bigint - coalesce((e.value ->> 'vat')::bigint, 0)),
+      -coalesce((e.value ->> 'vat')::bigint, 0)
+    from p
+    join platform.payments x on x.tenant_id = p.tenant_id and x.order_id = p.order_id
+      and ((x.kind in ('refund', 'credit_write_off') and x.refunds_payment_id = p.id)
+        or (x.kind = 'chargeback' and x.reverses_payment_id = p.id))
+      and not exists (
+        select 1 from platform.payments v
+        where v.kind = 'reversal' and v.reverses_payment_id = x.id
+      ),
+    jsonb_array_elements(coalesce(x.rate_groups, '[]'::jsonb)) e(value)
+  ),
+  net as (
+    select u.rate_bp, sum(u.net)::bigint as net, sum(u.vat)::bigint as vat
+    from parts u
+    group by u.rate_bp
+  )
+  select coalesce(jsonb_agg(
+    jsonb_build_object('rate_bp', n.rate_bp, 'net', n.net::text, 'vat', n.vat::text)
+    order by n.rate_bp nulls last), '[]'::jsonb)
+  from net n
+  where n.net <> 0 or n.vat <> 0;
+$function$;
+
+revoke all on function platform_private.payment_vat_left(uuid)
+  from public, anon, authenticated, service_role;
+
+-- A REFUND'S VAT: the one place that decides it (the header). p_left: what
+-- the invoice has left in net and VAT ([{ rate_bp, net, vat }], as
+-- payment_vat_left() gives it, or null: nothing is known); p_parts: what the
+-- row gives back ([{ rate_bp, gross }]). Answers rate groups as
+-- payment_vat() does. For each rate above 0 of which the invoice has at
+-- least the gross left: VAT = the formula's, but at least gross less the net
+-- left and at most the VAT left, and never below 0 or above the gross. Any
+-- other rate: the formula's. apps/platform/lib/papers/templates/v1/check.ts
+-- refundVat() is its copy, and papers-credit-notes.test.ts holds the two to
+-- the same answer.
+create function platform_private.refund_vat(p_left jsonb, p_parts jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'rate_bp', v.rate_bp, 'gross', v.gross::text, 'net', (v.gross - v.vat)::text,
+      'vat', v.vat::text)
+    order by v.rate_bp nulls last), '[]'::jsonb)
+  from (
+    select f.rate_bp, f.gross,
+      case
+        when f.rate_bp is null or f.rate_bp = 0 or f.gross < 1
+          or l.net is null or f.gross > l.net + l.vat
+        then f.vat
+        else greatest(0, least(f.gross, greatest(f.gross - l.net, least(f.vat, l.vat))))
+      end as vat
+    from (
+      select (e.value ->> 'rate_bp')::integer as rate_bp,
+        (e.value ->> 'gross')::bigint as gross, (e.value ->> 'vat')::bigint as vat
+      from jsonb_array_elements(platform_private.payment_vat(p_parts)) e(value)
+    ) f
+    left join (
+      select (e.value ->> 'rate_bp')::integer as rate_bp,
+        sum((e.value ->> 'net')::bigint)::bigint as net,
+        sum((e.value ->> 'vat')::bigint)::bigint as vat
+      from jsonb_array_elements(
+        case when jsonb_typeof(p_left) = 'array' then p_left else '[]'::jsonb end) e(value)
+      group by (e.value ->> 'rate_bp')::integer
+    ) l on l.rate_bp = f.rate_bp
+  ) v;
+$function$;
+
+revoke all on function platform_private.refund_vat(jsonb, jsonb)
+  from public, anon, authenticated, service_role;
+
 -- The refund rows a call has planned so far, with one more part: on the
 -- payment's row when it has one, else a new row after them. One element per
 -- row: { payment_id, amount, parts, plan, look }.
@@ -460,8 +623,10 @@ revoke all on function platform_private.refund_row_add(jsonb, uuid, bigint, json
 --   not_found; try_again; invalid_payment (not a payment of this order);
 --   refund_exceeds_payment  more than is left of the payment (or, with none
 --                           named, of the payments that can give it back);
---   refund_other_payment    staff named a payment the credit does not
---                           belong to, with "payment_id": the one it does;
+--   refund_other_payment    staff named a payment that does not fit the
+--                           whole of what the refund takes from credit
+--                           charges, while one other payment does, with
+--                           "payment_id": that one (the header, 4);
 --   refund_credit_first     it would reopen a charge while the order has
 --                           credit elsewhere that a refund can take, which
 --                           would pay the charge straight back;
@@ -504,8 +669,18 @@ declare
   v_fit jsonb;
   v_group record;
   v_payers uuid[];
-  v_other uuid;
   v_pass integer;
+  -- Staff named a payment: each payment judged as if it were the one named.
+  v_j integer;
+  v_sim_inv jsonb;
+  v_sim_left bigint;
+  v_fits boolean;
+  v_pays boolean;
+  v_named_fits boolean := true;
+  v_named_pays boolean := true;
+  v_best uuid;
+  v_best_pays boolean := false;
+  v_vat_left jsonb;
   v_i integer;
   -- The order's payments, latest first: what a row may still take of each
   -- (v_room), its unplaced money not yet taken (v_free) and what its
@@ -632,6 +807,78 @@ begin
         'ok', false, 'reason', 'refund_exceeds_payment', 'left', v_pay.left_of);
     end if;
 
+    -- Staff named a payment (the header, 4). Each payment that has the
+    -- whole amount left is judged as if it were the one named, the named
+    -- one first: its unplaced money, then the credit charges, oldest first.
+    -- It fits when its invoice has every rate of every credit charge it
+    -- would take; it pays when it paid each of those charges that names
+    -- what it credits. Refused only when another payment fits and the named
+    -- one does not, or fits without having paid while the other paid.
+    if p_staff and v_named then
+      for v_j in
+        select g.j from generate_subscripts(v_pids, 1) g(j)
+        where v_pids[g.j] = v_pay_id or v_room[g.j] >= v_amount
+        order by (v_pids[g.j] = v_pay_id) desc, g.j
+      loop
+        v_sim_inv := v_inv[v_j];
+        v_sim_left := v_amount;
+        v_fits := true;
+        v_pays := true;
+        v_take := least(v_sim_left, v_free[v_j], v_room[v_j]);
+        if v_take > 0 then
+          v_fit := platform_private.refund_fit(
+            v_sim_inv, platform_private.take_free_parts(v_pids[v_j], v_take));
+          v_sim_inv := v_fit -> 'left';
+          v_sim_left := v_sim_left - v_take;
+        end if;
+        for v_row in
+          select m.charge_id, -m.open as credit
+          from platform_private.order_charge_money(p_tenant_id, v_order_id) m
+          where m.status <> 'void' and m.total < 0 and m.open < 0
+          order by m.created_at, m.charge_id
+        loop
+          exit when v_sim_left = 0;
+          v_take := least(v_sim_left, v_row.credit);
+          v_payers := array(
+            select platform_private.refund_credit_payers(p_tenant_id, v_order_id, v_row.charge_id));
+          if cardinality(v_payers) > 0 and v_pids[v_j] <> all (v_payers) then
+            v_pays := false;
+          end if;
+          for v_group in
+            select (e.value ->> 'rate_bp')::integer as rate_bp,
+              -((e.value ->> 'gross')::bigint) as gross
+            from jsonb_array_elements(platform_private.charge_split(v_row.charge_id, -v_take))
+              with ordinality e(value, ord)
+            order by e.ord
+          loop
+            if platform_private.refund_rate_left(v_sim_inv, v_group.rate_bp) < v_group.gross then
+              v_fits := false;
+            end if;
+            v_sim_inv := platform_private.refund_fit(
+              v_sim_inv,
+              jsonb_build_array(jsonb_build_object(
+                'rate_bp', v_group.rate_bp, 'gross', v_group.gross::text))) -> 'left';
+          end loop;
+          v_sim_left := v_sim_left - v_take;
+        end loop;
+        if v_pids[v_j] = v_pay_id then
+          v_named_fits := v_fits;
+          v_named_pays := v_pays;
+          -- Nothing can be better than the one named.
+          exit when v_fits and v_pays;
+        elsif v_fits and (v_best is null or (v_pays and not v_best_pays)) then
+          v_best := v_pids[v_j];
+          v_best_pays := v_pays;
+        end if;
+      end loop;
+      if v_best is not null
+        and (not v_named_fits or (not v_named_pays and v_best_pays))
+      then
+        return jsonb_build_object(
+          'ok', false, 'reason', 'refund_other_payment', 'payment_id', v_best);
+      end if;
+    end if;
+
     -- 1. Unplaced money: the payment's, or (split) every payment's, oldest
     --    first. Never more than is left of the payment it sits on.
     v_left := v_amount;
@@ -695,34 +942,9 @@ begin
           v_need := v_group.gross;
           if v_single then
             -- One row, on the payment named (or, with a provider's
-            -- reference, picked).
+            -- reference, picked): where its invoice lacks the rate, by the
+            -- end of the rule (refund_fit()), and marked.
             v_i := array_position(v_pids, v_pay_id);
-            if p_staff and v_named
-              and not (
-                platform_private.refund_rate_left(v_inv[v_i], v_group.rate_bp) >= v_need
-                and (v_pay_id = any (v_payers)
-                  or not exists (
-                    select 1 from generate_subscripts(v_pids, 1) g(j)
-                    where v_pids[g.j] = any (v_payers)
-                      and least(
-                        platform_private.refund_rate_left(v_inv[g.j], v_group.rate_bp),
-                        v_room[g.j]) >= v_need)))
-            then
-              -- It does not fit. One that does: a payment that paid the
-              -- credited charge first, then the latest.
-              select v_pids[g.j] into v_other
-              from generate_subscripts(v_pids, 1) g(j)
-              where g.j <> v_i
-                and least(
-                  platform_private.refund_rate_left(v_inv[g.j], v_group.rate_bp),
-                  v_room[g.j]) >= v_need
-              order by (v_pids[g.j] = any (v_payers)) desc, g.j
-              limit 1;
-              if found then
-                return jsonb_build_object(
-                  'ok', false, 'reason', 'refund_other_payment', 'payment_id', v_other);
-              end if;
-            end if;
             v_fit := platform_private.refund_fit(
               v_inv[v_i],
               jsonb_build_array(jsonb_build_object(
@@ -893,10 +1115,13 @@ begin
       from jsonb_array_elements(v_rows) with ordinality e(value, ord)
       order by e.ord
     loop
+      -- Each row is on another payment, so what a row's invoice has left is
+      -- not changed by the rows before it.
+      v_vat_left := platform_private.payment_vat_left((v_row.value ->> 'payment_id')::uuid);
       insert into platform.payments (
         tenant_id, order_id, kind, method, amount, currency, refunds_payment_id, provider,
         provider_ref, source, recorded_by, received_at, idempotency_key, receipt_ref, note,
-        rate_groups, vat_from_invoice
+        rate_groups, invoice_left, vat_from_invoice
       )
       values (
         p_tenant_id, v_order_id, 'refund', v_method, (v_row.value ->> 'amount')::bigint,
@@ -906,7 +1131,7 @@ begin
         case when v_row.n = 1 then v_key
           else md5(v_key::text || ':' || v_row.n::text)::uuid end,
         p_refund ->> 'receipt_ref', p_refund ->> 'note',
-        platform_private.payment_vat(v_row.value -> 'parts'),
+        platform_private.refund_vat(v_vat_left, v_row.value -> 'parts'), v_vat_left,
         coalesce((v_row.value ->> 'look')::boolean, false)
       )
       returning id into v_id;
@@ -1021,6 +1246,8 @@ begin
     'platform_private.refund_credit_payers(uuid,uuid,uuid)',
     'platform_private.refund_rate_left(jsonb,integer)',
     'platform_private.refund_fit(jsonb,jsonb)',
+    'platform_private.refund_vat(jsonb,jsonb)',
+    'platform_private.payment_vat_left(uuid)',
     'platform_private.refund_row_add(jsonb,uuid,bigint,jsonb,jsonb,boolean)']
   loop
     if not exists (
@@ -1031,11 +1258,12 @@ begin
         and p.proacl is not null
         and not exists (
           select 1 from aclexplode(p.proacl) a where a.grantee <> p.proowner)
-        -- The two that read tables are stable definers; the three pure
+        -- The three that read tables are stable definers; the four pure
         -- ones are immutable and read nothing.
         and case
           when v_name in (
             'platform_private.payment_invoice_left(uuid)',
+            'platform_private.payment_vat_left(uuid)',
             'platform_private.refund_credit_payers(uuid,uuid,uuid)')
           then p.prosecdef and p.provolatile = 's'
           else not p.prosecdef and p.provolatile = 'i' end)
@@ -1050,6 +1278,15 @@ begin
       and a.atttypid = 'boolean'::regtype and a.attnotnull and a.atthasdef)
   then
     raise exception 'refund-rule: platform.payments.vat_from_invoice is not a boolean, not null, with a default';
+  end if;
+  if not exists (
+    select 1 from pg_attribute a
+    join pg_constraint c on c.conrelid = a.attrelid
+      and c.conname = 'payments_invoice_left_check' and c.convalidated
+    where a.attrelid = 'platform.payments'::regclass and a.attname = 'invoice_left'
+      and a.atttypid = 'jsonb'::regtype and not a.attnotnull and not a.atthasdef)
+  then
+    raise exception 'refund-rule: platform.payments.invoice_left is not a jsonb with its check';
   end if;
 end;
 $check$;
