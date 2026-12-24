@@ -1,6 +1,3 @@
-// NOT RUN YET (24 Dec 2026): written with the screen and proved there without
-// a database; these need the local stack.
-//
 // Money whose answer is lost on the way, on the order page and in the Cash
 // page's forms (lib/lost-answer.ts): the dialog shows what was sent, sends
 // the very same again, and the books hold it once. The connection is cut
@@ -158,10 +155,11 @@ for (const width of [375, 1280])
       await onMoney(page, late.handle);
       await pay(page, "1000");
       await button(page.getByRole("dialog"), "Close").click();
-      await button(page, "Refund").first().click();
+      await button(page, "More actions").click();
+      await page.getByRole("menuitem", { name: "Cancel order" }).click();
       late.go();
       await expect(page.getByTestId("lost-notice")).toBeAttached();
-      await expect(page.getByRole("dialog")).toContainText("Refund");
+      await expect(page.getByRole("dialog")).toContainText("Cancel order");
       await expect(page.getByTestId("lost-answer")).toHaveCount(0);
       expect(await amounts(order)).toEqual([]);
     });

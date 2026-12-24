@@ -708,7 +708,6 @@ test("the vehicle went out and the answer was lost: the second press is refused 
   await depositAsked(null);
 });
 
-// NOT RUN YET (24 Dec 2026): it needs the local stack.
 test("picked up, and the deposit's answer lost: its own dialog opens with the same amount, and sent again it is there once", async ({
   page,
 }) => {
