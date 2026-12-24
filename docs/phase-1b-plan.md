@@ -329,7 +329,7 @@ Each waiting function has `lock_timeout = '6s'`; its caller answers `try_again` 
 | Maintenance cost | Yes: for each `done` job, what was typed, or its copied standard costs when nothing was typed (§2.3); left out when tracking is off | |
 | Days owned, days rented, days idle | Yes, from purchase date and the unit's ended and running `out` reservations | |
 | Cost per km, revenue per day owned | Yes | |
-| Rental revenue | **As billed:** the vehicle's own period lines on non-void charges of non-canceled rentals, late-return and extension lines included, net of the line's discount; extras and items for sale are not a vehicle's revenue | **As paid** (the spec's "by payment date"), card fees and card refunds: Phase 7 |
+| Rental revenue | **As billed:** the vehicle's own period lines on non-void charges of non-canceled rentals, late-return and extension lines included, net of the line's discount; extras and items for sale are not a vehicle's revenue. **Extra charges typed by staff** (`20270101002950`): a damage charge counts for the vehicle it names (`staff_charges.unit_id`, not the rental's vehicle now), while its `order_charges` row is open (Mark, 23 Dec 2026) | **As paid** (the spec's "by payment date"), card fees and card refunds: Phase 7 |
 | Fleet-wide profit report, utilisation, export | | Phase 10 |
 
 The page labels revenue "billed" until Phase 7. A swap splits a rental's lines by period, and each line belongs to the vehicle whose reservation was live in that period.
@@ -755,3 +755,13 @@ Three rules for the form:
 ## 16. Notes for fleet care 6
 
 - Possible later, not decided: ask "Is this right?" when a typed reading is far above the last one.
+
+## 17. Extra charges typed by staff (23 Dec 2026)
+
+Migration `20270101002950`. A charge staff type for a vehicle that is out or came back: damage, a lost item, fuel, cleaning, other.
+
+- **The typed texts stay when a customer is deleted.** The note of such a charge and the reason it was removed (`platform.staff_charges.note` and `void_reason`) are not blanked by the delete. Mark decided that what staff typed elsewhere stays, and the delete page says so. Neither text is in the audit log, in History, in a log or in an error: the audit rows hold only that there is one.
+- **The mechanic's sheet** shows whether the vehicle is out or came back, and since when (`unit_charge_target()`), and sends the id of that hand-over with the charge. When the vehicle has changed hands meanwhile, the answer is `handover_changed` and nothing is written: the sheet shows the new hand-over and waits for another press. The sheet is `components/maintenance/unit-charge.tsx`; the button is under the other actions on the vehicle's card in Maintenance, for exactly the roles that may add one by the vehicle, while the vehicle is in the fleet (for one that was sold, staff add it on the order). The hand-over is the one that is out, else the one that went out last, by the time of the pickup or the swap (`platform_private.unit_handover()`); the order page's list goes by the same rule.
+- **Remove is offered when the database would take it**: `platform.staff_charges_with_money()` answers with the condition of `void_staff_charge()` itself (`platform_private.staff_charge_has_money()`).
+- **Whether a charge counts is `order_charges.status`**, never `staff_charges.voided_at`: a canceled order voids its charges there alone.
+- **VAT on them waits for the accountant.** One place decides it: `platform_private.staff_charge_vat()`. Both History entries already say the charge's total, not the typed amount.

@@ -2546,7 +2546,8 @@
       "early_return": "Early return",
       "late_return": "Late return",
       "difference": "Difference",
-      "cancellation_fee": "Cancellation fee"
+      "cancellation_fee": "Cancellation fee",
+      "staff_charge": "Extra charge"
     },
     "chargeStatus": {
       "paid": "Paid {date}",
@@ -2855,7 +2856,24 @@
       "credit_exceeds_base": "This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
       "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason.",
-      "no_late_charge_to_change": "The late time on this return comes to 0: there is no late charge to change."
+      "no_late_charge_to_change": "The late time on this return comes to 0: there is no late charge to change.",
+      "not_picked_up": "This vehicle hasn't been picked up, so nothing can be charged for it. Nothing was saved.",
+      "order_canceled": "The order is canceled: its charges can't be changed.",
+      "unit_not_on_order": "This vehicle is no longer on the order. Nothing was saved: choose the vehicle again.",
+      "invalid_amount": "The amount must be above 0 and at most {max}. Nothing was saved.",
+      "note_needed": "Write in the note what the charge is for. Nothing was saved.",
+      "key_reused": "Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again.",
+      "key_reused_unit_charge": "Your first press was saved, with what was typed then. For another charge, close this and start again.",
+      "has_payments": "Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first.",
+      "not_rented": "This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge. Nothing was saved.",
+      "ask_owner_or_manager": "This vehicle's last rental is closed. Ask an owner or a manager. Nothing was saved.",
+      "handover_changed": "This vehicle changed hands after you opened this. Nothing was saved. Look at the new time below: save again only if the charge is for that rental. If it was for the rental before, ask the staff.",
+      "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
+      "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
+      "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+      "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
+      "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
+      "not_found_unit_charge": "This vehicle is no longer in the fleet."
     },
     "working": "Working…",
     "back": "Back",
@@ -2906,6 +2924,7 @@
       "deposit_out": "Give it back",
       "deposit_capture": "Keep it (in part or whole)",
       "keptBecomesPayment": "What is kept becomes a payment on the order's open charges.",
+      "oldestFirst": "Kept money pays the oldest open charge first.",
       "confirm": {
         "deposit_out": "Give back",
         "deposit_capture": "Keep"
@@ -2914,6 +2933,7 @@
     "revert": {
       "title": "Undo the last step",
       "intro": "Pick the step to undo. A return with money paid on its charge can't be undone.",
+      "chargesStay": "Extra charges typed by staff stay on the order. Remove one under Charges if it no longer applies.",
       "pickup": "Undo the pickup of {name}",
       "return": "Undo the return of {name}",
       "confirm": "Undo"
@@ -2927,6 +2947,7 @@
       "unarchive": {
         "title": "Unarchive order",
         "intro": "The order opens again as booked.",
+        "again": "Once nothing is owed, it is archived by itself again, {days, plural, one {# day} other {# days}} from now at the earliest.",
         "confirm": "Unarchive"
       },
       "unreserve": {
@@ -2975,6 +2996,8 @@
         "return_early": "Returned early",
         "edit_return_time": "Return time edited",
         "change_late_charge": "Late charge changed",
+        "add_staff_charge": "Extra charge added",
+        "void_staff_charge": "Extra charge removed",
         "archive": "Archived",
         "unarchive": "Unarchived",
         "hold_expired": "Hold ran out",
@@ -3842,6 +3865,44 @@
     "odometerStays": "This doesn't change the vehicle's odometer, now {current}. To put it right, type the right reading instead.",
     "recordGone": "This reading was undone or corrected meanwhile. Close this and look at the order again.",
     "correctedWhoWhen": "Corrected by {who}. Hand-over {when}"
+  },
+  "StaffCharges": {
+    "add": "Add a charge",
+    "vehicle": "Which vehicle",
+    "outSince": "Out now, since {from}",
+    "wasOut": "{from} to {to}",
+    "noPlate": "No plate, number {n} under Lines",
+    "what": "What for",
+    "reason": {
+      "damage": "Damage",
+      "lost_item": "Lost item",
+      "fuel": "Fuel",
+      "cleaning": "Cleaning",
+      "other": "Other"
+    },
+    "amount": "Amount ({currency})",
+    "note": "Note (optional)",
+    "noteNeeded": "Note (needed for Other)",
+    "explain": "This is added to what the customer owes.",
+    "confirm": "Save charge",
+    "addedBy": "Added by {name}, {time}",
+    "removed": "Removed",
+    "removedBy": "Removed by {name}, {time}",
+    "keepFromDeposit": "Keep it from the deposit",
+    "hasMoney": "Money is on this charge. To remove it, an owner or a manager gives the money back first.",
+    "remove": "Remove this charge",
+    "removeExplain": "The customer no longer owes it. It stays on the order as removed, with your name and the reason.",
+    "removeWhy": "Why is it removed?",
+    "removeConfirm": "Remove charge",
+    "unit": {
+      "reading": "Looking up whether the vehicle is out…",
+      "out": "Out now, since {time}",
+      "returned": "Came back {time}",
+      "notRead": "We couldn't look up whether the vehicle is out. Nothing was sent.",
+      "notReadAgain": "We couldn't look up whether the vehicle is out.",
+      "again": "Try again",
+      "saved": "Saved"
+    }
   },
   "Join": {
     "title": "Invitation to a shop",

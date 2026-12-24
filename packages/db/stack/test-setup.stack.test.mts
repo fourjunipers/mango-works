@@ -1,6 +1,6 @@
-// Point 7's Neon-only step (supabase/neon-only/20261220000100_platform_server_grants.sql,
-// the test setup's grants file until PR 2f): its end check
-// refuses any grant to platform_server beyond the 14 price writers (PR 2e).
+// Point 7's newest Neon-only step (supabase/neon-only/20270101002960_platform_staff_charge_grants.sql,
+// after 20261220000100, whose end check it restates): its end check
+// refuses any grant to platform_server beyond the 16 price writers.
 // Each case runs in a transaction that is rolled back.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { migrate, stackUrl, withClient } from "./helpers.mts";
 const FILE = readFileSync(
   join(
     import.meta.dirname,
-    "../../../supabase/neon-only/20261220000100_platform_server_grants.sql",
+    "../../../supabase/neon-only/20270101002960_platform_staff_charge_grants.sql",
   ),
   "utf8",
 );

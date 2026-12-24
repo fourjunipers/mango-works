@@ -87,6 +87,24 @@ describe("the Neon-only step on a fresh database", () => {
     );
   });
 
+  it("leaves the two that type an extra charge (20270101002960) executable by platform_server alone; their void by authenticated", async () => {
+    const rows = await query<{ line: string }>(
+      db.url,
+      `select p.proname || ' ' || (
+                select string_agg(a.grantee::regrole::text, ',' order by a.grantee::regrole::text)
+                  from aclexplode(p.proacl) a where a.grantee <> p.proowner) as line
+         from pg_proc p
+        where p.pronamespace = 'platform'::regnamespace
+          and p.proname in ('add_staff_charge', 'add_unit_charge', 'void_staff_charge')
+        order by p.proname`,
+    );
+    expect(rows.map((r) => r.line)).toEqual([
+      "add_staff_charge platform_server",
+      "add_unit_charge platform_server",
+      "void_staff_charge authenticated",
+    ]);
+  });
+
   it("gives platform_server USAGE on platform and nothing on platform_private", async () => {
     expect(
       await query(

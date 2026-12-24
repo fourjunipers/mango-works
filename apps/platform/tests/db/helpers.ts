@@ -3,6 +3,7 @@ import {
   execFileSync,
   spawn,
   spawnSync,
+  type SpawnSyncReturns,
   type ChildProcess,
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
@@ -502,11 +503,48 @@ const psql = () => [
  * a lock: use watch() or sqlBackground() for those.
  */
 export function sql(statements: string): { out: string; failed: string } {
-  const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
-    input: asStackCaller(statements),
-    encoding: "utf8",
-  });
-  return { out: run.stdout.trim(), failed: run.status === 0 ? "" : run.stderr };
+  const { out, failed } = runPsql(statements);
+  return { out, failed };
+}
+
+/**
+ * One psql call that this process waits for: sql() and sqlWithWarnings().
+ * Node stops a call whose answer passes `maxBuffer` bytes (1 MiB when none is
+ * given, less than the text of all our functions).
+ */
+export function runPsql(statements: string, maxBuffer = 64 * 1024 * 1024) {
+  return psqlAnswer(
+    spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
+      input: asStackCaller(statements),
+      encoding: "utf8",
+      maxBuffer,
+    }),
+  );
+}
+
+export type PsqlRun = Pick<
+  SpawnSyncReturns<string | null>,
+  "stdout" | "stderr" | "status" | "signal" | "error"
+>;
+
+/**
+ * What such a call came to. `failed` is "" only for one that ended by itself
+ * with status 0: a call that Node stopped has no status, may have written
+ * nothing to stderr, and its `out` may be cut off.
+ */
+export function psqlAnswer(run: PsqlRun): { out: string; failed: string; stderr: string } {
+  const stderr = run.stderr ?? "";
+  const well = run.status === 0 && !run.error;
+  return {
+    out: (run.stdout ?? "").trim(),
+    failed: well
+      ? ""
+      : stderr.trim()
+        ? stderr
+        : run.error?.message ||
+          `psql ended with ${run.signal ?? `status ${run.status}`}`,
+    stderr,
+  };
 }
 
 /**
@@ -525,15 +563,7 @@ export function sqlWithWarnings(statements: string): {
   failed: string;
   stderr: string;
 } {
-  const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
-    input: asStackCaller(statements),
-    encoding: "utf8",
-  });
-  return {
-    out: run.stdout.trim(),
-    failed: run.status === 0 ? "" : run.stderr,
-    stderr: run.stderr,
-  };
+  return runPsql(statements);
 }
 
 /**

@@ -13,6 +13,8 @@ import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { mayCorrectReading } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
+import { withStaffCharges } from "@/lib/staff-charges";
+import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { OrderPageClient } from "./order-page-client";
 
@@ -71,18 +73,22 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
     customerId ? customerCardProfile(slug, tenantId, customerId) : null,
     readHandoverLines(tenantId, id, membership.role),
+    readStaffCharges(tenantId, order),
+    read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
   ]);
   return (
     <OrderPageClient
       slug={slug}
       read={read}
-      order={order}
+      order={withStaffCharges(order, extra.rows, history)}
+      chargeBikes={read.order.status === "booked" ? extra.bikes : []}
+      archiveDays={archiveDays}
       customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}

@@ -27,6 +27,8 @@ export function RefusalMessage({
   action,
   online,
   status,
+  closed,
+  unread,
 }: {
   refusal: RefusalAnswer;
   overlap?: Overlap | null;
@@ -66,7 +68,7 @@ export function RefusalMessage({
         ? t("unknown", words.values)
         : words.key === "look_at_readings"
           ? t("look_at_readings")
-          : t(refusalMessageKey(words.key, { action, online, status }), words.values);
+          : t(refusalMessageKey(words.key, { action, online, status, closed, unread }), words.values);
   return (
     <p
       ref={box}

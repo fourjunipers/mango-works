@@ -17,6 +17,7 @@ import {
 import type { OtherOrderView } from "@/lib/order-view";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { requireMembership } from "@/lib/session";
+import { chargeRequest, STAFF_TEXT_MAX, type TypedCharge } from "@/lib/staff-charges";
 
 /**
  * The order page's actions that need no new price (Phase 3 stage 9):
@@ -116,6 +117,28 @@ export async function correctReading(base: Base, inspectionId: string, check: Se
     { p_order_id: base.orderId, p_inspection_id: inspectionId },
     (call) => withYes([check], [request], ([p_request]) => call({ p_request })),
   );
+}
+
+/**
+ * An extra charge a member typed (20270101002950): the amount is what they
+ * typed, there is no price list. The database checks who may, the vehicle
+ * and the amount; the note is in no log and no error.
+ */
+export async function addStaffCharge(base: Base, typed: TypedCharge) {
+  const request = chargeRequest(typed);
+  if (!request) return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "add_staff_charge", {
+    p_request: { ...request, order_id: base.orderId },
+  });
+}
+
+/** Takes an extra charge off again, with a reason, while no money is on it. */
+export async function voidStaffCharge(base: Base, chargeId: string, why: string) {
+  if (!UUID.test(chargeId) || typeof why !== "string" || [...why].length > STAFF_TEXT_MAX)
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "void_staff_charge", {
+    p_request: { charge_id: chargeId, reason: why },
+  });
 }
 
 export async function archiveOrder(base: Base) {
@@ -241,9 +264,12 @@ export async function recordDeposit(
     return refused({ ok: false, reason: "invalid_request" });
   if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
     return refused({ ok: false, reason: "invalid_deposit" });
+  const { method, ...rest } = request;
   return run(base, "record_deposit", {
     p_deposit: {
-      ...request,
+      ...rest,
+      // Kept money changes no hands: record_deposit() refuses a method on it.
+      ...(money.kind !== "deposit_capture" ? { method } : {}),
       kind: money.kind,
       ...(money.kind !== "deposit_in" ? { deposit_source_id: money.sourceId } : {}),
     },
