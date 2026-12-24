@@ -138,8 +138,9 @@ export async function sendFile(
   if (carriesCameraData(bytes, mime)) return { ok: false, reason: "not_redrawn" };
   const sha256 = createHash("sha256").update(bytes).digest("hex");
 
-  // Twice at most: a shop whose folders are not made yet gets them first; a
-  // ready row that turns out to have a problem makes way for a new one.
+  // Again, three rounds at most: a shop whose folders are not made yet gets
+  // them first; a ready row that turns out to have a problem makes way for a
+  // new one; a send that another one overtook takes that one's row.
   for (let round = 0; round < 3; round += 1) {
     const started = await memberDb.rpc("start_upload", {
       p_secret: config.dbSecret,
@@ -221,7 +222,11 @@ export async function sendFile(
         p_file_id: fileId,
         p_drive_file_id: reserved.value,
       });
-      const stands = text(((noted.data ?? {}) as Row).drive_file_id);
+      const answer = (noted.data ?? {}) as Row;
+      // Another send of this photo was faster and has arrived: the start
+      // finds its ready row now, and Drive is asked about that one.
+      if (!noted.error && answer.reason === "not_uploading" && answer.state === "ready") continue;
+      const stands = text(answer.drive_file_id);
       if (noted.error || !stands) return { ok: false, reason: "failed", fileId };
       driveFileId = stands;
     }

@@ -234,6 +234,31 @@ describe("sending", () => {
     expect(inDrive().length).toBe(before + 1);
   });
 
+  it("the first send is ready before the second has its Drive id: the second says it arrived too", async () => {
+    // The order that "at one moment" gives only now and then, made on purpose.
+    const record = await createCustomer(a.id);
+    const print = fingerprint();
+    const before = inDrive().length;
+    const photoOf = (bytes: Uint8Array<ArrayBuffer>) => ({
+      tenantId: a.id, recordKind: "customer" as const, recordId: record, fileType: "passport", bytes, fingerprint: print,
+    });
+    const db = server();
+    let first: Awaited<ReturnType<typeof sendFile>> | null = null;
+    const slow: typeof db = {
+      rpc: async (fn, args) => {
+        if (fn === "set_drive_id" && !first)
+          first = await sendFile(appConfig, pretend.fetch, member(a.members.owner), server(), photoOf(photo(30_000)));
+        return db.rpc(fn, args);
+      },
+    };
+    const second = await sendFile(appConfig, pretend.fetch, member(a.members.owner), slow, photoOf(photo(31_000)));
+    const rows = filesOf(a, record);
+    expect(rows.map((r) => r.state)).toEqual(["ready"]);
+    expect(first).toEqual({ ok: true, fileId: rows[0].id });
+    expect(second).toEqual({ ok: true, fileId: rows[0].id });
+    expect(inDrive().length).toBe(before + 1);
+  });
+
   it("a photo deleted and added again: a new row, a new id, and it stays; the same when the shop deleted the file in Drive", async () => {
     const record = await createCustomer(a.id);
     const bytes = photo();
