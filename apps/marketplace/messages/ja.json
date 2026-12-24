@@ -23,7 +23,10 @@
     "send": "ログインリンクをメールで受け取る",
     "sending": "送信中…",
     "sendFailed": "リンクを送信できませんでした。メールアドレスを確認して、もう一度お試しください。",
-    "tooManyTries": "試行回数が多すぎます。15分待つか、別の方法でログインしてください。"
+    "tooManyTries": "試行回数が多すぎます。15分待つか、別の方法でログインしてください。",
+    "confirmTitle": "Moto Mangosにログイン",
+    "confirmIntro": "ボタンを押してログインを完了してください。",
+    "confirmButton": "ログイン"
   },
   "Account": {
     "title": "アカウント",

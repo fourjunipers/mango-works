@@ -23,7 +23,10 @@
     "send": "Enviarme un enlace de acceso",
     "sending": "Enviando…",
     "sendFailed": "No se pudo enviar el enlace. Revisa la dirección e inténtalo de nuevo.",
-    "tooManyTries": "Demasiados intentos. Espera 15 minutos o inicia sesión de otra forma."
+    "tooManyTries": "Demasiados intentos. Espera 15 minutos o inicia sesión de otra forma.",
+    "confirmTitle": "Inicia sesión en Moto Mangos",
+    "confirmIntro": "Pulsa el botón para terminar de iniciar sesión.",
+    "confirmButton": "Iniciar sesión"
   },
   "Account": {
     "title": "Tu cuenta",

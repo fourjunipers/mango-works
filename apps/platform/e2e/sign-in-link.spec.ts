@@ -19,6 +19,7 @@ const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:54324/api/v1";
 const emails = {
   link: { phone: demo.bsrManager, desktop: demo.bsrMechanic },
   signOut: { phone: demo.bsrDriver, desktop: demo.bsrStaff },
+  noScripts: { phone: demo.both, desktop: demo.bsrOwner },
 };
 const emailFor = (use: keyof typeof emails, project: string) =>
   emails[use][project === "phone" ? "phone" : "desktop"];
@@ -61,6 +62,10 @@ async function askForLink(page: Page, email: string, next: string) {
   return signInLink(email);
 }
 
+/** The page an emailed link opens: its one button signs in. */
+const pressSignIn = (page: Page) =>
+  page.getByRole("button", { name: "Sign in", exact: true }).click();
+
 test("an email link signs in and lands on next; used again, it is refused", async ({
   page,
 }, info) => {
@@ -69,20 +74,44 @@ test("an email link signs in and lands on next; used again, it is refused", asyn
   expect(link).toContain("/auth/confirm?next=%2Fbsr%2Fme");
   expect(link).toContain("token_hash=");
 
-  await page.goto(link);
+  // Opened three times, nothing happens; then the button.
+  for (let i = 0; i < 3; i++) await page.goto(link);
+  await expect(page.getByText("Press the button to finish signing in.")).toBeVisible();
+  expect(await page.context().cookies()).not.toContainEqual(
+    expect.objectContaining({ name: expect.stringContaining("auth-token") }),
+  );
+  await pressSignIn(page);
   await expect(page).toHaveURL(/\/bsr\/me$/);
 
   await page.context().clearCookies();
   await page.goto(link);
+  await pressSignIn(page);
   await expect(page).toHaveURL(/\/login\?error=link&next=%2Fbsr%2Fme$/);
   await expect(page.getByRole("alert").first()).toHaveText(
     "That link has expired or was already used. Ask for a new one.",
   );
 });
 
+test("an email link signs in with scripts switched off", async ({
+  page,
+  browser,
+}, info) => {
+  const link = await askForLink(page, emailFor("noScripts", info.project.name), "/bsr/me");
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  try {
+    const plain = await context.newPage();
+    await plain.goto(link);
+    await pressSignIn(plain);
+    await expect(plain).toHaveURL(/\/bsr\/me$/);
+  } finally {
+    await context.close();
+  }
+});
+
 test("signing out ends the session", async ({ page }, info) => {
   const email = emailFor("signOut", info.project.name);
   await page.goto(await askForLink(page, email, "/bsr/me"));
+  await pressSignIn(page);
   await expect(page).toHaveURL(/\/bsr\/me$/);
 
   await page
@@ -96,5 +125,6 @@ test("signing out ends the session", async ({ page }, info) => {
 
 test("a link of a type the app doesn't send is refused", async ({ page }) => {
   await page.goto("/auth/confirm?token_hash=abc&type=recovery&next=%2Fbsr");
+  await pressSignIn(page);
   await expect(page).toHaveURL(/\/login\?error=link&next=%2Fbsr$/);
 });

@@ -81,8 +81,34 @@ export function steps(app: () => RunningApp) {
       status: answer.status,
       location: answer.headers.get("location"),
       setCookies: answer.headers.getSetCookie(),
+      headers: answer.headers,
       html: await answer.text(),
     };
+  }
+
+  /**
+   * An emailed sign-in link as a browser with scripts off uses it: the page
+   * (which signs nobody in), then its form, sent as it stands.
+   */
+  async function pressButton(url: string, jar: Jar) {
+    const before = jar.header();
+    const page = await get(url, jar);
+    if (page.status !== 200) throw new Error(`the link's page: ${page.status} ${page.location}`);
+    if (jar.header() !== before) throw new Error("opening the link set a cookie");
+    const text = (s: string) => s.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
+    const form = new FormData();
+    for (const [input] of page.html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) {
+      const attribute = (name: string) => text(new RegExp(` ${name}="([^"]*)"`).exec(input)?.[1] ?? "");
+      form.append(attribute("name"), attribute("value"));
+    }
+    const answer = await fetch(url, {
+      method: "POST",
+      redirect: "manual",
+      headers: { origin: origin(), "x-nf-client-connection-ip": jar.address, cookie: jar.header() },
+      body: form,
+    });
+    jar.take(answer);
+    return { status: answer.status, location: answer.headers.get("location"), page };
   }
 
   /** The last mail the app kept for `to`. */
@@ -128,7 +154,7 @@ export function steps(app: () => RunningApp) {
     return { authorize, ...callback, to: new URL(callback.location ?? "/", origin()) };
   }
 
-  return { post, get, lastMail, providerSignIn };
+  return { post, get, pressButton, lastMail, providerSignIn };
 }
 
 /** The code the fake token endpoint reads its claims from. */

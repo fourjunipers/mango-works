@@ -23,7 +23,10 @@
     "send": "Inviami un link di accesso",
     "sending": "Invio in corso…",
     "sendFailed": "Impossibile inviare il link. Controlla l'indirizzo e riprova.",
-    "tooManyTries": "Troppi tentativi. Attendi 15 minuti o accedi in un altro modo."
+    "tooManyTries": "Troppi tentativi. Attendi 15 minuti o accedi in un altro modo.",
+    "confirmTitle": "Accedi a Moto Mangos",
+    "confirmIntro": "Premi il pulsante per completare l'accesso.",
+    "confirmButton": "Accedi"
   },
   "Account": {
     "title": "Il tuo account",

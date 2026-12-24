@@ -23,7 +23,10 @@
     "send": "Anmeldelink per E-Mail senden",
     "sending": "Wird gesendet…",
     "sendFailed": "Der Link konnte nicht gesendet werden. Prüfe die Adresse und versuche es erneut.",
-    "tooManyTries": "Zu viele Versuche. Warte 15 Minuten oder melde dich auf andere Weise an."
+    "tooManyTries": "Zu viele Versuche. Warte 15 Minuten oder melde dich auf andere Weise an.",
+    "confirmTitle": "Bei Moto Mangos anmelden",
+    "confirmIntro": "Drücke den Knopf, um die Anmeldung abzuschließen.",
+    "confirmButton": "Anmelden"
   },
   "Account": {
     "title": "Dein Konto",
