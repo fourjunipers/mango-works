@@ -13,9 +13,11 @@ import "./lib/auth/sign-in";
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
  * own shared secret, and does nothing while sending is off.
  * /.well-known/jwks is the public key set (below).
+ * /api/papers/sample draws an invented paper, and answers 404 unless a
+ * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|api\/outbox\/send|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|api\/outbox\/send|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static
