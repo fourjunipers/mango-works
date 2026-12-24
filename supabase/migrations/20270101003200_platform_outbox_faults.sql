@@ -108,7 +108,8 @@ alter table platform.notification_outbox
   -- How often it was tried: a first try from the moment its words are kept, a
   -- retry from its yes. `attempts` counts claims, and is what tells one run's
   -- claim from the next: a run that ends early has claimed messages it never
-  -- tried, or had a yes and no time left, and those keep all their tries.
+  -- tried, and those keep all their tries. So does a first try that had its yes
+  -- but no time left before its words were kept; a retry's yes counts at once.
   add column tries integer not null default 0
     constraint notification_outbox_tries_check check (tries >= 0),
   -- Whom the last start was for, as a plain id (a merge moves customer_id),
