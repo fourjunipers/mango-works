@@ -69,6 +69,9 @@ describe("the reports' help", () => {
       const drawer = read(`${lang}/reports/compare-with-the-cash-close.md`);
       expect(drawer).toContain("1,970.00");
       expect(drawer).toContain("2,170.00");
+      // The sentences that name a day.
+      expect(drawer).toContain(lang === "en" ? "A close on or after {day}" : "การปิดยอดในวันที่ {day}");
+      expect(drawer).toContain(lang === "en" ? "made by {day}" : "ปิดยอดครั้งแรกภายในวันที่ {day}");
     }
   });
 });

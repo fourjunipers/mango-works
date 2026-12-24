@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import { parseReportQuery } from "@/lib/report-query";
-import { cashBox } from "@/lib/report-view";
+import { cashBox, todayAt } from "@/lib/report-view";
 import type { CashCheck, CashSentence, Read, ReadProblem } from "@/lib/sales-data";
 import { cashCheck, cashOut, listRow, owed, summary } from "@/lib/sales-fixtures";
 import { resolvePeriod, type SalesPeriod } from "@/lib/sales-period";
@@ -29,6 +29,7 @@ const { SalesList } = await import("./sales-list");
 const { OwedView } = await import("./owed-view");
 const { CashOutView } = await import("./cash-out-view");
 const { FilterNote } = await import("./filters");
+const { FilterProblem } = await import("./bits");
 
 type Locale = "en" | "th";
 const html = (node: ReactNode, locale: Locale = "en") =>
@@ -67,6 +68,14 @@ describe("the period", () => {
     const page = text(<SalesFigures slug="bsr" query={q({ period: "month" })} period={month} read={ready(summary())} />);
     expect(page).toContain("Compared with Nov 1, 2026 to Nov 23, 2026, with the whole of Nov 23");
   });
+  it("a last day that is over here and not at another location is not finished, on both sides", () => {
+    const own = period("own", "2026-12-24", { from: "2026-12-23", to: "2026-12-23" }, "2026-12-23");
+    expect(text(<PeriodLine period={own} />)).toContain("not finished: the last day is still running at one of the locations");
+    const today = period("today", "2026-12-24", {}, "2026-12-23");
+    const page = text(<SalesFigures slug="bsr" query={q()} period={today} read={ready(summary())} />);
+    expect(page).toContain("Compared with Wed, Dec 23, 2026, not finished: the last day is still running at one of the locations");
+    expect(page).not.toContain("whole of");
+  });
   it("a day that is over says nothing of it", () => {
     expect(text(<PeriodLine period={day} />)).not.toContain("not finished");
     const page = text(<SalesFigures slug="bsr" query={q()} period={day} read={ready(summary())} />);
@@ -84,6 +93,40 @@ describe("the period", () => {
     const bar = html(<PeriodBar slug="bsr" report="sales" query={q({ method: "cash" })} period={month} today="2026-12-23" />);
     expect(bar).toContain('href="/bsr/reports/sales?period=week&amp;method=cash"');
     expect(bar).toContain('name="method" value="cash"');
+  });
+});
+
+describe("under a method filter", () => {
+  // Kept that day: 1,200.00 out of a deposit. The capture has no method, so
+  // the database leaves it out, and answers 0 for what nobody asked it.
+  const cash = summary({
+    filtered: true,
+    filters: { location_id: null, method: "cash", recorded_by: null },
+    kept: { from_deposits: 0, from_holds: 0 },
+    deposits: { ...summary().deposits, kept: 0 },
+    totals: { ...summary().totals, deposits: 300000 },
+  });
+  const show = (locale: Locale, method: "cash" | "deposit" = "cash", data = cash) =>
+    text(<SalesFigures slug="bsr" query={q({ method })} period={day} read={ready(data)} />, locale);
+  it.each([["en", en], ["th", th]] as const)("%s: what can't be known has no line, and no 0.00", (locale, words) => {
+    const page = show(locale);
+    expect(page).toContain(words.Reports.deposits.taken);
+    for (const gone of [words.Reports.deposits.kept, words.Reports.byMethod.bank, words.Reports.byMethod.fromDeposits])
+      expect(page).not.toContain(gone);
+  });
+  it("without one both lines stand, 0.00 or not", () => {
+    const page = text(<SalesFigures slug="bsr" query={q()} period={day} read={ready(summary())} />);
+    expect(page).toContain("Kept by the shop ฿1,200.00");
+    expect(page).toContain("Taken back or returned by the bank ฿0.00");
+  });
+  it("what was kept from deposits stands under its own method", () => {
+    const page = show("en", "deposit", { ...cash, by_method: [], kept: { from_deposits: 120000, from_holds: 0 } });
+    expect(page).toContain("Kept from deposits ฿1,200.00");
+    expect(page).not.toContain("Kept by the shop");
+  });
+  it("the note names them", () => {
+    expect(text(<FilterNote parts={["Cash"]} method />)).toContain("deposits the shop kept");
+    expect(text(<FilterNote parts={["เงินสด"]} method />, "th")).toContain("เงินมัดจำที่ร้านเก็บไว้");
   });
 });
 
@@ -144,6 +187,16 @@ describe("the figures", () => {
   });
 });
 
+describe("an address nobody can read", () => {
+  it("the way out is the report's own: Money owed knows no day", () => {
+    const out = (report: "sales" | "owed" | "cash-out") => text(<FilterProblem slug="bsr" report={report} />);
+    expect(out("sales")).toContain("Show all of today");
+    expect(out("cash-out")).toContain("Show all of today");
+    expect(out("owed")).toContain("Show the whole shop");
+    expect(out("owed")).not.toContain("today");
+  });
+});
+
 describe("a filtered page", () => {
   it("says so beside the total", () => {
     const note = text(<FilterNote parts={["Patong", "Cash"]} method />);
@@ -174,8 +227,18 @@ describe("where the cash comparison stands", () => {
   it("asks for one day when there are several", () => {
     expect(cashBox(q(), month, places)).toEqual({ kind: "days" });
   });
-  it("a location that is not the shop's is not another one's comparison", () => {
-    expect(cashBox(q({ drawer: "aaaaaaaa-1111-4111-8111-111111111111" }), day, places)).toBeNull();
+  it("a location that is not the shop's is not another one's comparison: it is said", () => {
+    const unknown = { drawer: "aaaaaaaa-1111-4111-8111-111111111111" };
+    expect(cashBox(q(unknown), day, places)).toEqual({ kind: "unknown" });
+    expect(cashBox(q({ ...unknown, place: kata.id }), day, places)).toEqual({ kind: "day", place: kata, choose: false });
+    expect(cashBox(q({ ...unknown, method: "cash" }), day, places)).toBeNull();
+  });
+  it("today is the chosen location's; with all of them the last day must be over everywhere", () => {
+    const pago = { ...kata, timezone: "Pacific/Pago_Pago" };
+    const now = new Date("2026-12-23T03:00:00Z");
+    expect(todayAt(null, [patong, pago], "Asia/Bangkok", now)).toEqual(["2026-12-23", "2026-12-22"]);
+    expect(todayAt(pago, [patong, pago], "Asia/Bangkok", now)).toEqual(["2026-12-22", "2026-12-22"]);
+    expect(todayAt(patong, [patong, pago], "Asia/Bangkok", now)).toEqual(["2026-12-23", "2026-12-23"]);
   });
 });
 
@@ -280,6 +343,15 @@ describe("the list", () => {
     expect(page).toContain("1 of 2,345 shown");
     expect(page).toContain("Show 50 more");
   });
+  it("under a method the Deposits sum says what is not in it, and credit has no 0.00", () => {
+    const base = { from: "2026-12-01", to: "2026-12-23", compare_from: "2026-11-01", compare_to: "2026-11-23" };
+    const totals = ready({ ...summary().totals, rows: 1, deposits: 300000 });
+    const page = text(list({ filters: { ...base, method: "cash" }, totals }));
+    expect(page).toMatch(/Deposits ฿3,000.00 Without deposits the shop kept/);
+    expect(page).not.toContain("Credit kept");
+    expect(text(list({ totals }))).not.toContain("Without deposits the shop kept");
+    expect(text(list({ filters: { ...base, method: "cash" }, totals }), "th")).toContain("ไม่รวมเงินมัดจำที่ร้านเก็บไว้");
+  });
   it("sums that could not be read are not 0.00", () => {
     const page = text(list({ first: rows(), totals: { kind: "failed" } }));
     expect(page).toContain("The sums could not be read.");
@@ -310,6 +382,17 @@ describe("money owed", () => {
     expect(page).toMatch(/Order #1042 Anna Smith/);
     expect(page).toContain("since Dec 20");
     expect(page).toContain("next on Jan 1");
+  });
+  it("a day of another year has its year", () => {
+    const row = owed().rows[0];
+    const at = (due_since: string, next_due: string) => text(view(ready(owed({ rows: [{ ...row, due_since, next_due }] }))));
+    const old = at("2025-12-20T03:00:00Z", "2027-01-01T03:00:00Z");
+    expect(old).toContain("since Dec 20, 2025");
+    expect(old).toContain("next on Jan 1, 2027");
+    // This year's, at the location: 31 December 18:00 UTC is 1 January there.
+    const now = at("2025-12-31T18:00:00Z", "2026-12-30T03:00:00Z");
+    expect(now).toMatch(/since Jan 1 /);
+    expect(now).toMatch(/next on Dec 30 /);
   });
   it("pages: the sums cover every order whatever the page", () => {
     const page = html(view(ready(owed({ page: 2, total: 120 }))));

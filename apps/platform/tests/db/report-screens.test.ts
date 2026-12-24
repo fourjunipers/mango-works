@@ -91,13 +91,13 @@ describe("the app's words", () => {
     expect([...new Set(kinds)].sort()).toEqual([...salesLines].sort());
     expect(Object.keys(en.Reports.line).sort()).toEqual([...salesLines].sort());
   });
-  it("every method the ledger takes", () => {
+  it("every method the ledger takes, and no other", () => {
     const check = sqlValue(
-      `select string_agg(pg_get_constraintdef(oid), ' ') from pg_constraint
-       where conrelid = 'platform.payments'::regclass and contype = 'c'
-         and pg_get_constraintdef(oid) ~ 'method.*promptpay';`,
+      `select pg_get_constraintdef(oid) from pg_constraint
+       where conrelid = 'platform.payments'::regclass and conname = 'payments_method_check';`,
     );
-    for (const method of salesMethods) expect(values(check)).toContain(method);
+    expect(values(check).sort()).toEqual([...salesMethods].sort());
+    expect(Object.keys(en.Reports.method).filter((m) => m !== "none").sort()).toEqual([...salesMethods].sort());
   });
   it("every kind of cash paid out", () => {
     const check = sqlValue(

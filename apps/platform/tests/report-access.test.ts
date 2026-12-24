@@ -96,7 +96,7 @@ describe("the next rows", () => {
 });
 
 describe("the CSV's address", () => {
-  it.each(["period=own&from=2026-12-05&to=2026-12-01", "method=gold", "place=x", "period=own"])(
+  it.each(["period=own&from=2026-12-05&to=2026-12-01", "method=gold", "place=x", "period=own", "period=own&from=2026-12-01&to=2026-12-23&method=cash&method=card", "period=own&from=2026-12-01&from=2026-12-02&to=2026-12-23"])(
     "%s is refused and is no file",
     async (query) => {
       state.role = "owner";

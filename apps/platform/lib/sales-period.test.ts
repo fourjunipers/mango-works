@@ -110,6 +110,24 @@ describe("not finished", () => {
   });
 });
 
+describe("several time zones: a day is over when it is over everywhere", () => {
+  const own = (to: string, earliest?: string) => {
+    const p = of("own", "2026-12-24", { from: to, to }, earliest);
+    return [p.unfinished, p.compareNote];
+  };
+  it("the last day still runs at a location that is behind", () => {
+    expect(own("2026-12-23")).toEqual([null, null]);
+    expect(own("2026-12-23", "2026-12-23")).toEqual(["elsewhere", "wholeDay"]);
+    expect(own("2026-12-22", "2026-12-23")).toEqual([null, null]);
+  });
+  it("and so does the day it is compared with", () => {
+    expect(own("2026-12-24", "2026-12-23")).toEqual(["today", "elsewhere"]);
+    expect(own("2026-12-25", "2026-12-23")).toEqual(["ahead", "today"]);
+    const p = of("today", "2026-12-24", {}, "2026-12-23");
+    expect([p.to, p.unfinished, p.compareNote]).toEqual(["2026-12-24", "today", "elsewhere"]);
+  });
+});
+
 describe("calendar dates", () => {
   it("steps by dates over a clock change, a month and a leap day", () => {
     expect(addDays("2026-10-31", 1)).toBe("2026-11-01");
