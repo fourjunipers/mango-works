@@ -24,10 +24,10 @@ vi.mock("@/lib/papers-pdf", () => ({
   paperPdf: async (...args: unknown[]) => (state.asked.push(["paper", ...args]), answer),
   samplePdf: async (...args: unknown[]) => (state.asked.push(["sample", ...args]), answer),
 }));
-const { GET, HEAD } = (await import("./route")) as typeof import("./route") & { HEAD(): Response };
+const { GET, HEAD } = await import("./route");
 
 /** As a press on one of our own pages, unless `from` says otherwise. */
-const OURS = { "sec-fetch-site": "same-origin" };
+const OURS = { "sec-fetch-site": "same-origin", "sec-fetch-dest": "document" };
 const ask = (id: string, tenant = "mine", query = "", from: Record<string, string> = OURS) =>
   GET(new Request(`http://localhost/x${query}`, { headers: from }), {
     params: Promise.resolve({ tenant, id }),
@@ -97,10 +97,19 @@ describe("/[tenant]/papers/[id]/pdf", () => {
     for (const site of ["cross-site", "same-site", "none", null])
       for (const query of ["?print=1", "?print=original"]) {
         state.asked = [];
-        const sent = await ask("p1", "mine", query, site === null ? {} : { "sec-fetch-site": site });
+        const sent = await ask("p1", "mine", query, site === null ? {} : { ...OURS, "sec-fetch-site": site });
         expect(sent.status, `${site} ${query}`).toBe(200);
         expect(state.asked, `${site} ${query}`).toEqual([AS_SHOW]);
       }
+  });
+
+  it("the save button of Chrome's viewer asks again: that is no press, so it isn't counted", async () => {
+    state.role = "manager";
+    for (const query of ["?print=1", "?print=original"]) {
+      state.asked = [];
+      await ask("p1", "mine", query, { ...OURS, "sec-fetch-dest": "empty" });
+      expect(state.asked, query).toEqual([AS_SHOW]);
+    }
   });
 
   it("a shop that isn't the member's is not found, and nothing is asked", async () => {

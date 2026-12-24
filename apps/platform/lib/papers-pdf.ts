@@ -71,7 +71,9 @@ export async function paperPdf(
   if (!isPaperId(id)) return { kind: "not_found" };
   let read = await readPaper(db, tenantId, id);
   if ("kind" in read) return read;
-  let copy = false;
+  // "Show" is no print: never counted, and always COPY / สำเนา, so that
+  // nobody prints a second original from there. True without part 1.3.
+  let copy = true;
   if (print) {
     // One that can't be drawn uses up no original.
     try {
@@ -79,11 +81,11 @@ export async function paperPdf(
     } catch {
       return failed("draw", "content");
     }
-    // COPY: the first print is the original, every later one says COPY /
+    // The first print is the original, every later one says COPY /
     // สำเนา, as the database counts it. NOT YET TRIED ON THE DATABASE: until
     // papers part 1.3 is in, the answer is "not_there" and A SECOND PRINT
     // LOOKS LIKE AN ORIGINAL. It must be in before a real shop switches
-    // papers on. "Show" is no print and is never counted.
+    // papers on.
     const as = await markPrinted(db, tenantId, id, originalAgain);
     if (as === "not_found") return { kind: "not_found" };
     // Never an original on a guess.

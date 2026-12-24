@@ -10,6 +10,13 @@ import { requireMembership } from "@/lib/session";
  * or cached. /my-shop/papers/sample/pdf is one invented paper with the
  * shop's own saved details, for the owner before papers are switched on.
  * The fonts are packed with it by next.config.ts.
+ *
+ * An original is used up only by a press. "Print" is counted only when the
+ * browser says that one of our own pages opens it in a tab (isPress). A link
+ * from elsewhere, an address typed by hand and the save button of Chrome's
+ * viewer (it asks for the address again) get the paper as "Show" does: with
+ * COPY, not counted. A prefetch gets nothing, and HEAD is refused
+ * (without its own, Next.js would answer one by running GET).
  */
 export const dynamic = "force-dynamic";
 
@@ -18,10 +25,27 @@ const SAMPLE = "sample";
 
 const headers = { "Cache-Control": "private, no-store" };
 
+const PREFETCH = ["sec-purpose", "purpose", "x-purpose", "x-moz"];
+function isPrefetch(request: Request): boolean {
+  if (request.headers.has("next-router-prefetch")) return true;
+  return PREFETCH.some((name) =>
+    /prefetch|prerender|preview/i.test(request.headers.get(name) ?? ""),
+  );
+}
+
+const isPress = (request: Request) =>
+  request.headers.get("sec-fetch-site") === "same-origin" &&
+  request.headers.get("sec-fetch-dest") === "document";
+
+export function HEAD() {
+  return new Response(null, { status: 405, headers: { ...headers, Allow: "GET" } });
+}
+
 export async function GET(
   request: Request,
   { params }: RouteContext<"/[tenant]/papers/[id]/pdf">,
 ) {
+  if (isPrefetch(request)) return new Response(null, { status: 204, headers });
   const { tenant: slug, id } = await params;
   const { membership } = await requireMembership(slug);
   const { role, tenant } = membership;
@@ -30,7 +54,7 @@ export async function GET(
     // "Print" has an address of its own: the first one asked for is the
     // original, the next ones say COPY (lib/papers-pdf.ts). "original" is
     // the owner's and manager's "Print the original again".
-    const asked = new URL(request.url).searchParams.get("print");
+    const asked = isPress(request) ? new URL(request.url).searchParams.get("print") : null;
     const originalAgain = asked === "original";
     answer =
       originalAgain && !canPapers(role, "list")

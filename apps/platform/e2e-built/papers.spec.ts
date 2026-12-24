@@ -35,6 +35,9 @@ test.afterEach(async () => {
   await shop?.remove();
 });
 
+/** What Chrome says when a press on our own page opens a tab. */
+const PRESS = { "sec-fetch-site": "same-origin", "sec-fetch-dest": "document" };
+
 const main = (page: Page) => page.getByRole("main");
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const open = (browser: Browser, role: Role, width: number) => shop.open(browser, role, width);
@@ -119,7 +122,7 @@ test("at the counter, 375 px: after Take payment the paper's number stands there
   for (const [name, query] of [["Show", ""], ["Print", "?print=1"]] as const) {
     const href = (await line.getByRole("link", { name: `${name} ${code}` }).getAttribute("href"))!;
     expect(href.endsWith(`/pdf${query}`)).toBe(true);
-    const sent = await page.request.get(href);
+    const sent = await page.request.get(href, { headers: PRESS });
     expect(sent.status()).toBe(200);
     expect(sent.headers()["content-type"]).toBe("application/pdf");
     expect(sent.headers()["cache-control"]).toContain("no-store");
@@ -364,4 +367,34 @@ test("Paper to: before its functions are in the database, the page says it isn't
   await expect(main(page)).toContainText(t.to.notThere);
   await fits(page);
   await missing((await open(browser, "driver", PHONE)).page, `papers/to/${anna.id}`);
+});
+
+test("one press of Print asks for the paper once, as our own page; two quick clicks too; HEAD is refused", async ({ browser }) => {
+  await papersOn(shop);
+  const anna = await shop.order("Anna Smith");
+  await charge(shop, anna.id, 1070);
+  await pay(shop, anna.id, 1070);
+  const { page } = await open(browser, "staff", DESKTOP);
+  await go(page, `orders/${anna.id}`);
+  const asked: string[] = [];
+  page.context().on("request", async (r) => {
+    if (r.url().includes("/pdf")) asked.push(`${r.method()} ${new URL(r.url()).search}`);
+  });
+  const print = page.getByTestId("payment-paper").getByRole("link", { name: /^Print/ });
+  const href = (await print.getAttribute("href"))!;
+  for (const press of ["click", "dblclick"] as const) {
+    asked.length = 0;
+    const tab = page.context().waitForEvent("page");
+    await print[press]();
+    await tab;
+    await page.waitForTimeout(2_000);
+    expect(asked, press).toEqual(["GET ?print=1"]);
+    await page.bringToFront();
+  }
+  expect((await page.request.head(href)).status()).toBe(405);
+  expect((await page.request.get(href, { headers: { "sec-purpose": "prefetch" } })).status()).toBe(204);
+  // "Print me" is in the paper of a press, not in one asked for from elsewhere.
+  const asksToPrint = async (site: string) =>
+    (await (await page.request.get(href, { headers: { ...PRESS, "sec-fetch-site": site } })).body()).toString("latin1").includes("/OpenAction");
+  expect([await asksToPrint("same-origin"), await asksToPrint("cross-site"), await asksToPrint("none")]).toEqual([true, false, false]);
 });
