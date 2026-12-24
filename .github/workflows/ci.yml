@@ -485,9 +485,9 @@ jobs:
   # 10m17s on 51246024625; the weights are new-stack times, which fit this
   # stack less well, and with them 7 shards predict 9m16s and 8 predict
   # 8m30s, a job spending a median 136 s outside its files;
-  # 9 since 24 Dec 2026: on PR 378 the slowest of 8 took 11m41s, the limit being
+  # 10 since 24 Dec 2026: on PR 378 the slowest of 8 took 11m41s, the limit being
   # 12m, where the weights predict 14m05s; with the sales reports' files they
-  # predict 13m18s for the slowest of 9, by the same ratio about 11m02s;
+  # predict 12m12s for the slowest of 10, by the same ratio about 10m07s;
   # split by recorded duration as above) and Playwright by test (playwright --shard, 3 shards since
   # 23 Dec 2026: the slower of 2 took 10m22s to 10m54s that day, the limit being 12m), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
@@ -504,15 +504,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: RLS, shard: 1, of: 9 }
-          - { part: RLS, shard: 2, of: 9 }
-          - { part: RLS, shard: 3, of: 9 }
-          - { part: RLS, shard: 4, of: 9 }
-          - { part: RLS, shard: 5, of: 9 }
-          - { part: RLS, shard: 6, of: 9 }
-          - { part: RLS, shard: 7, of: 9 }
-          - { part: RLS, shard: 8, of: 9 }
-          - { part: RLS, shard: 9, of: 9 }
+          - { part: RLS, shard: 1, of: 10 }
+          - { part: RLS, shard: 2, of: 10 }
+          - { part: RLS, shard: 3, of: 10 }
+          - { part: RLS, shard: 4, of: 10 }
+          - { part: RLS, shard: 5, of: 10 }
+          - { part: RLS, shard: 6, of: 10 }
+          - { part: RLS, shard: 7, of: 10 }
+          - { part: RLS, shard: 8, of: 10 }
+          - { part: RLS, shard: 9, of: 10 }
+          - { part: RLS, shard: 10, of: 10 }
           - { part: Playwright, shard: 1, of: 3 }
           - { part: Playwright, shard: 2, of: 3 }
           - { part: Playwright, shard: 3, of: 3 }
@@ -691,7 +692,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:9
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:10
           SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:3
         run: node .github/scripts/ci-shards.mjs summary
 
