@@ -60,7 +60,9 @@ const isPage = (page: OpenPage): boolean =>
 export function namedAccount(
   account: PaymentAccount,
 ): Readonly<PaymentAccount> {
-  const given = account as Partial<Record<keyof PaymentAccount, unknown>> | null;
+  const given = account as Partial<
+    Record<keyof PaymentAccount, unknown>
+  > | null;
   if (
     (given?.provider !== "pretend" && given?.provider !== "stripe") ||
     !isId(given.account)
@@ -91,7 +93,10 @@ export function clientFor(
       const answer = await Promise.race([
         call(),
         new Promise<Refusal>((resolve) => {
-          timer = setTimeout(() => resolve(refused("no_answer")), answerWithinMs);
+          timer = setTimeout(
+            () => resolve(refused("no_answer")),
+            answerWithinMs,
+          );
         }),
       ]);
       if (answer.ok) return answer;

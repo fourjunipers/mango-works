@@ -61,9 +61,11 @@ function provider(over: Partial<Provider> = {}) {
     letGoHold: vi.fn(fine),
     refund: vi.fn(fine),
     readMessage: vi.fn(async () => ({ ok: true, about: null }) as const),
-    changedSince: vi.fn(
-      async () => ({ ok: true, refs: [], until: "x" }) as const,
-    ),
+    changedSince: vi.fn(async () => ({
+      ok: true as const,
+      refs: [] as string[],
+      until: "x",
+    })),
     ...over,
   } satisfies Provider;
 }
@@ -264,33 +266,39 @@ describe("no answer, and answers nobody should read", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
-  it.each(every)("%s: an error is no_answer, without its text", async (call) => {
-    const error = Object.assign(new Error(secrets.join(" ")), {
-      raw: secrets,
-      cause: new Error(secrets.join(" ")),
-    });
-    for (const fails of [
-      async () => Promise.reject(error),
-      () => {
-        throw error;
-      },
-    ]) {
-      const p = provider({ [call]: fails });
+  it.each(every)(
+    "%s: an error is no_answer, without its text",
+    async (call) => {
+      const error = Object.assign(new Error(secrets.join(" ")), {
+        raw: secrets,
+        cause: new Error(secrets.join(" ")),
+      });
+      for (const fails of [
+        async () => Promise.reject(error),
+        () => {
+          throw error;
+        },
+      ]) {
+        const p = provider({ [call]: fails });
+        expect(await calls[call](clientFor(account, p))).toEqual({
+          ok: false,
+          code: "no_answer",
+        });
+      }
+    },
+  );
+
+  it.each(every)(
+    "%s: a refusal keeps its code and nothing else",
+    async (call) => {
+      const refusal = { ok: false, code: "busy", message: secrets.join(" ") };
+      const p = provider({ [call]: async () => refusal });
       expect(await calls[call](clientFor(account, p))).toEqual({
         ok: false,
-        code: "no_answer",
+        code: "busy",
       });
-    }
-  });
-
-  it.each(every)("%s: a refusal keeps its code and nothing else", async (call) => {
-    const refusal = { ok: false, code: "busy", message: secrets.join(" ") };
-    const p = provider({ [call]: async () => refusal });
-    expect(await calls[call](clientFor(account, p))).toEqual({
-      ok: false,
-      code: "busy",
-    });
-  });
+    },
+  );
 
   it("a refusal with a code nobody knows is no_answer", async () => {
     const p = provider({

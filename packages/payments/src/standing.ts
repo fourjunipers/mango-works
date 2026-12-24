@@ -92,7 +92,10 @@ export function mismatches(standing: Standing, expected: Expected): Mismatch[] {
     ["wrong_site", standing.live !== expected.live],
     ["wrong_kind", standing.kind !== expected.kind],
     ["wrong_amount", sums.some((s) => s.amount !== expected.amount)],
-    ["wrong_currency", currencies.some((s) => s.currency !== expected.currency)],
+    [
+      "wrong_currency",
+      currencies.some((s) => s.currency !== expected.currency),
+    ],
   ];
   return wrong.filter(([, is]) => is).map(([name]) => name);
 }

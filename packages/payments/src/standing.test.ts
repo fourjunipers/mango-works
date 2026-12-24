@@ -79,7 +79,12 @@ describe("what is left to refund", () => {
     ["nothing given back", [], [], 105000],
     ["a part done", [refund({})], [], 65000],
     ["a part on its way", [refund({ state: "pending" })], [], 65000],
-    ["waiting for the customer", [refund({ state: "needs_customer" })], [], 65000],
+    [
+      "waiting for the customer",
+      [refund({ state: "needs_customer" })],
+      [],
+      65000,
+    ],
     ["failed: it is ours again", [refund({ state: "failed" })], [], 105000],
     ["canceled", [refund({ state: "canceled" })], [], 105000],
     ["a chargeback open", [], [dispute({})], 0],
@@ -171,18 +176,16 @@ describe("is it the payment we asked for?", () => {
   it("a hold over another amount", () => {
     const facts = hold();
     facts.hold!.amount = 1;
-    expect(mismatches(standingOf(facts), { ...expected, kind: "hold" })).toEqual(
-      ["wrong_amount"],
-    );
+    expect(
+      mismatches(standingOf(facts), { ...expected, kind: "hold" }),
+    ).toEqual(["wrong_amount"]);
   });
 
   it("a part taken from the hold is no other amount", () => {
     const facts = hold({ state: "taken" });
-    facts.payments = [
-      { ...paid().payments[0], amount: 29000, fromHold: true },
-    ];
-    expect(mismatches(standingOf(facts), { ...expected, kind: "hold" })).toEqual(
-      [],
-    );
+    facts.payments = [{ ...paid().payments[0], amount: 29000, fromHold: true }];
+    expect(
+      mismatches(standingOf(facts), { ...expected, kind: "hold" }),
+    ).toEqual([]);
   });
 });
