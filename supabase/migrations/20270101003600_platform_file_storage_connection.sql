@@ -1,7 +1,7 @@
 -- File storage, part 1: a shop's connection to its own Google Drive.
 -- The building plan, revision 2 (file-storage-build.md, sections 2, 3, 4 and
 -- 9); the older design is docs/platform/file-storage-design.md, and where the
--- two differ the plan wins. Part 2 (20270101003110) brings the functions on
+-- two differ the plan wins. Part 2 (20270101003610) brings the functions on
 -- platform.files; this migration makes that table, still empty, because
 -- save_drive_connection() must look into it.
 --
@@ -333,7 +333,7 @@ create table platform.files (
 );
 
 comment on table platform.files is
-  'One row per file in a shop''s own Drive: what it hangs on, its type, the id Drive gave it, and its state. No byte of a file is stored here. Written only by the file functions (20270101003110); members have no direct read. A row is never deleted, except with its shop.';
+  'One row per file in a shop''s own Drive: what it hangs on, its type, the id Drive gave it, and its state. No byte of a file is stored here. Written only by the file functions (20270101003610); members have no direct read. A row is never deleted, except with its shop.';
 comment on column platform.files.state is
   'uploading: being sent. ready: Drive has it and its checks passed. failed: Drive has confirmed that nothing is there (or it was never sent). to_delete: marked, not openable, still to remove from Drive. deleted: gone from Drive.';
 

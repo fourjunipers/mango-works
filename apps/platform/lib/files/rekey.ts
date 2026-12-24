@@ -5,7 +5,7 @@ import { lockPassportNumberAgain } from "./passport-number";
 /**
  * Changing the key (the building plan, revision 2, section 5): every stored
  * passport number that an older key locked is locked again with the newest.
- * The database's rekey_passport_numbers() (20270101003120) "gives the next
+ * The database's rekey_passport_numbers() (20270101003620) "gives the next
  * numbers that are locked with an old key; our server locks them with the
  * new one and hands them back, with new fingerprints." It writes a number
  * only if it is still the one that was read, writes no history and leaves

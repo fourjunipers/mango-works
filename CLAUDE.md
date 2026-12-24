@@ -117,7 +117,7 @@ A booking reads prices before its transaction and never locks a pricing row, a p
 
 ## Lock order (file storage)
 
-File storage (`20270101003100`, `20270101003110`, `20270101003120`; the building plan `file-storage-build.md`, section 9) takes no advisory lock and no order, unit, product, listing or coupon row. Its rows come in this order, never going back; a new writer that needs another order asks first.
+File storage (`20270101003600`, `20270101003610`, `20270101003620`; the building plan `file-storage-build.md`, section 9) takes no advisory lock and no order, unit, product, listing or coupon row. Its rows come in this order, never going back; a new writer that needs another order asks first.
 
 1. **The record's row**, `for key share`: the customer a photo hangs on (`platform.start_upload()`). A merge or a delete of the customer holds that row more strongly (class 3.6 above), so a send waits for it and then reads what it left: `customer_merged`, `customer_deleted`.
 2. **The shop's storage connection** (`platform_private.storage_connections`), just before the files: `for share` by an upload's start; `for update` by `save_drive_connection()`, `disconnect_drive()` and `drive_checked()`, which take nothing after it (`save_drive_connection()` takes the one-time state's row first, by its delete, and then looks for files with no lock). `next_drive_check()` takes one connection's row `skip locked` and never waits.

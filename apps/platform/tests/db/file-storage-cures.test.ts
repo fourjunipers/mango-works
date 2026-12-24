@@ -1,7 +1,7 @@
 /**
  * File storage, the four cures after the second look (24 Dec 2026): the
- * rules the database itself holds. Migrations 20270101003100 and
- * 20270101003110.
+ * rules the database itself holds. Migrations 20270101003600 and
+ * 20270101003610.
  *
  * 1. The same photo after access was removed and given again. The row of
  *    before has the folders of before, and Drive answers 404 for both. No

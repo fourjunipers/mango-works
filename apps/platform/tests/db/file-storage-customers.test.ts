@@ -2,7 +2,7 @@
  * File storage part 4, the database half: the passport number on a customer
  * and what a save, a merge, a delete and a key change make of it and of the
  * customer's photos (the building plan, revision 2, section 5, and its tests
- * in section 2, "Part 4"; migration 20270101003120).
+ * in section 2, "Part 4"; migration 20270101003620).
  *
  * The races with two sessions are in file-storage-customers-races.test.ts.
  */

@@ -6,7 +6,7 @@ import { seal, sealedWithNewestKey, unseal, type FilesKey } from "./crypto";
  * it, its fingerprint, and locking it again with a new key. A small library
  * with no database and no screen; the column, `save_customer()`, the merge,
  * the delete and `rekey_passport_numbers()` come with migration
- * 20270101003120.
+ * 20270101003620.
  *
  * STORED, in one text of three parts joined by ":":
  *   <random id, 32 hex> : <the number, sealed (crypto.ts)> : <key id> . <fingerprint, 64 hex>

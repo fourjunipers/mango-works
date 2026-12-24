@@ -91,7 +91,7 @@ const tenantColumn = (table: string) =>
 const closedToMembers = new Set([
   "order_counters",
   "team_invitations",
-  // File storage, part 1 (20270101003100): read through their functions alone.
+  // File storage, part 1 (20270101003600): read through their functions alone.
   "files",
   "file_access_log",
 ]);
@@ -556,7 +556,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   });
   if (invited.error) throw new Error(invited.error.message);
   const invitationId = (invited.data as { invitation_id: string }).invitation_id;
-  // File storage, part 1 (20270101003100): a file's row and one line of its
+  // File storage, part 1 (20270101003600): a file's row and one line of its
   // access log, as the database's owner (nobody is granted a write; part 2's
   // functions will write them).
   const fileId = sqlValue(`

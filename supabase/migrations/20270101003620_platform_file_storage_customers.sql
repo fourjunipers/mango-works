@@ -4,7 +4,7 @@
 -- The building plan, revision 2 (file-storage-build.md, section 5, with the
 -- locks of section 9); the older design is
 -- docs/platform/file-storage-design.md, and where the two differ the plan
--- wins. Parts 1 and 2 are 20270101003100 and 20270101003110.
+-- wins. Parts 1 and 2 are 20270101003600 and 20270101003610.
 --
 -- WHAT IT BRINGS
 --   platform.customers.passport_number   one new column. It holds the LOCKED
@@ -243,7 +243,7 @@ begin
     if v_after is null then
       return null;
     end if;
-    -- The key change (rekey_passport_numbers(), 20270101003120) locks a
+    -- The key change (rekey_passport_numbers(), 20270101003620) locks a
     -- number again and changes nothing else: silent, only under its mark for
     -- this very customer, and only when a number stays a number.
     if current_setting('platform.rekeying_passport', true) = v_row ->> 'id'
@@ -676,7 +676,7 @@ begin
   end loop;
 
   -- 7b. The merged customer's files, every state, after the customer's row,
-  -- in id order and without waiting (file storage part 4, 20270101003120;
+  -- in id order and without waiting (file storage part 4, 20270101003620;
   -- the plan's section 9): a finish or a delete holds one for a moment.
   -- None can be added now: a send's start needs the customer's row.
   begin
@@ -950,7 +950,7 @@ begin
   for update;
 
   -- 2b. The customer's files, after the customer's row, in id order and
-  -- without waiting (file storage part 4, 20270101003120; the plan's
+  -- without waiting (file storage part 4, 20270101003620; the plan's
   -- section 9). None can be added now: a send's start needs the customer's
   -- row.
   begin

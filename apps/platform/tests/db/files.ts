@@ -1,7 +1,7 @@
 /**
  * Shared by the file-storage tests (docs/platform/file-storage-design.md and
- * the building plan, revision 2; migrations 20270101003100 and
- * 20270101003110): the secret, the calls, a connected shop.
+ * the building plan, revision 2; migrations 20270101003600 and
+ * 20270101003610): the secret, the calls, a connected shop.
  *
  * THE SECRET. The server-only functions and the three that want a person and
  * the secret compare the SHA-256 of what they are given with

@@ -1,7 +1,7 @@
 -- File storage, part 2: the functions on platform.files.
 -- The building plan, revision 2 (file-storage-build.md, sections 2, 3, 8 and
 -- 9); the older design is docs/platform/file-storage-design.md, and where the
--- two differ the plan wins. Part 1 (20270101003100) made the tables.
+-- two differ the plan wins. Part 1 (20270101003600) made the tables.
 --
 -- Files are passports and driving licences. No byte of a file is stored
 -- here: a row is a link to a file in the shop's own Drive, with its state.

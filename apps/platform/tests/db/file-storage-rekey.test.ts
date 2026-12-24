@@ -2,7 +2,7 @@
  * File storage part 4: the key change as our server runs it
  * (lib/files/rekey.ts, behind the laptop's command
  * scripts/rekey-passport-numbers.mts) against the database's
- * rekey_passport_numbers() (migration 20270101003120).
+ * rekey_passport_numbers() (migration 20270101003620).
  *
  * "A command on Mark's laptop starts it and says how many are left. At 0
  * the old key may go."

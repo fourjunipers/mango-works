@@ -3,7 +3,7 @@
  * their photos are sent, opened and removed, through the app's own code
  * (lib/files, what the routes call) against the database and the pretend
  * Drive (the building plan, revision 2, sections 5 and 9; migration
- * 20270101003120).
+ * 20270101003620).
  *
  * "A photo sent during a merge ends at the kept customer or is refused.
  * After a delete it is refused, or removed from Drive." "A deleted

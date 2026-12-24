@@ -1,5 +1,5 @@
 /**
- * File storage, part 1 (migration 20270101003100): the connection of a shop
+ * File storage, part 1 (migration 20270101003600): the connection of a shop
  * to its own Google Drive, as the database holds it. The building plan,
  * revision 2 (sections 2, 3, 4 and 9); where it differs from
  * docs/platform/file-storage-design.md, the plan wins.

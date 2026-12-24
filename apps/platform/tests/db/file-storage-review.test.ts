@@ -1,7 +1,7 @@
 /**
  * File storage, the cures after the review of parts 1 and 2 (24 Dec 2026):
- * the rules the database itself holds. Migrations 20270101003100 and
- * 20270101003110.
+ * the rules the database itself holds. Migrations 20270101003600 and
+ * 20270101003610.
  *
  * 1. A file's row notes the top folder and the folder it is sent into. A
  *    404 from Drive is believed only with THAT top folder's answer.

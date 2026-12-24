@@ -1,6 +1,6 @@
 /**
  * File storage part 4: two sessions at once (the building plan, revision 2,
- * section 9; migration 20270101003120). A send against a merge and against
+ * section 9; migration 20270101003620). A send against a merge and against
  * a delete, in both orders, and the key change against a save.
  *
  * "Photo starts while the customer is merged or deleted: the start waits

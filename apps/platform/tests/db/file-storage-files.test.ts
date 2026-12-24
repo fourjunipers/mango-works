@@ -1,6 +1,6 @@
 /**
  * File storage part 2: the functions on platform.files (the building plan,
- * revision 2, sections 2, 3, 8 and 9; migration 20270101003110). The rules
+ * revision 2, sections 2, 3, 8 and 9; migration 20270101003610). The rules
  * of the database itself: who may send, open and delete, what a finish may
  * make of a file, and what the work list hands out.
  *
