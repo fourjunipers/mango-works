@@ -391,8 +391,9 @@ alter table platform.documents enable row level security;
 alter table platform.order_buyers enable row level security;
 
 -- Owners read the seller's details. Owners, managers and staff read papers
--- and buyers. Mechanics and drivers: nothing. Nobody reads the counters, and
--- nobody writes any of them directly, the server included.
+-- and buyers. Mechanics and drivers: nothing. No signed-in user reads the
+-- counters (the server may, as it may the order counter). Nobody writes any
+-- of them directly, the server included.
 create policy "Owners read document settings" on platform.document_settings
   for select to authenticated
   using (
@@ -400,6 +401,9 @@ create policy "Owners read document settings" on platform.document_settings
       select platform_private.my_tenant_ids(platform_private.paper_roles('settings'))
     )::uuid[])
   );
+create policy "No signed-in user reads document counters" on platform.document_counters
+  for select to authenticated
+  using (false);
 create policy "Owners, managers and staff read documents" on platform.documents
   for select to authenticated
   using (
@@ -420,6 +424,7 @@ revoke all on table platform.document_counters from public, anon, authenticated,
 revoke all on table platform.documents from public, anon, authenticated, service_role;
 revoke all on table platform.order_buyers from public, anon, authenticated, service_role;
 grant select on table platform.document_settings to authenticated, service_role;
+grant select on table platform.document_counters to service_role;
 grant select on table platform.documents to authenticated, service_role;
 grant select on table platform.order_buyers to authenticated, service_role;
 
@@ -1909,7 +1914,7 @@ begin
       ('platform.document_settings', 1, array['authenticated SELECT', 'service_role SELECT']),
       ('platform.documents', 1, array['authenticated SELECT', 'service_role SELECT']),
       ('platform.order_buyers', 1, array['authenticated SELECT', 'service_role SELECT']),
-      ('platform.document_counters', 0, null::text[]),
+      ('platform.document_counters', 1, array['service_role SELECT']),
       ('platform_private.papers_switch_open', 0, null::text[])
     ) as t(name, policies, grants)
   loop

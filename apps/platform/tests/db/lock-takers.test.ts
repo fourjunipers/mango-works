@@ -178,6 +178,13 @@ const REVIEWED: Record<string, string> = {
   "platform_private.coupon_redemptions_customer_guard":
     "The use's customer `for key share`, as the use's own foreign key takes it next (root CLAUDE.md, the Customer merge line).",
   // ---- end of Customers
+  // ---- Papers 1.2 (20270101003220)
+  "platform_private.papers_make":
+    "Called with the order's row held (the trigger at the end of a payment's transaction, or make_missing_paper()). The shop's row and the payments' rows `for key share` (what the papers' keys take anyway), then EVERY counter row it needs, in the order of the kinds' letters and then the year, each once; a counter's row is the last lock of all (root CLAUDE.md, lock order 3.11). It has no lock timeout of its own: 2 seconds in the trigger, 6 in make_missing_paper().",
+  "platform.make_missing_paper":
+    "The order's row `for no key update`, first, then as papers_make() (root CLAUDE.md, lock order 3.11).",
+  "platform.save_document_settings":
+    "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":
