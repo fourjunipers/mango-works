@@ -11,7 +11,8 @@
  * each read as the app reads it, parsed and drawn.
  *
  * What a line never does is guess: a charge of several things has no one
- * quantity, a charge over two vehicles no one plate, and names that are
+ * quantity, a charge over two vehicles names both plates (papers 1.3:
+ * papers-plates.test.ts), and names that are
  * together longer than a title may be are left out, never shortened.
  */
 import { afterAll, describe, expect, it } from "vitest";
@@ -269,7 +270,7 @@ for (const [language, locale, words] of [
       });
     }, 120_000);
 
-    it("a swap: our words for it, then both bikes' names; no plate, because the charge is about two vehicles", async () => {
+    it("a swap: our words for it, then both bikes' names and both plates, because the charge is about two vehicles", async () => {
       const tenant = await the();
       const staff = tenant.members.staff.db;
       const [a, b] = [await vehicle(tenant), await vehicle(tenant)];
@@ -307,7 +308,7 @@ for (const [language, locale, words] of [
       expect(line).toMatchObject({
         kind: "charge",
         charge: "other",
-        plate: null,
+        plate: "4งจ 1111, 5จฉ 2222",
         starts: local(at),
         ends: local(endsAt),
         quantity: null,

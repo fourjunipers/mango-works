@@ -40,6 +40,8 @@ Migration `20270101003230`. Database only: no screen calls it yet, and papers ar
 - `reissue_document()` (owner, manager): a tax invoice or receipt made again for the right buyer, its credit notes and refund receipts with it. The old papers keep their numbers and are canceled. Refused once the paper's month is over.
 - `mark_printed()`: the first print is the original, every later one a copy; "Print the original again" for owner and manager, in the history.
 - Another customer on the order, or its first, clears the buyer; a merge doesn't. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
+- **Fixed: the wrong plate.** After one of two bikes was canceled, the credit note and a late invoice named only the bike that stays. A paper now names every vehicle its charge was for, after a cancel, a swap or an early return, made at once or late. An invoice for two bikes names both plates (before: none).
+- **Known limit:** a bike canceled before this migration is not remembered: a paper for it made later has no plate.
 - **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
 - **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
 

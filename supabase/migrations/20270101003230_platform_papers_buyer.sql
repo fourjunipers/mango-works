@@ -13,7 +13,9 @@
 --  7. reissue_document(): a paper made again.
 --  8. mark_printed(): original and copy.
 --  9. What a customer's delete erases (a trigger on customers).
--- 10. The end check.
+-- 10. The vehicles a charge was for: reservation_units, charge_lines(),
+--     charge_plates(); paper_charge() re-created.
+-- 11. The end check.
 --
 -- A PAPER MADE AGAIN (MONEY): "The new paper copies the old one's frozen
 -- content; only the buyer's details change." No amount, VAT, line or date is
@@ -50,8 +52,8 @@
 --                        rows in id order. Never an order's row.
 -- So nothing that holds a buyer's or a paper's row waits for a customer's.
 --
--- This migration's own locks: CREATE TRIGGER on platform.orders and
--- platform.customers, taken up front under a 3-second transaction-local lock
+-- This migration's own locks: CREATE TRIGGER on platform.orders,
+-- platform.customers and platform.unit_blocks, taken up front under a 3-second transaction-local lock
 -- timeout, so a wait fails with nothing kept (55P03) and it can be run again.
 --
 -- Written once for Supabase and Neon: no auth.*, no extension, no role
@@ -64,11 +66,12 @@ begin
   perform set_config('lock_timeout', '3s', true);
   lock table platform.orders in share row exclusive mode;
   lock table platform.customers in share row exclusive mode;
+  lock table platform.unit_blocks in share row exclusive mode;
 end
 $$;
 
 -- 2. What this migration expects to find ------------------------------------------------------
--- The two that are re-created, and what the rest relies on: who a paper is
+-- The three that are re-created, and what the rest relies on: who a paper is
 -- made out to, the three changes a paper's guard lets through, the history of
 -- ids only, and the delete whose update of the customer starts the erasing.
 do $guard$
@@ -80,6 +83,7 @@ begin
     select * from (values
       ('platform_private.paper_roles(text)', 'fc8c6ab6d3018e2aded74e1d120439a5'),
       ('platform_private.papers_make(uuid,uuid,uuid[],uuid)', 'bd58c72757680178dab9cac40b86cad1'),
+      ('platform_private.paper_charge(uuid,uuid,text,text)', '62d44d60330c373e00ad7e2835de9f43'),
       ('platform_private.paper_buyer(uuid,uuid)', '723d5372b8bf48f2be637b1b6f243272'),
       ('platform_private.documents_guard()', 'fbcfaa17b72d7348d90f12b6ec7c04ee'),
       ('platform_private.documents_audit()', '44f098a1623517c6dfc712a97e136938'),
@@ -1080,7 +1084,255 @@ for each row
 when (old.anonymised_at is null and new.anonymised_at is not null)
 execute function platform_private.customers_erase_papers();
 
--- 10. The end check -----------------------------------------------------------------------------
+-- 10. The vehicles a charge was for -----------------------------------------------------------
+-- THE FAULT. paper_charge() read a charge's vehicles from the blocks its
+-- rentals have now, and a cancel deletes them. Two bikes of one model, both
+-- paid, one canceled: the credit note named the bike that stays, and an
+-- invoice for both, made late, named only that one too.
+--
+-- THE RULE: a paper names the vehicles that its charge was for.
+--   * A vehicle that lost its last block is remembered: reservation_units.
+--   * A price change (kind difference) holds the whole new price and, as
+--     credits, the whole old one. It is about the things whose own amounts
+--     do not cancel out: of two bikes with one canceled, the canceled one.
+--     Its names, times and quantity follow the same lines (charge_lines()).
+--   * After a swap, a charge is for the vehicle that served it: the one the
+--     rental had when the charge was made, or the next one where the charge's
+--     time starts at or after the swap. The swap's own charge is about both.
+--   * Several vehicles: every plate, in the order of the lines. If one is not
+--     known, or they are together longer than the line holds, none is
+--     printed: a plate that is there is never the only one of several.
+--   * Vehicles alone. A helmet's own label is no plate.
+
+-- What a reservation's units were when its last blocks were deleted: written
+-- by the trigger below, read by charge_plates(). The ids are plain: nothing
+-- here holds up a delete of a unit, and a row waits for nobody but another
+-- delete of the same reservation's blocks, which its locks keep out already.
+create table platform_private.reservation_units (
+  tenant_id uuid not null references platform.tenants (id) on delete cascade,
+  reservation_id uuid not null primary key,
+  unit_ids uuid[] not null,
+  removed_at timestamptz not null default clock_timestamp()
+);
+
+create index reservation_units_tenant_idx on platform_private.reservation_units (tenant_id);
+
+comment on table platform_private.reservation_units is
+  'The units a reservation had when its last blocks were deleted (a cancel, a hold that ran out, a change of dates). Read by platform_private.charge_plates() alone.';
+
+alter table platform_private.reservation_units enable row level security;
+revoke all on table platform_private.reservation_units
+  from public, anon, authenticated, service_role;
+
+create function platform_private.unit_blocks_remember()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+begin
+  insert into platform_private.reservation_units as m (tenant_id, reservation_id, unit_ids)
+  select b.tenant_id, b.reservation_id, array_agg(b.unit_id order by b.unit_id)
+  from gone b
+  -- The whole shop is being deleted: nothing to remember.
+  where b.reservation_id is not null
+    and exists (select 1 from platform.tenants t where t.id = b.tenant_id)
+  group by b.tenant_id, b.reservation_id
+  order by b.reservation_id
+  on conflict (reservation_id) do update
+  set unit_ids = excluded.unit_ids, removed_at = excluded.removed_at;
+  return null;
+end;
+$function$;
+
+revoke all on function platform_private.unit_blocks_remember()
+  from public, anon, authenticated, service_role;
+
+create trigger unit_blocks_remember
+after delete on platform.unit_blocks
+referencing old table as gone
+for each statement
+execute function platform_private.unit_blocks_remember();
+
+-- The lines a charge is about: every line, but of a price change only those
+-- of the things whose amounts do not cancel out (all, when all do).
+create function platform_private.charge_lines(p_tenant_id uuid, p_charge_id uuid)
+returns uuid[]
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  with lines as (
+    select l.id, c.kind = 'difference' as differs,
+      sum(l.amount) over (partition by l.rental_id,
+        case when l.rental_id is null then l.product_id end) as moved
+    from platform.order_charges c
+    join platform.order_lines l on l.tenant_id = c.tenant_id and l.charge_id = c.id
+    where c.tenant_id = p_tenant_id and c.id = p_charge_id
+  )
+  select coalesce(
+    array_agg(x.id) filter (where not x.differs or x.moved <> 0),
+    array_agg(x.id), '{}')
+  from lines x;
+$function$;
+
+revoke all on function platform_private.charge_lines(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
+-- The plates of the vehicles a charge was for, "1AB 1234, 2CD 5678" (a
+-- vehicle without a plate: its label), or null: no vehicle, or one that is
+-- not known.
+create function platform_private.charge_plates(p_tenant_id uuid, p_charge_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  with served as (
+    -- Each vehicle rental the charge is about, and when its time starts.
+    select l.rental_id, c.kind, c.created_at as charged_at,
+      min(l.position) as position, min(l.period_start) as starts
+    from platform.order_charges c
+    join platform.order_lines l on l.tenant_id = c.tenant_id
+      and l.id = any (platform_private.charge_lines(p_tenant_id, p_charge_id))
+    join platform.rentals n on n.tenant_id = l.tenant_id and n.id = l.rental_id
+      and n.product_type = 'vehicle'
+    where c.tenant_id = p_tenant_id and c.id = p_charge_id
+    group by l.rental_id, c.kind, c.created_at
+  ),
+  chain as (
+    -- The rental's reservations one after the other: each that was swapped
+    -- out, then the newest of the others.
+    select s.*, r.id as reservation_id, r.swapped_at,
+      row_number() over w as step,
+      lead(r.created_at) over w as next_made
+    from served s
+    join lateral (
+      select v.id, v.swapped_at, v.created_at from platform.reservations v
+      where v.tenant_id = p_tenant_id and v.rental_id = s.rental_id
+        and v.swapped_at is not null
+      union all
+      (select v.id, v.swapped_at, v.created_at from platform.reservations v
+        where v.tenant_id = p_tenant_id and v.rental_id = s.rental_id and v.swapped_at is null
+        order by v.created_at desc, v.id desc
+        limit 1)
+    ) r on true
+    window w as (partition by s.rental_id
+      order by (r.swapped_at is null), r.swapped_at, r.created_at, r.id)
+  ),
+  held as (
+    -- The one that had the vehicle; for the swap's own charge also the one
+    -- before it.
+    select k.*, min(k.step) filter (
+      where k.next_made is null
+        or (k.next_made > k.charged_at
+          and (k.starts is null or k.swapped_at is null or k.starts < k.swapped_at)))
+      over (partition by k.rental_id) as at_step
+    from chain k
+  ),
+  vehicles as (
+    select s.rental_id, s.position, h.step,
+      coalesce(
+        (select array_agg(b.unit_id order by b.unit_id) from platform.unit_blocks b
+          where b.tenant_id = p_tenant_id and b.reservation_id = h.reservation_id),
+        (select m.unit_ids from platform_private.reservation_units m
+          where m.tenant_id = p_tenant_id and m.reservation_id = h.reservation_id)) as unit_ids
+    from served s
+    left join held h on h.rental_id = s.rental_id
+      and (h.step = h.at_step or (h.kind = 'swap' and h.step = h.at_step - 1))
+  ),
+  plates as (
+    select v.position, v.step, v.rental_id, (
+      select string_agg(coalesce(u.plate, u.label), ', ' order by u.id)
+      from platform.units u
+      where u.tenant_id = p_tenant_id and u.id = any (v.unit_ids)) as plate
+    from vehicles v
+  ),
+  each_once as (
+    select p.plate, min(p.position * 1000 + coalesce(p.step, 0)) as place
+    from plates p group by p.plate
+  )
+  select case when bool_and(e.plate is not null)
+    then string_agg(e.plate, ', ' order by e.place, e.plate) end
+  from each_once e;
+$function$;
+
+revoke all on function platform_private.charge_plates(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
+-- As 20270101003220 wrote it, but for the vehicles and the lines (above).
+create or replace function platform_private.paper_charge(
+  p_tenant_id uuid,
+  p_charge_id uuid,
+  p_language text,
+  p_zone text
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select jsonb_build_object(
+    'charge', case
+      when c.kind in ('booking', 'period') then 'rental'
+      when c.kind = 'extension' then 'extension'
+      when c.kind = 'addition' then 'item'
+      when s.reason in ('damage', 'lost_item', 'fuel', 'cleaning') then s.reason
+      else 'other' end,
+    'title', coalesce(
+      platform_private.paper_text(concat_ws(': ', w.words, i.names), 500, null),
+      platform_private.paper_text(w.words, 500, null)),
+    'plate', platform_private.paper_text(case when s.charge_id is null then i.plate else (
+      select coalesce(u.plate, u.label) from platform.units u
+      where u.tenant_id = p_tenant_id and u.id = s.unit_id) end, 60, null),
+    'starts', case when i.periods = 1
+      then to_char(i.period_start at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+    'ends', case when i.periods = 1
+      then to_char(i.period_end at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+    'quantity', case when i.items = 1 and i.quantity >= 1 and s.charge_id is null
+      then i.quantity end,
+    'void', c.status = 'void')
+  from platform.order_charges c
+  left join platform.staff_charges s
+    on s.tenant_id = p_tenant_id and s.charge_id = c.id
+  cross join lateral (
+    select case c.kind
+      when 'staff_charge' then case
+        when s.reason in ('damage', 'lost_item', 'fuel', 'cleaning') then null
+        when p_language = 'th' then 'ค่าใช้จ่ายเพิ่มเติม (อื่น ๆ)'
+        else 'Extra charge (Other)' end
+      when 'early_return' then case p_language when 'th' then 'คืนก่อนกำหนด' else 'Early return' end
+      when 'late_return' then case p_language when 'th' then 'คืนล่าช้า' else 'Late return' end
+      when 'swap' then case p_language when 'th' then 'เปลี่ยนรถ' else 'Vehicle swap' end
+      when 'difference' then case p_language when 'th' then 'ปรับราคา' else 'Price change' end
+      when 'cancellation_fee'
+        then case p_language when 'th' then 'ค่าธรรมเนียมการยกเลิก' else 'Cancellation fee' end
+      when 'booking' then null when 'period' then null when 'extension' then null
+      when 'addition' then null
+      else case p_language when 'th' then 'รายการอื่น' else 'Other charge' end
+    end as words
+  ) w
+  cross join lateral (
+    select count(*) as items,
+      case when count(distinct pr.name) between 1 and 8
+        then string_agg(distinct pr.name, ', ') end as names,
+      count(distinct (l.period_start, l.period_end))
+        filter (where l.period_start is not null and l.period_end is not null) as periods,
+      min(l.period_start) as period_start, max(l.period_end) as period_end,
+      min(l.quantity) as quantity,
+      platform_private.charge_plates(p_tenant_id, c.id) as plate
+    from platform.order_lines l
+    left join platform.products pr on pr.tenant_id = p_tenant_id and pr.id = l.product_id
+    where l.tenant_id = p_tenant_id
+      and l.id = any (platform_private.charge_lines(p_tenant_id, c.id))
+  ) i
+  where c.tenant_id = p_tenant_id and c.id = p_charge_id;
+$function$;
+
+-- 11. The end check -----------------------------------------------------------------------------
 do $check$
 declare
   v record;
@@ -1103,6 +1355,14 @@ begin
       ('platform_private.orders_clear_buyer()', array['lock_timeout=6s', 'search_path=""'],
         true, 'v', array[]::text[]),
       ('platform_private.customers_erase_papers()', array['search_path=""'], true, 'v',
+        array[]::text[]),
+      ('platform_private.unit_blocks_remember()', array['search_path=""'], true, 'v',
+        array[]::text[]),
+      ('platform_private.charge_lines(uuid,uuid)', array['search_path=""'], true, 's',
+        array[]::text[]),
+      ('platform_private.charge_plates(uuid,uuid)', array['search_path=""'], true, 's',
+        array[]::text[]),
+      ('platform_private.paper_charge(uuid,uuid,text,text)', array['search_path=""'], true, 's',
         array[]::text[]),
       ('platform.order_buyer(uuid,uuid)', array['search_path=""'], true, 's',
         array['authenticated', 'service_role']),
@@ -1147,6 +1407,22 @@ begin
       and t.tgfoid = 'platform_private.customers_erase_papers()'::regprocedure
   ) then
     raise exception 'customers_erase_papers is not on platform.customers';
+  end if;
+  if not exists (
+    select 1 from pg_trigger t
+    where t.tgrelid = 'platform.unit_blocks'::regclass and t.tgname = 'unit_blocks_remember'
+      and t.tgenabled = 'O' and t.tgoldtable = 'gone'
+      and t.tgfoid = 'platform_private.unit_blocks_remember()'::regprocedure
+  ) then
+    raise exception 'unit_blocks_remember is not on platform.unit_blocks';
+  end if;
+  if not (select c.relrowsecurity from pg_class c
+      where c.oid = 'platform_private.reservation_units'::regclass)
+    or exists (
+      select 1 from pg_class c, aclexplode(c.relacl) a
+      where c.oid = 'platform_private.reservation_units'::regclass and a.grantee <> c.relowner)
+  then
+    raise exception 'platform_private.reservation_units is open to somebody';
   end if;
 end
 $check$;
