@@ -746,8 +746,8 @@
         "staff_can_revert_help": "Back from picked up to reserved, or from returned to picked up.",
         "staff_can_refund": "Refund money",
         "staff_can_refund_help": "Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund.",
-        "staff_can_write_off_credit": "Write off a credit",
-        "staff_can_write_off_credit_help": "Close an order’s leftover credit without paying it back."
+        "staff_can_write_off_credit": "Keep the money",
+        "staff_can_write_off_credit_help": "Keep what a customer paid too much, without paying it back."
       },
       "errors": {
         "timeStep": "Choose one of the listed steps.",
@@ -2473,7 +2473,6 @@
     "more": {
       "take_payment": "Take payment",
       "refund": "Refund",
-      "write_off": "Write off credit",
       "add_products": "Add products",
       "unreserve": "Back to draft",
       "revert": "Undo the last step",
@@ -2484,7 +2483,6 @@
     },
     "why": {
       "vehicle_out": "A vehicle is out: return it first",
-      "no_credit": "No credit on this order",
       "overdue": "Overdue: return it first"
     },
     "rentalAction": {
@@ -2577,10 +2575,8 @@
       "title": "Payments",
       "dueNow": "Due now",
       "dueLater": "Due later",
-      "credit": "Credit",
       "paid": "Paid",
       "take": "Take payment",
-      "refund": "Refund",
       "none": "No payments yet.",
       "kind": {
         "payment": "Payment",
@@ -2588,7 +2584,7 @@
         "withholding": "Withholding tax",
         "reversal": "Reversal",
         "chargeback": "Chargeback",
-        "credit_write_off": "Credit written off"
+        "credit_write_off": "Money kept"
       },
       "method": {
         "cash": "Cash",
@@ -2637,23 +2633,20 @@
       "toHandBack": "{amount} to hand back"
     },
     "cancel": {
-      "titleOrder": "Cancel order #{number}",
-      "introOrder": "Every rental on the order is canceled and its vehicles are released.",
-      "reason": "Reason",
-      "by": "Cancelled by",
-      "reasons": {
-        "customer_request": "Customer request",
-        "shop_request": "Shop request",
-        "no_show": "No-show",
-        "other": "Other"
-      },
-      "noShowAnyTime": "The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time.",
-      "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' wait.",
-      "noShowNow": "The pickup time and the no-show wait have passed.",
-      "byChoice": {
-        "customer": "Customer",
-        "shop": "Shop"
-      },
+      "titleOrder": "Cancel order #{number}?",
+      "titleDraft": "Cancel this order?",
+      "bikesFree": "The bikes are free again.",
+      "paid": "{amount} is paid on this order:",
+      "paidOnly": "{amount} is paid on this order.",
+      "refund": "Refund {amount}",
+      "refundHelp": "Next you say how it goes back: cash, transfer.",
+      "keep": "Keep the money",
+      "keepHelp": "The shop keeps {amount} and owes the customer nothing. Sales don't change.",
+      "later": "Decide later",
+      "laterHelp": "It stays on the order as “Paid too much”.",
+      "deposit": "The deposit of {amount} is still with the shop.",
+      "depositApart": "It is not part of the {paid}.",
+      "giveBack": "Give the deposit back next",
       "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
       "holdReleased": "The card hold is released.",
       "confirmOrder": "Cancel order",
@@ -2674,7 +2667,9 @@
         "other": "other"
       },
       "recordedBy": "Recorded by {name}.",
-      "credit": "{amount} paid stays on the order as credit."
+      "plain": "Canceled {time}.",
+      "deposit": "The deposit of {amount} is still with the shop.",
+      "giveBack": "Give the deposit back"
     },
     "otherOrders": {
       "trigger": "Other bookings",
@@ -2696,6 +2691,12 @@
       "line": "Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}}",
       "periods_24h": "24-hour periods",
       "calendar_days": "calendar days"
+    },
+    "paidTooMuch": {
+      "label": "Paid too much",
+      "refund": "Refund",
+      "keep": "Keep the money",
+      "askManager": "Ask a manager to refund it."
     }
   },
   "Emails": {
@@ -2789,7 +2790,7 @@
       "charge_has_money": "Money has been paid on that charge, so this step can't be undone.",
       "open_balance": "Something is still owed on this order.",
       "open_chargeback": "The order has an open chargeback.",
-      "credit": "The order has credit left: refund or write it off first.",
+      "credit": "Money was paid too much on this order: refund it or keep the money first.",
       "deposit_held": "A deposit is still held: return or keep it first.",
       "not_archived": "The order isn't archived.",
       "too_early_for_no_show": "A no-show can't be marked yet on this order.",
@@ -2833,11 +2834,11 @@
       "invalid_charge": "That charge isn't valid for this. Reload and try again.",
       "invalid_deposit": "That deposit isn't one of this order's.",
       "deposit_exceeded": "That is more than is left of the deposit ({left}).",
-      "no_credit": "There is no credit on this order.",
+      "no_credit": "Nothing is paid too much on this order.",
       "already_charged_back": "That payment was already charged back.",
       "already_reversed": "That was already reversed.",
       "chargeback_exceeds_payment": "That is more than the payment.",
-      "write_off_not_kept": "That credit can't be written off now.",
+      "write_off_not_kept": "That money can't be kept now.",
       "credit_refunded": "That credit was refunded already.",
       "credit_changed": "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
       "refund_other_payment": "This credit belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with credit left\".",
@@ -2872,7 +2873,8 @@
       "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
-      "not_found_unit_charge": "This vehicle is no longer in the fleet."
+      "not_found_unit_charge": "This vehicle is no longer in the fleet.",
+      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again."
     },
     "working": "Working…",
     "back": "Back",
@@ -2899,7 +2901,7 @@
       "refundAny": "Any payment with credit left",
       "refundOtherPayment": "This credit belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
-      "creditNow": "Credit on the order: {amount}.",
+      "creditNow": "Paid too much: {amount}.",
       "refundOwedWarning": "This makes {amount} owed again.",
       "refundOwedConfirm": "Refund and make {amount} owed again",
       "dueNow": "Due now {now} · due later {later}."
@@ -2971,10 +2973,10 @@
         "confirm": "Restore"
       },
       "write_off": {
-        "title": "Write off credit",
-        "intro": "{amount} of credit is written off: the shop keeps it and the balance becomes 0.",
+        "title": "Keep the money",
+        "intro": "The shop keeps {amount} and owes the customer nothing. Sales don't change.",
         "note": "Why (optional)",
-        "confirm": "Write off"
+        "confirm": "Keep {amount}"
       }
     },
     "history": {
@@ -3017,7 +3019,7 @@
         "withholding": "Withholding tax",
         "reversal": "Reversal",
         "chargeback": "Chargeback",
-        "credit_write_off": "Credit written off",
+        "credit_write_off": "Money kept",
         "credit_applied": "Credit applied",
         "deposit_in": "Deposit taken",
         "deposit_out": "Deposit given back",

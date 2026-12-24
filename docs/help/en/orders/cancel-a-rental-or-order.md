@@ -1,10 +1,10 @@
 ---
 title: Cancel a rental or an order
-summary: Cancel one rental or the whole order before anything is picked up, say who cancelled and why when it is the whole order, and see what happens to money already paid.
+summary: Cancel one rental or the whole order before anything is picked up, and choose what happens to money already paid.
 roles: [owner, manager, staff]
-keywords: [cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, cancelled by, reason, credit stays, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, ผู้ยกเลิก]
+keywords: [cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, keep the money, refund, deposit, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, เก็บเงินไว้, คืนเงิน]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Cancel a rental or an order
@@ -17,28 +17,25 @@ Who can do this: owners, managers and staff. No staff permission is needed.
 ## Steps
 
 1. Open the order. For one rental, press **Cancel rental** on its line. For the whole order, open **More actions** and press **Cancel order**.
-2. The dialog is **Cancel {name}** or **Cancel order #{number}**.
+2. The dialog is **Cancel {name}** or **Cancel order #{number}?**
 3. **Cancel rental** asks nothing: read what the dialog says about money and the deposit (below), then press **Cancel rental**. Press **Back** to leave without cancelling.
-4. **Cancel order** asks two things. Under **Reason** pick one:
-   - **Customer request**
-   - **Shop request**
-   - **No-show**: the customer isn't coming or didn't come. It can be picked at any time, also before the pickup time.
-   - **Other**
-
-   Then, under **Cancelled by**, pick **Customer** or **Shop**. Read what the dialog says about money and the deposit (below), then press **Cancel order**. Press **Back** to leave without cancelling.
-
-On **Cancel order** both answers (**Reason** and **Cancelled by**) are needed before the button works, and they are recorded on the order. Cancelling one rental records no reason and no one who cancelled: the order's History only shows **Rental canceled**. Neither dialog has a place to write a note.
+4. **Cancel order** asks nothing either when no money is on the order: press **Cancel order**. With money paid on it, choose what happens to that money (below). Press **Back** to leave without cancelling.
 
 ## What happens to money
 
-- Money already paid stays on the order as credit: **"{amount} already paid stays on the order as credit. Refund it from Payments."** The cancelled order shows it under **Payments**. To pay it back, see [Refund or write off an order's credit](refund-or-write-off-credit.md).
+- With money paid, the **Cancel order** window says **"{amount} is paid on this order:"** and offers:
+   - **Refund {amount}**: chosen first. The refund window opens next, where you say how it goes back.
+   - **Keep the money**: **"The shop keeps {amount} and owes the customer nothing. Sales don't change."**
+   - **Decide later**: **"It stays on the order as “Paid too much”."** The cancelled order then shows **Paid too much** with **Refund** and **Keep the money** beside it. See [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
+- You see only what you may do: staff need the shop's permission for **Refund money** and for **Keep the money**. Without either, the window says **"Ask a manager to refund it."**
+- When one rental is cancelled, money already paid for it stays on the order: **"{amount} already paid stays on the order as credit. Refund it from Payments."**
 - When the whole order is cancelled, its charges are cancelled with it. The app adds no cancellation fee.
 - When one rental is cancelled, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it, as credit.
-- If a deposit was held on a card, the dialog says **"The card hold is released."** A deposit taken as money is not given back by the cancel: the **Security deposit** box shows how much is **{amount} to hand back**. See [Take, give back or keep a security deposit](security-deposit.md).
+- If a deposit was held on a card, the dialog says **"The card hold is released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## After the cancel
 
-A cancelled order shows a line under its header with when, by whom and why. **Restore as draft** brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md).
+A cancelled order shows a line under its header with when and by whom. **Restore as draft** brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md).
 
 ## Common problems
 

@@ -524,7 +524,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       .eq("order_id", orderIdOf(url));
     if (moved.error) throw moved.error;
 
-    // Staff: no revert, refund or write-off while the settings are off; no archive ever.
+    // Staff: no revert or refund while the settings are off; no archive ever.
     await page.getByRole("button", { name: "More actions" }).click();
     const menu = page.getByRole("menu");
     await expect(
@@ -533,7 +533,6 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     for (const hidden of [
       "Undo the last step",
       "Refund",
-      "Write off credit",
       "Archive",
     ])
       await expect(menu.getByRole("menuitem", { name: hidden })).toHaveCount(0);

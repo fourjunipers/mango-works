@@ -4,7 +4,7 @@ summary: Choose the time step for pickup and return times, overdue alerts, when 
 roles: [owner, manager]
 keywords: [order settings, settings orders, time step, overdue alert, overdue reminder, end of rental email, archive after days, swap options, leftover, staff permissions, staff can refund, staff can change price, ตั้งค่าออเดอร์, ช่วงเวลา, แจ้งเตือนเกินกำหนด, เก็บเข้าคลัง, เปลี่ยนรถ, สิทธิ์ของพนักงาน]
 screens: [/[tenant]/settings/orders]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Set up how orders run (Settings › Orders)
@@ -59,8 +59,8 @@ What staff may do beyond everyday orders. Owners and managers can always do all 
 - **Waive a late-return charge**: with a reason. See [Change a late charge](../orders/change-a-late-charge.md). (On by default.)
 - **Edit a recorded return time**: also needed to record a return at a time before now, with a reason. See [Edit a return time](../orders/edit-return-time.md). (On by default.)
 - **Undo the last step of an order**: back from picked up to reserved, or from returned to picked up. (Off by default.)
-- **Refund money**: off, an early return or a cheaper swap by staff leaves a credit for a manager to refund. See [Refund or write off an order's credit](../orders/refund-or-write-off-credit.md). (Off by default.)
-- **Write off a credit**: close an order's leftover credit without paying it back. (Off by default.)
+- **Refund money**: off, an early return or a cheaper swap by staff leaves a credit for a manager to refund. See [Refund what was paid too much, or keep it](../orders/refund-or-write-off-credit.md). (Off by default.)
+- **Keep the money**: keep what a customer paid too much, without paying it back. (Off by default.)
 
 Press **Save staff permissions**.
 

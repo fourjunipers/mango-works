@@ -3368,3 +3368,45 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
 | `OrderChanges.reserve.holdConfirm` | Hold for {amount} | กันรถในราคา {amount} |
 
 Help, one or two sentences each in `docs/help/th/orders/`: `security-deposit.md`, `take-a-payment.md`, `create-an-order.md`, `find-an-order.md`, `undo-archive-and-restore.md`, `refund-or-write-off-credit.md`.
+
+## Cancel order and "Paid too much" (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.orders.permissions.staff_can_write_off_credit` | Keep the money | เก็บเงินไว้ |
+| `Settings.orders.permissions.staff_can_write_off_credit_help` | Keep what a customer paid too much, without paying it back. | เก็บเงินที่ลูกค้าชำระเกินไว้โดยไม่คืนเงิน |
+| `OrderPage.payments.kind.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.titleOrder` | Cancel order #{number}? | ยกเลิกออเดอร์ #{number} หรือไม่ |
+| `OrderPage.cancel.titleDraft` | Cancel this order? | ยกเลิกออเดอร์นี้หรือไม่ |
+| `OrderPage.cancel.bikesFree` | The bikes are free again. | รถจะว่างอีกครั้ง |
+| `OrderPage.cancel.paid` | {amount} is paid on this order: | ออเดอร์นี้ชำระแล้ว {amount}: |
+| `OrderPage.cancel.paidOnly` | {amount} is paid on this order. | ออเดอร์นี้ชำระแล้ว {amount} |
+| `OrderPage.cancel.refund` | Refund {amount} | คืนเงิน {amount} |
+| `OrderPage.cancel.refundHelp` | Next you say how it goes back: cash, transfer. | ขั้นต่อไปเลือกว่าคืนอย่างไร: เงินสด หรือโอนเงิน |
+| `OrderPage.cancel.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.cancel.keepHelp` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderPage.cancel.later` | Decide later | ตัดสินใจภายหลัง |
+| `OrderPage.cancel.laterHelp` | It stays on the order as “Paid too much”. | จะแสดงในออเดอร์ว่า “ชำระเกิน” |
+| `OrderPage.cancel.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.cancel.depositApart` | It is not part of the {paid}. | ไม่รวมอยู่ใน {paid} |
+| `OrderPage.cancel.giveBack` | Give the deposit back next | คืนเงินมัดจำเป็นขั้นต่อไป |
+| `OrderPage.canceled.plain` | Canceled {time}. | ยกเลิกเมื่อ {time} |
+| `OrderPage.canceled.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.canceled.giveBack` | Give the deposit back | คืนเงินมัดจำ |
+| `OrderPage.paidTooMuch.label` | Paid too much | ชำระเกิน |
+| `OrderPage.paidTooMuch.refund` | Refund | คืนเงิน |
+| `OrderPage.paidTooMuch.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.paidTooMuch.askManager` | Ask a manager to refund it. | ขอให้ผู้จัดการคืนเงิน |
+| `OrderActions.refusal.credit` | Money was paid too much on this order: refund it or keep the money first. | ออเดอร์นี้มีเงินที่ชำระเกิน โปรดคืนเงินหรือเก็บเงินไว้ก่อน |
+| `OrderActions.refusal.no_credit` | Nothing is paid too much on this order. | ออเดอร์นี้ไม่มีเงินที่ชำระเกิน |
+| `OrderActions.refusal.write_off_not_kept` | That money can't be kept now. | ตอนนี้เก็บเงินนั้นไว้ไม่ได้ |
+| `OrderActions.refusal.keep_changed` | {amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again. | ตอนนี้ชำระเกิน {amount} ซึ่งไม่ตรงกับที่หน้าจอแสดง ยังไม่ได้เก็บเงินไว้ โปรดดูออเดอร์แล้วเลือกอีกครั้ง |
+| `OrderActions.money.creditNow` | Paid too much: {amount}. | ชำระเกิน: {amount} |
+| `OrderActions.step.write_off.title` | Keep the money | เก็บเงินไว้ |
+| `OrderActions.step.write_off.intro` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderActions.step.write_off.confirm` | Keep {amount} | เก็บ {amount} ไว้ |
+| `OrderActions.history.event.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+
+Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.

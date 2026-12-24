@@ -32,7 +32,6 @@
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
-import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
@@ -870,12 +869,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   if (status !== "canceled" && status !== "archived")
     more.push({ action: "take_payment" });
   if (read.may.refund && read.money.credit > 0) more.push({ action: "refund" });
-  if (read.may.write_off_credit)
-    more.push(
-      read.money.credit > 0
-        ? { action: "write_off" }
-        : { action: "write_off", disabledReason: "no_credit" },
-    );
   if (openOrder) more.push({ action: "add_products" });
   // The coupon changes only on a held or draft order (swap_order_coupon).
   if (status === "held" || status === "draft") more.push({ action: "coupon" });
@@ -977,7 +970,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             credit: read.money.credit,
           }
         : null,
-    noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
     // The rules the order was made with, never the shop's of today (CR4).
     chargeRules: rulesFromStored(read.order.charge_rules),
     main,

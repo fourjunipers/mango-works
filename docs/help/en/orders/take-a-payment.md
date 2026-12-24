@@ -9,7 +9,7 @@ updated: 2026-12-25
 
 # Take a payment on an order
 
-The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), any **Credit**, and what was **Paid**. Below are the payments recorded so far, each with what it was, how it was paid, when and how much. Who recorded it is in the **History**.
+The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), what was **Paid**, and **Paid too much** when the customer paid more than the order costs. Below are the payments recorded so far, each with what it was, how it was paid, when and how much. Who recorded it is in the **History**.
 
 Recording a payment writes down money you have received. It doesn't charge a card: card and online payments come in a later update.
 
@@ -43,4 +43,4 @@ You can't record more than the order owes. Give the change in cash and record wh
 - **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at the payments list before recording it again, so it isn't recorded twice.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 
-See also [Refund or write off an order's credit](refund-or-write-off-credit.md).
+See also [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).

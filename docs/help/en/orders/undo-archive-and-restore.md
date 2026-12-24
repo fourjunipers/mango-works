@@ -35,7 +35,7 @@ A cancelled order has **Restore as draft** as its main button. The dialog says *
 
 An order that is **Returned** and settled can be archived, so it leaves the everyday lists. **Archive** is the main button of a returned order. The dialog **Archive order** says **"The order is closed. It can be unarchived later."** Press **Archive**.
 
-An order is refused if money is still owed, credit is left, a chargeback is open or a deposit is held: **"Something is still owed on this order."**, **"The order has credit left: refund or write it off first."**, **"The order has an open chargeback."**, **"A deposit is still held: return or keep it first."** Settle that first: [Take a payment](take-a-payment.md), [Refund or write off credit](refund-or-write-off-credit.md), [the deposit](security-deposit.md).
+An order is refused if money is still owed, credit is left, a chargeback is open or a deposit is held: **"Something is still owed on this order."**, **"Money was paid too much on this order: refund it or keep the money first."**, **"The order has an open chargeback."**, **"A deposit is still held: return or keep it first."** Settle that first: [Take a payment](take-a-payment.md), [Refund or write off credit](refund-or-write-off-credit.md), [the deposit](security-deposit.md).
 
 Settled orders also archive themselves after the number of days in **Archive settled orders after (days)** (Shop settings › Orders, **Archiving**). An archived order shows **Unarchive** under **More actions**. The dialog says **"The order opens again as booked."** Press **Unarchive**.
 
