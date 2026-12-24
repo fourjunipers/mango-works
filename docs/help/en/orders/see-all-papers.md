@@ -16,7 +16,7 @@ Owners and managers.
 ## Steps
 
 1. Open **Papers** in the menu. On a phone it is on **You and this device**.
-2. Papers that are missing stand first. Press **Make paper**.
+2. Papers that are missing stand first. Press **Make paper**. Under them are refunds somebody should look at: the VAT on the paper follows the invoice, not what was given back.
 3. Choose **Kind**, **From** and **To**, then press **Show these**.
 4. Press **Download CSV** for the bookkeeper's file.
 
@@ -25,7 +25,11 @@ Owners and managers.
 - One row for each paper of the days you chose, oldest first.
 - **Sales** and **Deposits** have a column each. Money given back has a minus.
 - A canceled paper keeps its number and has no amounts.
-- For the same days, **Sales** comes to the total of the Sales page, when no paper is missing.
+- The part of a deposit that you kept is a sale, and is taken off under **Deposits**.
+- For the same days, **Sales** comes to the total of the Sales page, when no paper is missing. These have no paper, so only the Sales page counts them:
+  - payments from before papers were switched on
+  - Moto Mangos' orders
+  - orders where the customer withholds tax.
 
 ## Common problems
 

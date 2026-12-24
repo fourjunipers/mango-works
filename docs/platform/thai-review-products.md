@@ -3377,7 +3377,7 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The names of the
 | `Papers.newTab` | opens in a new tab | เปิดในแท็บใหม่ |
 | `Papers.missing` | Paper missing | ยังไม่มีเอกสาร |
 | `Papers.beforeSwitch` | Taken before papers were switched on | รับเงินก่อนเปิดใช้เอกสาร |
-| `Papers.unread` | The papers of this order can't be shown right now. The payments are complete. | ตอนนี้แสดงเอกสารของออเดอร์นี้ไม่ได้ รายการชำระเงินครบถ้วน |
+| `Papers.unread` | The papers of this order can't be shown right now. The payments shown below are right. | ตอนนี้แสดงเอกสารของออเดอร์นี้ไม่ได้ รายการชำระเงินที่แสดงด้านล่างถูกต้อง |
 | `Papers.make.button` | Make paper | ออกเอกสาร |
 | `Papers.make.working` | Making… | กำลังออกเอกสาร… |
 | `Papers.make.done` | Paper made: {code} | ออกเอกสารแล้ว: {code} |
@@ -3488,6 +3488,23 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The names of the
 | `Customers.delete.papers.stay` | Tax papers already issued keep the name, address and tax ID, because the law asks for it. | เอกสารภาษีที่ออกแล้วยังมีชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษี เพราะกฎหมายกำหนดไว้ |
 
 New help articles in Thai (`docs/help/th/`, drafts for Korn): `orders/papers.md`, `orders/see-all-papers.md`, `shop-settings/papers.md`; new rows in `team/what-each-role-can-do.md`; two sentences in `customers/delete-a-customer.md`.
+
+### Papers screens, after the review (25 Dec 2026)
+
+`Papers.unread` above has new words. New:
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.lookList.title` | {count, plural, one {Look at # refund} other {Look at # refunds}} | {count, plural, other {ตรวจดูการคืนเงิน # รายการ}} |
+| `Papers.lookList.help` | The VAT on the paper follows the invoice, not what was given back, so someone should check that it is right. | VAT บนเอกสารเป็นไปตามใบกำกับภาษีเดิม ไม่ใช่ตามรายการที่คืนเงิน จึงควรมีคนตรวจดูว่าถูกต้อง |
+| `Papers.pdf.taxIdMissing` | Save the tax ID first. | บันทึกเลขประจำตัวผู้เสียภาษีก่อน |
+| `Papers.pdf.changed` | The shop's details changed. Reload the settings page and open the sample again. | ข้อมูลของร้านเปลี่ยนไปแล้ว โหลดหน้าตั้งค่าใหม่แล้วเปิดตัวอย่างอีกครั้ง |
+| `Settings.papers.errors.changed` | Someone changed this. Reload the page. | มีคนแก้ไขข้อมูลนี้แล้ว โหลดหน้านี้ใหม่ |
+| `Settings.papers.switch.firstTaxId` | Save the tax ID first. | บันทึกเลขประจำตัวผู้เสียภาษีก่อน |
+| `Settings.papers.switch.drawing` | Making the sample… | กำลังสร้างตัวอย่าง… |
+| `Settings.papers.switch.notDrawn` | The sample could not be made, so papers can't be switched on yet. Try again in a moment. | สร้างตัวอย่างไม่ได้ จึงยังเปิดใช้เอกสารไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+
+New sentences in the help articles (`docs/help/th/`): `orders/papers.md` ("ดู" always says สำเนา), `orders/see-all-papers.md` (refunds to look at, a kept deposit, what has no paper), `shop-settings/papers.md` (the sample first, two refusals).
 
 ### Paper to, and Make the paper again (prepared, opens with papers part 1.3)
 

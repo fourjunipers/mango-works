@@ -25,7 +25,7 @@ Only the owner.
 
 **This can't be undone.** From then on every payment, refund and deposit gets a paper with its own number.
 
-1. Press **Show the sample**. It has your own details and the word TEST. It uses up no number.
+1. Press **Show the sample**. It has your own details and the word TEST. It uses up no number. **Switch papers on** can be pressed only after the sample was made.
 2. If everything on it is right, press **Switch papers on**, then **Yes, switch on**.
 
 Payments taken before that get no paper.
@@ -35,4 +35,6 @@ Payments taken before that get no paper.
 - **"Papers can't be switched on yet. Mango Works opens them for your shop first. Your details are saved."** You can prepare everything now and switch on later.
 - **"A detail is missing. A shop registered for VAT also needs the tax ID, and head office or branch. Save it above, then look at the sample again."**
 - **"The details changed after you opened this page. Look at the sample again first."**
+- **"Someone changed this. Reload the page."** Somebody saved other details after you opened the page. Nothing of yours was saved. Copy what you typed, then reload.
+- **"Save the tax ID first."** A shop registered for VAT needs it, also for the sample.
 - **"This has letters that can't be printed. Use Thai or English letters."**

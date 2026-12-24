@@ -41,6 +41,11 @@ Part 2.1 of the papers plan, on papers 1.2. No migration. The switch stays "not 
 - **Order page**: `components/papers/payment-paper.tsx` is one payment's paper in one line, made to be taken over by the new order page. "Taken before papers were switched on" exists behind its `opened`, and today's page never sets it.
 - **Papers against sales**: `e2e-built/papers.spec.ts` ("one day: ...") and `tests/db/papers-screens.test.ts` hold one day's papers to the Sales page.
 - **Prepared for papers 1.3, NOT YET TRIED ON THE DATABASE**: COPY (`lib/papers-print.ts`), "Paper to" and "Make the paper again" (`lib/papers-buyer.ts`, `/[tenant]/papers/to/[order]`). No page links to it. **When 1.3 is merged:** try them against the database, add the link on the order page, and turn the "not there" answer of `markPrinted()` into a failure. Until then a second print looks like an original.
+- **Show always says COPY** (the owner's sample doesn't, it says TEST). **An original is used up only by a press of Print**: the browser must say that one of our own pages opens a tab. HEAD, a prefetch, a link from elsewhere, a typed address and the save button of Chrome's viewer (it asks a second time) are never counted. A reload of a printed paper's tab is counted as a second print.
+- **After the review:** an old settings page never overwrites newer details; a kept deposit leaves the CSV's deposits; refunds "for a look" on the Papers page; the switch opens only after the sample came back drawn.
+- **Known limit:** between looking up the saved version and saving Settings › Papers a moment is left in which two owners could still overwrite each other. Closing it needs a check inside `save_document_settings()`.
+- **Left:** an order that gets no paper doesn't say why (Moto Mangos, tax withheld): the new order page does it.
+- **Left:** a paper made again while the CSV is being downloaded can be missing in it: a check against a total comes with 1.3.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
