@@ -502,3 +502,34 @@ describe("who may read it", () => {
       });
   });
 });
+
+describe("an invoice refunded whole, in parts", () => {
+  it("300.00 at 7% given back as 100.00 and 200.00: 0.00 sales and 0.00 VAT, to the satang (papers 1.R: the second refund takes the VAT that is left, 13.09, not the 13.08 its own sum gives)", async () => {
+    const own = await salesShop("sales-refund-parts");
+    try {
+      const order = await makeOrder(own);
+      await addCharge(own, order, TAXED(300));
+      await asServer.pay(own, order, 30000, noon("2025-12-22"));
+      await addCharge(own, order, {
+        kind: "difference",
+        total: -30000,
+        groups: [[700, -30000]],
+      });
+      await asServer.refund(own, order, 10000, noon("2025-12-23"), { method: "transfer" });
+      await asServer.refund(own, order, 20000, noon("2025-12-24"), { method: "transfer" });
+      expect(moves(own).map((m) => [m.day, m.sales, m.vat])).toEqual([
+        ["2025-12-22", 30000, 1963],
+        ["2025-12-23", -10000, -654],
+        ["2025-12-24", -20000, -1309],
+      ]);
+      expect((await summed(own, PERIOD)).totals).toMatchObject({
+        rows: 3,
+        sales: 0,
+        vat: 0,
+        before_vat: 0,
+      });
+    } finally {
+      await deleteTenant(own);
+    }
+  });
+});

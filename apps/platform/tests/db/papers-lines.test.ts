@@ -3,7 +3,8 @@
  * 20270101003220, platform_private.paper_charge()). The other papers tests
  * write their charges by hand, with no lines; here every charge is made by
  * the order functions: create_order() with a bike, a helmet and an item for
- * sale, a product with a long name, extend_rental() and swap_rental_unit().
+ * sale, a product with a long name, extend_rental(), swap_rental_unit(), and
+ * the extra charges staff type (add_staff_charge(), 20270101002950).
  *
  * On the paper: the sort, the title, the plate, the times at the shop's
  * place and the quantity; in baht, on a Thai paper and on an English one;
@@ -14,6 +15,8 @@
  * together longer than a title may be are left out, never shortened.
  */
 import { afterAll, describe, expect, it } from "vitest";
+import en from "../../messages/en.json";
+import th from "../../messages/th.json";
 import { parsePaper } from "../../lib/papers/check";
 import { limits, type Paper as DrawnPaper } from "../../lib/papers/content";
 import { drawPaper } from "../../lib/papers/draw";
@@ -21,7 +24,10 @@ import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers
 import { brokenInvariants, serverPays } from "./ledger";
 import { answer, between, minutes, order, pickUp, saleItem, vehicle } from "./order-status";
 import { brokenChecks, openSwitch, paperOf, saveSettings, SELLER } from "./papers";
+import { charges } from "../../lib/papers/templates/v1/labels";
+import { letters, paperText, readPdf } from "../papers/read-pdf";
 import { extendRental, extension, gear, swapCharge, swapUnit } from "./rental-changes";
+import { addStaffCharge, done as must, giveDepositBack, keepDeposit, outBike, pay } from "./staff-charges";
 
 const tenants: TestTenant[] = [];
 
@@ -310,6 +316,111 @@ for (const [language, locale, words] of [
       const [ours, names] = line.title!.split(": ");
       expect(ours).toBe(words.swap);
       expect(names.split(", ").sort()).toEqual([`New bike ${language}`, `Old bike ${language}`]);
+
+      // Damage on the bike that came back in the swap: the plate is the one
+      // the charge was typed for, not that of the bike the customer has now.
+      must(
+        await addStaffCharge(staff, tenant, {
+          order_id: booked.orderId,
+          unit_id: a.units[0],
+          reason: "damage",
+          amount: 120000,
+        }),
+      );
+      const damage = await lineOf(tenant, (await pay(tenant, booked.orderId, 120000)).payment_id!);
+      expect(damage).toMatchObject({ charge: "damage", plate: "4งจ 1111", amount: 120000 });
+    }, 120_000);
+
+    for (const reason of ["damage", "lost_item", "fuel", "cleaning", "other"] as const)
+      it(`an extra charge typed by staff for "${reason}": ฿1,200.00 says what it is, on a receipt without VAT, with the bike's plate, and never what staff typed`, async () => {
+        const tenant = await the();
+        const staff = tenant.members.staff.db;
+        const bike = await outBike(tenant, { charge: 150000, paid: 150000 });
+        const plate = `6ชซ ${reason}`;
+        plated(bike.unitId, plate);
+        must(
+          await addStaffCharge(staff, tenant, {
+            order_id: bike.orderId,
+            unit_id: bike.unitId,
+            reason,
+            note: "Private words of staff",
+            amount: 120000,
+          }),
+        );
+        const { payment_id } = await pay(tenant, bike.orderId, 120000);
+        const line = await lineOf(tenant, payment_id!);
+        // "Other" has no word of its own in the drawing: the app's own words,
+        // as the sales file writes them.
+        const app = language === "th" ? th : en;
+        const other = `${app.OrderPage.chargeName.staff_charge} (${app.StaffCharges.reason.other})`;
+        expect(line).toEqual({
+          language,
+          kind: "charge",
+          charge: reason,
+          title: reason === "other" ? other : null,
+          plate,
+          starts: null,
+          ends: null,
+          quantity: null,
+          list_price: null,
+          discount: null,
+          amount: 120000,
+          rates: [null],
+        });
+        // What is printed.
+        const row = await paperOf(payment_id!);
+        expect(row.kind).toBe("RC");
+        expect(JSON.stringify(row.content)).not.toContain("Private words");
+        const { data } = await staff.rpc(
+          "document_view" as never,
+          { p_tenant_id: tenant.id, p_document_id: row.id } as never,
+        );
+        const text = letters(
+          paperText(
+            readPdf(
+              await drawPaper((data as unknown as { paper: unknown }).paper, {
+                test: true,
+                copy: false,
+                compress: false,
+              }),
+            ),
+          ),
+        );
+        const [thai, english] = charges[reason] ?? [other, other];
+        expect(text).toContain(letters(language === "th" ? thai : english));
+        expect(text).toContain(letters("1,200.00"));
+        for (const never of ["Private words", "Other charge", "รายการอื่น"])
+          expect(text).not.toContain(letters(never));
+      }, 120_000);
+
+    it("an extra charge kept from the deposit: ฿1,200.00 of ฿3,000.00 for damage; the receipt and the return slip both call it damage", async () => {
+      const tenant = await the();
+      const bike = await outBike(tenant, { charge: 150000, paid: 150000, deposit: 300000 });
+      must(
+        await addStaffCharge(tenant.members.staff.db, tenant, {
+          order_id: bike.orderId,
+          unit_id: bike.unitId,
+          reason: "damage",
+          note: "Private words of staff",
+          amount: 120000,
+        }),
+      );
+      const kept = await keepDeposit(tenant, bike.orderId, bike.depositId!, 120000);
+      expect(kept.error).toBeNull();
+      expect(await lineOf(tenant, kept.data!.payment_id!)).toMatchObject({
+        charge: "damage",
+        title: null,
+        amount: 120000,
+      });
+      const back = await giveDepositBack(tenant, bike.orderId, bike.depositId!, 180000);
+      expect(back.error).toBeNull();
+      const slip = await drawn(tenant, (await paperOf(back.data!.payment_id!)).id);
+      expect(slip.content.deposit_return).toEqual({
+        taken: 300000,
+        kept: [{ charge: "damage", title: null, amount: 120000 }],
+        returned_earlier: 0,
+      });
+      expect(slip.content.deposit_held_after).toBe(0);
     }, 120_000);
   });
 }

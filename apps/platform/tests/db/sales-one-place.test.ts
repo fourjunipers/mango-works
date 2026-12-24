@@ -124,6 +124,36 @@ const REVIEWED: Record<string, string> = {
   "platform_private.staff_charge_has_money":
     "One charge: whether anything but the order's own credit is placed on it, to refuse the void.",
 
+  // The refund rule (papers 1.R, 20270101003210). Reads that record_refund()
+  // asks; what they answer lands in the refund's own row, and sales_moves()
+  // reads that row.
+  "platform_private.payment_invoice_left":
+    "What one payment's invoice has left of each rate, to choose the payment a refund is recorded on. In no figure.",
+  "platform_private.payment_vat_left":
+    "What one payment's invoice has left in net and VAT, to split a refund's VAT. The split is stored on the refund's row, which sales_moves() reads.",
+  "platform_private.refund_credit_payers":
+    "Which payments paid the charge a credit credits: ids, no sum.",
+
+  // Papers (1.2, 20270101003220). Each shows one row's own amount and VAT on
+  // paper, or says which rows have one. None writes a ledger row, and none
+  // is read by a report.
+  "platform_private.issue_payment_paper":
+    "The trigger: which rows of this transaction are due a paper. No sum.",
+  "platform_private.papers_make":
+    "Takes the rows' locks and writes their papers. No sum.",
+  "platform_private.paper_due": "Which kind of paper one row is due. No sum.",
+  "platform_private.paper_corrects": "Which paper a refund names. No sum.",
+  "platform_private.paper_deposit_slip":
+    "Which slip a deposit row belongs to. No sum.",
+  "platform_private.paper_content":
+    "One row's own amount, VAT and allocations, and on a deposit's slip its own sum of one order's deposit held, printed there and in no report: papers.test.ts holds it to order_money_core().",
+  "platform_private.papers_missing":
+    "The rows that have no paper: a list, no sum.",
+  "platform.make_missing_paper": "Finds one row and makes its paper. No sum.",
+  "platform.order_documents": "Shows an order's rows and their papers. No sum.",
+  "platform.papers_list":
+    "Shows a shop's papers, and the rows to look at. No sum of the ledger.",
+
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
@@ -251,8 +281,12 @@ const PINNED: Record<string, string> = {
     "4339c41333ff8bf8892b6782cc48f0d8",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
     "d389f061162bc59803ccc54fb224e138",
+  // The refund rule (20270101003210): the same amount in all, on payments
+  // chosen by VAT rate, and a last refund's VAT may move by a satang so that
+  // an invoice refunded whole comes to 0.00. sales_moves() reads the amount
+  // and the VAT each row stores. (3000's own guard names the body before it.)
   "platform_private.record_refund(uuid,jsonb,boolean)":
-    "626e9e4e4035a527bce6a3f3f8e252c0",
+    "dfaad2ef0812d06fe5e32b70bd6ef360",
   "platform_private.record_reversal(uuid,jsonb)":
     "a8237eaa55cc659ab2ba7daa7841e23b",
   "platform_private.void_order_charges(uuid,uuid)":
@@ -298,6 +332,10 @@ const CHECKS: Record<string, string> = {
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
+  // Papers 1.R: what a refund's invoice had left, only on a refund's row; a
+  // note beside the amount and the VAT, which sales_moves() reads from the
+  // row itself.
+  payments_invoice_left_check: "5df955be142d220d21c1a1eab2c3b691",
   payments_kind_check: "c229b4471ff055c965cea48886d09dac",
   payments_method_check: "3eb7671a70212f830e90cf1d66ef0e53",
   payments_method_kind_check: "6b2301cbf9684276f56a1c41dd397d3a",
@@ -311,6 +349,9 @@ const CHECKS: Record<string, string> = {
   payments_refunds_kind_check: "8a40ce718ed13c0d60a505eef28503ef",
   payments_reverses_kind_check: "4a659b515c4e217471e5371b436600e1",
   payments_source_check: "29559ecf91a4f066c8b8f2378672f6eb",
+  // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts
+  // as any refund does. Nothing writes it yet.
+  payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",
 };
 
 function changedChecks(lines: string[]): string[] {

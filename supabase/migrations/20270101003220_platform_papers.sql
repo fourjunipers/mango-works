@@ -1082,6 +1082,11 @@ revoke all on function platform_private.paper_deposit_slip(uuid, uuid)
 -- and its title. The ledger's kinds that have no sort of their own are
 -- "other" with a title in our words (English, or Thai for a Thai paper; the
 -- Thai is a draft for Korn), then the names of what the charge is about.
+-- An extra charge typed by staff (kind staff_charge, 20270101002950) has the
+-- sort of its reason: damage, a lost item, fuel, cleaning. "Other" has no
+-- word of its own in the drawing, so its title says "Extra charge (Other)",
+-- the words the app has for it. Its plate is that of the vehicle it was typed
+-- for, also after a swap. THE NOTE STAFF TYPED IS NEVER ON A PAPER.
 -- A charge of several things has no one plate or time: left out, not guessed.
 -- A name the paper can't print or hold is left out the same way.
 create function platform_private.paper_charge(
@@ -1101,20 +1106,30 @@ as $function$
       when c.kind in ('booking', 'period') then 'rental'
       when c.kind = 'extension' then 'extension'
       when c.kind = 'addition' then 'item'
+      when s.reason in ('damage', 'lost_item', 'fuel', 'cleaning') then s.reason
       else 'other' end,
     'title', coalesce(
       platform_private.paper_text(concat_ws(': ', w.words, i.names), 500, null),
       platform_private.paper_text(w.words, 500, null)),
-    'plate', platform_private.paper_text(i.plate, 60, null),
+    'plate', platform_private.paper_text(case when s.charge_id is null then i.plate else (
+      select coalesce(u.plate, u.label) from platform.units u
+      where u.tenant_id = p_tenant_id and u.id = s.unit_id) end, 60, null),
     'starts', case when i.periods = 1
       then to_char(i.period_start at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
     'ends', case when i.periods = 1
       then to_char(i.period_end at time zone p_zone, 'YYYY-MM-DD"T"HH24:MI') end,
-    'quantity', case when i.items = 1 and i.quantity >= 1 then i.quantity end,
+    'quantity', case when i.items = 1 and i.quantity >= 1 and s.charge_id is null
+      then i.quantity end,
     'void', c.status = 'void')
   from platform.order_charges c
+  left join platform.staff_charges s
+    on s.tenant_id = p_tenant_id and s.charge_id = c.id
   cross join lateral (
     select case c.kind
+      when 'staff_charge' then case
+        when s.reason in ('damage', 'lost_item', 'fuel', 'cleaning') then null
+        when p_language = 'th' then 'ค่าใช้จ่ายเพิ่มเติม (อื่น ๆ)'
+        else 'Extra charge (Other)' end
       when 'early_return' then case p_language when 'th' then 'คืนก่อนกำหนด' else 'Early return' end
       when 'late_return' then case p_language when 'th' then 'คืนล่าช้า' else 'Late return' end
       when 'swap' then case p_language when 'th' then 'เปลี่ยนรถ' else 'Vehicle swap' end
