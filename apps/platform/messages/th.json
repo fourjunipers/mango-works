@@ -3110,10 +3110,10 @@
         "rental": "{price}"
       },
       "count": {
-        "hour": "{count} ชั่วโมง",
-        "day": "{count} วัน",
-        "week": "{count} สัปดาห์",
-        "month": "{count} เดือน"
+        "hour": "{count, plural, other {# ชั่วโมง}}",
+        "day": "{count, plural, other {# วัน}}",
+        "week": "{count, plural, other {# สัปดาห์}}",
+        "month": "{count, plural, other {# เดือน}}"
       },
       "monthsAndDays": "{months} {days}: {price}",
       "list": "ราคาปกติ {price}",

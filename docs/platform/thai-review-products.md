@@ -3372,10 +3372,10 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `NewOrderForm.price.each.week` | {price} a week | {price} ต่อสัปดาห์ |
 | `NewOrderForm.price.each.month` | {price} a month | {price} ต่อเดือน |
 | `NewOrderForm.price.each.rental` | {price} | {price} |
-| `NewOrderForm.price.count.hour` | {count, plural, one {# hour} other {# hours}} | {count} ชั่วโมง |
-| `NewOrderForm.price.count.day` | {count, plural, one {# day} other {# days}} | {count} วัน |
-| `NewOrderForm.price.count.week` | {count, plural, one {# week} other {# weeks}} | {count} สัปดาห์ |
-| `NewOrderForm.price.count.month` | {count, plural, one {# month} other {# months}} | {count} เดือน |
+| `NewOrderForm.price.count.hour` | {count, plural, one {# hour} other {# hours}} | {count, plural, other {# ชั่วโมง}} |
+| `NewOrderForm.price.count.day` | {count, plural, one {# day} other {# days}} | {count, plural, other {# วัน}} |
+| `NewOrderForm.price.count.week` | {count, plural, one {# week} other {# weeks}} | {count, plural, other {# สัปดาห์}} |
+| `NewOrderForm.price.count.month` | {count, plural, one {# month} other {# months}} | {count, plural, other {# เดือน}} |
 | `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
 | `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
 | `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
