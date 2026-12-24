@@ -4,7 +4,7 @@ summary: See which pickups and returns are due today, tomorrow and in the next 7
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [today board, board, pickups, returns, late return, overdue vehicle, missed pickup, bookings at risk, at risk, no vehicle yet, grace time, dashboard, วันนี้, กระดานวันนี้, รับรถ, คืนรถ, รถเกินกำหนดคืน, พลาดนัดรับรถ, การจองที่มีความเสี่ยง, มีความเสี่ยง, ยังไม่มีรถ]
 screens: [/[tenant]/dashboard]
-updated: 2026-12-20
+updated: 2026-12-24
 ---
 
 # Read the Today board: pickups, returns and late vehicles
@@ -38,7 +38,7 @@ Under each day the **Pickups** and **Returns** sections list the items, earliest
   - Due back {when} · late today, or 1 day late, or # days late: the grace time has run out, and the days are counted in whole days.
   - **"Due back {when} · late"**, with no day count, shows when the days late can't be worked out.
 - **Missed pickups, deliveries and collections** lists a pickup that was due on an earlier day and hasn't happened: **"Pickup was due {when}"**.
-- **Overdue services and renewals** lists tax and insurance renewals that have expired.
+- **Overdue services and renewals** lists overdue services (not for drivers) and tax and insurance renewals that have expired.
 
 When **Late** has anything in it, its tab is highlighted.
 
@@ -67,5 +67,5 @@ Owners, managers and staff also get **See all bookings at risk in Orders**. It o
 
 - **A pickup or return isn't on the board.** Canceled and archived orders aren't listed, and nothing further out than 7 days after tomorrow is. A hold that has run out isn't listed.
 - **A row isn't a link (mechanics and drivers).** The item has no vehicle yet, so there is nothing to open.
-- **Sections still say "Coming in a later update".** **Deliveries and collections**, **Services due**, **Failed card charges** and **Unpaid past deadline** aren't built yet.
+- **Sections still say "Coming in a later update".** **Deliveries and collections**, **Failed card charges** and **Unpaid past deadline** aren't built yet.
 - **The shop has no location yet.** There is no board. The **Late** tab lists late rentals only, each opening the order list.

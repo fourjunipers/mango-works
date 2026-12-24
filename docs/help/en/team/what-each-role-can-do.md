@@ -4,7 +4,7 @@ summary: A plain list of what owners, managers, staff, mechanics and drivers can
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # What each role can do
@@ -61,7 +61,10 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Delete a tax or insurance record | Yes | Yes | No | No | No |
-| See what service a vehicle needs | Yes | Yes | Yes | Yes | No |
+| See what service a vehicle needs, and the Services due list | Yes | Yes | Yes | Yes | No |
+| Log, start, edit and finish a maintenance job | Yes | Yes | Yes | Yes | No |
+| Void a maintenance job | Yes | Yes | No | No | No |
+| See and enter what a job cost (when the shop tracks costs) | Yes | Yes | If switched on | Yes | No |
 | Enter or remove **Last done** | Yes | Yes | No | Yes | No |
 | Give one vehicle its own service schedule | Yes | Yes | No | No | No |
 

@@ -3016,3 +3016,25 @@ New lines in Thai articles there already were.
 | `customers/do-not-rent.md` | เมื่อรวมลูกค้า คำเตือนจะอยู่กับรายที่เก็บไว้ |
 | `customers/do-not-rent.md` | เมื่อลบลูกค้า คำเตือนและเหตุผลจะหายไป รวมถึงในประวัติการแก้ไข |
 | `team/what-each-role-can-do.md` | รวมลูกค้าสองราย, ลบลูกค้า (two rows of the table) |
+
+## Fleet care: help for jobs, the due list and the odometer (24 Dec 2026)
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too. The screen messages of fleet care 7 are in `th.json`, not listed here.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `fleet/update-odometer.md` | `docs/help/en/fleet/update-odometer.md` |
+| `maintenance/see-services-due.md` | `docs/help/en/maintenance/see-services-due.md` |
+| `maintenance/use-the-bike-card.md` | `docs/help/en/maintenance/use-the-bike-card.md` |
+| `maintenance/log-a-job.md` | `docs/help/en/maintenance/log-a-job.md` |
+| `maintenance/change-close-or-void-a-job.md` | `docs/help/en/maintenance/change-close-or-void-a-job.md` |
+
+New lines in Thai articles there already were.
+
+| Article (`docs/help/th/…`) | New Thai |
+| --- | --- |
+| `fleet/see-what-service-is-due.md` | บันทึกงานได้ที่ งานซ่อมบำรุง ในหน้าเดียวกัน ดูทุกคันพร้อมกันได้ที่ [ดูว่ารถคันไหนถึงกำหนดเช็กระยะ] |
+| `fleet/see-what-service-is-due.md` | หลังเปลี่ยนเลขไมล์ใหม่ (the section) |
+| `shop-settings/set-up-fleet-care.md` | เลือกว่าจะเก็บค่าใช้จ่ายของงานหรือไม่ (the section) |
+| `dashboard/today-board.md` | แสดงงานเช็กระยะที่เลยกำหนด (คนขับไม่เห็น) และการต่อภาษีและประกันที่หมดอายุแล้ว |
+| `team/what-each-role-can-do.md` | รายการเช็กระยะที่ถึงกำหนด; งานซ่อมบำรุง (three new rows of the Fleet table) |

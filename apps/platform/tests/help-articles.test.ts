@@ -80,7 +80,7 @@ export const CASH_ARTICLES = [
 ];
 
 /**
- * The fleet care screens (fleet care 6), in English and Thai. The Thai texts
+ * The fleet care screens (fleet care 6 and 7), in English and Thai. The Thai texts
  * wait for review.
  */
 export const FLEET_CARE_ARTICLES = [
@@ -88,6 +88,11 @@ export const FLEET_CARE_ARTICLES = [
   "products/set-a-service-schedule.md",
   "fleet/see-what-service-is-due.md",
   "fleet/record-tax-and-insurance.md",
+  "fleet/update-odometer.md",
+  "maintenance/see-services-due.md",
+  "maintenance/use-the-bike-card.md",
+  "maintenance/log-a-job.md",
+  "maintenance/change-close-or-void-a-job.md",
 ];
 
 /**

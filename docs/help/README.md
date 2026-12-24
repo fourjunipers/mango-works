@@ -14,7 +14,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Read the dashboard](en/dashboard/read-the-dashboard.md): Today, Tomorrow, Upcoming, Late, Refresh
 - [Read the Today board: pickups, returns and late vehicles](en/dashboard/today-board.md): Bookings at risk, what mechanics and drivers see
-- [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, sections still to come
+- [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, services, sections still to come
 - [See Moto Mangos review news on the dashboard](en/dashboard/moto-mangos-reviews.md) (owners and managers)
 
 ### Customers (`en/customers`)
@@ -37,7 +37,11 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Maintenance (`en/maintenance`)
 
-- [Use the Maintenance tab](en/maintenance/use-the-maintenance-tab.md): vehicles in maintenance now
+- [Use the Maintenance tab](en/maintenance/use-the-maintenance-tab.md): vehicles in maintenance now, what is due
+- [See which vehicles are due for service](en/maintenance/see-services-due.md): due list, Dashboard, Fleet markers
+- [Use the bike card](en/maintenance/use-the-bike-card.md): the mechanic's page for one vehicle
+- [Log or start a maintenance job](en/maintenance/log-a-job.md): the odometer question, blocking the vehicle
+- [Change, finish or void a job](en/maintenance/change-close-or-void-a-job.md)
 - [Find a vehicle from the Maintenance tab](en/maintenance/find-a-vehicle-in-maintenance.md): search or scan
 - [Take a vehicle in for repair and bring it back](en/maintenance/repair-a-vehicle.md)
 
@@ -219,10 +223,15 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
 - [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
 - [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)
+- [อัปเดตเลขไมล์ของรถ](th/fleet/update-odometer.md)
+- [ดูว่ารถคันไหนถึงกำหนดเช็กระยะ](th/maintenance/see-services-due.md)
+- [ใช้การ์ดรถ](th/maintenance/use-the-bike-card.md)
+- [บันทึกหรือเริ่มงานซ่อมบำรุง](th/maintenance/log-a-job.md)
+- [แก้ไข ทำให้เสร็จ หรือยกเลิกงาน](th/maintenance/change-close-or-void-a-job.md)
 
 ### Not covered yet
 
-Screens that are still placeholders (the Dashboard's deliveries and collections, services due, failed card charges and unpaid-past-deadline sections, Maintenance's due list, service reminders) get articles when their phase builds them. The Maintenance tab has no repair log, parts or cost records yet. Everything else with a screen has an article.
+Screens that are still placeholders (the Dashboard's deliveries and collections, failed card charges and unpaid-past-deadline sections, service reminders) get articles when their phase builds them. Everything else with a screen has an article.
 
 ## Article format
 

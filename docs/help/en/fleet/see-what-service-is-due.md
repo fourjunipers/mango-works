@@ -4,7 +4,7 @@ summary: Read a vehicle's Service section, enter when a task was last done, and 
 roles: [owner, manager, staff, mechanic]
 keywords: [service due, overdue, due soon, last done, own schedule, odometer, maintenance, เช็กระยะ, ถึงกำหนด, เลยกำหนด, ใกล้ถึงกำหนด, ทำครั้งล่าสุด, รอบเฉพาะของรถ]
 screens: [/[tenant]/fleet/units/[id]]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # See what service a vehicle needs
@@ -26,6 +26,12 @@ Each vehicle's page has a **Service** section. It lists every task with a schedu
    - **Service due**: the distance or date has been reached.
    - **Overdue**: past it.
 3. Under it you see how often it is due, and what it is counted from: the last job, **Last done**, or the start of the schedule.
+
+Jobs are recorded under **Maintenance** on the same page: see [Log or start a maintenance job](../maintenance/log-a-job.md). For every vehicle at once, see [See which vehicles are due for service](../maintenance/see-services-due.md).
+
+## After a new odometer
+
+When the odometer now shows less than the reading a task was counted from, such as after a new one was set to 0, the distance counts from the new reading. The line under the task then says **"Distance counts from {distance} since the odometer was changed."** The days still count from the last job or the start of the schedule. You don't have to enter **Last done** again.
 
 While the vehicle is out you see **"Out on a rental. The odometer is from pickup, so the distances may be further along."**
 

@@ -4,12 +4,12 @@ summary: Search for a vehicle by plate, frame or engine number on the Maintenanc
 roles: [owner, manager, staff, mechanic]
 keywords: [find vehicle, search, plate, frame number, chassis number, engine number, VIN, scan, QR, sticker, ค้นหารถ, ทะเบียน, เลขตัวถัง, เลขเครื่อง, สแกน, คิวอาร์]
 screens: [/[tenant]/maintenance, /[tenant]/fleet/units/[id]]
-updated: 2026-11-30
+updated: 2026-12-24
 ---
 
 # Find a vehicle from the Maintenance tab
 
-**Find a vehicle** on the **Maintenance** tab opens a vehicle's page quickly, by its plate, frame or engine number, or by its QR sticker. From the page you can update the odometer, change the status, add downtime or record tax and insurance.
+**Find a vehicle** on the **Maintenance** tab opens a vehicle quickly, by its plate, frame or engine number, or by its QR sticker. A mechanic gets the [bike card](use-the-bike-card.md); everyone else gets the vehicle's page. From the vehicle's page you can update the odometer, change the status, add downtime or record tax and insurance.
 
 ## Who can do this
 
@@ -18,9 +18,9 @@ Owners, managers, staff and mechanics. Drivers don't have the Maintenance tab: t
 ## Steps: search
 
 1. Open the **Maintenance** tab.
-2. Type in the box that says "Plate, frame or engine number". Part of a number is enough, and capitals don't matter: "1234" finds every vehicle whose plate, frame number or engine number contains 1234.
+2. Type in the box that says "Plate, frame or engine number, or a note". Part of a number is enough, and capitals don't matter: "1234" finds every vehicle whose plate, frame number or engine number contains 1234.
 3. Press **Search** (on a narrow phone screen, only the magnifying-glass icon shows).
-4. Tap the vehicle in the list to open its page.
+4. Tap the vehicle in the list to open it.
 
 The results include every vehicle in the shop, with its status on the right, including sold and retired ones. The list shows the first 50 matches. When there are more, a line above it says "Showing the first 50. Refine your search.": type more of the number.
 
@@ -29,7 +29,7 @@ To go back to the list of vehicles in maintenance, clear the box and press **Sea
 ## Steps: scan
 
 1. Press **Scan QR** (the camera button beside **Search**).
-2. Point the camera at the vehicle's sticker. Its page opens as soon as the code is read.
+2. Point the camera at the vehicle's sticker. It opens as soon as the code is read.
 
 For the details, and for scanning with the phone's own camera app, see [Scan a vehicle's QR sticker](../fleet/scan-a-qr-sticker.md).
 

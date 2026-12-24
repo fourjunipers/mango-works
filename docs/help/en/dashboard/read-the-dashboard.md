@@ -4,14 +4,14 @@ summary: What the Dashboard tab shows (pickups, returns, late vehicles and renew
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [dashboard, home, today, tomorrow, upcoming, late, what's coming up, overdue, refresh, shop time, หน้าหลัก, แดชบอร์ด, วันนี้, พรุ่งนี้, เร็วๆ นี้, เกินกำหนด, รีเฟรช]
 screens: [/[tenant]/dashboard]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Read the dashboard
 
 The **Dashboard** tab is titled "What's coming up". It lists what needs doing, sorted by day, in your shop's time zone. Under the title it shows the time at the shop, for example "Shop time: 9:41 AM (Asia/Bangkok)", so you can see which day "today" is for the shop wherever you are.
 
-Today the dashboard lists the orders' pickups, returns, late vehicles and missed pickups (see [Read the Today board](today-board.md)) and tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. At the top of the page, owners, managers and staff also see the **Cash drawer** card: tap it to open the cash drawer (see [What the cash drawer figure means](../cash/what-the-drawer-figure-means.md)). Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
+Today the dashboard lists the orders' pickups, returns, late vehicles and missed pickups (see [Read the Today board](today-board.md)), services that are due or overdue (not for drivers: see [See which vehicles are due for service](../maintenance/see-services-due.md)) and tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. At the top of the page, owners, managers and staff also see the **Cash drawer** card: tap it to open the cash drawer (see [What the cash drawer figure means](../cash/what-the-drawer-figure-means.md)). Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
 
 ## Who can do this
 
