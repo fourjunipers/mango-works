@@ -27,7 +27,7 @@ Who can do this: owners, managers and staff. Staff can choose **Refund it to the
    - **No charge: the shop keeps it**: **"The shop keeps it: nothing is credited."**
 6. Press **Return early**.
 
-If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return early** again: the return time and the credit stay as shown.
+If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return early** again: the return time and the credit stay as shown.
 
 If the rental has a special price (a discount for a long rental), the dialog first shows it: **Recalculate at the standard price for the days used**, **Keep the special price (the same % off) for the days used**, or, with **Change a price** on, **Set a new price** with its **New price for the days used** and an optional reason.
 

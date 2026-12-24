@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BOOKING_RULES_REASONS } from "./booking-rules";
 import { CARE_REASONS } from "./care-save";
+import { JOB_REASONS } from "./job-save";
 import { COUPON_SAVE_REASON_CODES } from "./coupon-save";
 import { constraintNamed, raisedReason, type ConstraintCodes, type ReasonCodes } from "./db-errors";
 import { EXTRAS_REASONS } from "./extras";
@@ -275,6 +276,7 @@ const reasonTables: Record<string, ReasonCodes> = {
   "booking-rules BOOKING_RULES_REASONS": BOOKING_RULES_REASONS,
   "coupon-save COUPON_SAVE_REASON_CODES": COUPON_SAVE_REASON_CODES,
   "care-save CARE_REASONS": CARE_REASONS,
+  "job-save JOB_REASONS": JOB_REASONS,
   "fleet FLEET_REASONS": FLEET_REASONS,
   "fleet PRODUCT_HAS_STOCK": PRODUCT_HAS_STOCK,
 };

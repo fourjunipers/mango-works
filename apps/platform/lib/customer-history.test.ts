@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerHistory } from "./customer-history";
+import { customerHistory, ordersMovedFrom } from "./customer-history";
 import type { AuditRow } from "./history";
 
 const row = (more: Partial<AuditRow>): AuditRow => ({
@@ -70,6 +70,54 @@ describe("a customer's changes, from the audit rows", () => {
       [{ kind: "archived" }],
       [{ kind: "unarchived" }],
       [{ kind: "field", field: "tags", from: null, to: "vip, long" }],
+    ]);
+  });
+
+  it("a merge says how many orders moved; one that doesn't say is left out", () => {
+    expect(
+      customerHistory([
+        row({ id: 2, action: "merge", after: { merged_id: "c2", orders: 1 } }),
+        row({ id: 1, action: "merge", after: { merged_id: "c3" } }),
+      ]),
+    ).toEqual([
+      { key: "2", at: "2026-12-22T03:00:00.123456+00:00", actor: "u1", changes: [{ kind: "merged", orders: 1 }] },
+    ]);
+  });
+
+  it("how many orders a merge moved is read for that customer only", () => {
+    const rows = [
+      row({ id: 3, action: "merge", after: { merged_id: "c2", orders: 4 } }),
+      row({ id: 2, action: "update", after: { merged_id: "c3", orders: 9 } }),
+    ];
+    expect(ordersMovedFrom(rows, "c2")).toBe(4);
+    expect(ordersMovedFrom(rows, "c3")).toBeNull();
+    expect(ordersMovedFrom(rows, "c4")).toBeNull();
+  });
+
+  it('a deleted customer\'s rows (20270101002900): "erased" in place of a text, a list of tags, a contact and a reason', () => {
+    expect(
+      customerHistory([
+        row({
+          id: 3,
+          before: { notes: "erased", tags: "erased", phone: "erased", do_not_rent: true, do_not_rent_reason: "erased", marketplace_account_id: "erased", anonymised_at: null },
+          after: { notes: null, tags: [], phone: null, do_not_rent: false, do_not_rent_reason: null, marketplace_account_id: null, anonymised_at: "x" },
+        }),
+        row({ id: 2, before: { tags: "erased", language: null }, after: { tags: "erased", language: "erased" } }),
+        row({ id: 1, before: { do_not_rent: false, do_not_rent_reason: null }, after: { do_not_rent: true, do_not_rent_reason: "erased" } }),
+        row({ id: 0, action: "anonymise", after: { money_acknowledged: false, merged_customers: 2 } }),
+      ]).map((l) => l.changes),
+    ).toEqual([
+      [
+        { kind: "flagCleared" },
+        { kind: "contact", field: "phone", how: "removed" },
+        { kind: "field", field: "notes", from: "erased", to: null },
+        { kind: "field", field: "tags", from: "erased", to: null },
+      ],
+      [
+        { kind: "field", field: "language", from: null, to: "erased" },
+        { kind: "field", field: "tags", from: "erased", to: "erased" },
+      ],
+      [{ kind: "flagSet", reason: "erased" }],
     ]);
   });
 });

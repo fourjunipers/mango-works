@@ -129,7 +129,7 @@ describe("the pickup dialog's fields", () => {
   it("a lower reading is asked about, with the current one", () => {
     const html = pickup(checks([bike()], edit({ odometer: "11900" })));
     expect(text(html)).toContain(
-      "Are you sure? This is lower than the current reading (12,000 km).",
+      "Are you sure? 11,900 km is lower than the current reading (12,000 km).",
     );
     expect(confirmDisabled(html)).toBe(true);
   });

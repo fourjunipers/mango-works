@@ -52,9 +52,17 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/coupons.test.ts": 71,
   "tests/db/currency-keys.test.ts": 3,
   "tests/db/customer-completed-rentals.test.ts": 1,
+  // Customer delete (20270101002900): twice the local times of 23 Dec 2026 (10 s, 32 s, 27 s), until a CI run is read.
+  "tests/db/customer-delete-history.test.ts": 20,
+  "tests/db/customer-delete-races.test.ts": 64,
+  // The delete page: twice its local time of 23 Dec 2026, until a CI run is read.
+  "tests/db/customer-delete-screen.test.ts": 28,
+  "tests/db/customer-delete.test.ts": 54,
   // Customer merge (20270101002700): twice the local times of 23 Dec 2026 (29 s, 33 s, 26 s), until a CI run is read.
   "tests/db/customer-merge-coupon-races.test.ts": 58,
   "tests/db/customer-merge-races.test.ts": 66,
+  // The merge page: twice its local time of 23 Dec 2026 (12 s), until a CI run is read.
+  "tests/db/customer-merge-screen.test.ts": 24,
   "tests/db/customer-merge.test.ts": 52,
   "tests/db/customer-profiles-paging.test.ts": 6,
   "tests/db/customer-profiles-races.test.ts": 2,
@@ -65,6 +73,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/default-grants.test.ts": 7,
   "tests/db/deposit-follow-ups.test.ts": 2,
   "tests/db/disabled-user-guard.test.ts": 9,
+  // Fleet care 7: whole file timed locally on its own (13.0 s, 23 tests), rounded up by the scale of the fleet care files below.
+  "tests/db/due-screens.test.ts": 14,
   "tests/db/extend-add-shown-total.test.ts": 16,
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
@@ -78,6 +88,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/guards-ids-shops-zones.test.ts": 8,
   "tests/db/handover-checks.test.ts": 2,
   "tests/db/job-costs.test.ts": 10,
+  // Fleet care 6: timed locally beside fleet-care-saves in one sitting (20.2 s : 25.3 s, 21 tests), scaled to its 21.
+  "tests/db/job-screens.test.ts": 17,
   "tests/db/large-fleet.test.ts": 1,
   "tests/db/large-location.test.ts": 1,
   "tests/db/large-order-money.test.ts": 5,

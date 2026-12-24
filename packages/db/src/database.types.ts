@@ -1837,6 +1837,9 @@ isOneToOne: false
 "add_unit_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"anonymise_customer":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "archive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2165,7 +2168,7 @@ isOneToOne: false
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "set_last_done":
-{ Args: { "p_done_on": string,"p_km": number,"p_task_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
+{ Args: { "p_above_ok"?: boolean,"p_done_on": string,"p_km": number,"p_task_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
 "set_member_role":
 { Args: { "p_membership_id": string,"p_role": Database["platform"]['Enums']["platform_role"] }; Returns: undefined

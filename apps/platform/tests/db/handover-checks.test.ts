@@ -9,9 +9,12 @@
  *     read as no reading.
  *   - Two rentals on one vehicle: lower_reading without the vehicle, let
  *     through once every entry is confirmed.
+ *   - A yes for each of two vehicles goes through to a saved pickup; a
+ *     vehicle that is lower only now is asked about, and nothing is written.
+ *   - In miles, a number that shows the same as the vehicle's asks nothing.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkRequest, type SentCheck } from "@/lib/handover-checks";
+import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import {
   readHandoverLines,
   readHandoverSetup,
@@ -275,6 +278,73 @@ describe("Swap's new vehicle and Correct reading (check-out PR 3)", () => {
     expect((await readRecordSetup(shop.id, "km", o.orderId, id)).vehicles).toEqual([]);
     as(other.members.owner.db);
     expect((await readRecordSetup(shop.id, "km", o.orderId, now.out!.id!)).vehicles).toEqual([]);
+  });
+});
+
+describe("a yes through to the pickup (withYes())", () => {
+  const odometers = (units: string[]) =>
+    units.map((u) => Number(sql(`select current_odometer_km from platform.units where id = '${u}';`).out));
+  /** As pickUp() sends them. */
+  const pickWithYes = (tenant: TestTenant, orderId: string, sent: SentCheck[]) =>
+    withYes(sent, sent.map((c) => checkRequest(c, true)!), async (checks) => {
+      const { data, error } = await tenant.members.owner.db.rpc("pick_up" as never, {
+        p_tenant_id: tenant.id,
+        p_order_id: orderId,
+        p_request: { checks },
+      } as never);
+      if (error) throw new Error((error as { message: string }).message);
+      return data as unknown as Answer;
+    });
+  const two = async (tenant: TestTenant, ...km: [number, number]) => {
+    const b = await bikes(tenant, ...km);
+    const o = await reserved(tenant, b.units.map((unit) => ({ product: b.product, unit })));
+    return { ...o, units: b.units };
+  };
+
+  it("two yeses, each about its own reading: picked up, both readings recorded", async () => {
+    const o = await two(shop, 12_000, 5_000);
+    const yes = { confirmLower: true };
+    expect(
+      await pickWithYes(shop, o.orderId, [
+        entry(o.rentalIds[0], 11_900, { ...yes, confirmedKm: 12_000 }),
+        entry(o.rentalIds[1], 4_900, { ...yes, confirmedKm: 5_000 }),
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(briefs(o.orderId)).toHaveLength(2);
+    expect(odometers(o.units)).toEqual([11_900, 4_900]);
+  });
+
+  it("one yes, and the other vehicle is lower only now: asked about that one, nothing written for either", async () => {
+    const o = await two(shop, 12_000, 5_000);
+    // It showed 4,800 when the dialog was opened.
+    expect(
+      await pickWithYes(shop, o.orderId, [
+        entry(o.rentalIds[0], 11_900, { confirmLower: true, confirmedKm: 12_000 }),
+        entry(o.rentalIds[1], 4_900),
+      ]),
+    ).toMatchObject({ ok: false, reason: "lower_reading", rental_id: o.rentalIds[1], current: 5_000 });
+    expect(briefs(o.orderId)).toEqual([]);
+    expect(odometers(o.units)).toEqual([12_000, 5_000]);
+  });
+
+  it("62.1 mi on a vehicle at 100.0 km, which shows 62.1: picked up and nothing asked; on one that shows 62.2 it asks", async () => {
+    expect(sql(`update platform.tenants set distance_unit = 'mi' where id = '${other.id}';`).failed).toBeFalsy();
+    const o = await two(other, 100, 100.1);
+    const miles = (rentalId: string) => entry(rentalId, 62.1, { unit: "mi" });
+    expect(await pickWithYes(other, o.orderId, o.rentalIds.map(miles))).toMatchObject({
+      ok: false,
+      reason: "lower_reading",
+      rental_id: o.rentalIds[1],
+      current: 100.1,
+    });
+    expect(briefs(o.orderId)).toEqual([]);
+    expect(
+      await pickWithYes(other, o.orderId, [
+        miles(o.rentalIds[0]),
+        { ...miles(o.rentalIds[1]), odometer: 62.2 },
+      ]),
+    ).toMatchObject({ ok: true });
+    expect(briefs(o.orderId)).toHaveLength(2);
   });
 });
 

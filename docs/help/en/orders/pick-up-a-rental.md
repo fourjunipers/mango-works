@@ -27,7 +27,7 @@ Who can do this: owners, managers and staff. No staff permission is needed. Mech
 5. If the vehicle has a security deposit, **Take the deposit now ({amount})** is ticked. Check the **Amount**, choose **Paid by** (**Cash**, **Transfer** or **Other**). Untick it to hand over the vehicle without the deposit. With no deposit the dialog says **"No deposit is asked for."**
 6. Press **Pick up** in the dialog. It waits until every vehicle has a reading, or a reason for having none.
 
-If a reading is lower than the vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** Check the number, then tick **Yes, this reading is right**. With several vehicles you may be asked about one after the other.
+If a reading is lower than the vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** Check the number, then tick **Yes, this reading is right**. With several vehicles you may be asked about one after the other.
 
 The pickup is recorded first, then the deposit. If the deposit is refused, the vehicle is still picked up: take the deposit afterwards with **Take deposit** in the **Security deposit** box (see [Take, give back or keep a security deposit](security-deposit.md)). Items for sale on the order leave stock at pickup.
 

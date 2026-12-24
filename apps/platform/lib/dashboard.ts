@@ -34,6 +34,12 @@ export type DashboardItem = {
   place?: { tab: DashboardTab; section: DashboardSection };
   /** The exact moment, to sort items of one day (an ISO instant). */
   at?: string;
+  /**
+   * An overdue service's place among the overdue, as the due list has them
+   * (lateOrder()), and whether it is over by distance: that has no day, so
+   * it stands before everything that has one.
+   */
+  late?: { distance: boolean; order: number };
   /** A line under the title: its time, how late. */
   when?: string;
   /** The place's name, in a shop with several places. */
@@ -174,8 +180,10 @@ export type DashboardBoard = Record<
 
 /**
  * Sorts items into the four tabs, each item once (a repeated id is kept the
- * first time only). Within a section: by moment when both have one, then by
- * date, undated first, then by title.
+ * first time only). Within a section: services over by distance first, in the
+ * due list's order; then by moment when both have one, then by date, undated
+ * first (on one date an overdue service, in the due list's order, before a
+ * renewal), then by title.
  */
 export function buildBoard(
   items: readonly DashboardItem[],
@@ -200,6 +208,11 @@ export function buildBoard(
     for (const list of Object.values(board[tab].sections)) {
       list.sort(
         (a, b) =>
+          Number(b.late?.distance ?? false) -
+            Number(a.late?.distance ?? false) ||
+          (a.late?.distance && b.late?.distance
+            ? a.late.order - b.late.order
+            : 0) ||
           (a.at && b.at ? Date.parse(a.at) - Date.parse(b.at) : 0) ||
           (a.date && b.date
             ? compareDates(a.date, b.date)
@@ -208,6 +221,9 @@ export function buildBoard(
               : b.date
                 ? -1
                 : 0) ||
+          (a.late && b.late
+            ? a.late.order - b.late.order
+            : Number(!a.late) - Number(!b.late)) ||
           a.title.localeCompare(b.title),
       );
     }

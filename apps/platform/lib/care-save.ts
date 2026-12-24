@@ -68,6 +68,7 @@ export type CareDb = {
       | "save_service_task"
       | "save_service_schedule"
       | "save_fleet_care_settings"
+      | "save_staff_permissions"
       | "set_last_done"
       | "update_renewal",
     args: Record<string, unknown>,
@@ -121,6 +122,22 @@ export const saveWarnings = (
     p_settings: settings,
   });
 
+/** "Track what jobs cost" or "Staff can see job costs": one call each. */
+export const saveJobCostSetting = (
+  db: CareDb,
+  tenantId: string,
+  change: { track: boolean } | { staff: boolean },
+) =>
+  "track" in change
+    ? call(db, "save_fleet_care_settings", {
+        p_tenant_id: tenantId,
+        p_settings: { track_maintenance_costs: change.track },
+      })
+    : call(db, "save_staff_permissions", {
+        p_tenant_id: tenantId,
+        p_permissions: { staff_can_see_job_costs: change.staff },
+      });
+
 export type ScheduleTarget = { product_id: string } | { unit_id: string };
 
 /** The rows given are saved, or taken away (`row: null`); the others stay. */
@@ -147,6 +164,8 @@ export async function saveLastDone(
   ids: { tenantId: string; unitId: string; taskId: string },
   done: { on: string; km: number } | null,
   unit: DistanceUnit,
+  /** The person's yes to "that is more than the odometer shows". */
+  aboveOk = false,
 ): Promise<CareAnswer> {
   const send = (km: number | null) =>
     call(db, "set_last_done", {
@@ -155,6 +174,7 @@ export async function saveLastDone(
       p_task_id: ids.taskId,
       p_done_on: done?.on ?? null,
       p_km: km,
+      ...(aboveOk ? { p_above_ok: true } : {}),
     });
   const answer = await send(done?.km ?? null);
   // In miles, the very reading the vehicle shows can convert to a tenth of
