@@ -7,6 +7,7 @@
   "exports": {
     "./availability": "./src/availability.ts",
     "./booked-charges": "./src/booked-charges.ts",
+    "./booked-price": "./src/booked-price.ts",
     "./charge-difference": "./src/charge-difference.ts",
     "./booking-rules": "./src/booking-rules.ts",
     "./closures": "./src/closures.ts",

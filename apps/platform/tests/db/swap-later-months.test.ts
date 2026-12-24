@@ -27,7 +27,7 @@ import {
 import { nowSent } from "@/lib/order-change-rules";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
-import { customer, minutes, name, vehicle } from "./order-status";
+import { customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
 
 vi.setConfig({ testTimeout: 90_000 });
 
@@ -146,8 +146,9 @@ async function pickUp(orderId: string) {
   sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${orderId}';`);
 }
 
-/** The order re-priced as it stands (its own dates), as Change dates sends it. */
+/** The order re-priced as it stands (its own dates) on today's list, as Change dates sends it. */
 async function reprice(orderId: string) {
+  withoutPriceCopy(orderId);
   const ctx = await ctxOf(orderId);
   const dates = new Map(
     ctx.rentals.map((r) => [r.id, { start: new Date(r.starts_at), end: new Date(r.ends_at) }]),

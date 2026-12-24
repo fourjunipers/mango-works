@@ -61,7 +61,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { between, customer, minutes, name, vehicle } from "./order-status";
+import { between, customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
 import { orderView } from "./order-reads";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
@@ -246,8 +246,9 @@ async function changeDates(orderId: string, rentalId: string, start: Date, end: 
   expect(answer, `change_rental_dates ${JSON.stringify(answer)}`).toMatchObject({ ok: true });
 }
 
-/** The order re-priced as it stands. */
+/** The order re-priced as it stands, on today's list. */
 async function reprice(orderId: string) {
+  withoutPriceCopy(orderId);
   const ctx = await ctxOf(orderId);
   const main = ctx.rentals[0];
   await changeDates(orderId, main.id, new Date(main.starts_at), new Date(main.ends_at));

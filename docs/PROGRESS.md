@@ -32,6 +32,23 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
+
+App code and `@mango/core` only: no migration, no change to a database function.
+
+- **Each day is charged once.** A rental handed over, extended or swapped keeps its own booked lines when another part of the order changes (`apps/platform/lib/booked-lines.ts`). Before, its added days were charged again.
+- **The booked price stays for what the customer didn't change** (Mark, 24 Dec): price, season, discount and VAT rate as booked, up or down; coupon and returning-customer discount worked out again on it; the deposit asked as booked. A draft keeps today's prices. A rental that only gets longer pays today's list for the added time alone (`packages/core/src/booked-price.ts`), as Extend does.
+- **Known, left as it is:** with money on the booking's charge, a percentage deposit stays as first asked after a cancel (`deposits_required()`). A change that comes to the same total on a paid order stores no new lines, so that rental's next re-price uses today's list. A shop that switched VAT between "in the price" and "on top" since the booking: a mixed order goes by today's prices.
+- **Papers agree with the order page** after a cancel, made at once or late (`apps/platform/tests/db/booked-price-papers.test.ts`). **Known, needs a migration in the papers part (no shop has papers on):** `platform_private.paper_charge()` takes a line's plate from the vehicles still assigned, and a canceled rental has none any more. So the credit note for a canceled bike prints the plate of the one that stays, and a tax invoice for both made after the cancel prints that one plate for both; made in time it leaves the plate out. With two models the credit note names both. The amounts and the VAT are right.
+
+## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
+
+- An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).
+- `addOrderCustomer()` reads the order first, then calls `save_order()` with `customer_id` alone. No migration. Prices stay as they are; a coupon's use moves to the customer and counts under its limit per customer.
+- **Known limit:** `save_order()` doesn't check that the order still has no customer. Two members adding two different customers in the same instant can both pass the read; the later one stays. Closing it needs a migration.
+- The order's History says "Customer added" and by whom, not which customer (`order_history()` passes only that it changed).
+- Left alone: a draft without a customer can still be reserved from the order page (only New order's Reserve asks for one).
+
 ## 23-24 Dec 2026: PRs 353-378, check-out, cash, customers, fleet care, team invitations, extra charges
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).

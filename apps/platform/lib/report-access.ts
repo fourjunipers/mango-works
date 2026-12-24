@@ -1,7 +1,7 @@
 import "server-only";
 import { notFound } from "next/navigation";
 import { createClient } from "@mango/db/platform-server";
-import { memberName } from "./member-name";
+import { compareMembers, memberName } from "./member-name";
 import { canReport } from "./report-permissions";
 import type { ReportPlace } from "./report-view";
 import { asReportDb } from "./sales-data";
@@ -57,7 +57,7 @@ export async function getReportPeople(
     console.error("report read failed", "tenant_members", error.code);
     return null;
   }
-  return data
-    .map((m) => ({ id: m.user_id, name: memberName(m) ?? "" }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  return [...data]
+    .sort(compareMembers)
+    .map((m) => ({ id: m.user_id, name: memberName(m) ?? "" }));
 }

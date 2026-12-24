@@ -448,7 +448,11 @@ function couponLines(
   left = left.filter(
     ({ line, priced: p }) =>
       (coupon.allProducts || coupon.productIds.includes(line.productId)) &&
-      (coupon.withSeasonDiscount || !p.seasons.some((s) => down.has(s.ruleId))),
+      (coupon.withSeasonDiscount ||
+        // A booked line's seasons are as it was booked, whatever the rule says now.
+        !(line.booked
+          ? line.booked.some((part) => part.seasons.some((s) => s.adjustBp < 0))
+          : p.seasons.some((s) => down.has(s.ruleId)))),
   );
   if (left.length === 0) return { ok: false, reason: "not_these_products" };
 

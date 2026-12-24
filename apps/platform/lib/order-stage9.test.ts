@@ -129,6 +129,20 @@ describe("refusals in words", () => {
       expect(refusals.offersPriceAgain(reason), reason).toBe(false);
   });
 
+  it("Cancel rental: what changed is not only a price, a second press is safe, and canceled already is said", () => {
+    const cancel = { action: "cancel_rental" as const };
+    expect(refusalMessageKey("total_changed", cancel)).toBe("total_changed_cancel");
+    expect(refusalMessageKey("total_changed")).toBe("total_changed");
+    // The words of money sent again fit: canceled already stores nothing.
+    expect(refusalMessageKey("no_answer", cancel)).toBe("no_answer_money");
+    // On the page, its dialog closed: look first, there is nothing to press.
+    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer");
+    for (const m of [en, th])
+      for (const key of ["total_changed_cancel", "rental_canceled"])
+        expect(m.OrderActions.refusal, key).toHaveProperty(key);
+    expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
+  });
+
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
     expect(refusalMessageKey("hold_expired")).toBe("hold_expired");
     expect(refusalMessageKey("hold_expired", { online: true })).toBe("hold_expired_online");

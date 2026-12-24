@@ -421,8 +421,11 @@ describe("N7b: the delete of a user who isn't the caller, but who added the cust
   it("in the middle of the customer's: the user's doesn't wait, and wipes the user; both whole", async () => {
     const { user, id } = await author();
     const event = sqlValue(`select max(id) from platform.audit_events where entity_id = '${id}';`);
-    // The customer's delete stands at a history row the user wrote.
-    const row = await holdRow(`select 1 from platform.audit_events where id = ${event} for update;`);
+    // The customer's delete stands at a history row the user wrote. "for no
+    // key update" still stops that update. "for update" would also stop the
+    // user's delete, awaited below while the row is held: its key check takes
+    // whichever row naming the user it finds first "for key share".
+    const row = await holdRow(`select 1 from platform.audit_events where id = ${event} for no key update;`);
     const first = await waits(owner, await deleting(id));
     expect((await runs(null, removed(user))).failed).toBe("");
     expect(wiped(user)).toBe("t");

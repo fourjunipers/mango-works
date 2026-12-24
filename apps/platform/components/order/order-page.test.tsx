@@ -23,6 +23,7 @@ import {
   returnedOrder,
 } from "@/lib/order-view-fixtures";
 import { CancelForm, type CancelFormProps } from "./cancel-dialog";
+import { CancelRentalView } from "./cancel-rental";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DateTimePicker } from "./date-time-picker";
 import { DepositCard } from "./deposit-card";
@@ -269,7 +270,6 @@ describe("the cancel dialog", () => {
   const form = (change: Partial<CancelFormProps>, locale: "en" | "th" = "en") =>
     render(
       <CancelForm
-        target={{ kind: "order", number: 1 }}
         channel="walk_in"
         pickupAt={reservedOrder.firstPickupAt}
         noShowWaitMinutes={60}
@@ -347,7 +347,6 @@ describe("the cancel dialog", () => {
   it("renders in Thai", () => {
     const html = render(
       <CancelForm
-        target={{ kind: "order", number: 1 }}
         channel="marketplace"
         pickupAt={motoMangosOrder.firstPickupAt}
         noShowWaitMinutes={60}
@@ -368,16 +367,43 @@ describe("the cancel dialog", () => {
   // "Cancelled by" and no note, so its dialog stops asking for them; and
   // "What happened" is saved by neither function, so neither dialog asks.
   describe("what is asked is what is saved", () => {
-    const rental = { kind: "rental", name: "Honda Click 125i" } as const;
+    /** Cancel rental's dialog, with figures to confirm (cancel-rental.test.tsx has the figures). */
+    const rentalDialog = (locale: "en" | "th") =>
+      render(
+        <CancelRentalView
+          order={reservedOrder}
+          shown={{
+            pricedAs: "booked",
+            before: 180000,
+            total: 90000,
+            balance: 90000,
+            changed: [],
+            couponOff: null,
+            taxChanged: false,
+            deposit: { before: 0, after: 0 },
+          }}
+          extras={[]}
+          refused={null}
+          said={null}
+          releasesHold={false}
+          busy={false}
+          pending={false}
+          onPriceAgain={() => {}}
+          onConfirm={() => {}}
+          onBack={() => {}}
+        />,
+        locale,
+      );
 
     for (const locale of ["en", "th"] as const) {
       it(`Cancel rental (${locale}): no reason and no "Cancelled by", and the button works at once`, () => {
-        const html = form({ target: rental, channel: "marketplace" }, locale);
+        const html = rentalDialog(locale);
         expect(html).not.toContain("data-reason=");
         expect(html).not.toContain("data-by=");
         expect(html).not.toContain('type="radio"');
         expect(html).not.toMatch(/<legend/);
-        expect(html).not.toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
+        expect(html).toContain('data-testid="cancel-rental-confirm"');
+        expect(html).not.toMatch(/<button[^>]* disabled=""/);
         const t = text(html);
         for (const word of locale === "en"
           ? ["Reason", "Cancelled by", "No-show"]
@@ -386,7 +412,7 @@ describe("the cancel dialog", () => {
       });
 
       it(`Cancel order (${locale}): still asks who cancelled and why`, () => {
-        const html = form({ target: { kind: "order", number: 1 } }, locale);
+        const html = form({}, locale);
         expect(html).toContain("data-by=");
         expect(html).toContain("data-reason=");
         expect(html).toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
@@ -404,9 +430,8 @@ describe("the cancel dialog", () => {
     });
 
     it("neither dialog has a \"What happened\" field, whichever reason is picked", () => {
-      for (const target of [rental, { kind: "order", number: 1 } as const])
-        for (const locale of ["en", "th"] as const) {
-          const html = form({ target }, locale);
+      for (const locale of ["en", "th"] as const)
+        for (const html of [form({}, locale), rentalDialog(locale)]) {
           expect(html).not.toContain("What happened");
           expect(html).not.toContain("เกิดอะไรขึ้น");
           expect(html).not.toContain('type="text"');
