@@ -587,6 +587,35 @@ describe("VAT that is stored and not always counted", () => {
     });
   });
 
+  // One rate is read where it stands, anything else is added up: the same
+  // answer whatever the list holds.
+  it.each([
+    ["one rate", `[{"rate_bp": 700, "vat": "7000"}]`, 7000],
+    [
+      "one rate, a refund's sign in it",
+      `[{"rate_bp": 700, "vat": "-7000"}]`,
+      -7000,
+    ],
+    ["one rate that says no VAT", `[{"rate_bp": 0}]`, 0],
+    ["one rate whose VAT is null", `[{"rate_bp": 0, "vat": null}]`, 0],
+    ["two rates", `[{"vat": "7000"}, {"vat": "-1818"}]`, 5182],
+    [
+      "two rates, one of them without VAT",
+      `[{"vat": "7000"}, {"rate_bp": 0}]`,
+      7000,
+    ],
+    ["an empty list", "[]", 0],
+    ["no list", null, 0],
+  ])("a stored VAT of %s", async (_, groups, vat) => {
+    const order = await makeOrder(shop);
+    byHand(`
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source,
+        received_at, rate_groups)
+      values ('${shop.id}', '${order}', 'payment', 'cash', 107000, 'THB', 'system',
+        '${noon("2025-12-22")}', ${groups === null ? "null" : `'${groups}'`});`);
+    expect(sums(of(order))).toMatchObject({ sales: 107000, vat });
+  });
+
   it("the ledger's own refund of such a payment takes the 7% group alone, and the report adds up what the ledger stored", async () => {
     const order = await twoRates();
     await refund(order, 250, "2025-12-23");
