@@ -13,6 +13,14 @@ const GRANTS = new URL(
   "../../../supabase/neon-only/20261220000100_platform_server_grants.sql",
   import.meta.url,
 );
+/** The extra charges' own grant file (20270101002950): the last two of the list. */
+const STAFF_CHARGE_GRANTS = new URL(
+  "../../../supabase/neon-only/20270101002960_platform_staff_charge_grants.sql",
+  import.meta.url,
+);
+const STAFF_CHARGE_WRITERS = ["add_staff_charge", "add_unit_charge"];
+/** The 14 of the first grant file. */
+const FIRST = PRICE_WRITERS.filter((f) => !STAFF_CHARGE_WRITERS.includes(f));
 
 /** The function names in a `<verb> execute on function ... <to|from> <role>;` statement. */
 function namesIn(sql: string, statement: RegExp): string[] {
@@ -24,9 +32,9 @@ function namesIn(sql: string, statement: RegExp): string[] {
 describe("PRICE_WRITERS", () => {
   const sql = readFileSync(GRANTS, "utf8");
 
-  it("holds 14 names, each once", () => {
-    expect(PRICE_WRITERS).toHaveLength(14);
-    expect(new Set(PRICE_WRITERS).size).toBe(14);
+  it("holds 16 names, each once", () => {
+    expect(PRICE_WRITERS).toHaveLength(16);
+    expect(new Set(PRICE_WRITERS).size).toBe(16);
   });
 
   it("equals the Neon-only grant file's revoke from authenticated", () => {
@@ -34,7 +42,7 @@ describe("PRICE_WRITERS", () => {
       sql,
       /revoke execute on function([\s\S]*?)from authenticated;/,
     );
-    expect([...names].sort()).toEqual([...PRICE_WRITERS].sort());
+    expect([...names].sort()).toEqual([...FIRST].sort());
   });
 
   it("equals its grant to platform_server", () => {
@@ -42,11 +50,25 @@ describe("PRICE_WRITERS", () => {
       sql,
       /grant execute on function([\s\S]*?)to platform_server;/,
     );
-    expect([...names].sort()).toEqual([...PRICE_WRITERS].sort());
+    expect([...names].sort()).toEqual([...FIRST].sort());
   });
 
   it("equals its end check's list", () => {
     const m = /v_names text\[\] := array\[([\s\S]*?)\];/.exec(sql);
+    if (!m) throw new Error("the end check's array is not found");
+    const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
+    expect([...names].sort()).toEqual([...FIRST].sort());
+  });
+
+  it("the extra charges' grant file: revokes and grants the other two, once each, and its end check names all 16", () => {
+    const two = readFileSync(STAFF_CHARGE_GRANTS, "utf8");
+    for (const statement of [
+      /revoke execute on function([\s\S]*?)from authenticated;/,
+      /grant execute on function([\s\S]*?)to platform_server;/,
+    ])
+      expect(namesIn(two, statement).sort()).toEqual(STAFF_CHARGE_WRITERS);
+    expect(two.match(/execute on function/g)).toHaveLength(2);
+    const m = /v_names text\[\] := array\[([\s\S]*?)\];/.exec(two);
     if (!m) throw new Error("the end check's array is not found");
     const names = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]);
     expect([...names].sort()).toEqual([...PRICE_WRITERS].sort());

@@ -6,6 +6,7 @@ import type { OrderFormat } from "./format";
 /** A charge's name and status in words ("Month 2", "Due today"), shared by the lines and the Charges card. */
 export function useChargeWords(f: OrderFormat) {
   const t = useTranslations("OrderPage");
+  const tStaff = useTranslations("StaffCharges");
 
   const name = (c: ChargeView): string => {
     switch (c.name.kind) {
@@ -13,6 +14,8 @@ export function useChargeWords(f: OrderFormat) {
         return t("chargeName.month", { n: c.name.n });
       case "swap":
         return t("chargeName.swap", { date: f.date(c.name.at) });
+      case "staff_charge":
+        return c.staff ? tStaff(`reason.${c.staff.reason}`) : t("chargeName.staff_charge");
       default:
         return t(`chargeName.${c.name.kind}`);
     }
@@ -53,7 +56,10 @@ export function useChargeWords(f: OrderFormat) {
       case "nothing":
         return { tone: "ok", text: t("chargeStatus.nothing") };
       case "void":
-        return { tone: "neutral", text: t("chargeStatus.void") };
+        return {
+          tone: "neutral",
+          text: c.staff?.removed ? tStaff("removed") : t("chargeStatus.void"),
+        };
     }
   };
 

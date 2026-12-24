@@ -1,5 +1,6 @@
 /**
- * The 14 price-writing functions and `platform_server` (neon-move-plan.md
+ * The 16 price-writing functions (the first 14, and the two that type an
+ * extra charge, 20270101002950) and `platform_server` (neon-move-plan.md
  * §8a point 7, trials; PR 2e). Runs on both stacks.
  *
  * On the new stack the Neon-only step (supabase/neon-only/
@@ -75,6 +76,10 @@ function args(fn: PriceWriter): Record<string, unknown> {
     case "change_rental_dates":
     case "swap_order_coupon":
       return { ...base, p_order_id: orderId, p_request: {} };
+    // An extra charge typed by staff (20270101002950): the request alone.
+    case "add_staff_charge":
+    case "add_unit_charge":
+      return { ...base, p_request: {} };
     default:
       return {
         ...base,
@@ -152,7 +157,9 @@ const refusedAll = Object.fromEntries(
 const EXPECTED: Record<"mechanic" | "otherShop" | "noMembership" | "noSub", Record<PriceWriter, Answer>> = {
   // A mechanic may not book or change an order's money; the others are not
   // members of the shop at all.
-  mechanic: refusedAll,
+  // One he may call: add_unit_charge(), a charge typed with the bike's id
+  // (Mark, 23 Dec 2026). He gets past the role to the empty request's shape.
+  mechanic: { ...refusedAll, add_unit_charge: "error:22023" },
   otherShop: refusedAll,
   noMembership: refusedAll,
   noSub: refusedAll,
@@ -178,8 +185,8 @@ afterAll(async () => {
   await deleteUser(outsider);
 });
 
-describe("the 14 price-writing functions refuse the same callers on both stacks", () => {
-  it("there are 14, each security definer, and on the new stack only platform_server and service_role may call them", () => {
+describe("the 16 price-writing functions refuse the same callers on both stacks", () => {
+  it("there are 16, each security definer, and on the new stack only platform_server and service_role may call them", () => {
     // On Supabase platform_server does not exist (the new stack's bootstrap
     // makes it; PR 2f makes it on Neon): nobody can call anything as it.
     expect(
@@ -241,7 +248,7 @@ describe("the 14 price-writing functions refuse the same callers on both stacks"
     expect(written()).toBe(before);
   });
 
-  it.runIf(NEW_STACK)("on the new stack a member's own token is refused on all 14 (42501), the owner's too, and nothing is written", async () => {
+  it.runIf(NEW_STACK)("on the new stack a member's own token is refused on all 16 (42501), the owner's too, and nothing is written", async () => {
     const before = written();
     for (const fn of PRICE_WRITERS)
       for (const role of ["owner", "manager", "mechanic"] as const)
@@ -254,7 +261,7 @@ describe("the 14 price-writing functions refuse the same callers on both stacks"
 });
 
 describe.runIf(NEW_STACK)("platform_server can do nothing else", () => {
-  it("no right on any table, view or sequence in public, platform or platform_private; no USAGE on platform_private or public's objects; EXECUTE on the 14 only, beyond what PUBLIC may execute", () => {
+  it("no right on any table, view or sequence in public, platform or platform_private; no USAGE on platform_private or public's objects; EXECUTE on the 16 only, beyond what PUBLIC may execute", () => {
     expect(
       sqlValue(`
         select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -377,7 +384,7 @@ describe("the staff permissions refuse through platform_server as through authen
   });
 });
 
-describe("an owner and a manager are accepted on each of the 14 (row 5.3)", () => {
+describe("an owner and a manager are accepted on each of the 16 (row 5.3)", () => {
   it(`through ${NEW_STACK ? "platform_server" : "their own token (authenticated is still accepted on Supabase)"}: past the caller check, never not_allowed or 42501`, async () => {
     for (const fn of PRICE_WRITERS)
       for (const role of ["owner", "manager"] as const) {

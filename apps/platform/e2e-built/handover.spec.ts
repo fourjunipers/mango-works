@@ -1557,3 +1557,624 @@ test("the calendar: a Swap and an Extend refused after their dialog was closed s
   await closeLate.click();
   await expect(late).toHaveCount(0);
 });
+
+/** Each extra charge of the order, as the database has it, oldest first. */
+const extraCharges = (orderId: string) =>
+  rows<{ status: string; total: number; reason: string; note: string | null }>(
+    `select c.status, c.total::int total, s.reason, s.note
+       from platform.staff_charges s join platform.order_charges c on c.id = s.charge_id
+      where s.order_id = $1 order by c.seq`,
+    [orderId],
+  );
+
+test("an extra charge on a phone: only the button saves, a lost answer pressed again is one charge, kept from the deposit; another one removed with its reason; undoing the return says they stay", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const charges = page.getByRole("region", { name: "Charges" });
+  const addButton = charges.getByRole("button", { name: "Add a charge" });
+  // Nothing has gone out yet: nothing to charge for.
+  await expect(charges).toBeVisible();
+  await expect(addButton).toHaveCount(0);
+  const pickup = await openPickup(page);
+  await pickup.getByTestId("odometer").fill("2010");
+  await pickUpButton(pickup).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await expect.poll(() => depositsTaken(orderId)).toEqual([3_000]);
+
+  const sheet = page.getByRole("dialog");
+  const save = sheet.getByRole("button", { name: "Save charge" });
+  await addButton.click();
+  await expect(sheet.getByText("This is added to what the customer owes.")).toBeVisible();
+  // The only vehicle is chosen already.
+  await expect(sheet.locator('input[name="charge-vehicle"]')).toBeChecked();
+  await sheet.getByLabel("Other").check();
+  await sheet.getByLabel("Amount (SGD)").fill("8.50");
+  await expect(save).toBeDisabled();
+  await sheet.getByLabel("Note (needed for Other)").fill("Left mirror");
+  await expect(save).toBeEnabled();
+  await sheet.getByLabel("Amount (SGD)").press("Enter");
+  await page.waitForTimeout(500);
+  expect(await extraCharges(orderId)).toEqual([]);
+  for (const box of [save, sheet.getByRole("button", { name: "Back" })])
+    expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // Saved, but the answer is lost: said, nothing typed lost, and no second charge.
+  let lose = true;
+  await page.route("**/orders/**", async (route) => {
+    if (lose && route.request().method() === "POST") {
+      lose = false;
+      await answerLost(route);
+    } else await route.fallback();
+  });
+  await save.click();
+  await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await expect(sheet.getByTestId("refusal")).toContainText("look at the order");
+  await expect(sheet.getByTestId("refusal")).toBeFocused();
+  await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("8.50");
+  await expect(sheet.getByLabel("Note (needed for Other)")).toHaveValue("Left mirror");
+  await look(page, "charge-lost");
+  await page.setViewportSize(PHONE);
+  await save.click();
+  await expect(sheet).toBeHidden();
+  const kept = { status: "open", total: 850, reason: "other", note: "Left mirror" };
+  expect(await extraCharges(orderId)).toEqual([kept]);
+  await expect(charges).toContainText("Left mirror");
+  await expect(charges).toContainText("Added by Hana Staff");
+  await expect(page.getByTestId("history")).toContainText("Extra charge added");
+
+  // Kept from the deposit, by the dialog that keeps it today. What is kept
+  // pays the order's open charges, the oldest first: the rental is paid before.
+  await page.getByRole("button", { name: "Take payment" }).click();
+  await sheet.getByLabel("Amount").fill("40");
+  await sheet.getByRole("button", { name: "Record" }).click();
+  await expect(sheet).toBeHidden();
+  await charges.getByRole("button", { name: "Keep it from the deposit" }).click();
+  await expect(sheet.getByLabel("Keep it (in part or whole)")).toBeChecked();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("8.50");
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("due-now")).toContainText("0.00");
+  await expect(charges).toContainText("an owner or a manager gives the money back first");
+  await expect(charges.getByRole("button", { name: "Remove this charge" })).toHaveCount(0);
+
+  // A second one, typed by mistake.
+  await addButton.click();
+  await sheet.getByLabel("Fuel").check();
+  await sheet.getByLabel("Amount (SGD)").fill("5");
+  await save.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("due-now")).toContainText("5.00");
+  await charges.getByRole("button", { name: "Remove this charge" }).click();
+  const remove = sheet.getByRole("button", { name: "Remove charge" });
+  await expect(remove).toBeDisabled();
+  await sheet.getByLabel("Why is it removed?").fill("Tank was full");
+  await look(page, "charge-remove");
+  await page.setViewportSize(PHONE);
+  await remove.click();
+  await expect(sheet).toBeHidden();
+  await expect(charges.getByTestId("charge-removed")).toContainText("Tank was full");
+  await expect(page.getByTestId("due-now")).toContainText("0.00");
+  expect(await extraCharges(orderId)).toEqual([
+    kept,
+    { status: "void", total: 500, reason: "fuel", note: null },
+  ]);
+
+  // Undoing the last step says that the charge stays.
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Undo the last step" }).click();
+  await expect(sheet.getByTestId("revert-charges-stay")).toBeVisible();
+  await close(page);
+
+  for (const locale of ["th", "en"] as const) {
+    await context.addCookies([{ name: "mw_locale", value: locale, url: baseURL! }]);
+    await page.reload();
+    await look(page, `charges-${locale}`);
+    await charges
+      .or(page.getByRole("region", { name: "รายการเรียกเก็บ" }))
+      .getByRole("button", { name: locale === "en" ? "Add a charge" : "เพิ่มค่าใช้จ่าย" })
+      .click();
+    await expect(page.getByTestId("add-charge")).toBeVisible();
+    await look(page, `charge-add-${locale}`);
+  }
+});
+
+test("money lands on an extra charge while its removal is typed: refused in the sheet, the reason kept", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 4_000, 1);
+  const charges = page.getByRole("region", { name: "Charges" });
+  const sheet = page.getByRole("dialog");
+  await charges.getByRole("button", { name: "Add a charge" }).click();
+  await sheet.getByLabel("Damage").check();
+  await sheet.getByLabel("Amount (SGD)").fill("20");
+  await sheet.getByRole("button", { name: "Save charge" }).click();
+  await expect(sheet).toBeHidden();
+  await charges.getByRole("button", { name: "Remove this charge" }).click();
+  await sheet.getByLabel("Why is it removed?").fill("Was there before");
+  // Somebody else takes the customer's money for everything meanwhile.
+  await db(async (c) => {
+    await c.query("begin");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    const open = await c.query<{ open: number }>(
+      "select (platform_private.order_money_core($1, $2) ->> 'open')::int open",
+      [SHOP.id, o.orderId],
+    );
+    await c.query("set local role authenticated");
+    const { rows: answered } = await c.query<{ a: { ok: boolean } }>(
+      "select platform.record_payment($1, $2::jsonb) a",
+      [
+        SHOP.id,
+        JSON.stringify({
+          order_id: o.orderId,
+          amount: open.rows[0].open,
+          method: "cash",
+          idempotency_key: randomUUID(),
+        }),
+      ],
+    );
+    if (!answered[0].a.ok) throw new Error(JSON.stringify(answered[0].a));
+    await c.query("commit");
+  });
+  await sheet.getByRole("button", { name: "Remove charge" }).click();
+  await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "has_payments");
+  await expect(sheet.getByLabel("Why is it removed?")).toHaveValue("Was there before");
+  expect(await extraCharges(o.orderId)).toMatchObject([{ status: "open", total: 2_000 }]);
+});
+
+/** Something somebody else of the shop does meanwhile, through its function. */
+const meanwhile = (fn: "record_payment" | "record_deposit", request: Record<string, unknown>) =>
+  db(async (c) => {
+    await c.query("begin");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    await c.query("set local role authenticated");
+    const { rows: answered } = await c.query<{ a: { ok: boolean } }>(
+      `select platform.${fn}($1, $2::jsonb) a`,
+      [SHOP.id, JSON.stringify({ method: "cash", idempotency_key: randomUUID(), ...request })],
+    );
+    if (!answered[0].a.ok) throw new Error(JSON.stringify(answered[0].a));
+    await c.query("commit");
+  });
+/** What is paid on each charge of the order that counts, the oldest first. */
+const paidOn = (orderId: string) =>
+  rows<{ kind: string; paid: number }>(
+    `select c.kind, coalesce(sum(a.amount), 0)::int paid
+       from platform.order_charges c
+       left join platform.payment_allocations a on a.charge_id = c.id
+      where c.order_id = $1 and c.status <> 'void' and c.total > 0
+      group by c.id order by c.seq`,
+    [orderId],
+  );
+async function addCharge(page: Page, what: string, amount: string) {
+  const sheet = page.getByRole("dialog");
+  await page.getByRole("region", { name: "Charges" }).getByRole("button", { name: "Add a charge" }).click();
+  await sheet.getByLabel(what).check();
+  await sheet.getByLabel("Amount (SGD)").fill(amount);
+  await sheet.getByRole("button", { name: "Save charge" }).click();
+}
+
+test("keeping from the deposit with older rent open and two deposits: said before the press what is paid first, one deposit after the other", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  for (const amount of [3_000, 2_000])
+    await meanwhile("record_deposit", { order_id: orderId, kind: "deposit_in", amount });
+  await page.reload();
+  const sheet = page.getByRole("dialog");
+  const charges = page.getByRole("region", { name: "Charges" });
+  await addCharge(page, "Damage", "45");
+  await expect(sheet).toBeHidden();
+  const keep = charges.getByRole("button", { name: "Keep it from the deposit" });
+  const first = sheet.getByText("Kept money pays the oldest open charge first.");
+
+  // The rent (40.00) is open: the first deposit goes there, all of it.
+  await keep.click();
+  await expect(first).toBeVisible();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("30.00");
+  await look(page, "keep-older-en");
+  await page.setViewportSize(PHONE);
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(await paidOn(orderId)).toEqual([
+    { kind: "booking", paid: 3_000 },
+    { kind: "staff_charge", paid: 0 },
+  ]);
+
+  // Then the second one: the rest of the rent, and what is left on the charge.
+  await context.addCookies([{ name: "mw_locale", value: "th", url: baseURL! }]);
+  await page.reload();
+  await page.getByRole("button", { name: "หักจากเงินมัดจำ" }).click();
+  await look(page, "keep-older-th");
+  await page.setViewportSize(PHONE);
+  await context.addCookies([{ name: "mw_locale", value: "en", url: baseURL! }]);
+  await page.reload();
+  await keep.click();
+  await expect(first).toBeVisible();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("20.00");
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(await paidOn(orderId)).toEqual([
+    { kind: "booking", paid: 4_000 },
+    { kind: "staff_charge", paid: 1_000 },
+  ]);
+  await expect(charges).toContainText("an owner or a manager gives the money back first");
+  await expect(keep).toHaveCount(0);
+});
+
+test("an extra charge the order's own credit paid, in part or in full, is removed on the page, and its line takes the focus", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  await meanwhile("record_payment", { order_id: orderId, amount: 4_000 });
+  // 5.00 in the customer's favour.
+  await rows(
+    `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total,
+       tax_total, deposit, rate_groups, snapshot)
+     values ($1, $2, 'difference', 'SGD', now(), -500, 0, 0, '[]', '{"non_taxable": "-500"}')`,
+    [SHOP.id, orderId],
+  );
+  await page.reload();
+  const sheet = page.getByRole("dialog");
+  const charges = page.getByRole("region", { name: "Charges" });
+  for (const [amount, says] of [
+    ["20", "15.00 left"],
+    ["3", "from credit"],
+  ]) {
+    await addCharge(page, "Fuel", amount);
+    await expect(sheet).toBeHidden();
+    const line = charges.getByRole("listitem").filter({ hasText: `${amount}.00` }).last();
+    await expect(line).toContainText(new RegExp(says, "i"));
+    await expect(charges).not.toContainText("gives the money back first");
+    await look(page, `charge-credit-${amount}`);
+    await page.setViewportSize(PHONE);
+    await line.getByRole("button", { name: "Remove this charge" }).click();
+    await sheet.getByLabel("Why is it removed?").fill("Tank was full");
+    await sheet.getByRole("button", { name: "Remove charge" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(line.getByTestId("charge-removed")).toBeVisible();
+    await expect(line).toBeFocused();
+  }
+  expect((await extraCharges(orderId)).map((c) => c.status)).toEqual(["void", "void"]);
+});
+
+test("the sheet for an extra charge closed while it sends, its answer lost: the page says to look first, and so does the next sheet", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  const sheet = page.getByRole("dialog");
+  const sent = onItsWay(answerLost);
+  let hold = true;
+  await page.route("**/orders/**", async (route) => {
+    if (hold && route.request().method() === "POST") {
+      hold = false;
+      await sent.handle(route);
+    } else await route.fallback();
+  });
+  await addCharge(page, "Damage", "20");
+  await expect.poll(() => hold).toBe(false);
+  await close(page);
+  sent.go();
+  const words =
+    "No answer came back. The charge may have been saved: look under Charges before you add it again.";
+  await expect(page.getByTestId("refusal")).toHaveText(words);
+  await expect(page.getByTestId("refusal")).toBeFocused();
+  expect(await extraCharges(orderId)).toHaveLength(1);
+  await look(page, "charge-closed-lost");
+  await page.setViewportSize(PHONE);
+  await page.getByRole("region", { name: "Charges" }).getByRole("button", { name: "Add a charge" }).click();
+  await expect(sheet.getByTestId("refusal")).toHaveText(words);
+  await expect(sheet).not.toContainText("Pressing again");
+});
+
+/** The signed-in person's role in the shop, changed under them. */
+const role = (to: string) =>
+  db(async (c) => {
+    await c.query("begin");
+    // The shop's only owner: the rule that keeps one is set aside here.
+    await c.query("set local session_replication_role = replica");
+    await c.query("update platform.memberships set role = $2 where tenant_id = $1", [SHOP.id, to]);
+    await c.query("commit");
+  });
+const chargeButton = (page: Page) =>
+  page.getByTestId("card-actions").getByRole("button", { name: "Add a charge" });
+/** Every POST of the bike card, answered by `next` while it has something. */
+async function cardPosts(page: Page) {
+  const posts = { sent: 0, next: [] as ((route: Route) => Promise<void>)[] };
+  await page.route("**/maintenance/units/**", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    posts.sent++;
+    await (posts.next.shift() ?? ((r: Route) => r.fallback()))(route);
+  });
+  return posts;
+}
+
+test("a mechanic on the bike card: charges by the vehicle alone, sees only Saved, and can't close the sheet while it sends", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 4_000);
+  await role("mechanic");
+  try {
+    const speak = speakTo(page, baseURL!);
+    const sheet = page.getByRole("dialog");
+    const save = sheet.getByRole("button", { name: "Save charge" });
+    const posts = await cardPosts(page);
+    await page.goto(`/${SHOP.slug}/maintenance/units/${o.unit}`);
+    await expect(chargeButton(page)).toBeVisible();
+    const box = (await chargeButton(page).boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // Under the card's other actions; the job is where it was, and what is due
+    // still begins on the phone's first screen.
+    const job = (await page.getByRole("button", { name: "Log a job" }).boundingBox())!;
+    expect(job.y + job.height).toBeLessThanOrEqual(box.y);
+    const due = (await page.getByRole("heading", { name: "What is due", exact: true }).boundingBox())!;
+    expect(due.y + due.height).toBeLessThan(PHONE.height);
+    // Nothing is asked about the vehicle before the sheet is opened.
+    await page.waitForTimeout(500);
+    expect(posts.sent).toBe(0);
+    await look(page, "card-en");
+    await page.setViewportSize(PHONE);
+
+    // The look-up is lost: Try again keeps the focus in its place.
+    posts.next = [neverSent];
+    await chargeButton(page).click();
+    await expect(sheet).toContainText("Nothing was sent.");
+    await sheet.getByRole("button", { name: "Try again" }).click();
+    await expect(sheet.getByTestId("unit-charge-target")).toHaveAttribute("data-state", "out");
+    await expect(sheet.getByTestId("unit-charge-handover")).toBeFocused();
+    await look(page, "sheet-en");
+    await page.setViewportSize(PHONE);
+
+    await sheet.getByLabel("Damage").check();
+    await sheet.getByLabel("Amount (SGD)").fill("80");
+    const sent = onItsWay();
+    posts.next = [sent.handle];
+    const before = posts.sent;
+    await save.click();
+    await expect.poll(() => posts.sent).toBe(before + 1);
+    // Escape (a phone's Back), a tap beside it, and a browser that closes it all the same.
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
+    await page.mouse.click(180, 10);
+    await page.locator("dialog[open]").evaluate((d: HTMLDialogElement) => d.close());
+    await page.waitForTimeout(300);
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("80");
+    for (const name of ["Back", "Close"])
+      await expect(sheet.getByRole("button", { name })).toBeDisabled();
+    await look(page, "sheet-sending-en");
+    await page.setViewportSize(PHONE);
+    sent.go();
+    await expect(sheet.getByTestId("unit-charge-saved")).toBeFocused();
+    await expect(sheet).not.toContainText("80");
+    await look(page, "sheet-saved-en");
+    await page.setViewportSize(PHONE);
+    expect(posts.sent).toBe(before + 1);
+    expect(await extraCharges(o.orderId)).toEqual([
+      { status: "open", total: 8_000, reason: "damage", note: null },
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(chargeButton(page)).toBeFocused();
+
+    await speak("th");
+    await look(page, "card-th");
+    await page.setViewportSize(PHONE);
+    await page.getByTestId("card-actions").getByRole("button", { name: "เพิ่มค่าใช้จ่าย" }).click();
+    await expect(sheet.getByTestId("unit-charge-target")).toBeVisible();
+    await look(page, "sheet-th");
+    await speak("en");
+  } finally {
+    await role("owner");
+  }
+});
+
+test("a mechanic's sheet when the vehicle went to another rental meanwhile: nothing is saved, the new time is shown, and the next press is about that rental", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 4_000);
+  try {
+    const sheet = page.getByRole("dialog");
+    const save = sheet.getByRole("button", { name: "Save charge" });
+    const posts = await cardPosts(page);
+    await role("mechanic");
+    await page.goto(`/${SHOP.slug}/maintenance/units/${o.unit}`);
+    await chargeButton(page).click();
+    await expect(sheet.getByTestId("unit-charge-target")).toBeVisible();
+    await sheet.getByLabel("Fuel").check();
+    await sheet.getByLabel("Amount (SGD)").fill("5");
+    await sheet.getByLabel("Note (optional)").fill("Half a tank");
+
+    // Meanwhile it comes back, and goes out again with somebody else.
+    await role("owner");
+    const staff = await context.newPage();
+    await staff.goto(`/${SHOP.slug}/orders/${o.orderId}`);
+    await staff.getByTestId("main-action").click();
+    const back = staff.getByRole("dialog");
+    await expect(back.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+    await back.getByTestId("odometer").fill("4100");
+    await setFuel(back, 8);
+    await back.getByTestId("return-confirm").click();
+    await expect(staff.getByTestId("order-status")).toHaveText("Returned");
+    // This one comes long after its own time: the last to go out all the same.
+    const second = await reserve(staff, 1, -26 * 60, -120);
+    const [{ rental_id: rentalId }] = await vehicles(second);
+    await db(async (c) => {
+      await c.query("begin");
+      await c.query("select set_config('request.jwt.claims', $1, true)", [
+        JSON.stringify({ sub: userId, role: "authenticated" }),
+      ]);
+      await c.query("set local role authenticated");
+      const { rows: got } = await c.query<{ a: { ok: boolean } }>(
+        "select platform.assign_order_units($1, $2, $3, $4::uuid[]) a",
+        [SHOP.id, second, rentalId, [o.unit]],
+      );
+      if (!got[0].a.ok) throw new Error(JSON.stringify(got[0].a));
+      await c.query("commit");
+    });
+    await staff.reload();
+    const pickup = await openPickup(staff);
+    await pickup.getByTestId("odometer").fill("4100");
+    await pickUpButton(pickup).click();
+    await expect(staff.getByTestId("order-status")).toHaveText("Picked up");
+    await staff.close();
+    await role("mechanic");
+
+    // The new hand-over's own look-up is lost first: no "time below" then.
+    posts.next = [(r) => r.fallback(), neverSent];
+    await save.click();
+    const refusal = sheet.getByTestId("refusal");
+    await expect(refusal).toHaveAttribute("data-reason", "handover_changed");
+    await expect(refusal).toContainText("Nothing was saved.");
+    await expect(refusal).not.toContainText("time below");
+    await expect(save).toBeDisabled();
+    await sheet.getByRole("button", { name: "Try again" }).click();
+    await expect(sheet.getByTestId("unit-charge-target")).toHaveAttribute("data-state", "out");
+    await expect(refusal).toContainText("Look at the new time below");
+    await expect(refusal).toContainText("If it was for the rental before, ask the staff.");
+    await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("5");
+    await expect(sheet.getByLabel("Note (optional)")).toHaveValue("Half a tank");
+    await look(page, "sheet-changed-en");
+    await page.setViewportSize(PHONE);
+    expect(await extraCharges(o.orderId)).toEqual([]);
+    expect(await extraCharges(second)).toEqual([]);
+    await save.click();
+    await expect(sheet.getByTestId("unit-charge-saved")).toBeVisible();
+    expect(await extraCharges(o.orderId)).toEqual([]);
+    expect(await extraCharges(second)).toEqual([
+      { status: "open", total: 500, reason: "fuel", note: "Half a tank" },
+    ]);
+  } finally {
+    await role("owner");
+  }
+});
+
+test("the bike card: a vehicle nobody has had says so; a driver has no button, and the action refuses one", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 4_000);
+  const [{ id: fresh }] = await rows<{ id: string }>(
+    `select u.id from platform.units u where u.tenant_id = $1
+        and not exists (select 1 from platform.unit_blocks b where b.unit_id = u.id) limit 1`,
+    [SHOP.id],
+  );
+  const card = (unit: string) => page.goto(`/${SHOP.slug}/maintenance/units/${unit}`);
+  const sheet = page.getByRole("dialog");
+  try {
+    // Those who may add one by the vehicle: each sees it.
+    for (const may of ["owner", "manager", "staff", "mechanic"]) {
+      await role(may);
+      await card(o.unit);
+      await expect(chargeButton(page), may).toBeVisible();
+    }
+    await card(fresh);
+    await chargeButton(page).click();
+    await expect(sheet.getByTestId("refusal")).toContainText("nobody to charge. Nothing was saved.");
+    await look(page, "sheet-nobody-en");
+    await page.setViewportSize(PHONE);
+
+    // Typed as a mechanic, a driver by the time it is sent.
+    await card(o.unit);
+    await chargeButton(page).click();
+    await expect(sheet.getByTestId("unit-charge-target")).toBeVisible();
+    await sheet.getByLabel("Damage").check();
+    await sheet.getByLabel("Amount (SGD)").fill("5");
+    await role("driver");
+    await sheet.getByRole("button", { name: "Save charge" }).click();
+    await expect(sheet.getByTestId("refusal")).toHaveAttribute("data-reason", "not_allowed");
+    expect(await extraCharges(o.orderId)).toEqual([]);
+    await card(o.unit);
+    await expect(page).not.toHaveURL(/maintenance/);
+    await expect(page.getByRole("button", { name: "Add a charge" })).toHaveCount(0);
+  } finally {
+    await role("owner");
+  }
+});
+
+test("staff: a return with a lower reading, asked and confirmed, then a charge on the same order; both stay as they were typed", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const o = await out(page, 12_000);
+  await page.getByTestId("main-action").click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+  await sheet.getByTestId("odometer").fill("11900");
+  await setFuel(sheet, 4);
+  await sayYes(sheet, "12,000");
+  // Another reading by now: the yes was not about it, so it asks again.
+  await readAtPickup(o.orderId, o.unit, 12_100);
+  await sheet.getByTestId("return-confirm").click();
+  await expect(sheet.getByTestId("lower-reading")).toContainText("(12,100 km)");
+  await sayYes(sheet, "12,100");
+  await sheet.getByTestId("return-confirm").click();
+  await expect(page.getByTestId("order-status")).toHaveText("Returned");
+  await expect(sheet).toBeHidden();
+
+  await addCharge(page, "Fuel", "12.50");
+  await expect(sheet).toBeHidden();
+  const charges = page.getByRole("region", { name: "Charges" });
+  await expect(charges).toContainText("12.50");
+  expect(await extraCharges(o.orderId)).toEqual([
+    { status: "open", total: 1_250, reason: "fuel", note: null },
+  ]);
+  expect(await inspections(o.orderId)).toEqual([
+    { kind: "out", km: 12_000, fuel: 8, reason: null },
+    { kind: "in", km: 11_900, fuel: 4, reason: null },
+  ]);
+  expect(await odometer(o.unit)).toBe(11_900);
+  await expect(page.getByTestId("handover-block")).toContainText("11,900 km");
+  await expect(page.getByTestId("history")).toContainText("Extra charge added");
+  await look(page, "return-then-charge");
+});
