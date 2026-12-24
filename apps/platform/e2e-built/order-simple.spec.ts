@@ -236,6 +236,7 @@ for (const width of WIDTHS)
     await expect(sheet(page)).toContainText("750.00 is paid on this order:");
     await expect(sheet(page)).toContainText(/The deposit of .*2,000\.00 is still with the shop\./);
     await expect(sheet(page).getByRole("radio", { name: /^Refund/ })).toBeChecked();
+    await sheet(page).getByLabel("Reason, if you want to give one").fill("Flight moved");
     await button(page, "Cancel order").click();
 
     await expect(sheet(page)).toContainText(/Paid too much: .*750\.00\./);
@@ -253,6 +254,9 @@ for (const width of WIDTHS)
     await expect(page.getByTestId("canceled-deposit")).toHaveCount(0);
     await expect(page.getByTestId("paid-too-much")).toHaveCount(0);
     expect(await books(order)).toEqual([["refund", thb(750)], ["deposit_out", thb(2000)]]);
+    await expect(page.getByTestId("cancel-note")).toHaveText("Reason: Flight moved");
+    await expect(page.getByTestId("history")).toContainText('"Flight moved"');
+    await look(page, "canceled-with-reason");
   });
 
 test("Keep the money: kept, nothing paid too much is left, and no window follows", async ({ page }) => {

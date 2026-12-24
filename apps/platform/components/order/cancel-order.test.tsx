@@ -11,6 +11,7 @@ import {
   reservedOrder,
   returnedOrder,
 } from "@/lib/order-view-fixtures";
+import { HistoryCard } from "./history-card";
 import { CancelDialog, CancelForm, type CancelFormProps } from "./cancel-dialog";
 import { OrderPageView, type OrderPageHandlers } from "./order-page-view";
 import { PaidTooMuch } from "./paid-too-much";
@@ -219,5 +220,48 @@ describe("the page", () => {
     for (const part of [en.OrderPage, en.OrderActions, en.Settings.orders])
       expect(JSON.stringify(part)).not.toMatch(/writ(e|ten)( it)? off/i);
     expect(en.Settings.orders.permissions.staff_can_write_off_credit).toBe("Keep the money");
+  });
+});
+
+describe("the reason, if they want to give one", () => {
+  const event = (at: string, by: string | null, name: string, more = {}) => ({
+    at,
+    event: name,
+    by,
+    detail: { ...(name === "cancel" ? { cancelled_by: "shop", cancel_reason: "shop_request" } : {}), ...more },
+  });
+  const history = (events: ReturnType<typeof event>[], cancelNote: string | null) =>
+    words(html(<HistoryCard events={events} cancelNote={cancelNote} currency="THB" timeZone="Asia/Bangkok" />));
+
+  it("one line in the window, never required, at most 500 characters", () => {
+    const markup = form({});
+    const input = /<input[^>]*type="text"[^>]*>/.exec(markup)![0];
+    expect(words(markup)).toContain("Reason, if you want to give one");
+    expect(input).toContain('placeholder="For example: flight moved, no-show"');
+    expect(input).toMatch(/maxLength="500"/i);
+    expect(input).not.toMatch(/ required/);
+    expect(words(form({}, "th"))).toContain("เหตุผล หากต้องการระบุ");
+  });
+
+  it("the canceled order shows it as text, never as markup; without one, no line", () => {
+    const page = (note: string | null) =>
+      html(<OrderPageView order={{ ...canceledOrder, cancel: { ...canceledOrder.cancel!, note } }} now={FIXTURE_NOW} timeStepMinutes={30} />);
+    const markup = page("Flight moved <b>twice</b>");
+    expect(markup).toContain("Reason: Flight moved &lt;b&gt;twice&lt;/b&gt;");
+    expect(page(null)).not.toContain('data-testid="cancel-note"');
+  });
+
+  it("History says it at the last cancel only", () => {
+    const events = [
+      event("2026-11-20T03:00:00Z", "Ploy", "cancel"),
+      event("2026-11-21T03:00:00Z", "Ploy", "restore"),
+      event("2026-11-22T03:00:00Z", "Nok", "cancel"),
+      event("2026-11-23T03:00:00Z", "Nok", "refund", { source: "staff" }),
+    ];
+    const t = history(events, "Flight moved");
+    expect(t.split("Flight moved")).toHaveLength(2);
+    // Newest first: the refund, then this cancel, before the restore.
+    expect(t.indexOf("Flight moved")).toBeLessThan(t.indexOf(en.OrderActions.history.event.restore));
+    expect(history(events, null)).not.toContain('"');
   });
 });

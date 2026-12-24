@@ -14,6 +14,8 @@ export type CancelChoice = {
   money: Money;
   /** The deposit's window opens next. */
   giveBack: boolean;
+  /** Why, in the shop's own words; null when nothing was typed. */
+  note: string | null;
 };
 
 export type CancelFormProps = {
@@ -40,8 +42,8 @@ export type CancelFormProps = {
  * Cancel order: one question, nothing required (Mark, 25 Dec 2026; before,
  * it asked who cancelled and why). With money on the order, what happens to
  * it; a deposit is not that money, so it is named apart, with an offer to
- * give it back. Nothing is sent for who and why: cancel_order() fills in
- * its own.
+ * give it back. A reason only if they want to give one. No fixed "who" and
+ * "why" is sent: cancel_order() fills in its own.
  */
 export function CancelForm(p: CancelFormProps) {
   const t = useTranslations("OrderPage.cancel");
@@ -50,6 +52,7 @@ export function CancelForm(p: CancelFormProps) {
   const name = useId();
   const [money, setMoney] = useState<Money>(p.mayRefund ? "refund" : "later");
   const [giveBack, setGiveBack] = useState(true);
+  const [note, setNote] = useState("");
   const amount = f.money(p.paid);
   const choices: Money[] = [
     ...(p.mayRefund ? (["refund"] as const) : []),
@@ -65,6 +68,7 @@ export function CancelForm(p: CancelFormProps) {
         p.onConfirm({
           money: p.paid > 0 ? money : "later",
           giveBack: p.deposit > 0 && giveBack,
+          note: note.trim() || null,
         });
       }}
     >
@@ -125,6 +129,18 @@ export function CancelForm(p: CancelFormProps) {
       {p.releasesHold && (
         <p className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm">{t("holdReleased")}</p>
       )}
+      <label className="mt-3 block text-sm">
+        {t("reason")}
+        <input
+          type="text"
+          className="mt-1 h-11 w-full rounded-md border bg-background px-3 text-base sm:h-9 sm:text-sm"
+          maxLength={500}
+          autoComplete="off"
+          placeholder={t("reasonExample")}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" className="h-11 sm:h-9" onClick={p.onBack}>
           {t("back")}

@@ -32,6 +32,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## A simpler order page, parts A and B (branch `platform/order-page-fixes`, 25 Dec 2026, in review)
+
+The plan is one-order-page.md; the deposit in "To pay", one payment window and the new layout are later parts.
+
+- **Words.** Reserve reserves at once; a window only when the price changed since the draft was saved. "Refund" shows only when money was paid too much. A held order says when the hold ends and what comes after. The order's code shows only on an order from the booking page. A payment's row names no person and no VAT (the person is in History; the VAT is not, only on the paper and in the reports).
+- **Cancel order** asks one question. With money paid: Refund, Keep the money ("Write off credit" before), Decide later, by the shop's two switches. The cancel and the money are two calls. A deposit is never that money: it is named apart, with an offer to give it back.
+- **Keep the money** keeps only the amount the screen said (`lib/keep-the-money.ts`); sales don't change (`tests/db/cancel-money.test.ts`).
+- **The reason** (`orders.cancel_note`, migration `20270101003500`; the number is set at the join): optional, own words, at most 500 characters. Written by `cancel_order()`, which has a fifth parameter; emptied by `restore_order()`. A customer's delete leaves it, as it leaves an order's notes.
+- **Known:** the shop setting "no-show wait" is no longer used by the staff app (nobody picks "no-show" there); the reports still say "Credit written off".
+
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
 App code and `@mango/core` only: no migration, no change to a database function.

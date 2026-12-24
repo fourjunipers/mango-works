@@ -3408,5 +3408,8 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
 | `OrderActions.step.write_off.intro` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
 | `OrderActions.step.write_off.confirm` | Keep {amount} | เก็บ {amount} ไว้ |
 | `OrderActions.history.event.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.reason` | Reason, if you want to give one | เหตุผล หากต้องการระบุ |
+| `OrderPage.cancel.reasonExample` | For example: flight moved, no-show | เช่น เที่ยวบินเลื่อน ลูกค้าไม่มา |
+| `OrderPage.canceled.note` | Reason: {note} | เหตุผล: {note} |
 
 Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.

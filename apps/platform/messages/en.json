@@ -2650,7 +2650,9 @@
       "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
       "holdReleased": "The card hold is released.",
       "confirmOrder": "Cancel order",
-      "back": "Back"
+      "back": "Back",
+      "reason": "Reason, if you want to give one",
+      "reasonExample": "For example: flight moved, no-show"
     },
     "canceled": {
       "banner": "Canceled {time} by {who}: {reason}.",
@@ -2669,7 +2671,8 @@
       "recordedBy": "Recorded by {name}.",
       "plain": "Canceled {time}.",
       "deposit": "The deposit of {amount} is still with the shop.",
-      "giveBack": "Give the deposit back"
+      "giveBack": "Give the deposit back",
+      "note": "Reason: {note}"
     },
     "otherOrders": {
       "trigger": "Other bookings",

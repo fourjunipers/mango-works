@@ -434,6 +434,7 @@ export type CancelView = {
   at: string;
   by: CancelledBy;
   reason: CancelReason;
+  /** Why, in the shop's own words, when they gave a reason. */
   note: string | null;
   /** "" for a person with no name; null when no person did it. */
   recordedBy: string | null;

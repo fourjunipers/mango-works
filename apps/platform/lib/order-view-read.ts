@@ -27,8 +27,7 @@
  * Fields the read cannot supply are named in docs/PROGRESS.md (stage 7):
  * CustomerView.depositWaived (no such column: always false), DepositView.topUp
  * (a swap's deposit difference is not stored: always null), MoreAction and
- * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
- * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
+ * RentalAction reasons beyond the ones below, PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
@@ -88,6 +87,8 @@ export type OrderViewRead = {
     coupon_amount: number | null;
     canceled_at: string | null;
     cancelled_by: "customer" | "shop" | "system" | null;
+    /** Not from order_view(): read beside it (readCancelNote()). */
+    cancel_note?: string | null;
     cancel_reason:
       | "expired"
       | "customer_request"
@@ -962,7 +963,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             at: o.canceled_at,
             by: o.cancelled_by,
             reason: o.cancel_reason,
-            note: null,
+            note: o.cancel_note ?? null,
             recordedBy: personIn(
               o.cancel_recorded_by_name,
               o.cancelled_by !== "system",

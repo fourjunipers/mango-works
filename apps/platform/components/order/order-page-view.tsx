@@ -63,6 +63,11 @@ function CanceledNotice({
             })}
         {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
       </p>
+      {cancel.note && (
+        <p data-testid="cancel-note" className="break-words whitespace-pre-line">
+          {t("note", { note: cancel.note })}
+        </p>
+      )}
       <PaidTooMuch
         amount={cancel.credit}
         currency={currency}

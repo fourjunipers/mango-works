@@ -20,6 +20,7 @@ Who can do this: owners, managers and staff. No staff permission is needed.
 2. The dialog is **Cancel {name}** or **Cancel order #{number}?**
 3. **Cancel rental** asks nothing: read what the dialog says about money and the deposit (below), then press **Cancel rental**. Press **Back** to leave without cancelling.
 4. **Cancel order** asks nothing either when no money is on the order: press **Cancel order**. With money paid on it, choose what happens to that money (below). Press **Back** to leave without cancelling.
+5. **Reason, if you want to give one** is never required: one line, for example "flight moved". Whoever can open the order can read it.
 
 ## What happens to money
 
@@ -35,7 +36,7 @@ Who can do this: owners, managers and staff. No staff permission is needed.
 
 ## After the cancel
 
-A cancelled order shows a line under its header with when and by whom. **Restore as draft** brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md).
+A cancelled order shows a line under its header with when and by whom, and the reason if one was given; the History shows it too. **Restore as draft** brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md). The reason is gone then.
 
 ## Common problems
 

@@ -329,12 +329,12 @@ export function OrderPageClient({
   };
 
   /** Cancel order, then what was chosen for the money: calls of their own. */
-  const cancel = ({ money, giveBack }: CancelChoice) => {
+  const cancel = ({ money, giveBack, note }: CancelChoice) => {
     const shown = order.payments.paid;
     const deposit: AfterCancel[] = giveBack ? ["deposit"] : [];
     setNext([]);
     return send(
-      () => cancelOrder(base),
+      () => cancelOrder(base, note),
       () => {
         if (money === "keep")
           send(() => writeOffCredit(base, shown, null), () => setNext(deposit), undefined, undefined, null);
@@ -472,6 +472,7 @@ export function OrderPageClient({
         )}
         asideEnd={
           <HistoryCard
+            cancelNote={order.cancel?.note}
             events={history}
             currency={order.currency}
             timeZone={order.timeZone}

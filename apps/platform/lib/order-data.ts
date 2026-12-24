@@ -42,6 +42,27 @@ export async function readOrderView(
   return data as unknown as OrderViewRead | ReadRefused;
 }
 
+/**
+ * Why a canceled order was canceled, in the shop's own words. Read from the
+ * order's row, under its row policy: no function hands it out. A database
+ * from before the column (42703) has none.
+ */
+export async function readCancelNote(
+  tenantId: string,
+  orderId: string,
+  db?: Client,
+): Promise<string | null> {
+  const supabase = await clientOf(db);
+  const { data, error } = await supabase
+    .from("orders")
+    .select("cancel_note")
+    .eq("tenant_id", tenantId)
+    .eq("id", orderId);
+  if (error?.code === "42703") return null;
+  if (error) throw error;
+  return data[0]?.cancel_note ?? null;
+}
+
 /** One History entry (order_history): words are the page's. */
 export type HistoryEvent = {
   at: string;

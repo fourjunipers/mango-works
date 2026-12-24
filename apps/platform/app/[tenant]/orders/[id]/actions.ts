@@ -163,9 +163,15 @@ export async function restoreOrder(base: Base) {
   return run(base, "restore_order", { p_order_id: base.orderId });
 }
 
-/** Who cancelled and why are not asked: cancel_order() fills in its own. */
-export async function cancelOrder(base: Base) {
-  return run(base, "cancel_order", { p_order_id: base.orderId });
+/**
+ * No fixed "who" and "why" is asked: cancel_order() fills in its own. The
+ * reason in the shop's own words goes along only when there is one.
+ */
+export async function cancelOrder(base: Base, note: string | null) {
+  return run(base, "cancel_order", {
+    p_order_id: base.orderId,
+    ...(note ? { p_cancel_note: note } : {}),
+  });
 }
 
 // ------------------------------------------------------------ the ledger
