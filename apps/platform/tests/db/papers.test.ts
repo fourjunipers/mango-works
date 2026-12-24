@@ -827,6 +827,19 @@ describe("numbers", () => {
     expect(
       (await saveSettings(owner, own, { ...SELLER, letters: { TI: "RC" } })).data,
     ).toEqual({ ok: false, reason: "same_letters" });
+    // A seller's detail in letters a paper can't print is refused, and
+    // nothing of the call is kept. A key nobody knows is a bad request.
+    expect(
+      (await saveSettings(owner, own, { ...SELLER, address: "\u041c\u043e\u0441\u043a\u0432\u0430" })).data,
+    ).toEqual({ ok: false, reason: "unprintable", field: "address" });
+    expect(
+      (await saveSettings(owner, own, { surprise: true } as never)).error?.code,
+    ).toBe("22023");
+    expect(
+      sqlValue(
+        `select count(*) from platform.document_settings where tenant_id = '${own.id}';`,
+      ),
+    ).toBe("0");
     // The table refuses it too, whoever writes.
     taken(await saveSettings(owner, own, { ...SELLER, vat_registered: true }));
     expect(
