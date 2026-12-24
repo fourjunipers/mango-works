@@ -5,6 +5,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { roles } from "@/lib/roles";
+import { mayChargeByUnit } from "@/lib/staff-charges";
 import {
   createTenant,
   createUser,
@@ -396,6 +398,12 @@ describe("the same press sent twice makes one charge", () => {
 });
 
 describe("the mechanic's way in: the bike and its hand-over", () => {
+  it("the app shows the button to exactly those the database lets add one by the bike", () => {
+    expect(roles.filter(mayChargeByUnit).join(",")).toBe(
+      sqlValue("select array_to_string(platform_private.staff_charge_roles('add_by_unit'), ',');"),
+    );
+  });
+
   it("the last that came back; never out: handover_changed; another shop's bike and a helmet: not_found; the amount and the note as for staff", async () => {
     const o = await outBike(shop);
     await bringBack(shop, o);
