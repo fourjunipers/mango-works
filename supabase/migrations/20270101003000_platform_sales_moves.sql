@@ -183,11 +183,17 @@ as $function$
     -- A coarse range on the time, for the index: a calendar day lies within
     -- a day and a half of the same day in UTC. The date itself is below.
     -- vat is the row's stored VAT as it stands; whether it counts is below.
+    -- Nearly every row has one rate: its VAT is read where it stands, which is
+    -- the sum of one. Several, none or no list at all go through the sum.
     select p.id, p.order_id, p.kind, p.method, p.amount, p.received_at, p.created_at,
       p.recorded_by, p.reverses_payment_id, p.deposit_source_id, p.capture_id,
-      coalesce((
-        select sum((g.value ->> 'vat')::bigint) from jsonb_array_elements(p.rate_groups) g(value)
-      ), 0)::bigint as vat
+      case when jsonb_array_length(p.rate_groups) = 1
+        then coalesce((p.rate_groups -> 0 ->> 'vat')::bigint, 0)
+        else coalesce((
+          select sum((g.value ->> 'vat')::bigint)
+          from jsonb_array_elements(p.rate_groups) g(value)
+        ), 0)::bigint
+      end as vat
     from platform.payments p
     where p.tenant_id = p_tenant_id
       and p.received_at >= (p_from - 2)::timestamp at time zone 'UTC'
