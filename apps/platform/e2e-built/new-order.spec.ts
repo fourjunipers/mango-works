@@ -154,8 +154,11 @@ async function look(page: Page, name: string, lang = "en") {
     await page.setViewportSize(size);
     await fits(page);
     if (!SHOTS) continue;
+    // As tall as the page, so that the menu bar covers nothing.
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
     await page.waitForTimeout(300);
-    await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${size.width}.png`, fullPage: true });
+    await page.screenshot({ path: `${SHOTS}/${name}-${lang}-${size.width}.png` });
   }
   await page.setViewportSize(was);
 }
