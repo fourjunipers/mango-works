@@ -35,9 +35,9 @@ const names = async (order: string) => [
 /** A returned rental, paid and partly given back, its deposit taken and given back. */
 async function customer(name: string) {
   const id = await person(shop, { full_name: name });
-  const { orderId: order } = await returned(shop, id, satang(2140));
+  const { orderId: order } = await returned(shop, id, satang(500));
   const paid = await asServer.pay(shop, order, satang(1070), noon("2025-12-22"));
-  await asServer.refund(shop, order, satang(107), noon("2025-12-23"), { refunds_payment_id: paid });
+  await asServer.refund(shop, order, satang(107), noon("2025-12-23"), { payment_id: paid });
   const { payment_id: held } = await asServer.deposit(shop, order, "deposit_in", satang(3000), noon("2025-12-21"));
   await asServer.deposit(shop, order, "deposit_out", satang(3000), noon("2025-12-23"), { deposit_source_id: held });
   return { id, order };
