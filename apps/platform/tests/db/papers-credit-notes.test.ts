@@ -160,7 +160,8 @@ const add = (
 
 /**
  * What must hold of an order with one invoice. Every refund has its credit
- * note and none is missing. Rate by rate, the notes together never exceed
+ * note (a refund with no VAT in it: a refund receipt that names the
+ * invoice) and none is missing. Rate by rate, the notes together never exceed
  * the invoice in gross, net or VAT, and equal it when `all` was refunded.
  * The ledger's rows say the same as the papers. Each note's figures start
  * where the one before ended, add up, and "right" is never below 0. Every
@@ -169,7 +170,7 @@ const add = (
 async function held(tenant: TestTenant, order: string, { all }: { all: boolean }) {
   const rows = await papers(order);
   const invoice = rows.find((p) => p.kind === "TI")!;
-  const notes = rows.filter((p) => p.kind === "CN");
+  const notes = rows.filter((p) => p.kind === "CN" || p.kind === "RF");
   const ledgerRows = await payments(order);
   const refunds = ledgerRows.filter((p) => p.kind === "refund");
   const context = `order ${order}`;
@@ -189,13 +190,16 @@ async function held(tenant: TestTenant, order: string, { all }: { all: boolean }
     expect(note.corrects_document_id, context).toBe(invoice.id);
     add(gone, note.content.rate_groups);
     const net = note.content.rate_groups.reduce((sum, g) => sum + g.net, 0);
-    const figures = note.content.corrects!.figures!;
-    expect(figures, `${context} ${note.code}`).toEqual({
-      original: running,
-      difference: net,
-      right: running - net,
-    });
-    expect(figures.right, `${context} ${note.code}`).toBeGreaterThanOrEqual(0);
+    const taxed = note.content.rate_groups.some((g) => (g.rate_bp ?? 0) > 0);
+    expect(note.kind, `${context} ${note.code}`).toBe(taxed ? "CN" : "RF");
+    expect(note.content.corrects!.number, context).toBe(invoice.code);
+    expect(
+      note.content.corrects!.figures,
+      `${context} ${note.code}`,
+    ).toEqual(
+      taxed ? { original: running, difference: net, right: running - net } : null,
+    );
+    expect(running - net, `${context} ${note.code}`).toBeGreaterThanOrEqual(0);
     running -= net;
     for (const g of note.content.rate_groups) {
       expect(g.net, `${context} ${note.code}`).toBeGreaterThanOrEqual(0);
@@ -320,6 +324,13 @@ describe("all the refunds of an invoice together never take more than the invoic
       ],
       [{ rate_bp: null, gross: 15000, net: 15000, vat: 0 }],
     ]);
+    // The last gives back no VAT: a refund receipt that names the invoice.
+    expect(notes.map((n) => n.kind)).toEqual(["CN", "CN", "RF"]);
+    expect(notes[2].content.corrects).toMatchObject({
+      figures: null,
+      invoice_left: null,
+      earlier: [notes[0].code, notes[1].code],
+    });
   }, 120_000);
 
   it("in yen, 100 with 10% inside as 50 and 50: VAT 5 and then 4, not 5 twice", async () => {

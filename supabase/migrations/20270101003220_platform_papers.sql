@@ -850,7 +850,11 @@ for each row execute function platform_private.audit_row('tenant_id');
 -- The kind of paper follows the sale, not the shop: a payment with no VAT
 -- rate above 0% in it gets a receipt, from a registered shop too. A refund
 -- follows the paper it corrects (a receipt's refund stays a refund receipt
--- after the shop registers); a return slip follows the deposit's slip.
+-- after the shop registers), with one exception: a refund on a tax invoice
+-- with no VAT rate above 0% in it (the helmet without VAT that was on the
+-- same invoice as the rental) corrects no VAT, so it is a refund receipt
+-- that names the invoice, not a credit note with no VAT on it, which no tax
+-- paper may be. A return slip follows the deposit's slip.
 create function platform_private.paper_due(p_tenant_id uuid, p_payment_id uuid)
 returns text
 language plpgsql
@@ -925,7 +929,11 @@ begin
       p_tenant_id, coalesce(v_row.refunds_payment_id, v_row.deposit_source_id));
   end if;
   return case
-    when v_row.kind = 'refund' and v_of = 'TI' then 'CN'
+    when v_row.kind = 'refund' and v_of = 'TI' then case
+      when exists (
+        select 1 from jsonb_array_elements(coalesce(v_row.rate_groups, '[]'::jsonb)) g(value)
+        where (g.value ->> 'rate_bp')::integer > 0 and (g.value ->> 'gross')::bigint > 0)
+      then 'CN' else 'RF' end
     when v_row.kind = 'refund' and v_of = 'RC' then 'RF'
     when v_row.kind = 'deposit_out' and v_of = 'DP' then 'DR'
     -- The row it names gets no paper (recorded before the switch, a card
@@ -1016,7 +1024,12 @@ as $function$
   join platform.documents d
     on d.tenant_id = p.tenant_id and d.status = 'issued'
     and d.payment_id = coalesce(p.refunds_payment_id, p.deposit_source_id)
-    and d.kind = case p_kind when 'CN' then 'TI' when 'RF' then 'RC' when 'DR' then 'DP' end
+    and case p_kind
+      when 'CN' then d.kind = 'TI'
+      -- A refund with no VAT in it may name a tax invoice (paper_due()).
+      when 'RF' then d.kind in ('RC', 'TI')
+      when 'DR' then d.kind = 'DP'
+      else false end
   where p.tenant_id = p_tenant_id and p.id = p_payment_id;
 $function$;
 
@@ -1132,7 +1145,9 @@ revoke all on function platform_private.paper_charge(uuid, uuid, text, text)
 --                           amount, or a credit note takes more than its
 --                           invoice is worth
 --   paper_vat_not_formula   a group's VAT is not the ledger's own sum for
---                           its rate (payment_vat()): the drawing refuses it
+--                           its rate (payment_vat(); on a refund, what
+--                           refund_vat() says for what its invoice had
+--                           left): the drawing refuses it
 --   paper_vat_unregistered  a VAT rate on a receipt, or from a shop that is
 --                           not registered
 --   paper_lines_mismatch    its allocations are more than its amount
@@ -1255,14 +1270,22 @@ begin
     end if;
     -- Each group's VAT is the ledger's own sum for its rate and gross, asked
     -- of the ledger's own function (payment_vat()): the drawing checks the
-    -- same, to the unit (papers-drawn.test.ts holds the two together).
+    -- same, to the unit (papers-drawn.test.ts holds the two together). A
+    -- refund's is what the one place that decides it says (refund_vat(),
+    -- part 1.R) for what the row itself says its invoice had left
+    -- (invoice_left; none: the formula alone), and nothing else: the credit
+    -- note carries those figures, and the drawing works the same rule out
+    -- from them (papers-credit-notes.test.ts holds the two together).
     if v_groups is distinct from (
       select coalesce(jsonb_agg(
         jsonb_build_object(
           'rate_bp', f.value -> 'rate_bp', 'gross', (f.value ->> 'gross')::bigint,
           'net', (f.value ->> 'net')::bigint, 'vat', (f.value ->> 'vat')::bigint)
         order by (f.value ->> 'rate_bp')::integer nulls last), '[]'::jsonb)
-      from jsonb_array_elements(platform_private.payment_vat(v_groups)) f(value)
+      from jsonb_array_elements(case
+        when v_row.kind = 'refund'
+          then platform_private.refund_vat(v_row.invoice_left, v_groups)
+        else platform_private.payment_vat(v_groups) end) f(value)
     ) then
       raise exception 'paper_vat_not_formula' using errcode = 'P0001';
     end if;
@@ -1405,7 +1428,16 @@ begin
         'difference', platform_private.paper_net(jsonb_build_object('rate_groups', v_groups)),
         'right', platform_private.paper_net(v_of.content) - v_earlier_net
           - platform_private.paper_net(jsonb_build_object('rate_groups', v_groups))) end,
-      'earlier', v_earlier);
+      'earlier', v_earlier,
+      -- What the invoice had left of each rate before this note, as the
+      -- refund's row says: what its VAT is checked against. Not printed.
+      'invoice_left', case when p_kind = 'CN' and v_row.invoice_left is not null then (
+        select coalesce(jsonb_agg(
+          jsonb_build_object(
+            'rate_bp', l.value -> 'rate_bp', 'net', (l.value ->> 'net')::bigint,
+            'vat', (l.value ->> 'vat')::bigint)
+          order by (l.value ->> 'rate_bp')::integer nulls last), '[]'::jsonb)
+        from jsonb_array_elements(v_row.invoice_left) l(value)) end);
     -- Why, in words of ours: by what the money was given back on.
     v_reason := case
       when v_order.status = 'canceled' then 'booking_canceled'

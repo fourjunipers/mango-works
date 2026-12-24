@@ -145,6 +145,7 @@ export type Paper = {
       date: string;
       figures: { original: number; right: number; difference: number } | null;
       earlier: string[];
+      invoice_left: { rate_bp: number | null; net: number; vat: number }[] | null;
     } | null;
     reason: string | null;
     reason_typed: string | null;
