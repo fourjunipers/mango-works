@@ -52,6 +52,7 @@ import {
 
 const service = serviceClient();
 const tenants: TestTenant[] = [];
+const unchecked = new Set<string>();
 const DAY = 86_400_000;
 const START = Date.parse("2035-03-05T03:00:00Z");
 
@@ -225,6 +226,7 @@ async function held(tenant: TestTenant, order: string, { all }: { all: boolean }
 afterAll(async () => {
   try {
     for (const tenant of tenants) {
+      if (unchecked.has(tenant.id)) continue;
       expect(brokenChecks(tenant)).toEqual([]);
       expect(brokenInvariants(tenant)).toEqual([]);
     }
@@ -561,6 +563,45 @@ describe("the two checks give the same answer", () => {
     }
     expect(moved).toBeGreaterThan(100);
   }, 240_000);
+
+  it("a refund row whose VAT is not what the rule says for what its invoice had left gets no credit note, and says why; the rule's own VAT is taken only with what was left written beside it", async () => {
+    // A shop of its own: its rows are not the ledger's, so its sums are not checked.
+    const bkk = await shop("notes-odd");
+    unchecked.add(bkk.id);
+    const { order, payment } = await invoiced(bkk, [[700, 30000]]);
+    // Rows written past the ledger's functions, as only the database's owner can.
+    const odd = (amount: number, net: number, vat: number, left: string) =>
+      sqlValue(`
+        insert into platform.payments (
+          tenant_id, order_id, kind, method, amount, currency, source, received_at,
+          refunds_payment_id, rate_groups, invoice_left)
+        values ('${bkk.id}', '${order}', 'refund', 'cash', ${amount}, 'THB', 'system',
+          '${new Date(START + DAY).toISOString()}', '${payment}',
+          '[{"rate_bp": 700, "gross": "${amount}", "net": "${net}", "vat": "${vat}"}]'::jsonb,
+          ${left})
+        returning id;`).split("\n")[0];
+    const why = async (id: string) =>
+      (
+        await bkk.members.manager.db.rpc(
+          "make_missing_paper" as never,
+          { p_tenant_id: bkk.id, p_payment_id: id } as never,
+        )
+      ).data;
+    const notes = async () => (await papers(order)).filter((p) => p.kind === "CN");
+    // 100.00 holds 6.54; 6.55 is neither the formula's nor the rule's here.
+    const off = odd(10000, 9345, 655, `'[{"rate_bp": 700, "net": "28037", "vat": "1963"}]'::jsonb`);
+    expect(await why(off)).toEqual({ ok: false, reason: "paper_failed", why: "paper_vat_not_formula" });
+    // 200.00 with 13.09: the rule's when 186.91 and 13.09 were left, but
+    // the row does not say what was left.
+    const unsaid = odd(20000, 18691, 1309, "null");
+    expect(await why(unsaid)).toEqual({ ok: false, reason: "paper_failed", why: "paper_vat_not_formula" });
+    expect(await notes()).toEqual([]);
+    // The same with what was left beside it: made, and drawn.
+    const said = odd(20000, 18691, 1309, `'[{"rate_bp": 700, "net": "18691", "vat": "1309"}]'::jsonb`);
+    const made = await notes();
+    expect(made.map((n) => n.payment_id)).toEqual([said]);
+    await drawn(bkk, made[0].id);
+  }, 120_000);
 
   it("a payment's own paper is held to the formula exactly, as before: a tax invoice never carries what an invoice has left", async () => {
     const bkk = await bangkok();

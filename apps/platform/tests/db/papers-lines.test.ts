@@ -19,7 +19,7 @@ import { limits, type Paper as DrawnPaper } from "../../lib/papers/content";
 import { drawPaper } from "../../lib/papers/draw";
 import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
 import { brokenInvariants, serverPays } from "./ledger";
-import { answer, minutes, order, pickUp, saleItem, vehicle } from "./order-status";
+import { answer, between, minutes, order, pickUp, saleItem, vehicle } from "./order-status";
 import { brokenChecks, openSwitch, paperOf, saveSettings, SELLER } from "./papers";
 import { extendRental, extension, gear, swapCharge, swapUnit } from "./rental-changes";
 
@@ -101,7 +101,7 @@ for (const [language, locale, words] of [
       const bike = await vehicle(tenant);
       named(bike.id, `Honda Click 125i ${language} one`);
       plated(bike.units[0], "1กข 1234");
-      const [from, to] = [day(1), day(4)];
+      const { start: from, end: to } = between(1 * 1440, 4 * 1440);
       const booked = await order(tenant, [{ product: bike.id, from, to, unit: bike.units[0] }], {
         charge: 150000,
       });
@@ -128,7 +128,7 @@ for (const [language, locale, words] of [
       named(helmet, `หมวกกันน็อก ${language}`);
       named(oil, `Engine oil ${language}`);
       plated(bike.units[0], "2ขค 5678");
-      const [from, to] = [day(1), day(3)];
+      const { start: from, end: to } = between(1 * 1440, 3 * 1440);
       const booked = await order(
         tenant,
         [
@@ -156,7 +156,7 @@ for (const [language, locale, words] of [
       const tenant = await the();
       const helmet = await gear(tenant);
       named(helmet, `Full-face helmet ${language}`);
-      const [from, to] = [day(2), day(3)];
+      const { start: from, end: to } = between(2 * 1440, 3 * 1440);
       const booked = await order(
         tenant,
         [{ product: helmet, from, to, quantity: 2, type: "gear" }],
@@ -185,7 +185,7 @@ for (const [language, locale, words] of [
           .slice(0, 120);
       const bike = await vehicle(tenant);
       named(bike.id, long(1));
-      const [from, to] = [day(1), day(2)];
+      const { start: from, end: to } = between(1 * 1440, 2 * 1440);
       const one = await order(tenant, [{ product: bike.id, from, to, unit: bike.units[0] }], {
         charge: 50000,
       });
@@ -202,9 +202,10 @@ for (const [language, locale, words] of [
       ];
       more.forEach((v, i) => named(v.id, long(i + 2)));
       const all = [bike, ...more];
+      const later = between(5 * 1440, 6 * 1440);
       const many = await order(
         tenant,
-        all.map((v) => ({ product: v.id, from: day(5), to: day(6), unit: v.units[0] })),
+        all.map((v) => ({ product: v.id, from: later.start, to: later.end, unit: v.units[0] })),
         { charge: 10000 },
       );
       expect(all.map((_, i) => long(i + 1)).join(", ").length).toBeGreaterThan(limits.title);
@@ -213,8 +214,8 @@ for (const [language, locale, words] of [
         charge: "rental",
         title: null,
         plate: null,
-        starts: local(day(5)),
-        ends: local(day(6)),
+        starts: local(later.start),
+        ends: local(later.end),
         quantity: null,
       });
     }, 180_000);
@@ -270,9 +271,10 @@ for (const [language, locale, words] of [
       named(b.id, `New bike ${language}`);
       plated(a.units[0], "4งจ 1111");
       plated(b.units[0], "5จฉ 2222");
+      const out = between(-24 * 60, 10 * 24 * 60);
       const booked = await order(
         tenant,
-        [{ product: a.id, from: minutes(-24 * 60), to: day(10), unit: a.units[0] }],
+        [{ product: a.id, from: out.start, to: out.end, unit: a.units[0] }],
         { charge: 300000 },
       );
       await paidInFull(tenant, booked.orderId, 300000);
