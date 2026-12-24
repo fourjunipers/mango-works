@@ -11,8 +11,16 @@
  * the copy is then the whole line's, and list_price, season_total and the
  * rest are the bike's own share.
  */
-import { sharedSeasons, type BookedPart, type QuoteInput } from "@mango/core/quote";
+import {
+  sharedSeasons,
+  vatFor,
+  type BookedPart,
+  type DepositSetting,
+  type QuoteInput,
+  type QuoteLineInput,
+} from "@mango/core/quote";
 import { readSnapshotLine, type SnapshotLine } from "@mango/core/quote-snapshot";
+import { bookedDepositSetting, lengthenBooked } from "@mango/core/booked-price";
 import type { Json } from "@mango/db/database.types";
 import { isTakenBack } from "./price-change-carry";
 
@@ -43,13 +51,16 @@ export type PricedLine = {
 export type BookedLine = {
   parts: BookedPart[];
   pricing: SnapshotLine["pricing"];
-  /** How many of it came free with its vehicle. */
+  /** How many of it came free with its vehicle, and how many are paid for. */
   included: number;
+  charged: number;
+  /** The deposit asked for it, when the booking asked one per bike. */
+  deposit: bigint;
   taxRateBp: number | null;
   taxProfile: { id: string; name: string } | null;
   taxInclusive: boolean;
   /** The product each part billed, by its start: a swap changes the later months' bike. */
-  products: Map<string, { id: string; type: string; name: string }>;
+  products: Map<string, { id: string; type: SnapshotLine["productType"]; name: string }>;
 };
 
 /**
@@ -102,7 +113,7 @@ export function bookedLineOf(lines: readonly PricedLine[], quantity: number): Bo
     const seasonTotal = BigInt(l.season_total);
     if (copy.seasons.length === 0 && seasonTotal !== ZERO) return null;
     parts.push({ start, end, unit: copy.unitPrice, listPrice, seasons: sharedSeasons(copy.seasons, copy.seasonTotal, seasonTotal) });
-    products.set(start.toISOString(), { id: l.product_id, type: l.product_type ?? copy.productType, name: copy.productName });
+    products.set(start.toISOString(), { id: l.product_id, type: copy.productType, name: copy.productName });
     last = copy;
   }
   const line = lines[lines.length - 1];
@@ -112,6 +123,9 @@ export function bookedLineOf(lines: readonly PricedLine[], quantity: number): Bo
     parts,
     pricing: last!.pricing,
     included: line.included_quantity ?? 0,
+    charged: Math.max(0, quantity - (line.included_quantity ?? 0)),
+    // Asked once for the rental, on its first line.
+    deposit: lines.reduce((sum, l) => sum + BigInt(l.deposit), ZERO),
     taxRateBp: line.tax_rate_bp,
     taxProfile:
       line.tax_profile_id !== null && line.tax_profile_name !== null
@@ -158,6 +172,76 @@ export function usableBooked(
 }
 
 const isFlat = (b: BookedLine) => b.pricing.method === "fixed" || b.pricing.method === "free";
+
+/**
+ * A booked rental made longer: its booked days as booked, the added time at
+ * today's price. `today` is its line on today's list, over its new dates.
+ */
+export function lengthened(
+  b: BookedLine,
+  today: QuoteLineInput,
+  seasonRules: Parameters<typeof lengthenBooked>[4],
+): BookedLine {
+  const was = { ...today, span: { ...today.span, end: b.parts[b.parts.length - 1].end } };
+  const parts = lengthenBooked(was, b.parts, today.span.end, b.charged, seasonRules);
+  const first = [...b.products.values()][0];
+  return {
+    ...b,
+    parts,
+    products: new Map(
+      parts.map((p) => [p.start.toISOString(), b.products.get(p.start.toISOString()) ?? first]),
+    ),
+  };
+}
+
+/** What a charge says of the deposit it asked. */
+type DepositCharge = {
+  id: string;
+  kind: string;
+  total: number | string;
+  deposit: number;
+  snapshot: unknown;
+  lines: readonly PricedLine[];
+};
+
+/**
+ * The deposit setting `charge` was made with (bookedDepositSetting()), or
+ * null when it doesn't say. `sameCall`: the charges of the same call, which
+ * a percentage was of; an addition's was of its vehicles alone.
+ */
+export function bookedDepositOf(
+  charge: DepositCharge,
+  sameCall: readonly DepositCharge[],
+  today: DepositSetting,
+): DepositSetting | null {
+  const said = (charge.snapshot as { deposit?: Record<string, Json> } | null)?.deposit;
+  if (!said || typeof said.mode !== "string") return null;
+  const added = charge.kind !== "booking";
+  const priced = (added ? [charge] : sameCall).flatMap((c) =>
+    c.lines.filter((l) => (l.kind === "period" || l.kind === "extra") && (!added || l.product_type === "vehicle")),
+  );
+  const total = priced.reduce((sum, l) => sum + grossOf(l, BigInt(l.amount)), ZERO);
+  const before = priced.reduce((sum, l) => sum + grossOf(l, BigInt(l.amount) + staffOff(l)), ZERO);
+  return bookedDepositSetting(
+    {
+      mode: said.mode,
+      amount: BigInt(charge.deposit),
+      perVehicle: typeof said.fixed_amount === "string" ? BigInt(said.fixed_amount) : null,
+      percentage: added || said.from === "order",
+    },
+    today,
+    added ? [total, before] : [sameCall.reduce((sum, c) => sum + BigInt(c.total), ZERO), before],
+  );
+}
+
+/** What a staff price change took off a line. */
+const staffOff = (l: PricedLine) =>
+  ((l.snapshot as { discounts?: { source?: string; amount?: string }[] } | null)?.discounts ?? [])
+    .filter((d) => d.source === "staff" && typeof d.amount === "string")
+    .reduce((sum, d) => sum + BigInt(d.amount!), ZERO);
+/** An amount with its VAT, when that is added on top. */
+const grossOf = (l: PricedLine, amount: bigint) =>
+  l.tax_inclusive !== false || l.tax_rate_bp === null ? amount : vatFor(amount, l.tax_rate_bp, false).gross;
 
 /** The quote with its booked lines at their booked price. */
 export function withBooked(

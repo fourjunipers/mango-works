@@ -5,6 +5,8 @@ import { compareKey } from "./row-order";
 import {
   bookedLineOf,
   daysOf,
+  bookedDepositOf,
+  lengthened,
   linesInForce,
   nameProducts,
   unchangedCharges,
@@ -78,6 +80,7 @@ import {
 import {
   pricingOf,
   quoteInputFor,
+  seasonsOf,
   snapshotContextFor,
   type LineRequest,
   type PricingInputs,
@@ -3322,21 +3325,34 @@ async function repricePart(
       start: new Date(r.starts_at),
       end: new Date(r.ends_at),
     };
-  // The days to be priced. A rental that was handed over, extended or
-  // swapped, and whose dates don't change here, keeps the days and the
-  // price its own booked lines bill (lib/booked-lines.ts): its end date
-  // counts the days an extension has already charged.
+  // The days to be priced, and at which price (lib/booked-lines.ts; Mark,
+  // 24 Dec 2026). A rental whose dates don't change here keeps the days and
+  // the price its own booked lines bill: price list, seasons and VAT rate as
+  // booked, whatever the shop has changed since. One that only becomes
+  // longer keeps them too, and pays today's price for the added time alone.
+  // Dates that move or become shorter are priced on today's list, and so is
+  // everything on a draft: nothing of it is booked yet.
+  //
+  // A rental handed over, extended or swapped goes by its lines' own days:
+  // its end date counts the days an extension has already charged. Another
+  // one's lines must say its dates.
   const settled = (r: RentalRow) =>
     r.picked_up_at !== null ||
     stored.some((c) => LATER_KINDS.includes(c.kind) && c.lines.some((l) => l.rental_id === r.id));
   const asBookedLines = new Map<string, BookedLine>();
   const bookedDays = new Map<string, { start: Date; end: Date }>();
   for (const r of priceable) {
-    if (draft || change.dates?.has(r.id) || !settled(r)) continue;
+    if (draft || change.reserve) continue;
+    const [starts, ends] = [Date.parse(r.starts_at), Date.parse(r.ends_at)];
+    const asked = change.dates?.get(r.id);
+    const longer = asked !== undefined && asked.start.getTime() === starts && asked.end.getTime() > ends;
+    if (asked && !longer && (asked.start.getTime() !== starts || asked.end.getTime() !== ends)) continue;
     const id = String(rentalIndexOf(ctx, r.id));
     const inForce = linesInForce(current, batchOf, r.id);
     const days = daysOf(inForce);
-    if (days) bookedDays.set(id, days);
+    const itsDates = days?.start.getTime() === starts && days.end.getTime() === ends;
+    if (!days || (!itsDates && (asked || !settled(r)))) continue;
+    if (!longer) bookedDays.set(id, days);
     // Without a full copy of its price: today's price for those days.
     const own = bookedLineOf(inForce, r.quantity);
     if (own) asBookedLines.set(id, own);
@@ -3357,6 +3373,15 @@ async function repricePart(
     };
   });
   const pricing = await readPricing(ctx, priceable.map((r) => r.product_id));
+  const todays = quoteInputFor(pricing, lines);
+  const seasonsNow = seasonsOf(pricing.seasons).map((rule, i) => ({ ...rule, name: pricing.seasons[i].name }));
+  for (const line of todays.lines) {
+    const own = asBookedLines.get(line.id);
+    if (!own || line.span.end.getTime() <= own.parts[own.parts.length - 1].end.getTime()) continue;
+    // No price today for the added time: the line has none.
+    if (line.pricing === null) asBookedLines.delete(line.id);
+    else asBookedLines.set(line.id, lengthened(own, line, seasonsNow));
+  }
   const kept = usableBooked(lines, asBookedLines, pricing.settings?.tax_inclusive ?? true);
   const found = codeGiven(code)
     ? await readCoupon(ctx.db as unknown as CouponDb, ctx.tenantId, code, {
@@ -3438,7 +3463,7 @@ async function repricePart(
       : asBooked;
   const request = discountRequestOf({
     pricing,
-    quote: withBooked(quoteInputFor(pricing, lines), kept),
+    quote: withBooked(todays, kept),
     now: ctx.now,
     timeZone: ctx.timeZone,
     channel: (order?.channel ?? "walk_in") as "walk_in",
@@ -3471,7 +3496,38 @@ async function repricePart(
   // change of dates. With money on what is left, its charge stays as it
   // is (an addition), a difference is sent beside it, and no deposit is
   // asked (pinned as it behaves today; a follow-up to issue 320).
+  //
+  // The deposit asked stays as it was booked (Mark, 24 Dec 2026): the
+  // setting the charge was made with, and each bike's own, not the shop's
+  // of today. A draft's is today's.
   const becomesBooking = !draft && change.couponCode !== undefined;
+  const asking = draft
+    ? undefined
+    : (current.filter((c) => c.kind === "booking").at(-1) ?? current.filter((c) => c.kind === "addition").at(-1));
+  const depositAsked =
+    asking && !(becomesBooking && asking.kind !== "booking")
+      ? bookedDepositOf(
+          asking,
+          current.filter((c) => batchOf(c.id) === batchOf(asking.id)),
+          request.quote.deposit.shop,
+        )
+      : null;
+  if (depositAsked) {
+    const perBike = new Map(
+      priceable.map((r) => [
+        String(rentalIndexOf(ctx, r.id)),
+        linesInForce(current, batchOf, r.id).reduce((sum, l) => sum + BigInt(l.deposit), ZERO),
+      ]),
+    );
+    request.quote = {
+      ...request.quote,
+      deposit: { ...request.quote.deposit, shop: depositAsked },
+      lines:
+        depositAsked.mode === "per_product"
+          ? request.quote.lines.map((l) => ({ ...l, deposit: perBike.get(l.id) ?? l.deposit }))
+          : request.quote.lines,
+    };
+  }
   if (!current.some((c) => c.kind === "booking") && !becomesBooking) {
     const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
     if (!plain.ok) return plain;
@@ -3479,7 +3535,7 @@ async function repricePart(
     request.quote = {
       ...request.quote,
       deposit: {
-        shop: addedDeposit(
+        shop: depositAsked?.mode === "fixed_per_order" ? depositAsked : addedDeposit(
           request.quote.deposit.shop,
           plain.lines
             .filter((l) => types.get(l.productId) === "vehicle")
@@ -3577,12 +3633,15 @@ async function repricePart(
     });
     const context = {
       ...today,
-      lines: Object.fromEntries(
-        Object.entries(today.lines).map(([id, about]) => {
-          const b = kept.booked.get(id);
-          return [id, b ? { ...about, taxProfile: b.taxProfile } : about];
-        }),
-      ),
+      lines: {
+        ...today.lines,
+        ...Object.fromEntries(
+          [...kept.booked].map(([id, b]) => {
+            const as = [...b.products.values()][0];
+            return [id, { productName: as.name, productType: as.type, taxProfile: b.taxProfile }];
+          }),
+        ),
+      },
     };
     // A new price: its total off spread over the charges (each line's price
     // there before it), as planStaffBooking() spreads one.
