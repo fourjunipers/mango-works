@@ -259,6 +259,8 @@ export function withBooked(
         ...line,
         booked: b.parts,
         pricing: b.pricing,
+        // As booked too: a product with no price any more isn't in today's list.
+        vehicle: [...b.products.values()][0].type === "vehicle",
         taxRateBp: b.taxRateBp,
         extraOf: line.extraOf ? { ...line.extraOf, includedQuantity: b.included } : line.extraOf,
       };

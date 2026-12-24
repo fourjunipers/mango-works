@@ -402,6 +402,21 @@ describe("a bike is canceled: the one that stays keeps its booked price", () => 
         expect([costs(o, 0), costs(o, 2), costs(o, 3)]).toEqual([900, 0, 150]);
       });
 
+      it(`the bike has no price any more: A stays ฿900; a day longer can't be priced${label}`, async () => {
+        const n = week();
+        const d = { start: day(n, t.d), end: day(n, t.d + 3) };
+        for (const how of ["price taken off", "never set", "never set, 10% off"]) {
+          const off = how.endsWith("off") && how.startsWith("never");
+          const o = await booked([d, d], off ? { code: await coupon({ percent: 10 }) } : {});
+          await payPart(o, p.part);
+          if (how.startsWith("never")) sql(`delete from platform.product_pricing where product_id = '${o.product}';`);
+          else await save("save_product_pricing", { p_product_id: o.product, p_settings: { pricing_method: null } });
+          const dates = new Map([[o.rentals[0], { start: d.start, end: day(n, t.d + 4) }]]);
+          expect(await repriceBooking(await ctxOf(o.id), { dates })).toMatchObject({ ok: false, reason: "cant_be_priced" });
+          expect(await cancel(o, 1), how).toMatchObject({ total: thb(off ? 810 : 900), changed: [] });
+        }
+      });
+
       it(`booked free with a 100% coupon: ฿0 stays ฿0 when the price goes up${label}`, async () => {
         const n = week();
         const d = { start: day(n, t.d), end: day(n, t.d + 3) };

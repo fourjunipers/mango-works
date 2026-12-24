@@ -329,7 +329,7 @@ test("the answer is lost: pressed again, it says the rental is canceled already 
   expect(await stored(orderId)).toEqual(was);
 });
 
-test("the figures can't be worked out: Price again, and no Confirm until they are there", async ({ page }) => {
+test("the figures can't be worked out: Price again, and no Confirm until they are there; a bike with no price any more keeps its booked ฿900", async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 3, 3);
@@ -342,7 +342,7 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
   await expect(sheet(page).getByTestId("refusal")).toContainText("Nothing is canceled.");
   await expect(confirm(page)).toBeDisabled();
   await page.unroute("**/orders/**");
-  // An answer: the bike that stays has no price.
+  // The bike that stays has no price any more: it keeps the booked one.
   const [{ price }] = await rows<{ price: object }>(
     `delete from platform.product_pricing x using platform.products p
       where p.id = x.product_id and p.name = $1 returning to_jsonb(x) price`,
@@ -350,16 +350,13 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
   );
   try {
     await again.click();
-    await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "cant_be_priced");
-    await expect(confirm(page)).toBeDisabled();
+    await expect(sheet(page).getByTestId("cancel-total")).toContainText("900.00");
+    await expect(sheet(page).getByTestId("refusal")).toHaveCount(0);
   } finally {
     await rows(
       "insert into platform.product_pricing select * from jsonb_populate_record(null::platform.product_pricing, $1::jsonb)",
       [JSON.stringify(price)],
     );
   }
-  await again.click();
-  await expect(sheet(page).getByTestId("cancel-total")).toContainText("900.00");
-  await expect(sheet(page).getByTestId("refusal")).toHaveCount(0);
   await canceled(page, orderId, 900);
 });

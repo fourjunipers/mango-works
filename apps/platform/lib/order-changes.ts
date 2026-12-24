@@ -3482,6 +3482,11 @@ async function repricePart(
         ? (pricing.settings?.returning_rentals_needed ?? 1)
         : 0,
   });
+  // A booked line says its own type: its product may have no price any more.
+  request.productTypes = {
+    ...request.productTypes,
+    ...Object.fromEntries([...kept.booked].map(([id, b]) => [id, [...b.products.values()][0].type])),
+  };
   // The shop's "Accept coupons" off is set aside for the order's own coupon
   // kept as booked (issue 299): the switch only ever stops a coupon.
   if (setAside && !couponsOn) request.quote = { ...request.quote, couponsEnabled: true };
@@ -3531,7 +3536,6 @@ async function repricePart(
   if (!current.some((c) => c.kind === "booking") && !becomesBooking) {
     const plain = priced({ ...request.quote, deposit: { shop: { mode: "none" } } });
     if (!plain.ok) return plain;
-    const types = new Map(pricing.products.map((p) => [p.product_id, p.product_type]));
     request.quote = {
       ...request.quote,
       deposit: {
@@ -3542,7 +3546,7 @@ async function repricePart(
             : addedDeposit(
                 request.quote.deposit.shop,
                 plain.lines
-                  .filter((l) => types.get(l.productId) === "vehicle")
+                  .filter((l) => request.productTypes[l.id] === "vehicle")
                   .map((l) => ({ amount: l.amount, taxRateBp: l.taxRateBp })),
                 request.quote.taxInclusive,
               ),
