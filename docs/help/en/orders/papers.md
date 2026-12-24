@@ -21,6 +21,8 @@ Owners, managers and staff.
 2. The paper's number is at the top of the order, with **Show** and **Print**.
 3. Press **Print**. The paper opens in a new tab and a computer asks where to print. On a phone, use the phone's own print or share button.
 
+**Show** is only for looking: the paper always says COPY. So use **Print** for the paper you give the customer.
+
 Later you find the same line on the order, under the payment. The slips for a deposit are in the deposit's card.
 
 ## Paper missing
