@@ -34,3 +34,21 @@ export function refundStep(
   if (owed <= 0) return "send";
   return asked === owed ? "confirm" : "warn";
 }
+
+/**
+ * Papers 1.R: staff named a payment the credit does not belong to, and the
+ * database answered `refund_other_payment` with the one it does
+ * (migration 20270101003210). The payment to offer in the dialog ("This
+ * credit belongs to the payment of ... Refund that one?"), or null: another
+ * refusal, or a payment the dialog does not list.
+ */
+export function offeredPayment(
+  refusal: { reason: string } & Record<string, unknown>,
+  payments: readonly { id: string }[],
+): string | null {
+  if (refusal.reason !== "refund_other_payment") return null;
+  const id = refusal.payment_id;
+  return typeof id === "string" && payments.some((p) => p.id === id)
+    ? id
+    : null;
+}

@@ -765,3 +765,34 @@ Migration `20270101002950`. A charge staff type for a vehicle that is out or cam
 - **Remove is offered when the database would take it**: `platform.staff_charges_with_money()` answers with the condition of `void_staff_charge()` itself (`platform_private.staff_charge_has_money()`).
 - **Whether a charge counts is `order_charges.status`**, never `staff_charges.voided_at`: a canceled order voids its charges there alone.
 - **VAT on them waits for the accountant.** One place decides it: `platform_private.staff_charge_vat()`. Both History entries already say the charge's total, not the typed amount.
+
+---
+
+## Appendix (papers part 1.R, 24 Dec 2026): which credits have a link to the charge they credit
+
+Written here because the papers build was told to (`documents-and-emails.md` §6, "to confirm first"). It is about refunds, not fleet care. Read on `main` at `5ce998a`. All files are in `supabase/migrations/` unless a path is given.
+
+**No column points from a credit charge at the charge it credits.** `platform.order_charges` (`20261124000100_platform_orders.sql:434-470`, plus `voided_at`, `seq`, `batch`) has no parent, source or "credits" id and no `rental_id`. A charge may be negative only in three kinds: `difference`, `swap`, `early_return` (`store_charges()`, `20261215000100_platform_late_charge_change.sql:256`). What there is:
+
+| Link | Where | How firm |
+| --- | --- | --- |
+| `snapshot.difference_of`: the ids of the kept charges a `difference` stands beside | written by the app (`packages/booking/src/order-edits.ts:241`, `apps/platform/lib/order-changes.ts:3883`) and by `revert_return()` (`20270101002500_platform_job_functions.sql:1493`) | Never read or checked in SQL. Can be an empty list (the flag-only ฿0 difference) |
+| `order_lines.rental_id` on the credit's lines | `20261124000100_platform_orders.sql:485` ("Empty for an item for sale, a fee, a credit"); filled at `20261215000100_platform_late_charge_change.sql:638` | Required only for `period` and `extra` lines (`:470`). A `credit` line may have none |
+| `rentals.return_charge_id`: from a rental to its return's charge | `20261201000100_platform_order_status.sql:97-99`; set by `return_early()` (`20270101002600_platform_checkout_swap_early.sql:515`) | Firm for a return |
+
+Kind by kind:
+
+| Credit | Writer | Link to what it credits |
+| --- | --- | --- |
+| `early_return`: unused days | `return_early()`, `20270101002600_platform_checkout_swap_early.sql:478-480` | **Yes, to the rental:** `rentals.return_charge_id`, and its lines carry the rental (`packages/booking/src/rental-changes.ts:158-169`). Not to one charge: the rental's charges are those with a `period` or `extra` line of that rental |
+| `difference` beside an early return (new price for the days used) | `return_early()`, same file `:488-490` | **Rental only:** its lines carry the rental; no `difference_of` |
+| `swap`: a cheaper bike | `swap_rental_unit()`, same file `:1321-1323` | **Rental only** (every line with a rental is the swapped one) |
+| `difference` of a later month after a swap | same file `:1309-1313`, `:1335-1339` | **Yes:** `difference_of`, and the lines' rental |
+| `difference` after an edit (`cancel_rental()`, `change_rental_dates()`, `swap_order_coupon()`, `save_order()`, `add_to_order()`) | through `store_charges()`; `cancel_rental()` at `20261227000100_platform_order_edits_priced_as.sql:704-708` | **Yes:** `difference_of` names every kept (paid) charge of the edit, which can be several. A credit line copies the old line's rental, or none if that had none |
+| `difference` for a lowered late charge | `edit_return()`, `20261215000100_platform_late_charge_change.sql:1115-1117` | **Yes:** `difference_of` is that return's charge |
+| `difference` that takes a reverted return back | `revert_return()`, `20270101002500_platform_job_functions.sql:1473-1507` | **Yes:** `difference_of` has one id; the lines keep the rental |
+| A credit charge written by hand or by a later writer (`staff_charge` of "MW Extra Charges" is never negative) | | **None** |
+
+One credit can credit several charges, and can hold several VAT rates (`packages/core/src/charge-difference.ts:18-24`: one charge per direction, every rate that moved that way in it).
+
+**What 1.R does with it** (`platform_private.refund_credit_payers()`): the charges a credit credits are those in `difference_of` that are charges of the same order; if there are none, the order's other charges with a `period` or `extra` line of a rental the credit names (by its lines or by `return_charge_id`). "The payment that paid the charge being credited" is each payment that holds money on one of those. A credit with neither link has no such payment, and the refund goes by the second step of the rule: the latest payment whose invoice still has enough of that rate.

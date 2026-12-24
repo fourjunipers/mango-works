@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { fileText, lettersInBoth, lettersOf } from "../../scripts/agreement-letters.mts";
 import { inventedText, inventedThai } from "./invented-text";
-import { cleanText, letterName, pastedText, unprintable } from "./letters";
+import { cleanText, letterName, MARKS, pastedText, unprintable } from "./letters";
+import { limits } from "../papers/content";
+import { clean } from "../papers/thai";
 
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 const font = (weight: string) =>
@@ -83,6 +85,11 @@ describe("cleanText()", () => {
   });
   it("cleaning twice changes nothing, whatever is mixed", () => {
     for (const text of mixtures()) expect(cleanText(cleanText(text)), JSON.stringify(text)).toBe(cleanText(text));
+  });
+  it("the papers' own clean() finds nothing left to do: what is signed is what is printed", () => {
+    for (const text of [...mixtures(), inventedText, inventedThai, "น\u0E4D\u0E49\u0E32 ท\u0E48\u0E35 น\u0E33\u0E49"])
+      expect(clean(cleanText(text)), JSON.stringify(text)).toBe(cleanText(text));
+    expect(MARKS).toBe(limits.marks);
   });
   it("leaves every ordinary letter and the spaces in front of a line", () => {
     const text = `  - **a** <script>alert("1")</script> &amp; 'x' \\n # 4.2 ก่อน`;

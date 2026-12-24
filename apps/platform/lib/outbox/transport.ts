@@ -7,6 +7,19 @@
 import type { Email, EmailTransport, SendLimits } from "./types";
 
 /**
+ * The provider knows this key with another body. One key never carries other
+ * words here (a retry is the first try's email word for word), so if it
+ * happens, nobody knows what was sent: the sender ends the message as failed
+ * with this reason, never as sent, and doesn't try again.
+ */
+export class KeyUsedError extends Error {
+  constructor() {
+    super("key_used_with_other_words");
+    this.name = "KeyUsedError";
+  }
+}
+
+/**
  * Sends through Resend's HTTP API, with the message's idempotency key (a
  * repeat within 24 hours is answered with the first result and not sent
  * again) and a timeout (the request is aborted).
@@ -32,16 +45,15 @@ export function resendTransport(apiKey: string): EmailTransport {
         }),
         signal: AbortSignal.timeout(limits.timeoutMs),
       });
-      // The key was used before with another body (the words changed since,
-      // e.g. the customer's language): Resend sent the first and refuses
-      // this one. It was delivered once: sent (re-check of PR 105). Any
-      // other 409 (the same key still in flight) is tried again later.
+      // The key was used before with another body: Resend took that one and
+      // refuses this. See KeyUsedError. Any other 409 (the same key still in
+      // flight) is tried again later.
       if (response.status === 409) {
         const body = (await response.json().catch(() => ({}))) as {
           name?: string;
         };
         if (body.name === "invalid_idempotent_request")
-          return { id: "", repeat: true };
+          throw new KeyUsedError();
       }
       if (!response.ok)
         throw new Error(`Resend answered HTTP ${response.status}`);
@@ -65,8 +77,8 @@ export class FakeClock {
  *  - an idempotency key it has accepted before is answered with the first
  *    result, and nothing is sent again (`sent` holds each email once;
  *    `repeats` counts the answered repeats); the same key with another body
- *    is refused (Resend's 409 invalid_idempotent_request), which the real
- *    transport answers as a repeat: so does this one (`conflicts`);
+ *    is refused (Resend's 409 invalid_idempotent_request), for which the real
+ *    transport throws KeyUsedError: so does this one (`conflicts`);
  *  - `failures` makes the next n sends fail before anything is accepted;
  *  - `latencyMs` is how long a send takes on `clock`; a send that takes
  *    longer than its timeout is aborted by the caller, but, as with a real
@@ -100,7 +112,7 @@ export class FakeTransport implements EmailTransport {
     const id = known?.id ?? `fake-${this.sent.length + 1}`;
     if (known && known.body !== body) {
       this.conflicts++;
-      return { id: "", repeat: true };
+      throw new KeyUsedError();
     }
     if (known) this.repeats++;
     else {

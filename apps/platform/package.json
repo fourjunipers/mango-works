@@ -20,6 +20,10 @@
     "seed:staging": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts --staging",
     "seed:new-stack": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local --env-file-if-exists=../../.env.local tests/new-stack/seed.mts",
     "agreement:letters": "node scripts/agreement-letters.mts",
+    "papers:thai-proof": "node --import ./scripts/ts-resolve.mjs scripts/papers-thai-proof.mts",
+    "papers:pictures": "node --import ./scripts/ts-resolve.mjs scripts/papers-pictures.mts",
+    "test:papers-built": "vitest run --config vitest.papers.config.mts",
+    "papers:samples": "node --import ./scripts/ts-resolve.mjs scripts/papers-samples.mts",
     "load:bsr-pricing": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/load-bsr-pricing.mts"
   },
   "dependencies": {
@@ -38,6 +42,7 @@
     "lucide-react": "^1.61.0",
     "next": "16.5.3",
     "next-intl": "^4.14.9",
+    "pdfkit": "0.21.0",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",

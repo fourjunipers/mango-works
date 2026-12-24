@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FakeClock, FakeTransport } from "./transport";
+import { FakeClock, FakeTransport, KeyUsedError } from "./transport";
 import type { Email } from "./types";
 
 const email = (key: string, to = "a@example.test"): Email => ({
@@ -73,17 +73,18 @@ describe("the Resend transport", () => {
 });
 
 describe("the same key with other words (Resend's 409)", () => {
-  it("the fake refuses it as Resend does: answered as a repeat, nothing sent again", async () => {
+  it("the fake refuses it as Resend does: an error of its own, never a repeat; nothing sent again", async () => {
     const fake = new FakeTransport();
     await fake.send(email("outbox-t-5"), { timeoutMs: 30_000 });
     const other = { ...email("outbox-t-5"), subject: "another language" };
-    const answered = await fake.send(other, { timeoutMs: 30_000 });
-    expect(answered).toEqual({ id: "", repeat: true });
+    await expect(
+      fake.send(other, { timeoutMs: 30_000 }),
+    ).rejects.toBeInstanceOf(KeyUsedError);
     expect(fake.sent).toHaveLength(1);
     expect(fake.conflicts).toBe(1);
   });
 
-  it("the Resend transport answers 409 invalid_idempotent_request as a repeat; any other 409 is an error (tried again later)", async () => {
+  it("the Resend transport throws the same for 409 invalid_idempotent_request; any other 409 is an ordinary error (tried again later)", async () => {
     const { resendTransport } = await import("./transport");
     const { vi } = await import("vitest");
     const answers = [
@@ -97,12 +98,14 @@ describe("the same key with other words (Resend's 409)", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       const transport = resendTransport("not-a-real-key");
-      expect(
-        await transport.send(email("outbox-t-6"), { timeoutMs: 1_000 }),
-      ).toEqual({ id: "", repeat: true });
-      await expect(
-        transport.send(email("outbox-t-6"), { timeoutMs: 1_000 }),
-      ).rejects.toThrow(/409/);
+      const failed = () =>
+        transport
+          .send(email("outbox-t-6"), { timeoutMs: 1_000 })
+          .catch((cause: unknown) => cause);
+      expect(await failed()).toBeInstanceOf(KeyUsedError);
+      const other = await failed();
+      expect(other).not.toBeInstanceOf(KeyUsedError);
+      expect(String(other)).toMatch(/409/);
     } finally {
       vi.unstubAllGlobals();
     }

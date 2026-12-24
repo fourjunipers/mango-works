@@ -1,14 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_ATTEMPTS, retryAt } from "./backoff";
+import { MAX_TRIES, retryAt } from "./backoff";
 import { outboxKey, senderConfig } from "./config";
-import { sendDueMessages } from "./sender";
-import { FakeTransport } from "./transport";
-import type { ClaimedMessage, Outcome, OutboxStore } from "./types";
+import {
+  LEASE_SECONDS,
+  MAX_MESSAGES,
+  NEW_SENDS_FOR_MS,
+  RUN_ENDS_WITHIN_MS,
+  SEND_TIMEOUT_MS,
+  sendDueMessages,
+} from "./sender";
+import { FakeClock, FakeTransport } from "./transport";
+import type {
+  Outcome,
+  OutboxStore,
+  SentWords,
+  StartAnswer,
+  StartedMessage,
+} from "./types";
 import { emailLanguage, wordMessage } from "./wording";
 
 const NOW = new Date("2035-03-25T10:00:00Z");
 
-function message(over: Partial<ClaimedMessage> = {}): ClaimedMessage {
+function message(over: Partial<StartedMessage> = {}): StartedMessage {
   return {
     id: 1,
     tenant_id: "t",
@@ -16,6 +29,7 @@ function message(over: Partial<ClaimedMessage> = {}): ClaimedMessage {
     channel: "email",
     recipient: "customer",
     attempt: 1,
+    try: 1,
     due_at: "2035-03-24T10:00:00Z",
     payload: {
       order_number: 1042,
@@ -36,24 +50,54 @@ function message(over: Partial<ClaimedMessage> = {}): ClaimedMessage {
     language: "en",
     to: ["renter@example.test"],
     reply_to: "shop@example.test",
+    words: null,
     ...over,
   };
 }
 
-/** An in-memory store: hands out `messages` once and records outcomes. */
-function memoryStore(messages: ClaimedMessage[]) {
+/**
+ * An in-memory store: hands out `messages` once, answers each start with
+ * the message (or `answers[id]`), and records words and outcomes.
+ */
+function memoryStore(
+  messages: StartedMessage[],
+  answers: Record<number, StartAnswer> = {},
+) {
   const finished: { id: number; attempt: number; outcome: Outcome }[] = [];
+  const kept: { id: number; attempt: number; words: SentWords }[] = [];
+  const started: number[] = [];
+  const limits: number[] = [];
   let claims = 0;
   const store: OutboxStore = {
-    async claim() {
+    async claim({ limit }) {
       claims++;
-      return { expired: 2, messages: claims === 1 ? messages : [] };
+      limits.push(limit);
+      return {
+        expired: 2,
+        cancelled: 0,
+        failed: 0,
+        messages: claims === 1 ? messages : [],
+      };
+    },
+    async start(id) {
+      started.push(id);
+      return (
+        answers[id] ?? {
+          ok: true,
+          message: messages.find((m) => m.id === id)!,
+        }
+      );
+    },
+    async keep(id, attempt, words) {
+      kept.push({ id, attempt, words });
+      return true;
     },
     async finish(id, attempt, outcome) {
       finished.push({ id, attempt, outcome });
+      return true;
     },
   };
-  return { store, finished, claims: () => claims };
+  return { store, finished, kept, started, limits, claims: () => claims };
 }
 
 const ON = {
@@ -82,6 +126,7 @@ describe("the switch (decision 28)", () => {
     expect(report).toEqual({
       enabled: false,
       expired: 0,
+      canceled: 0,
       sent: 0,
       retried: 0,
       failed: 0,
@@ -116,6 +161,7 @@ describe("sending", () => {
     expect(report).toEqual({
       enabled: true,
       expired: 2,
+      canceled: 0,
       sent: 2,
       retried: 0,
       failed: 0,
@@ -141,8 +187,8 @@ describe("sending", () => {
 
   it("a failure is retried with backoff, then failed at the last attempt", async () => {
     const memory = memoryStore([
-      message({ id: 1, attempt: 1 }),
-      message({ id: 2, attempt: MAX_ATTEMPTS }),
+      message({ id: 1, attempt: 7, try: 1 }),
+      message({ id: 2, attempt: 9, try: MAX_TRIES }),
     ]);
     const fake = new FakeTransport();
     fake.failures = 2;
@@ -164,6 +210,76 @@ describe("sending", () => {
     });
   });
 
+  it("the provider knows the key with other words: failed at once with its own reason, on the first try too", async () => {
+    const memory = memoryStore([message({ id: 1 }), message({ id: 2 })]);
+    const fake = new FakeTransport();
+    await fake.send(
+      {
+        from: ON.from,
+        to: ["renter@example.test"],
+        subject: "other",
+        text: "other",
+        html: "other",
+        idempotencyKey: "outbox-test-1",
+      },
+      { timeoutMs: 1_000 },
+    );
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({ sent: 1, failed: 1, retried: 0 });
+    expect(memory.finished.map((f) => f.outcome)).toEqual([
+      { outcome: "failed", error: "key_used_with_other_words" },
+      { outcome: "sent" },
+    ]);
+  });
+
+  it("a message that can't be worded reached nobody, so no try counts it: its claims do, and it ends", async () => {
+    const bad = { try: 1, kind: "unknown" as never };
+    const memory = memoryStore([
+      message({ id: 1, attempt: 3, ...bad }),
+      message({ id: 2, attempt: MAX_TRIES, ...bad }),
+    ]);
+    // Not a kind the wording knows.
+    const fake = new FakeTransport();
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({ sent: 0, retried: 1, failed: 1 });
+    expect(memory.finished[0]!.outcome).toMatchObject({
+      outcome: "retry",
+      retryAt: new Date(NOW.getTime() + 30 * 60_000),
+    });
+    expect(memory.finished[1]!.outcome).toMatchObject({ outcome: "failed" });
+    expect(fake.attempts).toBe(0);
+  });
+
+  it("another run took the message over and recorded it: this run doesn't count it too", async () => {
+    const memory = memoryStore([message({ id: 1 }), message({ id: 2 })]);
+    const finish = memory.store.finish;
+    memory.store.finish = async (id, ...rest) =>
+      id === 1 ? false : finish(id, ...rest);
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: new FakeTransport(),
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({
+      sent: 1,
+      retried: 0,
+      failed: 0,
+      left: 0,
+      unrecorded: 0,
+    });
+  });
+
   it("no address, or a channel not built yet: failed at once, never handed to the transport", async () => {
     const memory = memoryStore([
       message({ id: 1, to: [] }),
@@ -176,6 +292,245 @@ describe("sending", () => {
       { outcome: "failed", error: "no_address" },
       { outcome: "failed", error: "channel_not_built" },
     ]);
+  });
+});
+
+describe("just before each send, the database is asked", () => {
+  const run = (memory: ReturnType<typeof memoryStore>, fake: FakeTransport) =>
+    sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+    });
+
+  it("only a yes sends: what the start ended is counted, what another run holds or a lock keeps is left", async () => {
+    const ended = (
+      status: "expired" | "cancelled" | "failed",
+    ): StartAnswer => ({
+      ok: false,
+      reason: "ended",
+      status,
+      why: null,
+    });
+    const memory = memoryStore(
+      [1, 2, 3, 4, 5, 6].map((id) => message({ id })),
+      {
+        1: { ok: false, reason: "stale_claim" },
+        2: { ok: false, reason: "busy" },
+        3: ended("expired"),
+        4: ended("cancelled"),
+        5: ended("failed"),
+      },
+    );
+    const fake = new FakeTransport();
+    expect(await run(memory, fake)).toEqual({
+      enabled: true,
+      expired: 3,
+      canceled: 1,
+      sent: 1,
+      retried: 0,
+      failed: 1,
+      left: 2,
+      unrecorded: 0,
+    });
+    expect(memory.started).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(fake.sent.map((e) => e.idempotencyKey)).toEqual(["outbox-test-6"]);
+    // The database wrote down what became of the others.
+    expect(memory.finished.map((f) => f.id)).toEqual([6]);
+  });
+
+  it("the first try's words are kept before the provider gets them; if they can't be, nothing is sent", async () => {
+    const memory = memoryStore([
+      message({ id: 1 }),
+      message({ id: 2 }),
+      message({ id: 3 }),
+    ]);
+    const fake = new FakeTransport();
+    const keep = memory.store.keep;
+    memory.store.keep = async (id, ...rest) => {
+      expect(fake.sent.map((e) => e.idempotencyKey)).not.toContain(
+        `outbox-test-${id}`,
+      );
+      if (id === 2) return false;
+      if (id === 3) throw new Error("connection reset");
+      return keep(id, ...rest);
+    };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await run(memory, fake)).toMatchObject({
+        sent: 1,
+        left: 2,
+        failed: 0,
+      });
+      expect(logged.mock.calls.map((c) => String(c[0]))).toEqual([
+        "outbox: could not start message 3 (attempt 1): connection reset",
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
+    expect(fake.sent).toHaveLength(1);
+    const { subject, text, html, from, replyTo } = fake.sent[0]!;
+    expect(memory.kept).toEqual([
+      {
+        id: 1,
+        attempt: 1,
+        words: { from, reply_to: replyTo, subject, text, html },
+      },
+    ]);
+  });
+
+  it("a retry sends the kept words, not new ones", async () => {
+    const words = {
+      from: "Mango Works <old@example.test>",
+      reply_to: "then@example.test",
+      subject: "As it was",
+      text: "As it was sent",
+      html: "<p>As it was sent</p>",
+    };
+    const memory = memoryStore([message({ attempt: 2, try: 2, words })]);
+    const fake = new FakeTransport();
+    expect(await run(memory, fake)).toMatchObject({ sent: 1 });
+    expect(memory.kept).toEqual([]);
+    expect(fake.sent[0]).toEqual({
+      from: words.from,
+      replyTo: words.reply_to,
+      subject: words.subject,
+      text: words.text,
+      html: words.html,
+      to: ["renter@example.test"],
+      idempotencyKey: "outbox-test-1",
+    });
+  });
+
+  it("the start could not be asked: nothing is sent, the message is left, the log names its id only", async () => {
+    const memory = memoryStore([message({ id: 7 })]);
+    memory.store.start = async () => {
+      throw new Error("connection reset");
+    };
+    const fake = new FakeTransport();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await run(memory, fake)).toMatchObject({
+        sent: 0,
+        left: 1,
+        unrecorded: 0,
+      });
+      expect(logged.mock.calls).toEqual([
+        ["outbox: could not start message 7 (attempt 1): connection reset"],
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
+    expect(fake.attempts).toBe(0);
+  });
+});
+
+describe("the limits on time (Netlify's timer has 30 seconds)", () => {
+  it("20 messages a run, 8 seconds a send, no new send after 15 seconds, the end within 25", () => {
+    expect([
+      MAX_MESSAGES,
+      SEND_TIMEOUT_MS,
+      NEW_SENDS_FOR_MS,
+      RUN_ENDS_WITHIN_MS,
+    ]).toEqual([20, 8_000, 15_000, 25_000]);
+    // A run that is over never holds a lease the next one waits for.
+    expect(LEASE_SECONDS * 1000).toBeGreaterThan(2 * RUN_ENDS_WITHIN_MS);
+    expect(LEASE_SECONDS).toBeLessThan(5 * 60);
+  });
+
+  /** Every call takes its whole time limit, or `ms` if that is less. */
+  function slow(ms: { claim: number; call: number; send: number }) {
+    const clock = new FakeClock();
+    const memory = memoryStore(
+      Array.from({ length: 20 }, (_, i) => message({ id: i + 1 })),
+    );
+    const fake = new FakeTransport(clock);
+    fake.latencyMs = ms.send;
+    const { claim, start, keep, finish } = memory.store;
+    const sendsAt: number[] = [];
+    fake.beforeSend = async () => {
+      sendsAt.push(clock.ms);
+    };
+    const take = (want: number, timeoutMs: number) => {
+      clock.advance(Math.min(want, timeoutMs));
+      if (want > timeoutMs) throw new Error("timed out");
+    };
+    memory.store.claim = async (o) => {
+      take(ms.claim, o.timeoutMs);
+      return claim(o);
+    };
+    memory.store.start = async (id, attempt, o) => {
+      take(ms.call, o.timeoutMs);
+      return start(id, attempt, o);
+    };
+    memory.store.keep = async (id, attempt, words, o) => {
+      take(ms.call, o.timeoutMs);
+      return keep(id, attempt, words, o);
+    };
+    memory.store.finish = async (id, attempt, outcome, o) => {
+      take(ms.call, o.timeoutMs);
+      return finish(id, attempt, outcome, o);
+    };
+    return { clock, memory, fake, sendsAt };
+  }
+
+  it.each([
+    ["everything quick", { claim: 100, call: 20, send: 200 }],
+    ["the provider slow", { claim: 500, call: 50, send: 7_900 }],
+    ["the provider never answers", { claim: 500, call: 50, send: 60_000 }],
+    ["the database slow", { claim: 4_000, call: 1_900, send: 1_000 }],
+    ["both as slow as can be", { claim: 60_000, call: 60_000, send: 60_000 }],
+    [
+      "a send that starts at the last moment, then a dead database",
+      { claim: 6_990, call: 4_000, send: 60_000 },
+    ],
+  ])(
+    "%s: no send starts after 15 seconds and the run is over within 25",
+    async (_, ms) => {
+      const { clock, memory, fake, sendsAt } = slow(ms);
+      const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await sendDueMessages({
+          config: ON,
+          store: memory.store,
+          transport: fake,
+          now: () => NOW,
+          clock: clock.now,
+        }).catch((cause: Error) => expect(cause.message).toBe("timed out"));
+      } finally {
+        quiet.mockRestore();
+      }
+      for (const at of sendsAt) expect(at).toBeLessThan(15_000);
+      for (const t of fake.timeouts) expect(t).toBe(8_000);
+      expect(clock.ms).toBeLessThanOrEqual(25_000);
+    },
+  );
+
+  it("quick: all 20 go in one run, and it asked for no more than 20", async () => {
+    const { memory, fake, clock } = slow({ claim: 100, call: 20, send: 200 });
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+      clock: clock.now,
+    });
+    expect(report).toMatchObject({ sent: 20, left: 0 });
+    expect(memory.limits).toEqual([20]);
+  });
+
+  it("slow: what is not reached is left, not tried and not failed", async () => {
+    const { memory, fake, clock } = slow({ claim: 500, call: 50, send: 7_000 });
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+      clock: clock.now,
+    });
+    expect(report).toMatchObject({ sent: 3, left: 17, failed: 0, retried: 0 });
+    expect(memory.started).toEqual([1, 2, 3]);
   });
 });
 
