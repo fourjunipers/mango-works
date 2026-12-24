@@ -10,6 +10,7 @@ import { outcomeOf, type Notice, type RecordAnswer } from "@/lib/cash-requests";
 import type { CashAnswer } from "@/lib/cash-save";
 import type { Person } from "@/lib/cash-view";
 import type { Role } from "@/lib/roles";
+import { useReadAgain } from "@/lib/use-read-again";
 import { bigButton, useCashText } from "./bits";
 import { CollectForm, ExpenseForm, ReasonForm } from "./entry-forms";
 
@@ -67,12 +68,17 @@ export function RecordButtons({
   const router = useRouter();
   const say = useContext(Say);
   const [open, setOpen] = useState<"expense" | "collect" | null>(null);
-  const close = () => setOpen(null);
+  const readAgain = useReadAgain();
+  const close = () => {
+    setOpen(null);
+    readAgain.ifOld();
+  };
   const done = (answer: RecordAnswer) => {
     const next = outcomeOf(answer);
+    if (!answer.ok) readAgain.later();
     if (next.close) close();
     if (next.notice && answer.ok) say(next.notice, answer.at);
-    if (next.refresh) router.refresh();
+    if (next.refresh) readAgain.now();
   };
   const form = { slug, locationId, me, people, onClose: close, onDone: done };
   return (

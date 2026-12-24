@@ -352,6 +352,29 @@ test("no answer: said so; the customer stays picked, a second press adds them on
   expect(await addedTimes(second)).toBe(1);
 });
 
+test("the connection gone altogether: the sheet and the customer picked stay, and the same press adds them once it is back", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const orderId = await without(page, "hold");
+  const address = page.url();
+  await addButton(page).click();
+  const dialog = sheet(page);
+  await pick(dialog, ANNA);
+  await page.context().setOffline(true);
+  await send(dialog).click();
+  await expect(dialog.getByRole("alert")).toContainText("No answer came back.");
+  await page.waitForTimeout(2_500);
+  expect(page.url()).toBe(address);
+  await expect(dialog.getByTestId("new-customer")).toHaveText(ANNA);
+  await page.context().setOffline(false);
+  await send(dialog).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#order-customer")).toContainText(ANNA);
+  expect(await addedTimes(orderId)).toBe(1);
+});
+
 test("'Do not rent' is seen before the press and blocks nothing", async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize(PHONE);
