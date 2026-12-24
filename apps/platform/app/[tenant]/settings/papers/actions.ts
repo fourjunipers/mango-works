@@ -23,7 +23,7 @@ export async function savePaperSettingsAction(
   );
   if (!answer.ok) return { errors: answer.errors };
   revalidatePath(`/${slug}/settings/papers`);
-  return { ok: true };
+  return { ok: true, values: { version: answer.version ?? "" } };
 }
 
 /** `version`: the saved details the owner saw on the sample. Nobody can undo it. */

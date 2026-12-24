@@ -211,22 +211,49 @@ const form = (more: Record<string, string>) => {
 describe("Settings › Papers", () => {
   it("only the owner reads and saves", async () => {
     expect((await readPaperSettings(as(other, "owner"), other.id)).kind).toBe("ready");
-    expect(await savePaperSettings(as(other, "manager"), other.id, form({}))).toEqual({
+    const { version } = ready(await readPaperSettings(as(other, "owner"), other.id));
+    expect(await savePaperSettings(as(other, "manager"), other.id, form({ version: version! }))).toMatchObject({
       ok: false, errors: { form: "errors.ownerOnly" },
     });
     expect(await switchPapersOn(as(other, "manager"), other.id, null)).toMatchObject({ ok: false });
+  });
+
+  it("two owners' pages: the one opened earlier overwrites nothing, whoever saved in between", async () => {
+    const two = await createTenant("papers-screens-5", BANGKOK);
+    try {
+      const db = as(two, "owner");
+      const first = await savePaperSettings(db, two.id, form({ version: "", tax_id: "0105558000009" }));
+      const opened = ready(await readPaperSettings(db, two.id)).version!;
+      expect(first).toEqual({ ok: true, version: opened });
+      // A corrects the tax ID; B's page still has the old one and saves a first number.
+      const a = await savePaperSettings(db, two.id, form({ version: opened }));
+      expect(a).toMatchObject({ ok: true });
+      for (const version of [opened, ""])
+        expect(await savePaperSettings(db, two.id, form({ version, tax_id: "0105558000009", first_TI: "43" }))).toEqual({
+          ok: false, errors: { form: "errors.changed" },
+        });
+      expect(ready(await readPaperSettings(db, two.id))).toMatchObject({ taxId: SELLER.tax_id, firstNumbers: {} });
+      // A goes on in the same page.
+      if (a.ok) expect(await savePaperSettings(db, two.id, form({ version: a.version!, first_TI: "43" }))).toMatchObject({ ok: true });
+    } finally {
+      await deleteTenant(two);
+    }
   });
 
   it("saves the details, the branch's number and the first numbers; each refusal stands at its box", async () => {
     const closed = await createTenant("papers-screens-4", BANGKOK);
     try {
       const db = as(closed, "owner");
-      const save = (more: Record<string, string>) => savePaperSettings(db, closed.id, form(more));
+      // As a page just opened, unless the test names an older version.
+      const save = async (more: Record<string, string>) => {
+        const { version } = ready(await readPaperSettings(db, closed.id));
+        return savePaperSettings(db, closed.id, form({ version: version ?? "", ...more }));
+      };
       expect(await save({ legal_name: "Иван" })).toEqual({ ok: false, errors: { legal_name: "errors.unprintable" } });
       expect(await save({ branch: "branch", branch_number: "12" })).toEqual({ ok: false, errors: { branch_number: "errors.branch" } });
       expect(await save({ first_TI: "0" })).toEqual({ ok: false, errors: { first_TI: "errors.firstNumber" } });
       expect(await save({ legal_name: "x".repeat(201) })).toEqual({ ok: false, errors: { legal_name: "errors.tooLong" } });
-      expect(await save({ branch: "branch", branch_number: "00012", first_TI: "43" })).toEqual({ ok: true });
+      expect(await save({ branch: "branch", branch_number: "00012", first_TI: "43" })).toMatchObject({ ok: true });
       const saved = ready(await readPaperSettings(db, closed.id));
       expect(saved).toMatchObject({ on: null, branch: "00012", vatRegistered: true, firstNumbers: { TI: 43 }, started: [] });
       // Not open yet: refused on every shop until Korn's answers are in.
@@ -251,7 +278,7 @@ describe("Settings › Papers", () => {
       expect((await shopPapers(closed))[0]!.code).toMatch(/-00043$/);
       expect(ready(await readPaperSettings(db, closed.id)).started).toEqual(["TI"]);
       expect(await save({ first_TI: "50" })).toEqual({ ok: false, errors: { first_TI: "errors.started" } });
-      expect(await save({ first_TI: "43", legal_name: "New Name Co., Ltd." })).toEqual({ ok: true });
+      expect(await save({ first_TI: "43", legal_name: "New Name Co., Ltd." })).toMatchObject({ ok: true });
     } finally {
       await deleteTenant(closed);
     }

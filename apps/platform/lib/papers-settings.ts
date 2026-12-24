@@ -1,5 +1,6 @@
 import "server-only";
 import type { createClient } from "@mango/db/platform-server";
+import { atMostOne } from "@mango/db/rows";
 import { moneyPaperKinds, type PaperKindCode } from "./papers-kinds";
 import type { PapersRead } from "./papers-data";
 import { isOrderTryAgain } from "./try-again";
@@ -64,7 +65,7 @@ export async function readPaperSettings(
 
 type Answer = { ok?: boolean; reason?: string; field?: string; kind?: string; details?: string[] };
 
-export type SaveAnswer = { ok: true } | { ok: false; errors: Record<string, string> };
+export type SaveAnswer = { ok: true; version: string | null } | { ok: false; errors: Record<string, string> };
 
 const longest = { legal_name: 200, address: 500, tax_id: 40 } as const;
 /** The database's names of a detail, as the form's boxes. */
@@ -76,7 +77,24 @@ function errorKey(error: { code?: string }): string {
   return "errors.saveFailed";
 }
 
-/** Saves the details; a refusal stands at its box and nothing is saved. */
+/** The saved copy there is now: "" before the first save. */
+async function versionNow(db: Client, tenantId: string): Promise<string | null> {
+  const { data, error } = await atMostOne(
+    db.from("document_settings").select("updated_at").eq("tenant_id", tenantId),
+  );
+  if (error) {
+    log("version", error.code);
+    return null;
+  }
+  return data?.updated_at ?? "";
+}
+
+/**
+ * Saves the details; a refusal stands at its box and nothing is saved. The
+ * form sends the version it was opened with: an old page never overwrites
+ * what somebody else saved since. (Between this look and the save a moment
+ * is left that only the database could close: docs/PROGRESS.md.)
+ */
 export async function savePaperSettings(
   db: Client,
   tenantId: string,
@@ -108,13 +126,17 @@ export async function savePaperSettings(
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
+  const now = await versionNow(db, tenantId);
+  if (now === null) return { ok: false, errors: { form: "errors.saveFailed" } };
+  if (now !== get("version")) return { ok: false, errors: { form: "errors.changed" } };
   const { data, error } = await db.rpc("save_document_settings", {
     p_tenant_id: tenantId,
     p_settings: { ...details, branch, vat_registered: get("vat_registered") !== "", first_numbers },
   });
   if (error) return { ok: false, errors: { form: errorKey(error) } };
   const answer = data as Answer | null;
-  if (answer?.ok) return { ok: true };
+  // Not known: the form's next save is refused, which overwrites nothing.
+  if (answer?.ok) return { ok: true, version: await versionNow(db, tenantId) };
   switch (answer?.reason) {
     case "not_allowed":
       return { ok: false, errors: { form: "errors.ownerOnly" } };

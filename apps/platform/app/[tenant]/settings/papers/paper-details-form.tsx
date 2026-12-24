@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   ActionForm,
@@ -23,10 +24,17 @@ export function PaperDetailsForm({
 }) {
   const t = useTranslations("Settings.papers");
   const tKind = useTranslations("Papers.kind");
+  // The version these boxes were filled from. Only this form's own save moves
+  // it on: when the page is read again, the boxes keep what stood in them.
+  const [version, setVersion] = useState(settings.version ?? "");
   return (
     <ActionForm
-      action={savePaperSettingsAction}
-      hidden={{ slug }}
+      action={async (state, sent) => {
+        const answer = await savePaperSettingsAction(state, sent);
+        if (answer.ok) setVersion(String(answer.values?.version ?? ""));
+        return answer;
+      }}
+      hidden={{ slug, version }}
       submitLabel={t("save")}
       errorText={(key) => {
         const known = key as "errors.saveFailed";

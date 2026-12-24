@@ -823,6 +823,7 @@
         "ownerOnly": "Only the shop's owner can change this.",
         "saveFailed": "This could not be saved. Try again.",
         "tryAgain": "Someone else was saving these settings. Try again.",
+        "changed": "Someone changed this. Reload the page.",
         "tooLong": "This is too long.",
         "unprintable": "This has letters that can't be printed. Use Thai or English letters.",
         "branch": "Type the five digits, like 00001.",
