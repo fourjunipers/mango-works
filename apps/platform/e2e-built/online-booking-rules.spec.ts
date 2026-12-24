@@ -294,7 +294,7 @@ test("a service is ticked as damage cover and put on a price list", async ({ pag
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await look(page, "4-cover-price-list");
   expect(
-    await rows("select pricing_method m, template_id is not null l from platform.product_pricing where product_id = $1", [id]),
+    await rows("select pricing_method m, price_template_id is not null l from platform.product_pricing where product_id = $1", [id]),
   ).toEqual([{ m: "tiered", l: true }]);
 });
 
