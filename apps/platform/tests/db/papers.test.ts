@@ -521,6 +521,93 @@ describe("the lines come only from the allocations written with the payment", ()
   });
 });
 
+describe("a paper that would be wrong is not made", () => {
+  const why = async (tenant: TestTenant, payment: string) =>
+    (await makeMissing(tenant.members.manager.db, tenant, payment)).data;
+  /** A payment row written past the ledger's functions, as only the database's owner can. */
+  const oddPayment = (tenant: TestTenant, order: string, more: string, values: string) =>
+    sqlValue(`
+      insert into platform.payments (
+        tenant_id, order_id, kind, method, amount, currency, source, received_at${more})
+      values ('${tenant.id}', '${order}', 'payment', 'cash', 10000, '${tenant.currency}',
+        'system', '${T1}'${values})
+      returning id;
+    `).split("\n")[0];
+
+  it("VAT on a payment of a shop that is not registered: no receipt with VAT on it, the payment is saved and says why", async () => {
+    const odd = await shop("papers-odd-plain");
+    await switchOn(odd, { registered: false });
+    const order = await makeOrder(odd);
+    await addCharge(odd, order, { total: thb(1070), groups: [[VAT_7, thb(1070)]] });
+    const paid = await pay(odd, order, thb(1070));
+    expect((await money(odd, order)).paid).toBe(107000);
+    expect(await papersOf(paid.payment_id)).toEqual([]);
+    expect(await why(odd, paid.payment_id)).toEqual({
+      ok: false,
+      reason: "paper_failed",
+      why: "paper_vat_unregistered",
+    });
+  });
+
+  it("rate groups that don't add up to the amount, and text a paper can't print: no paper, and it says why", async () => {
+    const odd = await shop("papers-odd");
+    await switchOn(odd);
+    const order = await makeOrder(odd);
+    await addCharge(odd, order, { total: thb(500), groups: [[VAT_7, thb(500)]] });
+    // 100.00 received, but its VAT groups say 50.00.
+    const short = oddPayment(
+      odd,
+      order,
+      ", rate_groups",
+      `, '[{"rate_bp": 700, "gross": "5000", "net": "4673", "vat": "327"}]'::jsonb`,
+    );
+    expect(await papersOf(short)).toEqual([]);
+    expect(await why(odd, short)).toEqual({
+      ok: false,
+      reason: "paper_failed",
+      why: "paper_sum_mismatch",
+    });
+    // A receipt reference in letters a paper can't print.
+    const other = await makeOrder(odd);
+    const unprintable = oddPayment(odd, other, ", receipt_ref", `, '\u0427\u0435\u043a 7'`);
+    expect(await papersOf(unprintable)).toEqual([]);
+    expect(await why(odd, unprintable)).toEqual({
+      ok: false,
+      reason: "paper_failed",
+      why: "paper_text_unprintable",
+    });
+    expect((await shopPapers(odd)).length).toBe(0);
+  });
+
+  it("a credit note is never made beside an invoice that is missing: the refund waits, and the button makes both in order", async () => {
+    const odd = await shop("papers-odd-note");
+    await switchOn(odd);
+    const order = await makeOrder(odd);
+    await addCharge(odd, order, { total: thb(1500), groups: [[VAT_7, thb(1500)]] });
+    setBuyer(odd, order, { name: "\u0418\u0432\u0430\u043d" });
+    const paid = await pay(odd, order, thb(1500));
+    expect(await papersOf(paid.payment_id)).toEqual([]);
+    setBuyer(odd, order, { name: "Ivan" });
+    await addCharge(odd, order, {
+      kind: "difference",
+      total: -thb(500),
+      groups: [[VAT_7, -thb(500)]],
+    });
+    const back = await refund(odd, order, thb(500), { received_at: T2 });
+    // The refund is saved; no credit note stands alone.
+    expect((await money(odd, order)).paid).toBe(100000);
+    expect(await kinds(order)).toEqual([]);
+    expect(
+      (await papersList(odd.members.owner.db, odd)).missing!.map((m) => m.kind),
+    ).toEqual(["TI", "CN"]);
+    taken(await makeMissing(odd.members.staff.db, odd, back.payment_id));
+    const [invoice, note] = await papers(order);
+    expect([invoice.kind, note.kind]).toEqual(["TI", "CN"]);
+    expect(note.corrects_document_id).toBe(invoice.id);
+    expect(brokenChecks(odd)).toEqual([]);
+  });
+});
+
 describe("which paper a row gets", () => {
   it("a payment with no VAT in it gets a receipt from a registered shop too, and its refund a refund receipt", async () => {
     const order = await makeOrder(bkk);
@@ -875,6 +962,13 @@ describe("numbers", () => {
         reason: "series_started",
         kind: "TI",
       });
+    // The table refuses it too, whoever writes.
+    expect(
+      sql(`
+        update platform.document_settings
+        set letters = letters || '{"TI": "TX"}'::jsonb where tenant_id = '${own.id}';
+      `).failed,
+    ).toContain("series_started");
     // Another series has not.
     taken(await saveSettings(owner, own, { letters: { CN: "CR" }, first_numbers: { CN: 7 } }));
     // The same number twice in a series is refused by the table.
@@ -1221,6 +1315,11 @@ describe("who may do what", () => {
       { p_tenant_id: bkk.id, p_filters: { kind: "XX" } } as never,
     );
     expect(bad.error?.code).toBe("22023");
+    const unknown = await bkk.members.owner.db.rpc(
+      "papers_list" as never,
+      { p_tenant_id: bkk.id, p_filters: { surprise: 1 } } as never,
+    );
+    expect(unknown.error?.code).toBe("22023");
   });
 
   it("another shop reads nothing and makes nothing: not found, whoever asks", async () => {
@@ -1346,6 +1445,11 @@ describe("who may do what", () => {
     expect(
       sql(`update platform.documents set status = 'issued', canceled_at = null,
            canceled_by = null, cancel_reason = null where id = ${id}`).failed,
+    ).toContain("append_only");
+    // Canceled once: the moment and the name stay.
+    expect(
+      sql(`update platform.documents set canceled_at = now() + interval '1 day'
+           where id = ${id}`).failed,
     ).toContain("append_only");
     // The typed reason can be erased, nothing else with it.
     sqlValue(`update platform.documents set cancel_reason = null where id = ${id};`);
