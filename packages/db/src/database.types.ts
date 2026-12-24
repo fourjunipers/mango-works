@@ -2406,12 +2406,6 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
-      foreignKeyName: "admin_actions_actor_id_fkey"
-      columns: ["actor_id"]
-isOneToOne: false
-      referencedRelation: "users"
-      referencedColumns: ["id"]
-    },{
       foreignKeyName: "admin_actions_of_id_fkey"
       columns: ["of_id"]
 isOneToOne: true
