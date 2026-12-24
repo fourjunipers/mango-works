@@ -171,7 +171,7 @@ create table platform_private.storage_connections (
     and token ~ '^v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+$'),
   root_folder_id text constraint storage_connections_root_folder_check check (
     root_folder_id ~ '^[A-Za-z0-9_-]{1,200}$'),
-  -- One folder per kind: customer_documents, vehicle_receipts, rental_photos.
+  -- One folder per kind: customer_documents.
   folder_ids jsonb not null default '{}'::jsonb
     constraint storage_connections_folder_ids_check check (jsonb_typeof(folder_ids) = 'object'),
   -- Of a connected one: the Drive is full.
@@ -247,17 +247,16 @@ create table platform.files (
   id uuid primary key default gen_random_uuid(),
   tenant_id uuid not null constraint files_tenant_id_fkey
     references platform.tenants (id) on delete cascade,
-  -- What the file hangs on. No foreign key: the kinds are several tables, and
-  -- a record that is deleted leaves its file to be listed (record_gone_at).
+  -- What the file hangs on: a customer. The kind is named, so that another
+  -- one can be added later; so there is no foreign key.
   record_kind text not null constraint files_record_kind_check check (
-    record_kind in ('customer', 'maintenance_job')),
+    record_kind in ('customer')),
   record_id uuid not null,
-  record_gone_at timestamptz,
   file_type text not null,
   mime text not null constraint files_mime_check check (
     mime in ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
   state text not null default 'uploading' constraint files_state_check check (
-    state in ('uploading', 'ready', 'failed', 'to_delete', 'deleted', 'left')),
+    state in ('uploading', 'ready', 'failed', 'to_delete', 'deleted')),
   -- The id Google reserved for it, noted before the file is sent.
   drive_file_id text constraint files_drive_file_id_check check (
     drive_file_id ~ '^[A-Za-z0-9_-]{1,200}$'),
@@ -295,7 +294,7 @@ create table platform.files (
   -- folder became another one, while this row was still being sent.
   delete_reason text constraint files_delete_reason_check check (
     delete_reason in (
-      'by_hand', 'checks_failed', 'record_gone', 'customer_deleted', 'top_folder_changed')),
+      'by_hand', 'checks_failed', 'customer_deleted', 'top_folder_changed')),
   deleted_by uuid constraint files_deleted_by_fkey references platform.users (id),
   deleted_at timestamptz,
   -- Why it is still to delete, after a try. top_folder_gone: Drive answers
@@ -307,15 +306,10 @@ create table platform.files (
   -- Gone from Drive: when, and who said so ("I deleted it in Drive myself").
   gone_at timestamptz,
   said_gone_by uuid constraint files_said_gone_by_fkey references platform.users (id),
-  -- "Leave it in Drive": the record is gone, and an owner or manager chose
-  -- to keep the file in the shop's Drive. Our link is given up.
-  left_at timestamptz,
-  left_by uuid constraint files_left_by_fkey references platform.users (id),
   constraint files_tenant_id_id_key unique (tenant_id, id),
   constraint files_type_check check (
-    (record_kind = 'customer'
-      and file_type in ('passport', 'driving_licence', 'idp', 'visa', 'other'))
-    or (record_kind = 'maintenance_job' and file_type = 'receipt')),
+    record_kind = 'customer'
+    and file_type in ('passport', 'driving_licence', 'idp', 'visa', 'other')),
   constraint files_fingerprint_check check (
     original_fingerprint is null
     or (state = 'uploading')
@@ -334,17 +328,13 @@ create table platform.files (
     (state = 'deleted') = (gone_at is not null)
     and (said_gone_by is null or state = 'deleted')),
   constraint files_delete_problem_with_state check (
-    delete_problem is null or state = 'to_delete'),
-  constraint files_left_check check (
-    (state = 'left') = (left_at is not null)
-    and (state = 'left') = (left_by is not null)
-    and (state <> 'left' or record_gone_at is not null))
+    delete_problem is null or state = 'to_delete')
 );
 
 comment on table platform.files is
   'One row per file in a shop''s own Drive: what it hangs on, its type, the id Drive gave it, and its state. No byte of a file is stored here. Written only by the file functions (20270101003110); members have no direct read. A row is never deleted, except with its shop.';
 comment on column platform.files.state is
-  'uploading: being sent. ready: Drive has it and its checks passed. failed: Drive has confirmed that nothing is there (or it was never sent). to_delete: marked, not openable, still to remove from Drive. deleted: gone from Drive. left: its record was deleted and an owner or manager chose to leave it in the shop''s Drive; not openable through the platform any more.';
+  'uploading: being sent. ready: Drive has it and its checks passed. failed: Drive has confirmed that nothing is there (or it was never sent). to_delete: marked, not openable, still to remove from Drive. deleted: gone from Drive.';
 
 -- "Only a row of the same type that is uploading, or ready without a
 -- problem, counts as the same photo": two sends at one moment end on one row.
@@ -374,14 +364,14 @@ create table platform.file_access_log (
   file_id uuid not null,
   user_id uuid not null constraint file_access_log_user_id_fkey references platform.users (id),
   action text not null constraint file_access_log_action_check check (
-    action in ('opened', 'deleted', 'left')),
+    action in ('opened', 'deleted')),
   at timestamptz not null default clock_timestamp(),
   constraint file_access_log_file_fkey foreign key (tenant_id, file_id)
     references platform.files (tenant_id, id)
 );
 
 comment on table platform.file_access_log is
-  'Who opened or deleted which file through the platform, or chose to leave it in Drive, and when. Append-only; it goes only with its shop. Openings in Google Drive itself can''t be seen.';
+  'Who opened or deleted which file through the platform, and when. Append-only; it goes only with its shop. Openings in Google Drive itself can''t be seen.';
 
 create index file_access_log_file on platform.file_access_log (tenant_id, file_id, id);
 create index file_access_log_user on platform.file_access_log (user_id);
@@ -453,9 +443,7 @@ create trigger file_access_log_keep_all before truncate on platform.file_access_
   for each statement execute function platform_private.file_access_log_keep();
 
 -- "Files exist while any row isn't deleted, or failed with nothing left in
--- Drive." failed is only ever a row of which Drive has nothing. A row that
--- was left in Drive on purpose (part 3) is closed too: nothing is ever
--- judged about it again.
+-- Drive." failed is only ever a row of which Drive has nothing.
 create function platform_private.files_exist(p_tenant_id uuid)
 returns boolean
 language sql
@@ -755,8 +743,9 @@ grant execute on function platform.disconnect_drive(text, uuid) to authenticated
 -- 7. The state, for people ----------------------------------------------------------------------
 -- Owner and manager: {ok, connected, state (none, connected, disconnected),
 -- account_email, connected_at, disconnected_at, disconnected_reason, problem,
--- checked_at, files_exist}. Staff and mechanic: {ok, connected} only ("Ask
--- the owner"). A driver and anybody else: {ok: false, reason: not_allowed}.
+-- checked_at, files_exist}. Staff: {ok, connected} only ("Ask the
+-- owner"). A mechanic, a driver and anybody else: {ok: false, reason:
+-- not_allowed}.
 -- Never the token, the account's id or a folder.
 create function platform.drive_connection_status(p_tenant_id uuid)
 returns jsonb
@@ -770,7 +759,7 @@ declare
   v_role platform.platform_role := platform_private.my_role(p_tenant_id);
   v_conn platform_private.storage_connections%rowtype;
 begin
-  if v_role is null or v_role not in ('owner', 'manager', 'staff', 'mechanic') then
+  if v_role is null or v_role not in ('owner', 'manager', 'staff') then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   select * into v_conn
@@ -917,7 +906,7 @@ begin
   if p_folder_ids is not null and exists (
     select 1
     from jsonb_each(p_folder_ids) e
-    where e.key not in ('customer_documents', 'vehicle_receipts', 'rental_photos')
+    where e.key not in ('customer_documents')
       or jsonb_typeof(e.value) <> 'string'
       or (e.value #>> '{}') !~ '^[A-Za-z0-9_-]{1,200}$')
   then

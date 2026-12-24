@@ -62,8 +62,7 @@
 --   locked ones": `for no key update skip locked`, nothing else.
 --   Each has the 6-second lock limit.
 --
--- NOT HERE, on purpose: the record_gone trigger, receipts and Settings (part
--- 3); the screens. audit_events_keep() is not changed: "the history's guard
+-- NOT HERE, on purpose: the screens. audit_events_keep() is not changed: "the history's guard
 -- needs no change, because history only holds 'changed'" (the plan), so a
 -- deleted customer's history keeps the word "changed" for this column.
 --
@@ -1131,7 +1130,7 @@ $function$;
 -- customer, or a row given to another customer. As the three guards of the
 -- merge do: the customer's row for key share, then read in a new statement.
 -- A customer who isn't there at all is the send's own question
--- (start_upload()); a job's receipt asks nothing here.
+-- (start_upload()).
 create function platform_private.files_customer_guard()
 returns trigger
 language plpgsql
@@ -1144,9 +1143,6 @@ declare
   v_merged_into uuid;
   v_anonymised timestamptz;
 begin
-  if new.record_kind <> 'customer' then
-    return new;
-  end if;
   if tg_op = 'UPDATE' and new.record_kind = old.record_kind and new.record_id = old.record_id then
     return new;
   end if;
