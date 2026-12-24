@@ -1432,7 +1432,7 @@ begin
           'replaces_document_id', d.replaces_document_id,
           'first_printed_at', d.first_printed_at,
           'look', coalesce((d.content ->> 'look')::boolean, false))
-        order by d.created_at, d.kind, d.number)
+        order by d.created_at, (d.kind in ('CN', 'RF', 'DR')), d.kind, d.number)
       from platform.documents d
       where d.tenant_id = p_tenant_id and d.order_id = p_order_id), '[]'::jsonb),
     'payments', coalesce((

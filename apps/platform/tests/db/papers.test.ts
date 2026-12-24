@@ -9,6 +9,7 @@
  *
  * Money is in satang. Bangkok shops: THB, the rental at 7%.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createCustomer,
@@ -563,28 +564,22 @@ describe("which paper a row gets", () => {
       groups: [[VAT_7, -thb(300)]],
     });
     // Tax withheld, a chargeback and its reversal: the server's rows.
-    taken(
-      await ledger(service, "record_payment", bkk, {
-        order_id: order,
-        amount: thb(100),
-        kind: "withholding",
-        method: "other",
-        source: "system",
-        received_at: T2,
-      }),
-    );
+    await pay(bkk, order, thb(100), { kind: "withholding", method: null });
     const charged = taken(
       await ledger(service, "record_chargeback", bkk, {
         order_id: order,
         payment_id: paid.payment_id,
-        amount: thb(200),
+        source: "provider",
+        provider: "stripe",
+        provider_ref: `dp_${randomUUID()}`,
         received_at: T2,
       }),
     );
     taken(
       await ledger(service, "record_reversal", bkk, {
         order_id: order,
-        payment_id: charged.payment_id,
+        reverses_payment_id: charged.payment_id,
+        source: "provider",
         received_at: T3,
       }),
     );
@@ -622,7 +617,7 @@ describe("which paper a row gets", () => {
           received_at, rate_groups, true
         from platform.payments where id = '${payment}'
         returning id;
-      `);
+      `).split("\n")[0];
     const row = undo(paid.payment_id, thb(1500));
     expect(await papersOf(row)).toEqual([]);
     expect(await kinds(order)).toEqual(["TI"]);
@@ -945,7 +940,11 @@ describe("numbers", () => {
       select count(*) from platform.documents where tenant_id = '${lone.id}';
       rollback;
     `);
-    expect(out.split("\n").slice(-2)).toEqual(["true", "2"]);
+    // The call was taken and the paper was there, inside the transaction.
+    expect(out.split("\n").filter((l) => /^(true|false|\d+)$/.test(l))).toEqual([
+      "true",
+      "2",
+    ]);
     const next = await paperOf((await pay(lone, order, thb(100))).payment_id);
     expect(next.number).toBe(first.number + 1);
     expect(brokenChecks(lone)).toEqual([]);
@@ -1281,6 +1280,9 @@ describe("who may do what", () => {
     ]);
     const [invoice, note] = await papers(both);
     expect([invoice.kind, note.kind]).toEqual(["TI", "CN"]);
+    expect(
+      (await orderDocuments(bkk.members.staff.db, bkk, both)).documents!.map((d) => d.kind),
+    ).toEqual(["TI", "CN"]);
     expect(note.corrects_document_id).toBe(invoice.id);
     expect(note.content.corrects).toMatchObject({ code: invoice.code });
   });
@@ -1422,18 +1424,19 @@ describe("both checks hold over a long mixed run", () => {
     let seed = 20270103;
     const random = (n: number) => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
+      // The high bits: an LCG's low bits repeat in a short cycle.
+      return Math.floor((seed / 2147483648) * n);
     };
-    const stats = { orders: 0, steps: 0, taken: 0, refused: 0 };
+    const stats = { orders: 0, steps: 0, taken: 0, refused: {} as Record<string, number> };
     const at = (step: number) =>
       new Date(Date.UTC(2035, 4, 1, 3) + step * 3_600_000).toISOString();
     let clock = 0;
-    for (let n = 0; n < 24; n++) {
+    for (let n = 0; n < 30; n++) {
       const order = await makeOrder(run);
       const charges: string[] = [];
       const deposits: string[] = [];
       stats.orders++;
-      for (let step = 0; step < 10; step++) {
+      for (let step = 0; step < 12; step++) {
         stats.steps++;
         clock++;
         const amount = (1 + random(30)) * 5000;
@@ -1441,7 +1444,7 @@ describe("both checks hold over a long mixed run", () => {
         let called: { data: { ok: boolean } | null; error: unknown } | null = null;
         if (pick <= 1 || step === 0) {
           // A charge: all at 7%, part at 7%, or without VAT.
-          const taxed = [amount, Math.floor(amount / 2), 0][random(3)];
+          const taxed = [amount, amount, Math.floor(amount / 2), 0][random(4)];
           charges.push(
             await addCharge(run, order, {
               kind: ["booking", "extension", "addition"][random(3)],
@@ -1458,16 +1461,17 @@ describe("both checks hold over a long mixed run", () => {
             received_at: at(clock),
           });
         } else if (pick === 5) {
-          const taxed = random(2) === 0;
+          // A credit: small, so that it is often given back.
+          const credit = (1 + random(4)) * 5000;
           await addCharge(run, order, {
             kind: ["difference", "early_return"][random(2)],
-            total: -amount,
-            groups: taxed ? [[VAT_7, -amount]] : [],
+            total: -credit,
+            groups: random(3) === 0 ? [] : [[VAT_7, -credit]],
           }).catch(() => undefined);
         } else if (pick === 6) {
           called = await ledger(service, "record_refund", run, {
             order_id: order,
-            amount,
+            amount: (1 + random(4)) * 5000,
             method: "cash",
             source: "system",
             received_at: at(clock),
@@ -1512,7 +1516,10 @@ describe("both checks hold over a long mixed run", () => {
         if (called) {
           expect(called.error, `order ${n} step ${step}`).toBeNull();
           if (called.data?.ok) stats.taken++;
-          else stats.refused++;
+          else {
+            const why = `${pick}:${(called.data as { reason?: string } | null)?.reason}`;
+            stats.refused[why] = (stats.refused[why] ?? 0) + 1;
+          }
         }
       }
       expect(brokenChecks(run), `after order ${n}`).toEqual([]);

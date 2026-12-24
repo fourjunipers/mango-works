@@ -118,7 +118,14 @@ const read = async (column: string, value: string): Promise<Paper[]> => {
     .order("kind")
     .order("number");
   if (error) throw new Error(error.message);
-  return data as unknown as Paper[];
+  // Papers of one transaction: money in before money out, as they were made.
+  const out = (p: Paper) => (["CN", "RF", "DR"].includes(p.kind) ? 1 : 0);
+  return (data as unknown as (Paper & { created_at: string })[]).sort(
+    (a, b) =>
+      a.created_at.localeCompare(b.created_at) ||
+      out(a) - out(b) ||
+      a.number - b.number,
+  );
 };
 
 /** The order's papers, oldest first. */
@@ -234,8 +241,13 @@ export function brokenChecks(tenant: TestTenant): string[] {
   const t = `'${tenant.id}'`;
   const out = sqlValue(`
     with docs as (
+      -- Left out: the paper of a payment that was undone (Undo payment
+      -- cancels it; its two rows add up to nothing).
       select d.* from platform.documents d
       where d.tenant_id = ${t} and d.status = 'issued'
+        and not exists (
+          select 1 from platform.payments u
+          where u.refunds_payment_id = d.payment_id and u.kind = 'refund' and u.typed_wrong)
     ),
     o as (
       select x.id,
