@@ -2337,6 +2337,9 @@ isOneToOne: false
 "swap_rental_unit":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"take_order_money":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "tenant_members":
 { Args: { "p_tenant_id": string }; Returns: {
               "created_at": string,"email": string,"membership_id": string,"name": string,"role": Database["platform"]['Enums']["platform_role"],"user_id": string
