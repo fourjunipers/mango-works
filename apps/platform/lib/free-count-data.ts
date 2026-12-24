@@ -150,23 +150,18 @@ async function readKeepers(
   const end = new Date(Math.max(...lines.map((l) => Date.parse(l.returnAt)))).toISOString();
   const span = `[${start},${end})`;
   const now = Date.now();
-  const reservations = () => {
-    const read = db
-      .from("reservations")
-      .select(
-        "id, booking_id, product_id, state, hold_expires_at, starts_at, ends_at, shortage, unit_blocks(unit_id)",
-        { count: "exact" },
-      )
-      .eq("tenant_id", tenantId)
-      .eq("location_id", locationId)
-      .in("product_id", products);
-    return exceptOrderId ? read.neq("booking_id", exceptOrderId) : read;
-  };
+  const columns =
+    "id, booking_id, product_id, state, hold_expires_at, starts_at, ends_at, shortage, unit_blocks(unit_id)";
   const byId = { key: (r: { id: string }) => r.id };
   const [meeting, late, downtime, repair] = await Promise.all([
     allPages<ReservationRow>(
       (a, b) =>
-        reservations()
+        db
+          .from("reservations")
+          .select(columns, { count: "exact" })
+          .eq("tenant_id", tenantId)
+          .eq("location_id", locationId)
+          .in("product_id", products)
           .in("state", ["held", "reserved", "out"])
           .overlaps("block_period", span)
           .order("id")
@@ -176,7 +171,12 @@ async function readKeepers(
     // Out and past its return: not free for any dates (the database's rule).
     allPages<ReservationRow>(
       (a, b) =>
-        reservations()
+        db
+          .from("reservations")
+          .select(columns, { count: "exact" })
+          .eq("tenant_id", tenantId)
+          .eq("location_id", locationId)
+          .in("product_id", products)
           .eq("state", "out")
           .lt("ends_at", new Date(now).toISOString())
           .order("id")
@@ -217,6 +217,7 @@ async function readKeepers(
   const out = new Map<string, Keeper[]>(products.map((id) => [id, []]));
   const lateIds = new Set(late.map((r) => r.id));
   for (const r of [...late, ...meeting.filter((m) => !lateIds.has(m.id))]) {
+    if (r.booking_id === exceptOrderId) continue;
     // A hold that ran out holds nothing, swept or not.
     if (r.state === "held" && !(Date.parse(r.hold_expires_at ?? "") > now)) continue;
     const keeper = (unitId: string | null): Keeper => ({

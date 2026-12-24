@@ -14,6 +14,7 @@ import { Chip, OrderCard } from "@/components/order/bits";
 import { CustomerPicker } from "@/components/order/customer-picker";
 import { DateTimePicker } from "@/components/order/date-time-picker";
 import { useOrderFormat } from "@/components/order/format";
+import { FreeNumber, LineCount } from "@/components/order/line-count";
 import { RefusalMessage } from "@/components/order/refusal";
 import type { ActionResult } from "@/lib/order-calls";
 import {
@@ -24,6 +25,8 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import { holdUntil, saveState } from "@/lib/free-count";
+import type { CountAnswer } from "@/lib/free-count-data";
 import { searchKeys } from "@/lib/list-keys";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
@@ -35,8 +38,10 @@ import {
   type PriceShown,
 } from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
+import { SaveButtons } from "./save-buttons";
 import {
   freeCounts,
+  freeForLines,
   placeOrder,
   priceDraft,
   type CustomerHit,
@@ -66,7 +71,8 @@ const field = cn(inputClass, "w-full");
  * customer; "Search to add products"; one block per line with its pickup
  * and return first and largest; the totals with VAT once and the deposit
  * apart; Hold, Save as draft, Reserve. The price is the server's
- * (priceDraft), asked again whenever the draft changes.
+ * (priceDraft), asked again whenever the draft changes; so is the free count
+ * of each line (freeForLines), when its product, dates, quantity or vehicle do.
  */
 export function NewOrderForm({
   slug,
@@ -133,6 +139,56 @@ export function NewOrderForm({
     }),
     [locationId, customer, notes, coupon, lines],
   );
+
+  // How many are free for each line's own dates, and what the next line from
+  // the search would find: one call for all lines, held with what it counted.
+  // Declared before the price: the browser sends its calls one after another,
+  // and the count is the quicker answer.
+  const [counted, setCounted] = useState<{
+    key: string;
+    products: string[];
+    answer: CountAnswer | null;
+  } | null>(null);
+  const [countRound, setCountRound] = useState(0);
+  const next = lines[0] ?? fallback;
+  const countKey = JSON.stringify({
+    slug,
+    locationId,
+    lines: lines.map(({ productId, pickupAt, returnAt, quantity, unitId }) => ({
+      productId,
+      pickupAt,
+      returnAt,
+      quantity,
+      unitId,
+    })),
+    dates: { pickupAt: next.pickupAt, returnAt: next.returnAt },
+    round: countRound,
+  });
+  useEffect(() => {
+    const ask = JSON.parse(countKey);
+    if (ask.lines.length === 0) return;
+    let live = true;
+    const id = setTimeout(() => {
+      void answered(() => freeForLines(ask.slug, ask.locationId, ask.lines, ask.dates), null).then(
+        (answer) => {
+          if (live) setCounted({
+              key: countKey,
+              products: ask.lines.map((l: { productId: string }) => l.productId),
+              answer,
+            });
+        },
+      );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [countKey]);
+  // Only the count of the lines as they stand turns a button off.
+  const countNow = lines.length > 0 && counted?.key === countKey ? counted.answer : null;
+  const save = saveState(countNow?.lines ?? null, countNow?.overbooking ?? false);
+  const now = useNow(nowIso);
+  const holdEnds = holdUntil(now, holdMinutes);
 
   const key = priceKey(draft, round);
   // The server's price, asked again (debounced) whenever the draft or the
@@ -236,6 +292,9 @@ export function NewOrderForm({
           // The price changed since it was shown: priced again, and the
           // next Save (staff's) sends the new figures.
           if (answer.refusal.reason === "total_changed") setRound((n) => n + 1);
+          // Another order came between: the lines say what is left now.
+          if (answer.refusal.reason === "unavailable" || answer.refusal.reason === "unit_taken")
+            setCountRound((n) => n + 1);
         }
       });
     });
@@ -320,7 +379,8 @@ export function NewOrderForm({
               slug={slug}
               products={products}
               locationId={locationId}
-              dates={lines[0] ?? fallback}
+              dates={next}
+              left={lines.length > 0 ? (counted?.answer?.next ?? {}) : {}}
               onPick={addLine}
             />
             {lines.length === 0 ? (
@@ -465,6 +525,18 @@ export function NewOrderForm({
                             <X aria-hidden />
                           </Button>
                         </div>
+                        <div className="col-span-2 empty:hidden">
+                          <LineCount
+                            // A line above it removed: never that line's count.
+                            count={
+                              counted?.products[i] === l.productId
+                                ? (counted.answer?.lines[i] ?? null)
+                                : null
+                            }
+                            timeZone={timeZone}
+                            old={!countNow}
+                          />
+                        </div>
                       </div>
                       {mayChangePrice && (
                         <PriceChange
@@ -596,41 +668,39 @@ export function NewOrderForm({
               onChange={(e) => setNotes(e.target.value)}
             />
           </OrderCard>
-          <div className="flex flex-col gap-2">
-            <Button
-              className="h-11"
-              disabled={pending || !saveable || !customer}
-              onClick={() => place("reserve")}
-            >
-              {t("reserve")}
-            </Button>
-            {!customer && lines.length > 0 && (
-              <p className="text-xs text-muted-foreground">{tP("customer.noneHelp")}</p>
-            )}
-            <Button
-              variant="outline"
-              className="h-11"
-              disabled={pending || !saveable}
-              onClick={() => place("hold")}
-            >
-              {t("hold", { minutes: holdMinutes })}
-            </Button>
-            <Button
-              variant="outline"
-              className="h-11"
-              disabled={pending || !saveable}
-              onClick={() => place("draft")}
-            >
-              {t("draft")}
-            </Button>
-          </div>
+          <SaveButtons
+            saveable={!pending && saveable}
+            customerMissing={!customer && lines.length > 0}
+            state={save}
+            // Past midnight the time alone would say the wrong day.
+            holdEnds={
+              f.date(holdEnds) === f.date(now.toISOString()) ? f.time(holdEnds) : f.when(holdEnds)
+            }
+            plateChosen={lines.some((l) => l.unitId !== null)}
+            onPlace={place}
+          />
         </aside>
       </div>
     </div>
   );
 }
 
-// ------------------------------------------------------------ customer
+/** The time now, a few times a minute; the server's while the page loads. */
+function useNow(nowIso: string): Date {
+  const [now, setNow] = useState(() => new Date(nowIso));
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 15_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, []);
+  return now;
+}
+
+// ------------------------------------------------------------ price change
 
 /**
  * A staff price change on one line (§9.2 answer 8): the price the line
@@ -726,12 +796,15 @@ function ProductSearch({
   products,
   locationId,
   dates,
+  left,
   onPick,
 }: {
   slug: string;
   products: NewOrderProduct[];
   locationId: string;
   dates: { pickupAt: string; returnAt: string };
+  /** Of models already on this order: what its lines leave free. */
+  left: Record<string, number | null>;
   onPick: (p: NewOrderProduct) => void;
 }) {
   const t = useTranslations("NewOrderForm");
@@ -790,7 +863,7 @@ function ProductSearch({
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {
-            const count = free[p.id];
+            const count = p.id in left ? left[p.id] : free[p.id];
             return (
               <li key={p.id}>
                 <button
@@ -802,14 +875,8 @@ function ProductSearch({
                     setOpen(false);
                   }}
                 >
-                  <span>{p.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {count === undefined
-                      ? ""
-                      : count === null
-                        ? t("noCount")
-                        : t("free", { count })}
-                  </span>
+                  <span className="min-w-0 break-words">{p.name}</span>
+                  <FreeNumber count={count} />
                 </button>
               </li>
             );

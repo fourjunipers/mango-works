@@ -3063,8 +3063,10 @@
     "returningDiscount": "Includes the returning-customer discount",
     "notesHelp": "Seen by staff only",
     "reserve": "Reserve",
-    "hold": "Hold for {minutes} minutes",
+    "reserveShort": "Reserve, {count} short",
+    "hold": "Hold until {time}",
     "draft": "Save as draft",
+    "draftPlate": "A draft holds no vehicle, so the vehicle you chose isn't kept.",
     "priceAgain": "Price again",
     "searchProducts": "Search to add products",
     "free": "{count} free",
@@ -4239,5 +4241,23 @@
     "noAnswer": "No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice.",
     "couponUsedUp": "This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order.",
     "holdExpired": "The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer."
+  },
+  "FreeCount": {
+    "free": "{count} free",
+    "none": "None free for these dates.",
+    "only": "Only {count} free for these dates.",
+    "taken": "This vehicle isn't free for these dates.",
+    "twice": "This vehicle is already on this order for these dates.",
+    "ownLast": "The last one is on another line of this order.",
+    "ownRest": "The rest is on other lines of this order.",
+    "another": "Another order",
+    "has": "{who} has it until {time}.",
+    "first": "The first one is with {who} until {time}.",
+    "late": "{who} has it and is late: it was due back {time}.",
+    "waiting": "{who} is still waiting for one.",
+    "one": "One",
+    "repair": "{who} is in repair.",
+    "repairUntil": "{who} is in repair until {time}.",
+    "repairMany": "{count} are in repair."
   }
 }
