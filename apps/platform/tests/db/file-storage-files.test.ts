@@ -13,6 +13,7 @@ import {
   account,
   answerOf,
   call,
+  callPublic,
   connect,
   newSecret,
   SECRET,
@@ -23,6 +24,7 @@ import {
 } from "./files";
 import { age, dropFiles, fileRow, filesOf } from "./files-app";
 import {
+  anonClient,
   createCustomer,
   createTenant,
   createUser,
@@ -179,6 +181,34 @@ describe("the secret", () => {
     expect(filesOf(a).length).toBe(before);
     expect(logOf(file.id)).toEqual([]);
     expect(fileRow(file.id).state).toBe("ready");
+  });
+
+  it("by an address, each of them refuses before it answers anything: also a call it would only have refused", async () => {
+    // Without the rule these would be answered (not_allowed, bad_input), and
+    // a secret sent in an address would be judged. 25006 is 'use_post'.
+    const file = await ready();
+    const asMechanic: [string, object][] = [
+      ["start_upload", { p_secret: SECRET, p_tenant_id: a.id, p_record_kind: "customer", p_record_id: customer, p_file_type: "passport", p_mime: "image/jpeg", p_size: 1, p_sha256: hex(), p_fingerprint: hex() }],
+      ["open_file", { p_secret: SECRET, p_tenant_id: a.id, p_file_id: file.id }],
+      ["delete_file", { p_tenant_id: a.id, p_file_id: file.id }],
+      ["say_file_gone", { p_tenant_id: a.id, p_file_id: file.id }],
+    ];
+    for (const [fn, args] of asMechanic) {
+      const called = await call(a.members.mechanic.db, fn, args, { get: true });
+      expect(called.data, fn).toBeNull();
+      expect(called.error?.code, fn).toBe("25006");
+    }
+    const asServer: [string, object][] = [
+      ["set_drive_id", { p_secret: SECRET, p_file_id: file.id, p_drive_file_id: "not a drive id" }],
+      ["finish_upload", { p_secret: SECRET, p_file_id: file.id, p_outcome: "nonsense" }],
+      ["finish_delete", { p_secret: SECRET, p_file_id: file.id, p_outcome: "nonsense" }],
+      ["next_file_work", { p_secret: SECRET, p_tenant_id: randomUUID() }],
+    ];
+    for (const [fn, args] of asServer) {
+      const called = await callPublic(anonClient(), fn, args, { get: true });
+      expect(called.data, fn).toBeNull();
+      expect(called.error?.code, fn).toBe("25006");
+    }
   });
 });
 
