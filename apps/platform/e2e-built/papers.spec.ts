@@ -103,6 +103,8 @@ test("at the counter, 375 px: after Take payment the paper's number stands there
   await expect(fresh).toContainText(/TI-\d{4}-00001/);
   await expect(fresh).toBeInViewport();
   await expect(fresh).not.toContainText("VAT");
+  await expect(fresh).toContainText(t.kind.TI);
+  await expect(fresh).toContainText("1,070.00");
   const code = (await fresh.textContent())!.match(/TI-\d{4}-\d{5}/)![0];
   await expect(fresh.getByRole("link", { name: `Print ${code}` })).toBeVisible();
   await fits(page, "[data-testid=new-papers]");
