@@ -357,8 +357,7 @@ describe("an extra charge typed by staff", () => {
       await person(shop, { email: "extra@example.test", language: "en" }),
     );
     const staff = shop.members.staff.db;
-    const unit =
-      sqlValue(`select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id
+    const unit = sqlValue(`select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id
       where r.rental_id = '${out.rentalIds[0]}' limit 1;`);
     const charge = async () =>
       String(
@@ -964,34 +963,37 @@ describe("the right person", () => {
   it.each([
     ["the address the same: the same email again", "twice@example.test", true],
     ["another address: canceled", "third@example.test", false],
-  ])("merged twice between two tries, %s", async (_, lastEmail, goes) => {
-    const { orderId, customer } = await ready({
-      email: "twice@example.test",
-    });
-    const fake = new FakeTransport();
-    fake.failures = 1;
-    expect(await send(fake, due)).toMatchObject({ retried: 1 });
-    const middle = await person(shop, {});
-    const last = await person(shop, { email: lastEmail });
-    for (const [keep, from] of [
-      [middle, customer],
-      [last, middle],
-    ] as const)
-      expect(
-        (await mergeInto(shop, keep, from, { accept_lost: true })).ok,
-      ).toBe(true);
-    expect(await send(fake, plus(due, 2 * MINUTE))).toMatchObject(
-      goes ? { sent: 1, canceled: 0 } : { sent: 0, canceled: 1 },
-    );
-    expect(fake.sent.map((e) => e.to)).toEqual(
-      goes ? [["twice@example.test"]] : [],
-    );
-    expect(only(orderId)).toMatchObject(
-      goes
-        ? { status: "sent", customer_id: last }
-        : { status: "cancelled", last_error: "address_changed" },
-    );
-  });
+  ])(
+    "merged twice between two tries, %s",
+    async (_, lastEmail, goes) => {
+      const { orderId, customer } = await ready({
+        email: "twice@example.test",
+      });
+      const fake = new FakeTransport();
+      fake.failures = 1;
+      expect(await send(fake, due)).toMatchObject({ retried: 1 });
+      const middle = await person(shop, {});
+      const last = await person(shop, { email: lastEmail });
+      for (const [keep, from] of [
+        [middle, customer],
+        [last, middle],
+      ] as const)
+        expect(
+          (await mergeInto(shop, keep, from, { accept_lost: true })).ok,
+        ).toBe(true);
+      expect(await send(fake, plus(due, 2 * MINUTE))).toMatchObject(
+        goes ? { sent: 1, canceled: 0 } : { sent: 0, canceled: 1 },
+      );
+      expect(fake.sent.map((e) => e.to)).toEqual(
+        goes ? [["twice@example.test"]] : [],
+      );
+      expect(only(orderId)).toMatchObject(
+        goes
+          ? { status: "sent", customer_id: last }
+          : { status: "cancelled", last_error: "address_changed" },
+      );
+    },
+  );
 
   it("a retry sends exactly the first try's words, whatever changed since: the language, the shop's name, its address for replies", async () => {
     const { customer } = await ready({
