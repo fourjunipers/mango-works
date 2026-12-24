@@ -1,0 +1,20 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@mango/db/platform-server";
+import { makePaper, type MakeAnswer } from "@/lib/papers-data";
+import { canPapers } from "@/lib/papers-permissions";
+import { requireMembership } from "@/lib/session";
+
+/**
+ * "Make paper", from the Papers page and from the order. The shop is the
+ * signed-in member's own; the database checks the role and the payment again.
+ */
+export async function makePaperAction(slug: string, paymentId: string): Promise<MakeAnswer> {
+  const { membership } = await requireMembership(slug);
+  if (!canPapers(membership.role, "read")) return { ok: false, reason: "not_allowed" };
+  if (!/^[0-9a-f-]{36}$/i.test(String(paymentId))) return { ok: false, reason: "not_found" };
+  const answer = await makePaper(await createClient(), membership.tenant.id, paymentId);
+  if (answer.ok) revalidatePath(`/${slug}/papers`);
+  return answer;
+}
