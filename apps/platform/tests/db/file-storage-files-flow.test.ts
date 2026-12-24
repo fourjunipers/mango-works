@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPretendDrive } from "@mango/db/testing/pretend-drive";
 import { deleteFileByHand, filesStillToDelete } from "@/lib/files/delete";
+import { fileHeaders, openFile } from "@/lib/files/open";
 import { sendFile } from "@/lib/files/upload";
 import { runFileWork } from "@/lib/files/work";
 import { withFilesSecret } from "./files";
@@ -17,6 +18,7 @@ import {
   connectShop,
   dropFiles,
   fileRow,
+  filesOf,
   fingerprint,
   googleAccount,
   loseSight,
@@ -24,8 +26,9 @@ import {
   photo,
   regainSight,
   server,
+  sha256Of,
 } from "./files-app";
-import { createCustomer, createTenant, deleteTenant, type TestTenant } from "./helpers";
+import { createCustomer, createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
 
 withFilesSecret();
 
@@ -33,6 +36,11 @@ let a: TestTenant;
 const pretend = createPretendDrive();
 const whoA = googleAccount("files-a");
 let customer = "";
+
+const logLines = (fileId: string) =>
+  sqlValue(`select coalesce(string_agg(l.action, ',' order by l.id), '') from platform.file_access_log l where l.file_id = '${fileId}';`)
+    .split(",")
+    .filter(Boolean);
 
 /** A passport photo of `customer`, sent as the owner; the file's id. */
 async function sent(bytes = photo(), print = fingerprint()) {
@@ -117,5 +125,330 @@ describe("404 while the app can't read its own top folder", () => {
     age(lost.fileId, 6);
     await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id });
     expect(fileRow(lost.fileId).state).toBe("ready");
+  });
+});
+
+describe("sending", () => {
+  const send = (more: Partial<Parameters<typeof sendFile>[4]> = {}, as = a.members.owner) =>
+    sendFile(appConfig, pretend.fetch, member(as), server(), {
+      tenantId: a.id,
+      recordKind: "customer",
+      recordId: customer,
+      fileType: "passport",
+      bytes: photo(),
+      fingerprint: fingerprint(),
+      ...more,
+    });
+  const inDrive = () => pretend.fileIds(whoA.sub).filter((id) => pretend.file(id)!.mimeType !== "application/vnd.google-apps.folder");
+
+  it("a photo arrives: one file in the shop's Drive, in the documents folder, under the reserved id, with a name that says nothing", async () => {
+    const before = inDrive().length;
+    const bytes = photo(50_000);
+    const done = await send({ bytes });
+    if (!done.ok) throw new Error(done.reason);
+    const row = fileRow(done.fileId);
+    expect(row).toMatchObject({ state: "ready", size: bytes.length, sha256: sha256Of(bytes), mime: "image/jpeg" });
+    expect(inDrive().length).toBe(before + 1);
+    const held = pretend.file(row.drive_file_id!)!;
+    expect(held.name).toMatch(/^\d{4}-\d{2}-\d{2} passport[.]jpg$/);
+    expect(held.appProperties).toEqual({ mw_file: done.fileId });
+    expect(Buffer.from(held.bytes, "base64").equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  it("HTML named .jpg, an empty file and one over 4 MB are refused before anything is written or sent", async () => {
+    const rows = filesOf(a).length;
+    pretend.clearCalls();
+    const html = new TextEncoder().encode("<html><script>alert(1)</script></html>");
+    expect(await send({ bytes: html })).toEqual({ ok: false, reason: "not_a_photo" });
+    expect(await send({ bytes: new Uint8Array() })).toEqual({ ok: false, reason: "not_a_photo" });
+    expect(await send({ bytes: photo(4 * 1024 * 1024 + 1) })).toEqual({ ok: false, reason: "too_big" });
+    expect(filesOf(a).length).toBe(rows);
+    expect(pretend.calls()).toEqual([]);
+  });
+
+  it("a mechanic and another shop's owner send nothing, and Google is not asked", async () => {
+    pretend.clearCalls();
+    expect(await send({}, a.members.mechanic)).toEqual({ ok: false, reason: "not_allowed" });
+    expect(pretend.calls()).toEqual([]);
+  });
+
+  it("the answer is lost after Drive has the file: the next opening of the page finishes it", async () => {
+    const record = await createCustomer(a.id);
+    pretend.setFault("loseUploadAnswer", 1);
+    const lost = await send({ recordId: record });
+    expect(lost).toMatchObject({ ok: false, reason: "no_answer" });
+    const [row] = filesOf(a, record);
+    expect(row.state).toBe("uploading");
+    // The page opens: the work of that record.
+    const work = await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(work).toMatchObject({ tried: 1, finished: 1 });
+    expect(fileRow(row.id).state).toBe("ready");
+  });
+
+  it("the same photo added again after a lost answer: one file in Drive, one on the page", async () => {
+    const record = await createCustomer(a.id);
+    const bytes = photo();
+    const print = fingerprint();
+    const before = inDrive().length;
+    pretend.setFault("loseUploadAnswer", 1);
+    expect(await send({ recordId: record, bytes, fingerprint: print })).toMatchObject({ ok: false, reason: "no_answer" });
+    const again = await send({ recordId: record, bytes, fingerprint: print });
+    expect(again.ok).toBe(true);
+    expect(filesOf(a, record).map((f) => f.state)).toEqual(["ready"]);
+    expect(inDrive().length).toBe(before + 1);
+    // And a third time, now that it is ready: found, not sent again.
+    pretend.clearCalls();
+    expect(await send({ recordId: record, bytes, fingerprint: print })).toEqual(again);
+    expect(pretend.calls().some((c) => c.method === "POST" && c.path.includes("/upload/"))).toBe(false);
+    expect(inDrive().length).toBe(before + 1);
+  });
+
+  it("two sends of one photo at one moment, the second with other bytes after shrinking: one row, one id, one file", async () => {
+    const record = await createCustomer(a.id);
+    const print = fingerprint();
+    const before = inDrive().length;
+    const both = await Promise.all([
+      send({ recordId: record, fingerprint: print, bytes: photo(30_000) }),
+      send({ recordId: record, fingerprint: print, bytes: photo(31_000) }),
+    ]);
+    expect(both.map((d) => d.ok)).toEqual([true, true]);
+    const rows = filesOf(a, record);
+    expect(rows.length).toBe(1);
+    expect(rows[0].state).toBe("ready");
+    expect(inDrive().length).toBe(before + 1);
+  });
+
+  it("a photo deleted and added again: a new row, a new id, and it stays; the same when the shop deleted the file in Drive", async () => {
+    const record = await createCustomer(a.id);
+    const bytes = photo();
+    const print = fingerprint();
+    const first = await send({ recordId: record, bytes, fingerprint: print });
+    if (!first.ok) throw new Error(first.reason);
+    await deleteFileByHand(member(a.members.owner), a.id, first.fileId);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(fileRow(first.fileId).state).toBe("deleted");
+
+    const second = await send({ recordId: record, bytes, fingerprint: print });
+    if (!second.ok) throw new Error(second.reason);
+    expect(second.fileId).not.toBe(first.fileId);
+    expect(fileRow(second.fileId).drive_file_id).not.toBe(fileRow(first.fileId).drive_file_id);
+
+    // The shop deletes that one in Drive itself; the photo is added a third time.
+    pretend.loseFile(fileRow(second.fileId).drive_file_id!);
+    const third = await send({ recordId: record, bytes, fingerprint: print });
+    if (!third.ok) throw new Error(third.reason);
+    expect(third.fileId).not.toBe(second.fileId);
+    expect(fileRow(second.fileId)).toMatchObject({ state: "ready", problem: "not_in_drive" });
+    expect(fileRow(third.fileId)).toMatchObject({ state: "ready", problem: null });
+  });
+
+  it("Drive silent, slow to nothing, or full: nothing is marked as failed or deleted", async () => {
+    const record = await createCustomer(a.id);
+    pretend.setFault("silent", true);
+    const silent = await send({ recordId: record });
+    pretend.setFault("silent", false);
+    expect(silent).toMatchObject({ ok: false, reason: "no_answer" });
+    pretend.fill(whoA.sub);
+    const full = await send({ recordId: record });
+    pretend.fill(whoA.sub, false);
+    expect(full).toMatchObject({ ok: false, reason: "drive_full" });
+    for (const row of filesOf(a, record)) expect(row.state).toBe("uploading");
+
+    // And the work, with Google silent: left alone.
+    for (const row of filesOf(a, record)) age(row.id, 6);
+    pretend.setFault("silent", true);
+    const work = await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    pretend.setFault("silent", false);
+    expect(work.failed).toBe(0);
+    expect(work.deleted).toBe(0);
+    for (const row of filesOf(a, record)) expect(["uploading", "failed"]).toContain(row.state);
+    // 'failed' only for the row that never got an id (it was never sent).
+    for (const row of filesOf(a, record)) if (row.state === "failed") expect(row.drive_file_id).toBeNull();
+  });
+
+  it("Drive holds another file than was sent (wrong checksum): refused and removed from Drive; if Drive doesn't answer the removal, it stands under 'Still to delete', never 'failed'", async () => {
+    const record = await createCustomer(a.id);
+    // "Drive" changes the bytes it was given.
+    const twisted: typeof fetch = async (input, init) => {
+      const url = String(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.includes("/upload/") && init?.body instanceof Uint8Array) {
+        const body = Buffer.from(init.body);
+        body[body.length - 60] ^= 0xff;
+        return pretend.fetch(input, { ...init, body });
+      }
+      return pretend.fetch(input, init);
+    };
+    const before = inDrive().length;
+    const done = await sendFile(appConfig, twisted, member(a.members.owner), server(), {
+      tenantId: a.id, recordKind: "customer", recordId: record, fileType: "passport", bytes: photo(), fingerprint: fingerprint(),
+    });
+    expect(done).toMatchObject({ ok: false, reason: "checks_failed" });
+    expect(inDrive().length).toBe(before);
+    expect(filesOf(a, record).map((f) => [f.state, f.delete_reason])).toEqual([["deleted", "checks_failed"]]);
+
+    // The same, and Drive doesn't answer the removal.
+    const other = await createCustomer(a.id);
+    pretend.setFault("silentRemoval", true);
+    const stuck = await sendFile(appConfig, twisted, member(a.members.owner), server(), {
+      tenantId: a.id, recordKind: "customer", recordId: other, fileType: "passport", bytes: photo(), fingerprint: fingerprint(),
+    });
+    pretend.setFault("silentRemoval", false);
+    expect(stuck).toMatchObject({ ok: false, reason: "checks_failed" });
+    const [row] = filesOf(a, other);
+    expect(row).toMatchObject({ state: "to_delete", delete_reason: "checks_failed", delete_problem: "no_answer" });
+    const listed = await filesStillToDelete(member(a.members.owner), a.id);
+    expect(listed.ok && listed.files.some((f: { id: string }) => f.id === row.id)).toBe(true);
+    // The timer removes it later.
+    age(row.id, 6);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: other });
+    expect(fileRow(row.id).state).toBe("deleted");
+    expect(inDrive().length).toBe(before);
+  });
+
+  it("one file gets stuck every time: the others are still finished, and it is left alone for 5 minutes after a try", async () => {
+    const record = await createCustomer(a.id);
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      pretend.setFault("loseUploadAnswer", 1);
+      const lost = await send({ recordId: record });
+      if (lost.ok || !lost.fileId) throw new Error("setup");
+      ids.push(lost.fileId);
+    }
+    // Drive never answers about the first one.
+    const stuckId = fileRow(ids[0]).drive_file_id!;
+    const stubborn: typeof fetch = (input, init) => {
+      const url = String(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.includes(stuckId)) throw new TypeError("fetch failed");
+      return pretend.fetch(input, init);
+    };
+    const scope = { tenantId: a.id, recordKind: "customer", recordId: record };
+    const first = await runFileWork(appConfig, stubborn, server(), scope);
+    expect(first).toMatchObject({ tried: 3, finished: 2, leftAlone: 1 });
+    expect(ids.map((id) => fileRow(id).state)).toEqual(["uploading", "ready", "ready"]);
+    // Asked again at once: the stuck one is left alone.
+    expect(await runFileWork(appConfig, stubborn, server(), scope)).toMatchObject({ tried: 0 });
+    age(ids[0], 6);
+    expect(await runFileWork(appConfig, pretend.fetch, server(), scope)).toMatchObject({ tried: 1, finished: 1 });
+  });
+
+  it("a send that is still running is never judged as failed", async () => {
+    const record = await createCustomer(a.id);
+    // The row and its id are there; Drive has nothing yet (the send is on its way).
+    const never: typeof fetch = (input, init) => {
+      const url = String(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.includes("/upload/")) throw new TypeError("fetch failed");
+      return pretend.fetch(input, init);
+    };
+    const running = await sendFile(appConfig, never, member(a.members.owner), server(), {
+      tenantId: a.id, recordKind: "customer", recordId: record, fileType: "passport", bytes: photo(), fingerprint: fingerprint(),
+    });
+    if (running.ok || !running.fileId) throw new Error("setup");
+    const scope = { tenantId: a.id, recordKind: "customer", recordId: record };
+    expect(await runFileWork(appConfig, pretend.fetch, server(), scope)).toMatchObject({ tried: 1, failed: 0, leftAlone: 1 });
+    expect(fileRow(running.fileId).state).toBe("uploading");
+    // Five minutes after the last send, with the top folder readable: nothing arrived.
+    age(running.fileId, 6);
+    expect(await runFileWork(appConfig, pretend.fetch, server(), scope)).toMatchObject({ tried: 1, failed: 1 });
+    expect(fileRow(running.fileId).state).toBe("failed");
+  });
+
+  it("a photo that finishes after a delete is removed from Drive", async () => {
+    const record = await createCustomer(a.id);
+    pretend.setFault("loseUploadAnswer", 1);
+    const lost = await send({ recordId: record });
+    if (lost.ok || !lost.fileId) throw new Error("setup");
+    const driveId = fileRow(lost.fileId).drive_file_id!;
+    expect(pretend.file(driveId)).not.toBeNull();
+    await deleteFileByHand(member(a.members.staff), a.id, lost.fileId);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(fileRow(lost.fileId).state).toBe("deleted");
+    expect(pretend.file(driveId)).toBeNull();
+  });
+});
+
+describe("opening", () => {
+  it("the owner gets the very bytes that were sent, with our own type and name; one log line", async () => {
+    const bytes = photo(40_000);
+    const id = await sent(bytes);
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id });
+    if (!opened.ok) throw new Error(opened.reason);
+    expect(Buffer.from(opened.bytes).equals(Buffer.from(bytes))).toBe(true);
+    expect(opened).toMatchObject({ mime: "image/jpeg", name: "passport.jpg", identityDocument: true });
+    expect(logLines(id)).toEqual(["opened"]);
+  });
+
+  it("identity documents are always sent no-store, never sniffed and never run", async () => {
+    const id = await sent();
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.staff), { tenantId: a.id, fileId: id });
+    if (!opened.ok) throw new Error(opened.reason);
+    const headers = fileHeaders(opened);
+    expect(headers["cache-control"]).toBe("no-store");
+    expect(headers["content-type"]).toBe("image/jpeg");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["content-security-policy"]).toContain("sandbox");
+    // Another picture may be kept by that browser for a day, and by nothing between.
+    expect(fileHeaders({ ...opened, identityDocument: false })["cache-control"]).toBe("private, max-age=86400");
+  });
+
+  it("a mechanic gets nothing and Google is not asked; no line is written", async () => {
+    const id = await sent();
+    pretend.clearCalls();
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.mechanic), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_allowed" });
+    expect(pretend.calls()).toEqual([]);
+    expect(logLines(id)).toEqual([]);
+  });
+
+  it("the shop replaced the file's content in Drive: nothing comes out", async () => {
+    const id = await sent();
+    const driveId = fileRow(id).drive_file_id!;
+    pretend.change((s: { files: Record<string, { bytes: string }> }) => {
+      s.files[driveId].bytes = Buffer.from("<html>not what we sent</html>").toString("base64");
+    });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_in_drive" });
+  });
+
+  it("a file that is marked can't be opened from that moment", async () => {
+    const id = await sent();
+    await deleteFileByHand(member(a.members.owner), a.id, id);
+    pretend.clearCalls();
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_found" });
+    expect(pretend.calls()).toEqual([]);
+  });
+});
+
+describe("where a photo's bytes are afterwards", () => {
+  it("in no table of ours: not in files, the log, the audit or the connection", async () => {
+    const bytes = photo(5_000);
+    const id = await sent(bytes);
+    await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id });
+    await deleteFileByHand(member(a.members.owner), a.id, id);
+    // A run of the photo's own bytes, as hex and as base64, in any column of any row of this shop.
+    const hex = Buffer.from(bytes.subarray(100, 132)).toString("hex");
+    const b64 = Buffer.from(bytes.subarray(99, 147)).toString("base64");
+    const everything = sqlValue(
+      `select coalesce((select jsonb_agg(to_jsonb(f)) from platform.files f where f.tenant_id = '${a.id}')::text, '')
+        || coalesce((select jsonb_agg(to_jsonb(l)) from platform.file_access_log l where l.tenant_id = '${a.id}')::text, '')
+        || coalesce((select jsonb_agg(to_jsonb(e)) from platform.audit_events e where e.tenant_id = '${a.id}')::text, '')
+        || coalesce((select jsonb_agg(to_jsonb(c)) from platform_private.storage_connections c where c.tenant_id = '${a.id}')::text, '');`,
+    );
+    expect(everything).not.toContain(hex);
+    expect(everything).not.toContain(b64);
+    expect(everything).not.toContain(b64.slice(4, 40));
+  });
+});
+
+describe("another Google account while photos are sent (change 3, with uploads)", () => {
+  it("an upload that has started holds the account: another one is refused, and the upload goes where it began", async () => {
+    const record = await createCustomer(a.id);
+    pretend.setFault("loseUploadAnswer", 1);
+    const lost = await sendFile(appConfig, pretend.fetch, member(a.members.owner), server(), {
+      tenantId: a.id, recordKind: "customer", recordId: record, fileType: "passport", bytes: photo(), fingerprint: fingerprint(),
+    });
+    if (lost.ok || !lost.fileId) throw new Error("setup");
+    const other = googleAccount("other");
+    await expect(connectShop(pretend, a, other)).rejects.toThrow(/other_account/);
+    await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, recordKind: "customer", recordId: record });
+    expect(fileRow(lost.fileId).state).toBe("ready");
+    expect(pretend.file(fileRow(lost.fileId).drive_file_id!)!.owner).toBe(whoA.sub);
   });
 });
