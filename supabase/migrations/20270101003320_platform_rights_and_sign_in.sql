@@ -884,6 +884,28 @@ begin
 end;
 $function$;
 
+-- One try of a public page's limit (Moto Mangos' Google reviews), for the
+-- server alone, which names the key and the limit.
+create function platform.take_public_try(p_key text, p_limit integer, p_seconds integer)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_ok boolean;
+begin
+  v_ok := platform_private.take_try('public ' || p_key, p_limit, p_seconds);
+  perform platform_private.clear_old_tries();
+  return v_ok;
+end;
+$function$;
+revoke all on function platform.take_public_try(text, integer, integer)
+  from public, anon, authenticated, service_role;
+grant execute on function platform.take_public_try(text, integer, integer) to service_role;
+
 revoke all on function platform_private.take_try(text, integer, integer)
   from public, anon, authenticated, service_role;
 revoke all on function platform_private.clear_old_tries()
