@@ -21,7 +21,7 @@ vi.mock("@/lib/order-calls", async (original) => ({
 }));
 
 const { addUnitCharge, readUnitChargeTarget } = await import("./charge-actions");
-const { addStaffCharge, voidStaffCharge } = await import("../orders/[id]/actions");
+const { addStaffCharge, recordDeposit, voidStaffCharge } = await import("../orders/[id]/actions");
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const typed = {
@@ -96,5 +96,28 @@ describe("the order page's", () => {
     expect(await voidStaffCharge(base, "x", "Typed twice")).toEqual(invalid);
     expect(await voidStaffCharge(base, id(5), "x".repeat(501))).toEqual(invalid);
     expect(state.call).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a deposit: the method goes with money that changes hands, and with no other", () => {
+  const money = { amount: 80_000, method: "cash" as const, note: null, idempotencyKey: id(2) };
+  const deposit = {
+    order_id: id(3),
+    amount: 80_000,
+    idempotency_key: id(2),
+  };
+  it.each([
+    ["deposit_in", undefined, { ...deposit, kind: "deposit_in", method: "cash" }],
+    [
+      "deposit_out",
+      id(6),
+      { ...deposit, kind: "deposit_out", method: "cash", deposit_source_id: id(6) },
+    ],
+    ["deposit_capture", id(6), { ...deposit, kind: "deposit_capture", deposit_source_id: id(6) }],
+  ] as const)("%s", async (kind, sourceId, p_deposit) => {
+    expect(await recordDeposit(base, { ...money, kind, sourceId })).toEqual({ ok: true });
+    expect(state.call.mock.calls.map((c) => c.slice(1))).toEqual([
+      ["record_deposit", { p_tenant_id: "t1", p_deposit }],
+    ]);
   });
 });

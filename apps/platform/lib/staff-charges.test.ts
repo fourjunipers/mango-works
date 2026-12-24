@@ -5,7 +5,9 @@ import type { ChargeView, OrderView } from "./order-view";
 import {
   chargeBikes,
   chargeRequest,
+  pressUnitCharge,
   saveUnitCharge,
+  stillListed,
   withStaffCharges,
   type StaffChargeRow,
   type UnitChargeTarget,
@@ -18,6 +20,7 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
   const unit = (n: number) => ({ id: id(n), plate: `P-${n}`, label: null });
   const rental = (r: string, out: number, back: number | null) => ({
     id: r,
+    pickupAt: at(out),
     pickedUpAt: at(out),
     returnedAt: back === null ? null : at(back),
   });
@@ -69,6 +72,50 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
     expect(
       chargeBikes(twice("out"), [rental("b", 10, null), rental("a", 8, 9)]).map((b) => b.to),
     ).toEqual([null]);
+  });
+
+  it("one vehicle on two rentals, the first's return undone and made again: still the one that went out last, as the database has it", () => {
+    const read = (first: string, second: string) => [
+      { rental_id: "a", state: first, swapped_at: null, unit: unit(1), name: "A" },
+      { rental_id: "b", state: second, swapped_at: null, unit: unit(1), name: "A" },
+    ];
+    for (const swap of [false, true]) {
+      const order = <T,>(all: T[]) => (swap ? all.reverse() : all);
+      expect(
+        chargeBikes(read("returned", "returned"), order([rental("a", 8, 12), rental("b", 10, 11)])).map(
+          (b) => [b.from, b.to],
+        ),
+      ).toEqual([[at(10), at(11)]]);
+      expect(
+        chargeBikes(read("out", "out"), order([rental("a", 8, null), rental("b", 10, null)])).map(
+          (b) => [b.from, b.to],
+        ),
+      ).toEqual([[at(10), null]]);
+    }
+  });
+
+  it("neither plate nor label: its place under Lines tells it from another of its model", () => {
+    const bare = (n: number) => ({ id: id(n), plate: null, label: null });
+    expect(
+      chargeBikes(
+        [
+          { rental_id: "a", state: "out", swapped_at: null, unit: bare(1), name: "A" },
+          { rental_id: "b", state: "out", swapped_at: null, unit: bare(2), name: "A" },
+        ],
+        [rental("a", 9, null), rental("b", 9, null)],
+      ).map((b) => [b.unitId, b.plate, b.line]),
+    ).toEqual([
+      [id(1), null, 1],
+      [id(2), null, 2],
+    ]);
+  });
+
+  it("the chosen vehicle left the list while the sheet was open: nothing is chosen any more", () => {
+    const listed = [{ unitId: id(1), plate: "P-1", name: "A", from: at(8), to: null }];
+    expect(stillListed(listed, id(1))).toBe(id(1));
+    expect(stillListed(listed, id(2))).toBeNull();
+    expect(stillListed([], id(1))).toBeNull();
+    expect(stillListed(listed, null)).toBeNull();
   });
 
   it("no unit, no choice; a vehicle with no plate goes by its label", () => {
@@ -234,5 +281,39 @@ describe("saveUnitCharge(): one press of the mechanic's Save", () => {
       answer: { ok: true },
     });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("pressUnitCharge(): the press after the vehicle changed hands", () => {
+  const typed = {
+    unitId: id(1),
+    reason: "damage" as const,
+    amount: 80_000,
+    note: "Left mirror",
+    idempotencyKey: id(2),
+  };
+  const shown = (n: number) => ({
+    ok: true as const,
+    state: "out" as const,
+    since: "2026-12-23T09:00:00Z",
+    handover_id: id(n),
+  });
+
+  it("sends the new hand-over's id with what was typed, and only when pressed", async () => {
+    const save = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, refusal: { ok: false, reason: "handover_changed" } })
+      .mockResolvedValueOnce({ ok: true });
+    const read = vi.fn(async () => shown(9));
+    const first = await pressUnitCharge(shown(8), typed, save, read);
+    expect(first.target).toEqual(shown(9));
+    expect(save).toHaveBeenCalledTimes(1);
+    if (!first.target.ok) throw new Error("no hand-over");
+    const second = await pressUnitCharge(first.target, typed, save, read);
+    expect(second.answer).toEqual({ ok: true });
+    expect(save.mock.calls).toEqual([
+      [typed, id(8)],
+      [typed, id(9)],
+    ]);
   });
 });

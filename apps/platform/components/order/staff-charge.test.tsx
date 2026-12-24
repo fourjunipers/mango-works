@@ -13,12 +13,13 @@ import { UnitChargeView } from "@/components/maintenance/unit-charge";
 import { refusalMessageKey, refusalReasons } from "@/lib/order-refusals";
 import type { ChargeView, LineView, StaffChargeView } from "@/lib/order-view";
 import { returnedOrder } from "@/lib/order-view-fixtures";
-import { staffChargeReasons } from "@/lib/staff-charges";
+import { staffChargeReasons, type ChargeBike } from "@/lib/staff-charges";
 import { useChargeFields } from "./charge-fields";
 import { HistoryCard } from "./history-card";
 import { OrderLines } from "./order-lines";
 import { ChargesCard } from "./payments-card";
 import { RefusalMessage } from "./refusal";
+import { OrderSheet } from "./sheet";
 import { AddChargeForm, RemoveChargeForm } from "./staff-charge";
 
 function render(node: ReactNode, locale: "en" | "th" = "en") {
@@ -104,9 +105,22 @@ describe("Charges: an extra charge", () => {
     for (const words of ["Add a charge", "Keep it", "Remove"]) expect(t).not.toContain(words);
   });
 
-  it("paid in part or in full: not to be removed, and why; only what is open can be kept from the deposit", () => {
-    const part = card(charge({ status: { ...due, left: 30_000 } }));
-    const full = card(charge({ status: { kind: "paid", at: null, fromCredit: false } }));
+  it("the order's own credit paid it, wholly or partly: it can be removed, and nobody is sent to a refund", () => {
+    const money = { paid: false, older: false };
+    const part = card(charge({ money, status: { ...due, left: 30_000 } }));
+    const full = card(charge({ money, status: { kind: "paid", at: null, fromCredit: true } }));
+    for (const t of [part, full]) {
+      expect(t).toContain("Remove this charge");
+      expect(t).not.toContain("gives the money back first");
+    }
+    expect(part).toContain("Keep it from the deposit");
+    expect(full).not.toContain("Keep it from the deposit");
+  });
+
+  it("a payment on it, in part or in full, credit beside it or not: not to be removed, and why; only what is open can be kept from the deposit", () => {
+    const money = { paid: true, older: false };
+    const part = card(charge({ money, status: { ...due, left: 30_000 } }));
+    const full = card(charge({ money, status: { kind: "paid", at: null, fromCredit: false } }));
     for (const t of [part, full]) {
       expect(t).toContain("an owner or a manager gives the money back first");
       expect(t).not.toContain("Remove this charge");
@@ -172,9 +186,15 @@ describe("the sheets", () => {
     from: AT,
     to,
   });
-  const add = (bikes: ReturnType<typeof bike>[], locale: "en" | "th" = "en") =>
+  const add = (
+    bikes: ChargeBike[],
+    locale: "en" | "th" = "en",
+    more: { lost?: boolean } = {},
+  ) =>
     render(
       <AddChargeForm
+        lost={false}
+        {...more}
         bikes={bikes}
         {...money}
         pending={false}
@@ -195,6 +215,31 @@ describe("the sheets", () => {
     expect(vehicles(html).join()).not.toContain("checked");
     expect(text(html)).toContain("P-1 Dec 21, 10:05 to Dec 22, 10:05");
     expect(text(html)).toContain("P-2 Out now, since Dec 21, 10:05");
+  });
+
+  it("two of one model with neither plate nor label: told apart by their place under Lines", () => {
+    const bare = (n: number) => ({ ...bike(n, null), plate: null, line: n });
+    const t = text(add([bare(1), bare(2)]));
+    expect(t).toContain("Honda Click No plate, number 1 under Lines");
+    expect(t).toContain("Honda Click No plate, number 2 under Lines");
+    expect(text(add([bare(1), bare(2)], "th"))).toContain("ไม่มีทะเบียน คันที่ 2 ในรายการ");
+  });
+
+  it("opened again after an answer was lost: said in the new sheet too, before another is added", () => {
+    const words = "look under Charges before you add it again";
+    expect(text(add([bike(1, null)], "en", { lost: true }))).toContain(words);
+    expect(text(add([bike(1, null)]))).not.toContain(words);
+  });
+
+  it("a sheet that is sending and must not be closed: its Close is off", () => {
+    const sheet = (locked: boolean) =>
+      render(
+        <OrderSheet open locked={locked} onClose={nothing} title="x">
+          y
+        </OrderSheet>,
+      );
+    expect(sheet(true)).toMatch(/<button[^>]*disabled=""[^>]*>Close/);
+    expect(sheet(false)).not.toMatch(/disabled=""/);
   });
 
   it("five reasons, the amount in the order's currency, a note, and one line on what it does; no VAT", () => {
@@ -270,6 +315,29 @@ describe("the mechanic's sheet", () => {
     expect(t).toContain("Amount (THB)");
   });
 
+  it("changed hands: what to do when it was for the rental before", () => {
+    const changed = { ok: false as const, reason: "handover_changed" };
+    expect(text(sheet({ refusal: changed }))).toContain("If it was for the rental before, ask the staff.");
+    expect(text(sheet({ refusal: changed }, "th"))).toContain("โปรดแจ้งพนักงาน");
+  });
+
+  it("changed hands, and the new hand-over couldn't be read, or is being read again: nothing was saved, and no time below is spoken of", () => {
+    for (const target of [{ ok: false as const, reason: "no_answer" }, null]) {
+      const t = text(sheet({ refusal: { ok: false, reason: "handover_changed" }, target }));
+      expect(t).toContain("changed hands");
+      expect(t).toContain("Nothing was saved.");
+      expect(t).not.toContain("time below");
+      expect(t).not.toContain("Nothing was sent");
+    }
+  });
+
+  it("while it sends, it can't be left: Back is off as Save is", () => {
+    const html = sheet({ sending: true, ready: true });
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Back/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save charge/);
+    expect(sheet({ ready: true })).not.toMatch(/disabled=""/);
+  });
+
   it("changed hands and nobody has it now: only that is said, never a time below that is not there", () => {
     const t = text(
       sheet({
@@ -281,14 +349,16 @@ describe("the mechanic's sheet", () => {
     expect(t).not.toContain("time below");
   });
 
-  it("nobody to charge, and a last rental that is closed: in words, and nothing can be saved", () => {
+  it("nobody to charge, and a last rental that is closed: in words, that nothing was saved, and nothing can be, whatever is typed", () => {
     for (const [reason, words] of [
       ["not_rented", "nobody to charge"],
       ["ask_owner_or_manager", "Ask an owner or a manager"],
     ]) {
-      const html = sheet({ target: { ok: false, reason } });
+      // Everything needed is typed: it is the hand-over that is missing.
+      const html = sheet({ target: { ok: false, reason }, ready: true });
       expect(text(html)).toContain(words);
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>Save charge/);
+      expect(text(html)).toContain("Nothing was saved.");
+      expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save charge/);
     }
   });
 
@@ -321,6 +391,20 @@ describe("refusals and History in words", () => {
     expect(refusal("has_payments", "void_charge")).toContain(
       "An owner or a manager must give the money back first",
     );
+  });
+
+  it("the sheet was closed before its answer was lost: its key is gone, so the page never promises that pressing again is safe", () => {
+    const closed = (locale: "en" | "th") =>
+      text(
+        render(
+          <RefusalMessage refusal={{ ok: false, reason: "no_answer" }} action="add_charge" closed {...money} />,
+          locale,
+        ),
+      );
+    expect(closed("en")).toBe(
+      "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+    );
+    expect(closed("th")).toBe(th.OrderActions.refusal.no_answer_add_charge_closed);
   });
 
   it("every reason under every action has its words in both languages", () => {

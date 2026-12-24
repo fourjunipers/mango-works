@@ -1681,3 +1681,165 @@ test("money lands on an extra charge while its removal is typed: refused in the 
   await expect(sheet.getByLabel("Why is it removed?")).toHaveValue("Was there before");
   expect(await extraCharges(o.orderId)).toMatchObject([{ status: "open", total: 2_000 }]);
 });
+
+/** Something somebody else of the shop does meanwhile, through its function. */
+const meanwhile = (fn: "record_payment" | "record_deposit", request: Record<string, unknown>) =>
+  db(async (c) => {
+    await c.query("begin");
+    await c.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: userId, role: "authenticated" }),
+    ]);
+    await c.query("set local role authenticated");
+    const { rows: answered } = await c.query<{ a: { ok: boolean } }>(
+      `select platform.${fn}($1, $2::jsonb) a`,
+      [SHOP.id, JSON.stringify({ method: "cash", idempotency_key: randomUUID(), ...request })],
+    );
+    if (!answered[0].a.ok) throw new Error(JSON.stringify(answered[0].a));
+    await c.query("commit");
+  });
+/** What is paid on each charge of the order that counts, the oldest first. */
+const paidOn = (orderId: string) =>
+  rows<{ kind: string; paid: number }>(
+    `select c.kind, coalesce(sum(a.amount), 0)::int paid
+       from platform.order_charges c
+       left join platform.payment_allocations a on a.charge_id = c.id
+      where c.order_id = $1 and c.status <> 'void' and c.total > 0
+      group by c.id order by c.seq`,
+    [orderId],
+  );
+async function addCharge(page: Page, what: string, amount: string) {
+  const sheet = page.getByRole("dialog");
+  await page.getByRole("region", { name: "Charges" }).getByRole("button", { name: "Add a charge" }).click();
+  await sheet.getByLabel(what).check();
+  await sheet.getByLabel("Amount (SGD)").fill(amount);
+  await sheet.getByRole("button", { name: "Save charge" }).click();
+}
+
+test("keeping from the deposit with older rent open and two deposits: said before the press what is paid first, one deposit after the other", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  for (const amount of [3_000, 2_000])
+    await meanwhile("record_deposit", { order_id: orderId, kind: "deposit_in", amount });
+  await page.reload();
+  const sheet = page.getByRole("dialog");
+  const charges = page.getByRole("region", { name: "Charges" });
+  await addCharge(page, "Damage", "45");
+  await expect(sheet).toBeHidden();
+  const keep = charges.getByRole("button", { name: "Keep it from the deposit" });
+  const first = sheet.getByText("Kept money pays the oldest open charge first.");
+
+  // The rent (40.00) is open: the first deposit goes there, all of it.
+  await keep.click();
+  await expect(first).toBeVisible();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("30.00");
+  await look(page, "keep-older-en");
+  await page.setViewportSize(PHONE);
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(await paidOn(orderId)).toEqual([
+    { kind: "booking", paid: 3_000 },
+    { kind: "staff_charge", paid: 0 },
+  ]);
+
+  // Then the second one: the rest of the rent, and what is left on the charge.
+  await context.addCookies([{ name: "mw_locale", value: "th", url: baseURL! }]);
+  await page.reload();
+  await page.getByRole("button", { name: "หักจากเงินมัดจำ" }).click();
+  await look(page, "keep-older-th");
+  await page.setViewportSize(PHONE);
+  await context.addCookies([{ name: "mw_locale", value: "en", url: baseURL! }]);
+  await page.reload();
+  await keep.click();
+  await expect(first).toBeVisible();
+  await expect(sheet.getByLabel("Amount")).toHaveValue("20.00");
+  await sheet.getByRole("button", { name: "Keep", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  expect(await paidOn(orderId)).toEqual([
+    { kind: "booking", paid: 4_000 },
+    { kind: "staff_charge", paid: 1_000 },
+  ]);
+  await expect(charges).toContainText("an owner or a manager gives the money back first");
+  await expect(keep).toHaveCount(0);
+});
+
+test("an extra charge the order's own credit paid, in part or in full, is removed on the page, and its line takes the focus", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  await meanwhile("record_payment", { order_id: orderId, amount: 4_000 });
+  // 5.00 in the customer's favour.
+  await rows(
+    `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, total,
+       tax_total, deposit, rate_groups, snapshot)
+     values ($1, $2, 'difference', 'SGD', now(), -500, 0, 0, '[]', '{"non_taxable": "-500"}')`,
+    [SHOP.id, orderId],
+  );
+  await page.reload();
+  const sheet = page.getByRole("dialog");
+  const charges = page.getByRole("region", { name: "Charges" });
+  for (const [amount, says] of [
+    ["20", "15.00 left"],
+    ["3", "from credit"],
+  ]) {
+    await addCharge(page, "Fuel", amount);
+    await expect(sheet).toBeHidden();
+    const line = charges.getByRole("listitem").filter({ hasText: `${amount}.00` }).last();
+    await expect(line).toContainText(new RegExp(says, "i"));
+    await expect(charges).not.toContainText("gives the money back first");
+    await look(page, `charge-credit-${amount}`);
+    await page.setViewportSize(PHONE);
+    await line.getByRole("button", { name: "Remove this charge" }).click();
+    await sheet.getByLabel("Why is it removed?").fill("Tank was full");
+    await sheet.getByRole("button", { name: "Remove charge" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(line.getByTestId("charge-removed")).toBeVisible();
+    await expect(line).toBeFocused();
+  }
+  expect((await extraCharges(orderId)).map((c) => c.status)).toEqual(["void", "void"]);
+});
+
+test("the sheet for an extra charge closed while it sends, its answer lost: the page says to look first, and so does the next sheet", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page, baseURL!);
+  await page.setViewportSize(PHONE);
+  await depositAsked(null);
+  const { orderId } = await out(page, 4_000);
+  const sheet = page.getByRole("dialog");
+  const sent = onItsWay(answerLost);
+  let hold = true;
+  await page.route("**/orders/**", async (route) => {
+    if (hold && route.request().method() === "POST") {
+      hold = false;
+      await sent.handle(route);
+    } else await route.fallback();
+  });
+  await addCharge(page, "Damage", "20");
+  await expect.poll(() => hold).toBe(false);
+  await close(page);
+  sent.go();
+  const words =
+    "No answer came back. The charge may have been saved: look under Charges before you add it again.";
+  await expect(page.getByTestId("refusal")).toHaveText(words);
+  await expect(page.getByTestId("refusal")).toBeFocused();
+  expect(await extraCharges(orderId)).toHaveLength(1);
+  await look(page, "charge-closed-lost");
+  await page.setViewportSize(PHONE);
+  await page.getByRole("region", { name: "Charges" }).getByRole("button", { name: "Add a charge" }).click();
+  await expect(sheet.getByTestId("refusal")).toHaveText(words);
+  await expect(sheet).not.toContainText("Pressing again");
+});
