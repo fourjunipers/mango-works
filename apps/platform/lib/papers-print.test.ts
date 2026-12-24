@@ -49,9 +49,10 @@ describe("printing a paper", () => {
     expect(prints()[0]![1]).toEqual({ p_tenant_id: "t", p_document_id: ID, p_original_again: false });
   });
 
-  it("looking at it is no print", async () => {
+  it("looking at it is no print, and always says COPY: nobody prints a second original from there", async () => {
     await paperPdf(db({}), "t", ID);
     expect(prints()).toEqual([]);
+    expect(drawn.map((d) => d.copy)).toEqual([true]);
   });
 
   it("the original again is asked for as that", async () => {

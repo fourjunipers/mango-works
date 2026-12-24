@@ -61,6 +61,13 @@ describe("a paper's PDF", () => {
     expect(await shopPapers(shop)).toEqual([paper]);
   });
 
+  it("Show says COPY from the first day; Print doesn't", async () => {
+    const copy = /COPY|สำเนา/;
+    expect(words(await paperPdf(as(shop, "staff"), shop.id, paper.id, plain))).toMatch(copy);
+    // The first print is the original, with part 1.3 and without it.
+    expect(words(await paperPdf(as(shop, "staff"), shop.id, paper.id, { ...plain, print: true }))).not.toMatch(copy);
+  });
+
   it("mechanics, drivers, another shop and an id that is no paper are all not found", async () => {
     for (const role of ["mechanic", "driver"] as const)
       expect(await paperPdf(as(shop, role), shop.id, paper.id, plain)).toEqual({ kind: "not_found" });
@@ -90,6 +97,7 @@ describe("the sample for Settings", () => {
     expect(text).toContain(evenOut("ร้านของฉัน จำกัด"));
     expect(text).toContain(SELLER.tax_id);
     expect(text).toContain("TEST");
+    expect(text).not.toMatch(/COPY|สำเนา/);
     expect(await shopPapers(off)).toEqual([]);
   });
 

@@ -24,10 +24,15 @@ vi.mock("@/lib/papers-pdf", () => ({
   paperPdf: async (...args: unknown[]) => (state.asked.push(["paper", ...args]), answer),
   samplePdf: async (...args: unknown[]) => (state.asked.push(["sample", ...args]), answer),
 }));
-const { GET } = await import("./route");
+const { GET, HEAD } = (await import("./route")) as typeof import("./route") & { HEAD(): Response };
 
-const ask = (id: string, tenant = "mine", query = "") =>
-  GET(new Request(`http://localhost/x${query}`), { params: Promise.resolve({ tenant, id }) });
+/** As a press on one of our own pages, unless `from` says otherwise. */
+const OURS = { "sec-fetch-site": "same-origin" };
+const ask = (id: string, tenant = "mine", query = "", from: Record<string, string> = OURS) =>
+  GET(new Request(`http://localhost/x${query}`, { headers: from }), {
+    params: Promise.resolve({ tenant, id }),
+  });
+const AS_SHOW = ["paper", "db", "t1", "p1", { print: false, originalAgain: false }];
 
 beforeEach(() => {
   state.role = "staff";
@@ -66,6 +71,36 @@ describe("/[tenant]/papers/[id]/pdf", () => {
       expect(sent.headers.get("cache-control")).toBe("private, no-store");
       expect(sent.headers.get("content-type")).toBe("text/plain; charset=utf-8");
     }
+  });
+
+  it("an original is used up only by a press: HEAD is refused, a prefetch gets nothing", async () => {
+    const head = HEAD();
+    expect([head.status, head.headers.get("allow")]).toEqual([405, "GET"]);
+    for (const early of [
+      { "sec-purpose": "prefetch" },
+      { "sec-purpose": "prefetch;prerender" },
+      { purpose: "prefetch" },
+      { "x-purpose": "preview" },
+      { "x-moz": "prefetch" },
+      { "next-router-prefetch": "1" },
+    ] as Record<string, string>[])
+      for (const id of ["p1", "sample"]) {
+        const sent = await ask(id, "mine", "?print=1", { ...OURS, ...early });
+        expect([sent.status, await sent.text()], JSON.stringify(early)).toEqual([204, ""]);
+        expect(sent.headers.get("cache-control")).toContain("no-store");
+      }
+    expect(state.asked).toEqual([]);
+  });
+
+  it("a link from elsewhere, or an address typed by hand, is shown and never counted", async () => {
+    state.role = "manager";
+    for (const site of ["cross-site", "same-site", "none", null])
+      for (const query of ["?print=1", "?print=original"]) {
+        state.asked = [];
+        const sent = await ask("p1", "mine", query, site === null ? {} : { "sec-fetch-site": site });
+        expect(sent.status, `${site} ${query}`).toBe(200);
+        expect(state.asked, `${site} ${query}`).toEqual([AS_SHOW]);
+      }
   });
 
   it("a shop that isn't the member's is not found, and nothing is asked", async () => {
