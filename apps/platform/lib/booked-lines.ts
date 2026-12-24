@@ -11,7 +11,7 @@
  * the copy is then the whole line's, and list_price, season_total and the
  * rest are the bike's own share.
  */
-import type { BookedPart, QuoteInput } from "@mango/core/quote";
+import { sharedSeasons, type BookedPart, type QuoteInput } from "@mango/core/quote";
 import { readSnapshotLine, type SnapshotLine } from "@mango/core/quote-snapshot";
 import type { Json } from "@mango/db/database.types";
 import { isTakenBack } from "./price-change-carry";
@@ -75,17 +75,6 @@ export function linesInForce<L extends PricedLine>(
     .sort((a, b) => Date.parse(a.period_start ?? "") - Date.parse(b.period_start ?? ""));
 }
 
-/** The seasons of a line's copy, shared as the line's own season_total is. */
-function seasonsOf(copy: SnapshotLine, own: bigint): BookedPart["seasons"] {
-  let left = own;
-  return copy.seasons.map((s, i) => {
-    const last = i === copy.seasons.length - 1;
-    const amount = last || copy.seasonTotal === ZERO ? left : (s.amount * own) / copy.seasonTotal;
-    left -= amount;
-    return { ruleId: s.ruleId, name: s.name, adjustBp: s.adjustBp, periodsInside: s.periodsInside, amount };
-  });
-}
-
 /**
  * The booked price of a rental from its lines in force, or null when they
  * don't say it in full: no readable copy, days left out or billed twice, or
@@ -112,7 +101,7 @@ export function bookedLineOf(lines: readonly PricedLine[], quantity: number): Bo
     const listPrice = BigInt(l.list_price);
     const seasonTotal = BigInt(l.season_total);
     if (copy.seasons.length === 0 && seasonTotal !== ZERO) return null;
-    parts.push({ start, end, unit: copy.unitPrice, listPrice, seasons: seasonsOf(copy, seasonTotal) });
+    parts.push({ start, end, unit: copy.unitPrice, listPrice, seasons: sharedSeasons(copy.seasons, copy.seasonTotal, seasonTotal) });
     products.set(start.toISOString(), { id: l.product_id, type: l.product_type ?? copy.productType, name: copy.productName });
     last = copy;
   }

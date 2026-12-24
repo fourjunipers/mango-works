@@ -570,6 +570,25 @@ export function bookedUnit(parts: readonly BookedPart[]): UnitPrice {
   );
 }
 
+/**
+ * One bike's share of a line's season adjustments, when the line was booked
+ * for several bikes: they add up to `own`, the bike's stored season total,
+ * the last one taking what rounding leaves.
+ */
+export function sharedSeasons(
+  seasons: BookedPart["seasons"],
+  whole: bigint,
+  own: bigint,
+): BookedPart["seasons"][number][] {
+  let left = own;
+  return seasons.map((season, index) => {
+    const last = index === seasons.length - 1;
+    const amount = last || whole === ZERO ? left : (season.amount * own) / whole;
+    left -= amount;
+    return { ...season, amount };
+  });
+}
+
 /** The parts' season adjustments, one per rule. */
 export function mergedSeasons(parts: readonly BookedPart[]): BookedPart["seasons"][number][] {
   const merged = new Map<string, BookedPart["seasons"][number]>();
