@@ -821,6 +821,17 @@ describe("the rows themselves", () => {
       expect((await db.from("files").delete().eq("id", file.id)).error).not.toBeNull();
     }
     expect(fileRow(file.id).state).toBe("ready");
+    // And by the grants themselves, not only by what the row rules stop:
+    // nobody but the server's read-only role holds any right on the two.
+    expect(
+      sqlValue(
+        `select coalesce(string_agg(c.relname || ':' || a.grantee::regrole::text || ':' || a.privilege_type, ', ' order by 1), '')
+         from pg_class c, aclexplode(c.relacl) a
+         where c.oid in ('platform.files'::regclass, 'platform.file_access_log'::regclass)
+           and a.grantee <> c.relowner
+           and not (a.grantee = 'service_role'::regrole and a.privilege_type = 'SELECT');`,
+      ),
+    ).toBe("");
   });
 
   it("a test photo's checksum and Drive id are in no audit row", async () => {
