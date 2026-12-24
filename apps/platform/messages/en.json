@@ -4309,7 +4309,7 @@
     "newTab": "opens in a new tab",
     "missing": "Paper missing",
     "beforeSwitch": "Taken before papers were switched on",
-    "unread": "The papers of this order can't be shown right now. The payments are complete.",
+    "unread": "The papers of this order can't be shown right now. The payments shown below are right.",
     "make": {
       "button": "Make paper",
       "working": "Making…",
