@@ -37,8 +37,14 @@ const TOKEN_LOOKS = [
   /eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}(?:\.[A-Za-z0-9_-]*)?/g,
   /v1\.[A-Za-z0-9_-]{1,32}\.[A-Za-z0-9_-]{30,}/g,
 ];
+/**
+ * The id of a file in a shop's Google Drive, in the path of our server's call
+ * to Google (plain or encoded): Sentry notes the address of every call. The
+ * path before it stays.
+ */
+const DRIVE_FILE = /((?:\/|%2F)drive(?:\/|%2F)v3(?:\/|%2F)files(?:\/|%2F))[\w-]+/gi;
 const hideTokens = (text: string) =>
-  TOKEN_LOOKS.reduce((cleaned, look) => cleaned.replace(look, FILTERED), text);
+  TOKEN_LOOKS.reduce((cleaned, look) => cleaned.replace(look, FILTERED), text).replace(DRIVE_FILE, `$1${FILTERED}`);
 
 /** A string that is an address: cut at the first ? or #. */
 export const cleanAddress = (address: string) =>

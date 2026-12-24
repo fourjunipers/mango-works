@@ -2289,7 +2289,7 @@ isOneToOne: false
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "start_drive_connection":
-{ Args: { "p_binder_hash": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
+{ Args: { "p_binder_hash": string,"p_secret": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
                            },
 "start_upload":
 { Args: { "p_file_type": string,"p_fingerprint": string,"p_mime": string,"p_record_id": string,"p_record_kind": string,"p_secret": string,"p_sha256": string,"p_size": number,"p_tenant_id": string }; Returns: Json

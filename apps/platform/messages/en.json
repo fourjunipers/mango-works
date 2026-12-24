@@ -3951,7 +3951,8 @@
       "connecting": "Going to Google…",
       "ownerOnly": "Only the owner can connect or disconnect Google Drive.",
       "yours": "These files are yours. If you delete them in Google Drive, we can't bring them back.",
-      "logged": "Every opening through this site is logged. Opening a file in Google Drive itself is not."
+      "logged": "Every opening through this site is logged. Opening a file in Google Drive itself is not.",
+      "unreadable": "The connection couldn't be read. Refresh the page."
     },
     "returned": {
       "connected": "Google Drive is connected.",
@@ -3960,7 +3961,8 @@
       "no_drive_access": "Google Drive was not connected: all the boxes on Google's page must be ticked. Connect again and tick them.",
       "no_answer": "Google did not answer. Refresh the page and connect again.",
       "state_expired": "That took longer than 10 minutes. Connect again.",
-      "failed": "Google Drive was not connected. Refresh the page and connect again."
+      "failed": "Google Drive was not connected. Refresh the page and connect again.",
+      "sign_in_again": "Google Drive was not connected: for this you must have signed in a short while ago. Sign out, sign in again, and connect again."
     },
     "check": {
       "title": "Check now",
@@ -3986,7 +3988,7 @@
         "by_hand": "Deleted by hand.",
         "checks_failed": "It did not arrive whole, so it is removed again.",
         "customer_deleted": "Its customer was deleted.",
-        "top_folder_changed": "It was still being sent when the access to Google Drive was given again."
+        "top_folder_changed": "It was still being sent when our folder in Google Drive was made anew."
       },
       "problem": {
         "waiting": "Waiting for its turn. Deleting is tried every hour, and with “Check now”.",
@@ -3995,8 +3997,9 @@
         "refused": "Google refused to delete it. It is tried again.",
         "folder_unreadable": "The folder could not be read. It is tried again.",
         "just_sent": "It was sent a moment ago. It is deleted in a few minutes.",
-        "top_folder_gone": "We can't see this file any more, so we can't delete it. This app's access to Google Drive was removed and given again, and since then Google does not show the app the old “{folder}” folder. The file is most likely still in your Google Drive. What to do: open Google Drive, find the older “{folder}” folder, delete the file there, and then press “I deleted it in Drive myself”."
-      }
+        "top_folder_gone": "We can't see this file any more, so we can't delete it: Google no longer shows this app the “{folder}” folder it was sent to. Either this app's access to Google Drive was removed and given again, and then the file is most likely still in your Google Drive, or that folder was deleted. What to do: open Google Drive and look for an older “{folder}” folder, also in the bin. If the file is there, delete it. Then press “I deleted it in Drive myself”."
+      },
+      "unreadable": "The list couldn't be read. Refresh the page."
     },
     "disconnect": {
       "title": "Disconnect",

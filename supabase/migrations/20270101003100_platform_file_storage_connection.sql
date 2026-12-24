@@ -19,7 +19,7 @@
 --                                            deleted which file, and when.
 --   platform_private.require_files_secret(secret)   the one check of the secret.
 --   platform_private.files_exist(tenant)            "when files exist".
---   platform.start_drive_connection(tenant, state_hash, binder_hash)
+--   platform.start_drive_connection(secret, tenant, state_hash, binder_hash)
 --   platform.save_drive_connection(secret, tenant, state, binder, account, email, token)
 --   platform.disconnect_drive(secret, tenant)
 --   platform.drive_connection_status(tenant)
@@ -291,7 +291,8 @@ create table platform.files (
   ready_at timestamptz,
   -- Marked for deletion: why, by whom (null: our server, or a rule), when.
   -- top_folder_changed: the same photo came again after the shop's top
-  -- folder became another one, while this row was still being sent.
+  -- folder, or the folder of its kind, became another one, while this row
+  -- was still being sent.
   delete_reason text constraint files_delete_reason_check check (
     delete_reason in (
       'by_hand', 'checks_failed', 'customer_deleted', 'top_folder_changed')),
@@ -463,12 +464,14 @@ revoke all on function platform_private.files_exist(uuid)
   from public, anon, authenticated, service_role;
 
 -- 4. Connect: the start -------------------------------------------------------------------------
--- For the owner only, without the secret. Writes the one-time state: the
--- SHA-256 (hex) of the state our server made and of the value in the
+-- The owner, through our server, with the secret, as disconnect_drive(): so
+-- that it can't be called past the server's fresh sign-in (the review of
+-- files-11, 24 Dec 2026). Writes the one-time state: the SHA-256 (hex) of the state our server made and of the value in the
 -- browser's cookie. {ok, expires_at}, and account_email when files exist (the
 -- only account that will be accepted). Or {ok: false, reason}: not_allowed,
 -- bad_input.
 create function platform.start_drive_connection(
+  p_secret text,
   p_tenant_id uuid,
   p_state_hash text,
   p_binder_hash text
@@ -481,7 +484,7 @@ set search_path = ''
 set lock_timeout = '6s'
 as $function$
 declare
-  v_me uuid := (select platform_private.app_uid());
+  v_me uuid;
   v_now timestamptz;
   v_email text;
   v_answer jsonb;
@@ -489,7 +492,12 @@ begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
   end if;
-  if v_me is null or platform_private.my_role(p_tenant_id) is distinct from 'owner' then
+  perform platform_private.require_files_secret(p_secret);
+  v_me := (select platform_private.app_uid());
+  if v_me is null then
+    raise exception 'files_not_allowed' using errcode = '42501';
+  end if;
+  if platform_private.my_role(p_tenant_id) is distinct from 'owner' then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   if p_state_hash is null or p_state_hash !~ '^[0-9a-f]{64}$'
@@ -527,9 +535,10 @@ begin
 end;
 $function$;
 
-revoke all on function platform.start_drive_connection(uuid, text, text)
+revoke all on function platform.start_drive_connection(text, uuid, text, text)
   from public, anon, authenticated, service_role;
-grant execute on function platform.start_drive_connection(uuid, text, text) to authenticated;
+grant execute on function platform.start_drive_connection(text, uuid, text, text)
+  to authenticated;
 
 -- 5. Connect: the return ------------------------------------------------------------------------
 -- The owner, through our server, with the secret. Uses up the state, checks
@@ -991,7 +1000,7 @@ begin
       ('platform_private.files_exist(uuid)', 's', array[]::text[]),
       ('platform_private.files_keep()', 'v', array[]::text[]),
       ('platform_private.file_access_log_keep()', 'v', array[]::text[]),
-      ('platform.start_drive_connection(uuid,text,text)', 'v', array['authenticated']),
+      ('platform.start_drive_connection(text,uuid,text,text)', 'v', array['authenticated']),
       ('platform.save_drive_connection(text,uuid,text,text,text,text,text)', 'v',
         array['authenticated']),
       ('platform.disconnect_drive(text,uuid)', 'v', array['authenticated']),

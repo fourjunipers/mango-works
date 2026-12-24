@@ -33,22 +33,24 @@ export type DriveFile = {
   sha256: string | null;
   /** Empty: Drive's answer left them out. */
   parents: string[];
-  /** In the bin, by itself or with a folder above it. */
-  trashed: boolean;
+  /** In the bin, by itself or with a folder above it. Null: Drive's answer left it out. */
+  trashed: boolean | null;
   /** "": Drive's answer left it out. */
   mimeType: string;
 };
 
 /**
  * Whether Drive's answer says where the file lies, and what it is. One
- * that does not is "no answer yet", like one without a size or a checksum:
+ * that does not is "no answer yet", like one without a size, a checksum or
+ * "in the bin?" (saysBin):
  * nothing is judged on it, by the upload, the file work or the daily check.
  */
 export const saysFolders = (file: DriveFile) => file.parents.length > 0;
 export const saysType = (file: DriveFile) => file.mimeType !== "";
-/** Everything an upload is judged by: size, checksum, folders, type. */
+export const saysBin = (file: DriveFile) => file.trashed !== null;
+/** Everything an upload is judged by: size, checksum, folders, type, "in the bin?". */
 export const saysAll = (file: DriveFile) =>
-  file.size !== null && file.sha256 !== null && saysFolders(file) && saysType(file);
+  file.size !== null && file.sha256 !== null && saysFolders(file) && saysType(file) && saysBin(file);
 
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";
@@ -91,7 +93,7 @@ const asFile = (body: unknown): DriveFile | null => {
     size: b.size !== undefined && Number.isSafeInteger(size) ? size : null,
     sha256: typeof b.sha256Checksum === "string" ? b.sha256Checksum.toLowerCase() : null,
     parents: Array.isArray(b.parents) ? b.parents.filter((p): p is string => typeof p === "string") : [],
-    trashed: b.trashed === true,
+    trashed: typeof b.trashed === "boolean" ? b.trashed : null,
     mimeType: typeof b.mimeType === "string" ? b.mimeType : "",
   };
 };

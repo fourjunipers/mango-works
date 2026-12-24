@@ -25,14 +25,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (marked.state === "deleted") return answer({ ok: true, state: "deleted" });
 
   // Now, for this record only; a short time, so the person is not kept waiting.
-  const work = await runFileWork(config, fetch, serverDb(), {
+  const closed = new Set<string>();
+  await runFileWork(config, fetch, serverDb(), {
     tenantId: member.tenantId,
     recordKind: marked.recordKind,
     recordId: marked.recordId,
     limit: 5,
     budgetMs: 8_000,
+    closed,
   });
-  // Whether THIS file went is not in the counts; only "nothing is left" is certain.
-  const gone = !work.stopped && work.stillToDelete === 0 && work.leftAlone === 0 && work.deleted > 0 && work.tried === work.deleted;
-  return answer({ ok: true, state: gone ? "deleted" : "to_delete" });
+  // The run may have been handed other files of the record: "deleted" only if THIS one went.
+  return answer({ ok: true, state: closed.has(id) ? "deleted" : "to_delete" });
 }

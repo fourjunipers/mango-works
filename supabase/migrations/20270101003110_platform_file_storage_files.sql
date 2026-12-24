@@ -103,8 +103,7 @@ $$;
 -- drive_file_id, existing, token, root_folder_id, folder_id}: the sealed
 -- token, and the top folder and the folder of the kind AS NOTED ON THE ROW
 -- (a new row notes the shop's folders of this moment; a photo sent again
--- keeps those of its first send, as long as the shop's top folder is still
--- that one), for our server alone. Or {ok: false, reason}:
+-- keeps those of its first send, as long as both are still the shop's), for our server alone. Or {ok: false, reason}:
 -- not_allowed, bad_input, not_found, customer_merged (with customer_id and
 -- customer_name of the kept one), customer_deleted, not_connected,
 -- no_folder (the check has not made the folders yet), try_again.
@@ -214,14 +213,17 @@ begin
       and f.file_type = p_file_type
       and f.original_fingerprint = p_fingerprint
     for no key update;
-    exit when found and v_file.root_folder_id = v_conn.root_folder_id;
+    exit when found and v_file.root_folder_id = v_conn.root_folder_id
+      and v_file.folder_id = v_folder;
     if v_round > 4 then
       return jsonb_build_object('ok', false, 'reason', 'try_again');
     end if;
     if found then
       -- The row of before was sent under another top folder than the shop
-      -- has today (access removed and given again). Nothing Drive says
-      -- about that folder is believed, and nothing is asked. The row gives
+      -- has today (access removed and given again), or into another folder
+      -- (the shop put ours into the bin or deleted it: the review of
+      -- files-11, 24 Dec 2026). Nothing is sent there again, and nothing
+      -- is asked. The row gives
       -- up its fingerprint, so it is "the same photo" no more:
       --   being sent: "to delete", listed from now; one that never got a
       --     Drive id was never sent, and is closed at once (as in
@@ -355,21 +357,24 @@ grant execute on function public.set_drive_id(text, uuid, text) to anon;
 --   p_outcome 'there': Drive has it, with p_size, p_sha256, the folders it
 --     lies in (p_parents, a list of ids; the row's own folder must be one
 --     of them), Drive's own type (p_mime) and whether it is in the bin
---     (p_trashed).
+--     (p_trashed; none given: Drive did not say).
 --   p_outcome 'not_there': Drive answered 404; p_readable_root is the id of
 --     the top folder that answered our server AFTER that 404. Only the
 --     row's own top folder counts.
 -- {ok, state, changed, remove}; remove: the row is "to delete", so our
 -- server removes the file from Drive now.
---   uploading + there, with no size, no checksum, no folders or no type:
---     no answer yet. Nothing changes ({unsure: true}); the file work asks
+--   uploading + there, with no size, no checksum, no folders, no type or no
+--     word about the bin: no answer yet. Nothing changes ({unsure: true}); the file work asks
 --     again.
 --   uploading + there, all fits (size, checksum and type of one of the
 --     row's sends, the folder, not in the bin): ready, with that send's type.
 --   uploading + there, something does not fit: to_delete (checks_failed).
 --   uploading + not_there: failed, but only 5 minutes after the last send
 --     and only with the row's top folder readable.
---   ready + there: in the bin: the problem "in_bin"; else no problem.
+--   ready + there: in the bin: the problem "in_bin"; another size or checksum
+--     than the row was made ready with: "not_in_drive", for that is not the
+--     file we sent; else no problem. Without one of the three: no answer yet
+--     ({unsure: true}), nothing changes. The answer names the problem.
 --   ready + not_there with the row's top folder readable: the problem
 --     "not_in_drive".
 --   failed + there: Drive has a file of a row we gave up: to_delete.
@@ -399,6 +404,7 @@ as $function$
 declare
   v_file platform.files%rowtype;
   v_fits boolean;
+  v_problem text;
   v_now timestamptz;
 begin
   if current_setting('transaction_read_only') = 'on' then
@@ -443,9 +449,9 @@ begin
   if p_outcome = 'there' then
     if v_file.state = 'uploading' then
       -- Drive has the file and has not said its size, its checksum, the
-      -- folders it lies in or its type: that is no answer yet. Nothing
-      -- changes; the file work asks again.
-      if p_size is null or p_sha256 is null
+      -- folders it lies in, its type or whether it is in the bin: that is no
+      -- answer yet. Nothing changes; the file work asks again.
+      if p_size is null or p_sha256 is null or p_trashed is null
         or p_mime is null or p_mime = ''
         or p_parents is null or jsonb_typeof(p_parents) <> 'array' or jsonb_array_length(p_parents) = 0
       then
@@ -490,18 +496,24 @@ begin
 
     -- ready
     if p_trashed is true then
-      if v_file.problem is distinct from 'in_bin' then
-        update platform.files f
-        set problem = 'in_bin', original_fingerprint = null
-        where f.id = p_file_id;
-        return jsonb_build_object(
-          'ok', true, 'state', 'ready', 'changed', true, 'remove', false);
-      end if;
-    elsif v_file.problem is not null then
-      update platform.files f set problem = null where f.id = p_file_id;
-      return jsonb_build_object('ok', true, 'state', 'ready', 'changed', true, 'remove', false);
+      v_problem := 'in_bin';
+    elsif p_trashed is null or p_size is null or p_sha256 is null then
+      return jsonb_build_object(
+        'ok', true, 'state', 'ready', 'changed', false, 'remove', false, 'unsure', true);
+    elsif p_size <> v_file.size or p_sha256 <> v_file.sha256 then
+      v_problem := 'not_in_drive';
     end if;
-    return jsonb_build_object('ok', true, 'state', 'ready', 'changed', false, 'remove', false);
+    if v_file.problem is not distinct from v_problem then
+      return jsonb_build_object(
+        'ok', true, 'state', 'ready', 'changed', false, 'remove', false, 'problem', v_problem);
+    end if;
+    -- A row with a problem is "the same photo" no more.
+    update platform.files f
+    set problem = v_problem,
+        original_fingerprint = case when v_problem is null then f.original_fingerprint end
+    where f.id = p_file_id;
+    return jsonb_build_object(
+      'ok', true, 'state', 'ready', 'changed', true, 'remove', false, 'problem', v_problem);
   end if;
 
   -- not_there: 404 is believed only when the top folder this file was sent

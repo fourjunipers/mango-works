@@ -81,7 +81,7 @@ const fileName = (fileType: string, mime: FileMime, now = new Date()) =>
 /**
  * What Drive holds, as finish_upload() wants it. The database judges it
  * against the folder noted on the file's row; an answer without a size, a
- * checksum, the folders or a type is "no answer yet" there, and changes
+ * checksum, the folders, a type or "in the bin?" is "no answer yet" there, and changes
  * nothing (an empty list and an empty type are how drive.ts hands on what
  * Drive left out).
  */
@@ -140,7 +140,17 @@ export async function sendFile(
 
   // Again, three rounds at most: a shop whose folders are not made yet gets
   // them first; a ready row that turns out to have a problem makes way for a
-  // new one; a send that another one overtook takes that one's row.
+  // new one; a send that another one overtook takes that one's row; a folder
+  // of ours that the shop put into the bin or deleted is made anew.
+  // The connection is checked once in a send at the most: never round and
+  // round.
+  let checked = false;
+  const checkOnce = async () => {
+    if (checked) return false;
+    checked = true;
+    await runDriveChecks(config, fetcher, serverDb, { tenantId: sending.tenantId, budgetMs: 8_000 });
+    return true;
+  };
   for (let round = 0; round < 3; round += 1) {
     const started = await memberDb.rpc("start_upload", {
       p_secret: config.dbSecret,
@@ -156,10 +166,7 @@ export async function sendFile(
     if (started.error) return { ok: false, reason: isOrderTryAgain(started.error) ? "try_again" : "failed" };
     const row = (started.data ?? {}) as Row;
     if (row.ok !== true) {
-      if (row.reason === "no_folder" && round === 0) {
-        await runDriveChecks(config, fetcher, serverDb, { tenantId: sending.tenantId, budgetMs: 8_000 });
-        continue;
-      }
+      if (row.reason === "no_folder" && (await checkOnce())) continue;
       if (row.reason === "customer_merged" && typeof row.customer_id === "string")
         return { ok: false, reason: "customer_merged", customerId: row.customer_id, customerName: text(row.customer_name) };
       switch (row.reason) {
@@ -197,8 +204,9 @@ export async function sendFile(
       const held = known ? await api.get(known) : null;
       if (held?.ok) {
         const told = await finish(seenInDrive(held.value));
-        if (told?.state === "ready" && !held.value.trashed) return { ok: true, fileId };
-        continue; // In the bin: the row has a problem now; a new row.
+        if (!told || told.unsure === true) return { ok: false, reason: "no_answer", fileId };
+        if (told.state === "ready" && told.problem === null) return { ok: true, fileId };
+        continue; // In the bin, or another file by now: the row has a problem; a new row.
       }
       if (held && held.reason === "not_found") {
         // Believed only with the answer of the top folder that file was
@@ -242,6 +250,9 @@ export async function sendFile(
     let held: DriveFile | null = upload.ok ? upload.value : null;
     if (!upload.ok) {
       if (upload.reason === "full") return { ok: false, reason: "drive_full", fileId };
+      // 404 to a send: our folder is gone. The check makes it anew, and the
+      // send goes round once more, into the new one.
+      if (upload.reason === "not_found" && (await checkOnce())) continue;
       // 409: a send of this photo already put the file there.
       if (upload.reason !== "conflict") return { ok: false, reason: "no_answer", fileId };
       const there = await api.get(driveFileId);
@@ -263,6 +274,8 @@ export async function sendFile(
     if (told.state === "ready") return { ok: true, fileId };
     if (told.remove === true) {
       await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);
+      // It arrived in the bin: our folder lies there. The same, once.
+      if (told.delete_reason === "checks_failed" && held!.trashed === true && (await checkOnce())) continue;
       return { ok: false, reason: told.delete_reason === "checks_failed" ? "checks_failed" : "deleted", fileId };
     }
     return { ok: false, reason: "failed", fileId };

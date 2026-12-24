@@ -1,5 +1,6 @@
 import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
+import { filesStillToDelete } from "./delete";
 import type { Fetch } from "./google";
 import { runDriveChecks, runFileWork } from "./work";
 
@@ -69,7 +70,7 @@ export type CheckedNow =
       finished: number;
       /** Removed from Drive. */
       deleted: number;
-      /** Marked, and still in Drive. */
+      /** Marked, and still in Drive: all of the shop's, not only those this run was handed. */
       stillToDelete: number;
       /**
        * The connection after the check: ok, disconnected, no_answer, or
@@ -95,12 +96,13 @@ export async function checkNow(
   const until = Date.now() + budgetMs;
   const files = await runFileWork(config, fetcher, server, { tenantId, limit: 20, until: Math.min(until, Date.now() + budgetMs * 0.6) });
   const checks = await runDriveChecks(config, fetcher, server, { tenantId, until });
-  if (files.stopped || checks.failed) return { ok: false, reason: "failed" };
+  const waiting = await filesStillToDelete(member, tenantId);
+  if (files.stopped || checks.failed || !waiting.ok) return { ok: false, reason: "failed" };
   return {
     ok: true,
     finished: files.finished,
     deleted: files.deleted,
-    stillToDelete: files.stillToDelete,
+    stillToDelete: waiting.files.length,
     connection: checks.disconnected > 0 ? "disconnected" : checks.ok > 0 ? "ok" : checks.tried === 0 ? "just_checked" : "no_answer",
   };
 }

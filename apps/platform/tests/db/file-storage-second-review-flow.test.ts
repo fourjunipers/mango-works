@@ -44,7 +44,7 @@ const calls = () => {
   const all = pretend.calls();
   return {
     sends: all.filter((c) => c.path.includes("/upload/")).length,
-    madeFolders: all.filter((c) => c.method === "POST" && c.path.endsWith("/drive/v3/files")).length,
+    madeFolders: all.filter((c) => c.method === "POST" && c.path === "https://www.googleapis.com/drive/v3/files").length,
   };
 };
 

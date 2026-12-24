@@ -184,6 +184,7 @@ export async function runFileWork(
     budgetMs = 15_000,
     until = Date.now() + budgetMs,
     silent = new Set<string>(),
+    closed = new Set<string>(),
   }: {
     tenantId?: string;
     recordKind?: string;
@@ -194,6 +195,8 @@ export async function runFileWork(
     until?: number;
     /** The shops whose Drive was silent in this run: in a run over every shop their files are left out; it is added to. */
     silent?: Set<string>;
+    /** Added to: the ids of the files this run closed as deleted. They are for the caller, never in the report. */
+    closed?: Set<string>;
   } = {},
 ): Promise<FileWorkReport> {
   const capped = withDeadline(fetcher, until);
@@ -275,7 +278,10 @@ export async function runFileWork(
       const told = await call("finish_delete", outcome);
       if (!told) return { ...report, stopped: true };
       // "Gone" closes a row only 5 minutes after its last send (the database's rule).
-      if (told.state === "deleted") report.deleted += 1;
+      if (told.state === "deleted") {
+        report.deleted += 1;
+        closed.add(file.id);
+      }
       else report.stillToDelete += 1;
       continue;
     }
@@ -292,7 +298,10 @@ export async function runFileWork(
       if (told.state === "ready") report.finished += 1;
       else if (told.remove === true) {
         const gone = await removeNow(config, db, session.api, file.id, file.drive_file_id, rootFolderId);
-        if (gone) report.deleted += 1;
+        if (gone) {
+          report.deleted += 1;
+          closed.add(file.id);
+        }
         else report.stillToDelete += 1;
       } else report.leftAlone += 1;
       continue;

@@ -1,6 +1,6 @@
 import type { FilesConfig } from "./config";
 import { seal, sealedWithNewestKey, tokenBinding, unseal } from "./crypto";
-import { drive, saysFolders, saysType, type Drive } from "./drive";
+import { drive, saysBin, saysFolders, saysType, type Drive } from "./drive";
 import { accessToken, type Fetch } from "./google";
 
 /**
@@ -51,14 +51,14 @@ const FOLDER = "application/vnd.google-apps.folder";
 
 /**
  * "there", "gone" (deleted, in the bin, not a folder, elsewhere) or null: no
- * answer. An answer that leaves out the type, or the folders it lies in when
+ * answer. An answer that leaves out the type, whether it is in the bin, or the folders it lies in when
  * we ask about those, is no answer: nothing is made anew on it.
  */
 async function folderState(api: Drive, id: string, parent?: string): Promise<"there" | "gone" | null> {
   const got = await api.get(id);
   if (!got.ok) return got.reason === "not_found" ? "gone" : null;
   const file = got.value;
-  if (!saysType(file) || (parent && !saysFolders(file))) return null;
+  if (!saysType(file) || !saysBin(file) || (parent && !saysFolders(file))) return null;
   if (file.trashed || file.mimeType !== FOLDER) return "gone";
   if (parent && !file.parents.includes(parent)) return "gone";
   return "there";

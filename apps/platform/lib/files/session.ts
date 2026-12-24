@@ -1,6 +1,6 @@
 import type { FilesConfig } from "./config";
 import { tokenBinding, unseal } from "./crypto";
-import { drive, type Drive } from "./drive";
+import { drive, saysBin, type Drive } from "./drive";
 import { accessToken, type Fetch } from "./google";
 
 /**
@@ -41,14 +41,14 @@ export async function driveFor(
  *
  * - readable: that folder answered. The 404 is true.
  * - gone: that folder answers 404 too. Nothing can be said about the file.
- * - unknown: silence or a refusal. Nothing can be said now.
+ * - unknown: silence, a refusal or an answer that isn't whole. Nothing can be said now.
  */
 export type TopFolder = "readable" | "gone" | "unknown";
 
 export async function askTopFolder(api: Drive, rootFolderId: string | null | undefined): Promise<TopFolder> {
   if (!rootFolderId) return "unknown";
   const root = await api.get(rootFolderId);
-  if (root.ok) return "readable";
+  if (root.ok) return saysBin(root.value) ? "readable" : "unknown";
   return root.reason === "not_found" ? "gone" : "unknown";
 }
 

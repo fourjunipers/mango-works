@@ -78,6 +78,7 @@ export async function beginConnection(config: FilesConfig, db: FilesDb, tenantId
   const binder = randomBytes(32).toString("hex");
   const stateHash = sha256(state);
   const { data, error } = await db.rpc("start_drive_connection", {
+    p_secret: config.dbSecret,
     p_tenant_id: tenantId,
     p_state_hash: stateHash,
     p_binder_hash: sha256(binder),

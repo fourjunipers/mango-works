@@ -3,6 +3,7 @@ import { CALLBACK_PATH, filesConfig } from "@/lib/files/config";
 import { CONNECT_COOKIE, CONNECT_SHOP_COOKIE, finishConnection } from "@/lib/files/connect";
 import { isSlug, memberDb, notHere, serverDb } from "@/lib/files/requests";
 import { runDriveChecks } from "@/lib/files/work";
+import { mustSignInAgain } from "@/lib/fresh-session";
 import { getMemberships, getUser } from "@/lib/session";
 
 /**
@@ -21,6 +22,9 @@ import { getMemberships, getUser } from "@/lib/session";
  * along in `next`. This route answers it: the one-time cookie goes, and the
  * browser is sent to /login with nothing after it. Nothing is asked of the
  * database or of Google; the state is left to run out (10 minutes).
+ *
+ * A signed-in browser must be freshly signed in, as at the start, before
+ * Google is asked for the token (the review of files-11, 24 Dec 2026).
  */
 export async function GET(request: Request) {
   const config = filesConfig();
@@ -41,12 +45,16 @@ export async function GET(request: Request) {
 
   if (!(await getUser())) return leave(new URL("/login", config.siteUrl));
 
-  const done = await finishConnection(config, fetch, await memberDb(), {
-    state: asked.get("state"),
-    code: asked.get("code"),
-    error: asked.get("error"),
-    cookie,
-  });
+  // "No" on Google's page asks Google nothing, so it needs no fresh sign-in.
+  const again = asked.get("error") ? false : await mustSignInAgain();
+  const done = again
+    ? ({ ok: false, reason: again === "unavailable" ? "try_again" : "sign_in_again" } as const)
+    : await finishConnection(config, fetch, await memberDb(), {
+        state: asked.get("state"),
+        code: asked.get("code"),
+        error: asked.get("error"),
+        cookie,
+      });
 
   if (done.ok) {
     // The folders, at once; if Google is slow the hourly timer makes them.
