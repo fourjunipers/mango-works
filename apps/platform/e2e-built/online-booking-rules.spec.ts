@@ -127,7 +127,14 @@ async function look(page: Page, name: string, whole = true) {
   expect(wide).toEqual({ page: Math.min(0, wide.page), dialog: 0 });
   if (!SHOTS) return;
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: whole });
+  // As tall as the page, so that the bar at the bottom covers nothing.
+  if (whole)
+    await page.setViewportSize({
+      width: PHONE.width,
+      height: await page.evaluate(() => document.documentElement.scrollHeight),
+    });
+  await page.screenshot({ path: `${SHOTS}/${name}.png` });
+  await page.setViewportSize(PHONE);
 }
 /** The same address in Thai, looked at, and back to English. */
 async function inThai(page: Page, name: string) {
@@ -229,6 +236,7 @@ test("a model: its own time between, or blank for the shop's", async ({ page }) 
   await expect(page.getByText(/Buffer (before|after)/)).toHaveCount(0);
   await look(page, "2-model");
   await inThai(page, "2-model");
+  await page.getByText("Scooter", { exact: true }).click(); // a category is needed to save
   for (const [typed, stored] of [
     ["", null],
     ["1.5", 90],
@@ -264,7 +272,7 @@ test("a service is ticked as damage cover and put on a price list", async ({ pag
     await c.query("commit");
   });
   const [{ id }] = await rows<{ id: string }>(
-    "insert into platform.products (tenant_id, name, type) values ($1, 'Damage cover', 'service') returning id",
+    "insert into platform.products (tenant_id, name, type, tracking) values ($1, 'Damage cover', 'service', 'none') returning id",
     [SHOP.id],
   );
   await page.goto(`/${SHOP.slug}/products/${id}`);
@@ -349,7 +357,7 @@ test("New order and Extend: staff read when the bike goes out again, and go on",
   ).toBe(end.iso);
 });
 
-test("a booking from the shop's own page that is still held: staff can cancel it and nothing else; a page opened before says why", async ({
+test("a booking from the shop's own page that is still held: staff can cancel it and nothing else, and the page says why", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -359,6 +367,9 @@ test("a booking from the shop's own page that is still held: staff can cancel it
   await page.goto(`/${SHOP.slug}/orders/${held}`);
   await expect(page.getByTestId("order-status")).toHaveText("Held");
   await expect(page.getByTestId("main-action")).toHaveCount(0);
+  await expect(page.getByTestId("online-hold")).toHaveText(
+    "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
+  );
   await expect(page.getByTestId("add-customer")).toHaveCount(0);
   for (const name of ["Change dates", "Change bike", "Cancel rental", "Add products", "Take payment", "Change coupon"])
     await expect(page.getByRole("button", { name })).toHaveCount(0);
@@ -378,6 +389,8 @@ test("a booking from the shop's own page that is still held: staff can cancel it
   const confirmed = await booked(HELD_BIKE, wall(72 * HOUR).iso, wall(96 * HOUR).iso, { ...how, action: "reserve" });
   await page.goto(`/${SHOP.slug}/orders/${confirmed}`);
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await expect(page.getByTestId("online-hold")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Take payment" }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Change dates" }).first()).toBeVisible();
   await expect(page.getByTestId("add-customer")).toBeVisible();
   await look(page, "9-confirmed-online-booking");

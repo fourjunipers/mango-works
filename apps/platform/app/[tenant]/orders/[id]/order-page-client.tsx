@@ -46,6 +46,7 @@ import {
   isOnlineChannel,
   type RefusalAnswer,
   type RefusalContext,
+  isOnlineHold,
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
@@ -376,11 +377,13 @@ export function OrderPageClient({
               target.rentalId ? "cancel_rental" : undefined,
             ),
           onTakePayment:
-            order.status === "canceled" || order.status === "archived"
+            order.status === "canceled" || order.status === "archived" || isOnlineHold(order)
               ? undefined
               : () => setDialog({ kind: "payment" }),
           onRefund: read.may.refund ? () => setDialog({ kind: "refund" }) : undefined,
-          onTakeDeposit: (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
+          onTakeDeposit: isOnlineHold(order)
+            ? undefined
+            : (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
           onSettleDeposit:
             depositSources.length > 0
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })

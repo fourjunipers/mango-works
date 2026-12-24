@@ -13,6 +13,7 @@ import type {
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
+import { isOnlineHold } from "@/lib/order-refusals";
 import { OrderCard } from "./bits";
 import {
   CancelDialog,
@@ -157,6 +158,14 @@ export function OrderPageView({
         }
       />
       {banner}
+      {isOnlineHold(order) && (
+        <p
+          data-testid="online-hold"
+          className="mb-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("onlineHold")}
+        </p>
+      )}
       {order.cancel && (
         <CanceledNotice
           cancel={order.cancel}

@@ -3368,6 +3368,7 @@ New Thai in `apps/platform/messages/th.json`, drafts for Korn. The two "time fre
 | `FormErrors.bookingRulesNotice` | Enter whole hours from 0 to 720. 0 is no notice. | ใส่จำนวนชั่วโมงเต็ม 0 ถึง 720 โดย 0 คือไม่ต้องแจ้งล่วงหน้า |
 | `FormErrors.bookingRulesTimeBetween` | Enter the hours, or 0 for no time between. | ใส่จำนวนชั่วโมง หรือ 0 ถ้าไม่ต้องการเว้นเวลา |
 | `NextPickup.line` | Next pickup of this bike: {when}. | รับรถคันนี้ครั้งถัดไป: {when} |
+| `OrderPage.onlineHold` | A customer is still making this booking online. Until it is confirmed you can only cancel it. | ลูกค้ากำลังทำการจองนี้ทางออนไลน์ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน |
 | `OrderActions.refusal.online_hold` | The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed. | ลูกค้ายังจองออนไลน์รายการนี้ไม่เสร็จ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน ยังไม่มีการเปลี่ยนแปลง |
 | `Products.general.damageCover` | This is damage cover | รายการนี้คือความคุ้มครองความเสียหาย |
 | `Products.general.damageCoverHelp` | Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service. | เลือกหากเป็นความคุ้มครองความเสียหายของรถ เพื่อให้ระบบแยกจากการส่งรถหรือบริการอื่นได้ |

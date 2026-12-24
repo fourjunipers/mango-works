@@ -2418,6 +2418,7 @@
     }
   },
   "OrderPage": {
+    "onlineHold": "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
     "status": {
       "held": "Held",
       "draft": "Draft",
