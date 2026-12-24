@@ -825,10 +825,12 @@ test("Cancel rental waits while a pickup is on its way, and closes only when it 
   await close(page);
 
   await page.getByRole("button", { name: "Cancel rental", exact: true }).last().click();
-  const cancel = dialog.locator('button[type="submit"]');
+  const cancel = dialog.getByTestId("cancel-rental-confirm");
+  // Its figures are there, and it waits all the same.
+  await expect(dialog.getByTestId("cancel-total")).toBeVisible();
   await expect(cancel).toBeDisabled();
   // A press all the same: nothing is sent, and the dialog says so by staying.
-  await cancel.evaluate((b: HTMLButtonElement) => b.form!.requestSubmit());
+  await cancel.evaluate((b: HTMLButtonElement) => b.click());
   await expect(dialog).toBeVisible();
   slow.go();
   await expect(cancel).toBeEnabled();

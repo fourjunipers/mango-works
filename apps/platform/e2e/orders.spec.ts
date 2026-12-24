@@ -377,6 +377,8 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
     await expect(deposits).toHaveCount(2);
     await page.getByRole("button", { name: "Cancel rental" }).first().click();
     const cancel = page.getByRole("dialog");
+    // The deposit asked changes, so the dialog says it before Confirm.
+    await expect(cancel.getByTestId("cancel-deposit")).toContainText("→");
     await cancel.getByRole("button", { name: "Cancel rental" }).click();
     await expect(page.getByTestId("refusal")).toHaveCount(0);
     await expect(deposits).toHaveCount(1);

@@ -31,7 +31,10 @@ import {
   type PriceChoice,
   type Repriced,
 } from "@/lib/order-changes";
+import type { ShownCancel } from "@/lib/cancel-figures";
+import { cancelFor } from "@/lib/cancel-rental";
 import {
+  confirmCancel,
   confirmCoupon,
   confirmDates,
   type ConfirmSend,
@@ -830,32 +833,33 @@ describe("the coupon: Confirm commits only the total, and the coupon, it showed"
 
 // ------------------------------------------------------------------ cancel
 
-describe("cancel a rental shows nothing first, so nothing is compared", () => {
-  // X: priced at Confirm and sent as cancelRental() sends it.
+describe("cancel a rental, shown first and compared on Confirm", () => {
+  // X: shown before the price went up, so refused; shown again, then stored.
   for (const t of twins) {
     const n = week();
-    it(`X: two bikes booked for 2 days (฿1,200); the list price goes to ฿350; one cancelled: ฿700 commits, as before${t.label}`, async () => {
+    it(`X: two bikes booked for 2 days (฿1,200); the list price goes to ฿350; one cancelled: the ฿600 shown is refused, then the ฿700 shown commits${t.label}`, async () => {
       const o = await made({ ...twoDays(n, t.d), status: "booked", bikes: 2 });
       expect(orderTotal(o.orderId)).toBe(thb(1200));
-      await perDay(o.product, 350);
       const last = o.rentalIds[o.rentalIds.length - 1];
-      const b = await repriceBooking(await ctxOf(o.orderId), {
-        cancel: [last],
+      const shownNow = async () => {
+        const got = await cancelFor(await ctxOf(o.orderId), last);
+        if (!got.ok) throw new Error(JSON.stringify(got));
+        return got.shown;
+      };
+      const confirm = async (shown: ShownCancel) =>
+        confirmCancel(await ctxOf(o.orderId), last, shown, send());
+      const first = await shownNow();
+      expect([first.before, first.total]).toEqual([thb(1200), thb(600)]);
+      await perDay(o.product, 350);
+      const before = written(o.orderId);
+      expect(await confirm(first)).toEqual({
+        sent: false,
+        answer: { ok: false, reason: "total_changed" },
       });
-      if (!b.ok) throw new Error(JSON.stringify(b));
-      const answer = await call("cancel_rental", {
-        p_order_id: o.orderId,
-        p_rental_id: last,
-        p_request: {
-          replace: b.repriced.replace,
-          charges: b.repriced.charges,
-          ...(b.repriced.couponAmount !== undefined
-            ? { coupon_amount: b.repriced.couponAmount }
-            : {}),
-          priced_as: b.repriced.pricedAs,
-        },
-      });
-      expect(answer).toMatchObject({ ok: true });
+      expect(written(o.orderId)).toBe(before);
+      const second = await shownNow();
+      expect([second.before, second.total]).toEqual([thb(1200), thb(700)]);
+      expect(await confirm(second)).toMatchObject({ sent: true, answer: { ok: true } });
       expect(orderTotal(o.orderId)).toBe(thb(700));
     });
   }

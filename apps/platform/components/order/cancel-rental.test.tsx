@@ -130,7 +130,7 @@ describe("what is shown before Confirm", () => {
             balance: -thb(100),
             changed: [
               { rentalId: "a", before: 1, after: 2, why: ["price", "coupon_off"] },
-              { rentalId: "b", before: 1, after: 2, why: ["discount", "other"] },
+              { rentalId: "b", before: 1, after: 2, why: ["discount", "extended", "other"] },
             ],
             couponOff: "off",
             taxChanged: true,

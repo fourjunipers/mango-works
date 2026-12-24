@@ -167,12 +167,14 @@ test("staff: the orders list, a new order, opened from the list, a rental cancel
   // as platform_server.
   await page.getByRole("button", { name: "Cancel rental" }).first().click();
   const cancel = page.getByRole("dialog");
+  // The new total first, half of it; then it is confirmed.
+  await expect(cancel.getByTestId("cancel-total")).toBeVisible();
   await cancel.getByRole("button", { name: "Cancel rental" }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
 
   // What the database holds: the order made by this staff member (its
   // created_by is the platform_server token's sub), one of its two rentals
-  // cancelled. The dialog closes before the action answers: wait for it.
+  // cancelled.
   const states = () =>
     withLocalStackDb(async (c) =>
       (

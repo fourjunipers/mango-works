@@ -55,7 +55,16 @@ export type CancelInput = {
 };
 
 /** Why a bike that stays costs something else. */
-export type CancelWhy = "price" | "coupon_off" | "discount" | "other";
+export type CancelWhy =
+  | "price"
+  | "coupon_off"
+  | "discount"
+  /**
+   * It was extended while out: the re-price takes its new end, and its
+   * extension charge stays beside that, as repriceBooking() works today.
+   */
+  | "extended"
+  | "other";
 
 export type CancelFigures = {
   /** The whole order's total, as the page's Totals say it, and after the cancel. */
@@ -175,7 +184,18 @@ export function cancelFigures(input: CancelInput): CancelFigures {
     const listed = (lines: readonly Line[]) => sum(lines, (l) => l.amount + l.discount);
     const discount = (lines: readonly Line[]) => sum(lines, (l) => l.discount);
     const why: CancelWhy[] = [];
-    if (listed(old) !== listed(next)) why.push("price");
+    // Charges of what happened after its pickup (an extension, a swap, an
+    // early return) are not priced again: then what moved is not the shop's price.
+    const later = live.some(
+      (l) =>
+        l.rental_id !== null &&
+        bikeOf(l.rental_id) === bike &&
+        !replaced.has(l.charge_id) &&
+        l.kind !== "manual",
+    );
+    const end = (lines: readonly Line[]) => Math.max(...lines.map((l) => l.end ?? 0));
+    if (listed(old) !== listed(next))
+      why.push(end(next) > end(old) && later ? "extended" : later ? "other" : "price");
     if (discount(old) !== discount(next)) why.push(off === "off" ? "coupon_off" : "discount");
     return [{ rentalId: bike, before: was, after: now, why: why.length ? why : (["other"] as CancelWhy[]) }];
   });

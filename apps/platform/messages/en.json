@@ -3239,6 +3239,7 @@
         "price": "The shop's price has changed since this was booked.",
         "coupon_off": "The coupon no longer applies.",
         "discount": "The discount is worked out again for what stays.",
+        "extended": "This rental was extended: its added days are counted again here, on top of the extension already charged. Check the total before you cancel.",
         "other": "It was priced again."
       },
       "couponOff": "The coupon comes off this order: it can't be used for what stays (its minimum days or spend, or what it covers).",
