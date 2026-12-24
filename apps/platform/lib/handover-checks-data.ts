@@ -35,7 +35,7 @@ type Reservation = {
 };
 
 /** The order's vehicle reservations in these states, each with its unit. */
-async function vehicleReservations(
+export async function vehicleReservations(
   tenantId: string,
   orderId: string,
   states: ("reserved" | "out" | "returned")[],

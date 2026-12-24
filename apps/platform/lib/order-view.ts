@@ -114,7 +114,9 @@ export type ChargeKind =
   | "early_return"
   | "late_return"
   | "difference"
-  | "cancellation_fee";
+  | "cancellation_fee"
+  /** Typed by staff: damage, a lost item, fuel, cleaning (20270101002950). */
+  | "staff_charge";
 
 /** A charge's name, translated on the page ("Booking", "Month 2", "Swap 26 Nov"). */
 export type ChargeName =
@@ -129,7 +131,8 @@ export type ChargeName =
         | "early_return"
         | "late_return"
         | "difference"
-        | "cancellation_fee";
+        | "cancellation_fee"
+        | "staff_charge";
     };
 
 /**
@@ -155,6 +158,28 @@ export type ChargeView = {
   dueAt: string;
   total: number;
   status: ChargeStatus;
+  /** An extra charge typed by staff: what was typed beside it, and who. */
+  staff?: StaffChargeView;
+  /**
+   * An extra charge only: another charge, still open, is paid before it.
+   */
+  olderOpen?: boolean;
+};
+
+export type StaffChargeView = {
+  reason: "damage" | "lost_item" | "fuel" | "cleaning" | "other";
+  note: string | null;
+  plate: string | null;
+  /** "" for a person with no name (personIn()). */
+  by: string;
+  at: string;
+  /**
+   * Money is on it that has to be given back first: void_staff_charge()
+   * would answer has_payments. The database's own answer.
+   */
+  hasMoney: boolean;
+  /** Taken off again by a member; null when it counts, or went with a canceled order. */
+  removed: { by: string; at: string; why: string } | null;
 };
 
 /** `order_lines.kind`. */

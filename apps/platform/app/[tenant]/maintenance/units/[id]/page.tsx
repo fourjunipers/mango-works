@@ -34,6 +34,7 @@ import { readShopOrderSettings } from "@/lib/order-data";
 import { currentRenewals } from "@/lib/renewals";
 import { canManageFleet, canSeeArea } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
+import { mayChargeByUnit } from "@/lib/staff-charges";
 import { getUnitBookings } from "@/lib/unit-bookings-data";
 import { cn } from "@/lib/utils";
 
@@ -189,6 +190,7 @@ export default async function BikeCardPage({
             status={unit.status}
             showCost={canManageFleet(role)}
             inFleet={!hasLeftFleet(unit.status)}
+            mayCharge={mayChargeByUnit(role)}
             ticked={ticked}
             help={help}
           />

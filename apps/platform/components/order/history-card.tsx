@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
 import { personIn } from "@/lib/member-name";
+import { isStaffChargeReason } from "@/lib/staff-charges";
 import { OrderCard } from "./bits";
 import { useOrderFormat } from "./format";
 
@@ -38,6 +39,8 @@ export const historyEvents = [
   "return_early",
   "edit_return_time",
   "change_late_charge",
+  "add_staff_charge",
+  "void_staff_charge",
   "archive",
   "unarchive",
   "hold_expired",
@@ -97,6 +100,7 @@ export function HistoryCard({
   timeZone: string;
 }) {
   const t = useTranslations("OrderActions.history");
+  const tStaff = useTranslations("StaffCharges");
   const f = useOrderFormat(currency, timeZone);
   const personName = usePersonName();
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
@@ -133,7 +137,12 @@ export function HistoryCard({
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
             const by = personName(personIn(e.by, byPerson(e)));
-            const reason = text(e.detail.reason) ?? text(e.detail.waive_reason);
+            // An extra charge's reason is a code: said in words, as in Charges.
+            const reason =
+              (e.event === "add_staff_charge" || e.event === "void_staff_charge") &&
+              isStaffChargeReason(e.detail.reason)
+                ? tStaff(`reason.${e.detail.reason}`)
+                : (text(e.detail.reason) ?? text(e.detail.waive_reason));
             return (
               <li
                 key={`${e.at}-${i}`}
