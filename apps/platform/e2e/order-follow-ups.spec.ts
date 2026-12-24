@@ -58,9 +58,9 @@ async function withChangePrice<T>(on: boolean, body: () => Promise<T>): Promise<
   }
 }
 
-test("a staff price change, its reason optional: the line at the price typed, booked, and in History", async ({
+test("a staff price change at the pencil: the line's total from the price a day, booked, and in History", async ({
   page,
-}, info) => {
+}) => {
   test.setTimeout(150_000);
   // Booked on a vehicle of its own (issue 114).
   const own = await ownVehicle("price change", { perDay: 350, prefix: "OFU" });
@@ -72,33 +72,30 @@ test("a staff price change, its reason optional: the line at the price typed, bo
   await setWhen(page, "Return", dayAfter(day, 2), "10:00");
   const amount = page.getByTestId("new-line-0-amount");
   await expect(amount).not.toHaveText("–");
-  await page.getByTestId("new-line-0-change-price").click();
-  await page.getByLabel("New price").fill("100");
-  // The reason is optional (Mark, 4 Dec 2026): given on the phone, left
-  // blank on the desktop; History shows the change either way.
-  const reason = info.project.name === "phone" ? "Returning customer" : null;
-  if (reason) await page.getByLabel("Why the price changed (optional)").fill(reason);
+  await page.getByTestId("new-line-0-price").click();
+  await page.getByLabel("Price a day").fill("50");
+  await page.keyboard.press("Enter");
+  // 2 days at 50.
   await expect(amount).toHaveText(/100\.00/);
   await expect(page.getByTestId("new-total")).toHaveText(/100\.00/);
   await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   const history = page.getByTestId("history");
   await expect(history).toContainText("Price changed");
-  if (reason) await expect(history).toContainText(reason);
 });
 
-test("the price fields are shown only to members who may change a price", async ({ page }) => {
+test("the pencil is shown only to members who may change a price", async ({ page }) => {
   test.setTimeout(150_000);
   await withChangePrice(false, async () => {
     await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
     await addProduct(page, CLICK);
     await expect(page.getByTestId("new-line-0-amount")).not.toHaveText("–");
-    await expect(page.getByTestId("new-line-0-change-price")).toHaveCount(0);
+    await expect(page.getByTestId("new-line-0-price")).toHaveCount(0);
   });
   await withChangePrice(true, async () => {
     await page.goto(`/${BSR}/new-order`);
     await addProduct(page, CLICK);
-    await expect(page.getByTestId("new-line-0-change-price")).toBeVisible();
+    await expect(page.getByTestId("new-line-0-price")).toBeVisible();
   });
 });
 

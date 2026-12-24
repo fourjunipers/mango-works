@@ -307,6 +307,8 @@ export function NewOrderForm({
           // next Save (staff's) sends the new figures.
           if (answer.refusal.reason === "total_changed") setRound((n) => n + 1);
           // Another order came between: the lines say what is left now.
+          // Never after a lost answer: the order may be saved, and would then
+          // stand in its own way and keep staff from pressing again.
           if (answer.refusal.reason === "unavailable" || answer.refusal.reason === "unit_taken")
             setCountRound((n) => n + 1);
         }
