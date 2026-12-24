@@ -151,8 +151,8 @@ export function ChargesCard({
   /** "Add a charge": while a vehicle of the order is out or came back. */
   onAdd?: () => void;
   onRemove?: (chargeId: string) => void;
-  /** A deposit is held: to today's way of keeping it, with what is still open. */
-  onKeepFromDeposit?: (open: number) => void;
+  /** A deposit is held: to today's way of keeping it, with what is still open on this charge. */
+  onKeepFromDeposit?: (charge: ChargeView) => void;
 }) {
   const t = useTranslations("OrderPage.charges");
   const tStaff = useTranslations("StaffCharges");
@@ -175,6 +175,9 @@ export function ChargesCard({
           return (
             <li
               key={c.id}
+              id={`charge-${c.id}`}
+              // Takes the focus once it is removed: its button is gone then.
+              tabIndex={c.staff ? -1 : undefined}
               className="border-t py-2 text-sm first:border-t-0"
               data-testid={`charge-${c.id}`}
             >
@@ -225,13 +228,15 @@ function StaffCharge({
   staff: StaffChargeView;
   f: OrderFormat;
   onRemove?: (chargeId: string) => void;
-  onKeepFromDeposit?: (open: number) => void;
+  onKeepFromDeposit?: (charge: ChargeView) => void;
 }) {
   const t = useTranslations("StaffCharges");
   const personName = usePersonName();
   const due = c.status.kind === "due" ? c.status : null;
-  // Money on it, all or part: removing it waits until that is given back.
-  const hasMoney = c.status.kind === "paid" || (due !== null && due.left !== null);
+  // A payment on it, all or part: removing it waits until that is given
+  // back. What the order's own credit paid is freed by the removal.
+  const hasMoney = c.money?.paid ?? false;
+  const mayRemove = onRemove && c.status.kind !== "void" && !hasMoney;
   return (
     <div className="mt-1.5 flex flex-col items-start gap-1 text-xs text-muted-foreground">
       {staff.plate && <Plate>{staff.plate}</Plate>}
@@ -254,18 +259,18 @@ function StaffCharge({
           </p>
         </div>
       )}
-      {((due && onKeepFromDeposit) || (due && !hasMoney && onRemove)) && (
+      {((due && onKeepFromDeposit) || mayRemove) && (
         <div className="flex flex-wrap gap-2">
           {due && onKeepFromDeposit && (
             <Button
               variant="outline"
               className="h-11 sm:h-8"
-              onClick={() => onKeepFromDeposit(due.left ?? c.total)}
+              onClick={() => onKeepFromDeposit(c)}
             >
               {t("keepFromDeposit")}
             </Button>
           )}
-          {due && !hasMoney && onRemove && (
+          {mayRemove && (
             <Button
               variant="ghost"
               className="h-11 text-destructive sm:h-8"
@@ -276,7 +281,7 @@ function StaffCharge({
           )}
         </div>
       )}
-      {hasMoney && onRemove && <p>{t("hasMoney")}</p>}
+      {hasMoney && c.status.kind !== "void" && onRemove && <p>{t("hasMoney")}</p>}
     </div>
   );
 }

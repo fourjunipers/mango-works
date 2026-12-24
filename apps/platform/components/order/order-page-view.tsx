@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
 import type {
   CancelView,
+  ChargeView,
   MainAction,
   MoreActionKey,
   OrderView,
@@ -79,7 +80,7 @@ export type OrderPageHandlers = {
   /** Extra charges typed by staff: a new one, one taken off, one kept from the deposit. */
   onAddCharge?: () => void;
   onRemoveCharge?: (chargeId: string) => void;
-  onKeepFromDeposit?: (open: number) => void;
+  onKeepFromDeposit?: (charge: ChargeView) => void;
 };
 
 /**

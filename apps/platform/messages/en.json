@@ -2658,10 +2658,12 @@
       "key_reused": "Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again.",
       "key_reused_unit_charge": "Your first press was saved, with what was typed then. For another charge, close this and start again.",
       "has_payments": "Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first.",
-      "not_rented": "This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge.",
-      "ask_owner_or_manager": "This vehicle's last rental is closed. Ask an owner or a manager.",
-      "handover_changed": "This vehicle changed hands after you opened this. Nothing was saved. Look at the new time below: save again only if the charge is for that rental.",
+      "not_rented": "This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge. Nothing was saved.",
+      "ask_owner_or_manager": "This vehicle's last rental is closed. Ask an owner or a manager. Nothing was saved.",
+      "handover_changed": "This vehicle changed hands after you opened this. Nothing was saved. Look at the new time below: save again only if the charge is for that rental. If it was for the rental before, ask the staff.",
+      "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
       "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
+      "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet."
@@ -2715,6 +2717,7 @@
       "deposit_out": "Give it back",
       "deposit_capture": "Keep it (in part or whole)",
       "keptBecomesPayment": "What is kept becomes a payment on the order's open charges.",
+      "oldestFirst": "Kept money pays the oldest open charge first.",
       "confirm": {
         "deposit_out": "Give back",
         "deposit_capture": "Keep"
@@ -3551,6 +3554,7 @@
     "vehicle": "Which vehicle",
     "outSince": "Out now, since {from}",
     "wasOut": "{from} to {to}",
+    "noPlate": "No plate, number {n} under Lines",
     "what": "What for",
     "reason": {
       "damage": "Damage",
@@ -3578,6 +3582,7 @@
       "out": "Out now, since {time}",
       "returned": "Came back {time}",
       "notRead": "We couldn't look up whether the vehicle is out. Nothing was sent.",
+      "notReadAgain": "We couldn't look up whether the vehicle is out.",
       "again": "Try again",
       "saved": "Saved"
     }

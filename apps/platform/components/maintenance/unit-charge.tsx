@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { ChargeFields, useChargeFields } from "@/components/order/charge-fields";
 import { Footer } from "@/components/order/dialog-bits";
@@ -12,7 +12,7 @@ import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ActionResult } from "@/lib/order-calls";
 import type { RefusalAnswer } from "@/lib/order-refusals";
-import { saveUnitCharge, type TypedCharge, type UnitChargeTarget } from "@/lib/staff-charges";
+import { pressUnitCharge, type TypedCharge, type UnitChargeTarget } from "@/lib/staff-charges";
 
 type Props = {
   currency: string;
@@ -38,21 +38,51 @@ export function UnitChargeDialog({
   ...rest
 }: Omit<Props, "unitId"> & { open: { unitId: string } | null }) {
   const t = useTranslations("StaffCharges");
+  // Closed and opened again it would have another key, and the same charge
+  // could be saved twice: it stays open until it has its answer.
+  const [sending, setSending] = useState(false);
   return (
-    <OrderSheet open={open !== null} onClose={rest.onClose} title={t("add")}>
-      {open && <UnitChargeSheet key={open.unitId} unitId={open.unitId} {...rest} />}
+    <OrderSheet
+      open={open !== null}
+      onClose={rest.onClose}
+      title={t("add")}
+      locked={sending}
+    >
+      {open && (
+        <UnitChargeSheet
+          key={open.unitId}
+          unitId={open.unitId}
+          sending={sending}
+          onSending={setSending}
+          {...rest}
+        />
+      )}
     </OrderSheet>
   );
 }
 
+/**
+ * How long the sheet waits for a save, and can't be closed (ms). Then it
+ * says that the charge may have been saved; pressing again is the same press.
+ */
+const SAVE_WITHIN = 30_000;
+
 /** The read's answer when none came: told from a lost save by the sheet itself. */
 const NOT_READ: UnitChargeTarget = { ok: false, reason: "no_answer" };
 
-function UnitChargeSheet({ currency, timeZone, unitId, load, save, onClose }: Props) {
+function UnitChargeSheet({
+  currency,
+  timeZone,
+  unitId,
+  sending,
+  onSending,
+  load,
+  save,
+  onClose,
+}: Props & { sending: boolean; onSending: (sending: boolean) => void }) {
   const fields = useChargeFields(currency);
   const [target, setTarget] = useState<UnitChargeTarget | null>(null);
   const [refusal, setRefusal] = useState<RefusalAnswer | null>(null);
-  const [sending, setSending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [gate] = useState(oneAtATime);
   // The newest `load`, so that a parent drawn again never starts another read.
@@ -86,16 +116,18 @@ function UnitChargeSheet({ currency, timeZone, unitId, load, save, onClose }: Pr
       onClose={onClose}
       onSave={() => {
         if (!typed || !target?.ok || !gate.take()) return;
-        const { handover_id } = target;
         setRefusal(null);
-        setSending(true);
-        void saveUnitCharge<ActionResult>(
-          () => answered(() => save(typed, handover_id), NO_ANSWER),
+        onSending(true);
+        void pressUnitCharge<ActionResult>(
+          target,
+          typed,
+          (charge, handoverId) =>
+            answered(() => save(charge, handoverId), NO_ANSWER, SAVE_WITHIN),
           read,
         ).then(({ answer, target: now }) => {
           gate.release();
-          setSending(false);
-          if (now) setTarget(now);
+          onSending(false);
+          setTarget(now);
           if (answer.ok) setSaved(true);
           else setRefusal(answer.refusal);
         });
@@ -134,13 +166,13 @@ export function UnitChargeView({
 }) {
   const t = useTranslations("StaffCharges");
   const tCommon = useTranslations("Common");
+  const tActions = useTranslations("OrderActions");
   const f = useOrderFormat(currency, timeZone);
+  const handover = useRef<HTMLDivElement>(null);
   if (saved)
     return (
       <div className="flex flex-col gap-4">
-        <p role="status" data-testid="unit-charge-saved" className="text-lg font-semibold text-leaf">
-          {t("unit.saved")}
-        </p>
+        <Saved>{t("unit.saved")}</Saved>
         <Button type="button" className="h-11" onClick={onClose}>
           {tCommon("close")}
         </Button>
@@ -162,43 +194,80 @@ export function UnitChargeView({
         <RefusalMessage
           refusal={said}
           action="unit_charge"
+          unread={!target?.ok}
           currency={currency}
           timeZone={timeZone}
         />
       )}
-      {target === null ? (
-        <p role="status" className="text-muted-foreground">
-          {t("unit.reading")}
-        </p>
-      ) : target.ok ? (
-        <p data-testid="unit-charge-target" data-state={target.state} className="text-base font-semibold">
-          {t(target.state === "out" ? "unit.out" : "unit.returned", { time: f.short(target.since) })}
-        </p>
-      ) : notRead ? (
-        <div role="alert" className="flex flex-col items-start gap-2">
-          <p className="text-destructive">{t("unit.notRead")}</p>
-          <Button type="button" variant="outline" className="h-11" onClick={onAgain}>
-            {t("unit.again")}
-          </Button>
-        </div>
-      ) : (
-        <RefusalMessage
-          refusal={target}
-          action="unit_charge"
-          currency={currency}
-          timeZone={timeZone}
-          quiet={said !== null}
-        />
-      )}
+      {/* Takes the focus on "Try again", whose button goes away. */}
+      <div ref={handover} tabIndex={-1} data-testid="unit-charge-handover">
+        {target === null ? (
+          <p role="status" className="text-muted-foreground">
+            {t("unit.reading")}
+          </p>
+        ) : target.ok ? (
+          <p data-testid="unit-charge-target" data-state={target.state} className="text-base font-semibold">
+            {t(target.state === "out" ? "unit.out" : "unit.returned", { time: f.short(target.since) })}
+          </p>
+        ) : notRead ? (
+          <div role="alert" className="flex flex-col items-start gap-2">
+            <p className="text-destructive">
+              {t(said === null ? "unit.notRead" : "unit.notReadAgain")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={() => {
+                handover.current?.focus();
+                onAgain();
+              }}
+            >
+              {t("unit.again")}
+            </Button>
+          </div>
+        ) : (
+          <RefusalMessage
+            refusal={target}
+            action="unit_charge"
+            currency={currency}
+            timeZone={timeZone}
+            quiet={said !== null}
+          />
+        )}
+      </div>
       {/* What was typed stays on screen whatever the hand-over became. */}
       <ChargeFields fields={fields} currency={currency} />
+      {sending && (
+        <p role="status" className="text-muted-foreground">
+          {tActions("working")}
+        </p>
+      )}
       <Footer
         confirm={t("confirm")}
         pending={sending}
-        disabled={!ready}
+        locked={sending}
+        disabled={!ready || !target?.ok}
         onClose={onClose}
         onConfirm={onSave}
       />
     </form>
+  );
+}
+
+/** "Saved" takes the focus: the button that had it is gone. */
+function Saved({ children }: { children: ReactNode }) {
+  const line = useRef<HTMLParagraphElement>(null);
+  useEffect(() => line.current?.focus(), []);
+  return (
+    <p
+      ref={line}
+      tabIndex={-1}
+      role="status"
+      data-testid="unit-charge-saved"
+      className="text-lg font-semibold text-leaf"
+    >
+      {children}
+    </p>
   );
 }

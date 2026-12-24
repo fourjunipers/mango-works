@@ -29,6 +29,7 @@ import {
   type Money,
 } from "@/components/order/dialog-bits";
 import { PickUpForm } from "@/components/order/pickup-form";
+import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { OrderSheet } from "@/components/order/sheet";
 import type { Renewal } from "@/lib/renewals";
 import { asksAboutReadings, type HandoverLine, type SentCheck } from "@/lib/handover-checks";
@@ -44,7 +45,7 @@ import {
   type RefusalAnswer,
   type RefusalContext,
 } from "@/lib/order-refusals";
-import type { OrderView, OtherOrderView } from "@/lib/order-view";
+import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
@@ -97,8 +98,8 @@ type Dialog =
   | { kind: "refund" }
   | { kind: "write_off" }
   | { kind: "deposit_in"; rentalId: string }
-  /** `keep`: opened from an extra charge, to keep this much of it. */
-  | { kind: "deposit_settle"; rentalId: string; keep?: number }
+  /** `keep`: the extra charge it was opened from, to keep what is open on it. */
+  | { kind: "deposit_settle"; rentalId: string; keep?: ChargeView }
   | { kind: "add_charge" }
   | { kind: "remove_charge"; chargeId: string }
   | { kind: "revert" }
@@ -188,6 +189,14 @@ export function OrderPageClient({
   useEffect(() => {
     openNow.current = dialog;
   });
+  // Once a charge is removed its button goes, and its line takes the focus:
+  // here, after the sheet has given it back to that button.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (dialog !== null || focusNext.current === null) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  }, [dialog]);
   /** An action is sent: the refusals go, but for the late ones of other actions. */
   const clearFor = (action: string | null) =>
     setFailed((all) => all.filter((f) => f.late && f.late !== action));
@@ -253,6 +262,7 @@ export function OrderPageClient({
                   currency={order.currency}
                   timeZone={order.timeZone}
                   action={f.action}
+                  closed
                   online={isOnlineChannel(order.channel)}
                 />
                 {f.depositNotRecorded === depositsTaken(order.deposits) && <DepositNotRecorded />}
@@ -460,6 +470,7 @@ export function OrderPageClient({
       <AddChargeDialog
         open={dialog?.kind === "add_charge"}
         bikes={chargeBikes}
+        lost={failed.some((f) => f.action === "add_charge" && f.refusal.reason === "no_answer")}
         currency={order.currency}
         timeZone={order.timeZone}
         pending={pending}
@@ -479,13 +490,21 @@ export function OrderPageClient({
         pending={pending}
         onClose={() => setDialog(null)}
         onConfirm={(chargeId, why, kept) =>
-          send(() => voidStaffCharge(base, chargeId, why), undefined, "void_charge", kept)
+          send(
+            () => voidStaffCharge(base, chargeId, why),
+            () => {
+              focusNext.current = `charge-${chargeId}`;
+            },
+            "void_charge",
+            kept,
+          )
         }
       />
       <SettleDepositDialog
         open={dialog?.kind === "deposit_settle"}
         keep={dialog?.kind === "deposit_settle" ? (dialog.keep ?? null) : null}
-        order={order}
+        currency={order.currency}
+        timeZone={order.timeZone}
         sources={depositSources}
         pending={pending}
         onClose={() => setDialog(null)}
@@ -805,111 +824,6 @@ function MoneyForm({
               : t("record")
         }
         destructive={confirming}
-        disabled={!minor || minor <= 0}
-      />
-    </form>
-  );
-}
-
-function SettleDepositDialog({
-  open,
-  ...rest
-}: {
-  open: boolean;
-  keep: number | null;
-  order: OrderView;
-  sources: DepositSource[];
-  pending: boolean;
-  onClose: () => void;
-  onConfirm: (
-    money: Money & { kind: "deposit_out" | "deposit_capture"; sourceId: string },
-  ) => void;
-}) {
-  const t = useTranslations("OrderActions.deposit");
-  return (
-    <OrderSheet open={open} onClose={rest.onClose} title={t("title")}>
-      {open && rest.sources[0] && <SettleDepositForm source={rest.sources[0]} {...rest} />}
-    </OrderSheet>
-  );
-}
-
-function SettleDepositForm({
-  source,
-  keep,
-  order,
-  pending,
-  onClose,
-  onConfirm,
-}: {
-  source: DepositSource;
-  /** Opened from an extra charge: "keep" chosen, with what is open on it. */
-  keep: number | null;
-  order: OrderView;
-  pending: boolean;
-  onClose: () => void;
-  onConfirm: (
-    money: Money & { kind: "deposit_out" | "deposit_capture"; sourceId: string },
-  ) => void;
-}) {
-  const t = useTranslations("OrderActions.deposit");
-  const tM = useTranslations("OrderActions.money");
-  const f = useOrderFormat(order.currency, order.timeZone);
-  const [kind, setKind] = useState<"deposit_out" | "deposit_capture">(
-    keep === null ? "deposit_out" : "deposit_capture",
-  );
-  const [amount, setAmount] = useState(() =>
-    moneyInputValue(Math.min(source.left, keep ?? source.left), order.currency),
-  );
-  const [method, setMethod] = useState<Money["method"]>("cash");
-  const [key] = useState(() => crypto.randomUUID());
-  const minor = parseMoney(amount, order.currency);
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!minor || minor <= 0) return;
-        onConfirm({
-          kind,
-          sourceId: source.id,
-          amount: minor,
-          method,
-          note: null,
-          idempotencyKey: key,
-        });
-      }}
-    >
-      <p className="mb-3 text-sm text-muted-foreground">
-        {t("held", { amount: f.money(source.left), date: f.date(source.at) })}
-      </p>
-      <fieldset>
-        <legend className="mb-1 text-sm font-medium">{t("what")}</legend>
-        {(["deposit_out", "deposit_capture"] as const).map((k) => (
-          <label key={k} className="flex min-h-11 items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name="deposit-kind"
-              checked={kind === k}
-              onChange={() => setKind(k)}
-            />
-            {t(k)}
-          </label>
-        ))}
-      </fieldset>
-      <AmountField
-        id="deposit-amount"
-        label={tM("amount")}
-        value={amount}
-        onChange={setAmount}
-        invalid={amount !== "" && (!minor || minor <= 0)}
-      />
-      {kind === "deposit_out" && <MethodField value={method} onChange={setMethod} />}
-      {kind === "deposit_capture" && (
-        <p className="mt-2 text-xs text-muted-foreground">{t("keptBecomesPayment")}</p>
-      )}
-      <Footer
-        pending={pending}
-        onClose={onClose}
-        confirm={t(`confirm.${kind}`)}
         disabled={!minor || minor <= 0}
       />
     </form>

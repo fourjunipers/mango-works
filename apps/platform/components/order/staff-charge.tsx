@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { RefusalAnswer, RefusalContext } from "@/lib/order-refusals";
 import type { ChargeView } from "@/lib/order-view";
-import type { ChargeBike, TypedCharge } from "@/lib/staff-charges";
+import { stillListed, type ChargeBike, type TypedCharge } from "@/lib/staff-charges";
 import { Plate } from "./bits";
 import { ChargeFields, TextBox, useChargeFields } from "./charge-fields";
 import { useChargeWords } from "./charge-words";
@@ -68,6 +68,8 @@ export function AddChargeDialog({
 }: Common & {
   open: boolean;
   bikes: ChargeBike[];
+  /** One was sent from a sheet closed before its answer was lost. */
+  lost: boolean;
   onConfirm: (typed: TypedCharge, kept: Kept) => void;
 }) {
   const t = useTranslations("StaffCharges");
@@ -78,8 +80,11 @@ export function AddChargeDialog({
   );
 }
 
+const LOST: RefusalAnswer = { ok: false, reason: "no_answer" };
+
 export function AddChargeForm({
   bikes,
+  lost,
   currency,
   timeZone,
   pending,
@@ -87,6 +92,7 @@ export function AddChargeForm({
   onConfirm,
 }: Common & {
   bikes: ChargeBike[];
+  lost: boolean;
   onConfirm: (typed: TypedCharge, kept: Kept) => void;
 }) {
   const t = useTranslations("StaffCharges");
@@ -95,13 +101,23 @@ export function AddChargeForm({
   // The page may read the order again behind the sheet: one vehicle chosen
   // stays chosen, and the only one is chosen from the start.
   const [picked, setPicked] = useState(bikes.length === 1 ? bikes[0].unitId : null);
-  const typed = fields.typed(picked);
+  const typed = fields.typed(stillListed(bikes, picked));
   return (
     <form
       data-testid="add-charge"
       className="flex flex-col gap-3 text-sm"
       onSubmit={(e) => e.preventDefault()}
     >
+      {lost && !refusal && (
+        <RefusalMessage
+          refusal={LOST}
+          action="add_charge"
+          closed
+          quiet
+          currency={currency}
+          timeZone={timeZone}
+        />
+      )}
       <fieldset>
         <legend className="mb-1 font-medium">{t("vehicle")}</legend>
         {bikes.map((b) => (
@@ -116,7 +132,13 @@ export function AddChargeForm({
             <span className="min-w-0">
               <span className="flex flex-wrap items-center gap-1.5">
                 {b.name}
-                {b.plate && <Plate>{b.plate}</Plate>}
+                {b.plate ? (
+                  <Plate>{b.plate}</Plate>
+                ) : (
+                  b.line !== undefined && (
+                    <span className="text-muted-foreground">{t("noPlate", { n: b.line })}</span>
+                  )
+                )}
               </span>
               <BikeDates bike={b} currency={currency} timeZone={timeZone} />
             </span>

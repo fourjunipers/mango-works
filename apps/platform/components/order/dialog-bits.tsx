@@ -15,6 +15,7 @@ export function Footer({
   confirm,
   disabled,
   destructive,
+  locked,
   onConfirm,
 }: {
   pending: boolean;
@@ -23,13 +24,21 @@ export function Footer({
   disabled?: boolean;
   /** A confirm that has consequences said above it (issue 130). */
   destructive?: boolean;
+  /** It is sending and must not be left (OrderSheet's `locked`). */
+  locked?: boolean;
   /** Given: only this button saves; Enter in a box of the form doesn't. */
   onConfirm?: () => void;
 }) {
   const t = useTranslations("OrderActions");
   return (
     <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-      <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={onClose}>
+      <Button
+        type="button"
+        variant="outline"
+        className="h-11 sm:h-9"
+        disabled={locked}
+        onClick={onClose}
+      >
         {t("back")}
       </Button>
       <Button

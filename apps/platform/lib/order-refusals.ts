@@ -269,6 +269,10 @@ export type RefusalContext = {
   online?: boolean;
   /** The order's status: only a draft or a held order can take its coupon off. */
   status?: string;
+  /** Said on the page, after the sheet that sent it was closed: its key is gone. */
+  closed?: boolean;
+  /** The mechanic's sheet: the new hand-over isn't on screen. */
+  unread?: boolean;
 };
 
 /** The channels whose orders `settle_order_hold()` cancels when the hold runs out. */
@@ -283,7 +287,7 @@ export function isOnlineChannel(channel: string): boolean {
  */
 export function refusalMessageKey(
   reason: RefusalReason,
-  { action, online, status }: RefusalContext = {},
+  { action, online, status, closed, unread }: RefusalContext = {},
 ) {
   if (reason === "hold_expired") {
     if (action === "cancel_rental")
@@ -304,12 +308,14 @@ export function refusalMessageKey(
   )
     return "coupon_not_valid_dates";
   if (reason === "no_answer") {
-    if (action === "add_charge") return "no_answer_add_charge";
+    if (action === "add_charge")
+      return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
     if (action === "unit_charge") return "no_answer_unit_charge";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.
   if (action === "unit_charge") {
+    if (reason === "handover_changed" && unread) return "handover_changed_unread";
     if (reason === "key_reused") return "key_reused_unit_charge";
     if (reason === "not_found") return "not_found_unit_charge";
   }

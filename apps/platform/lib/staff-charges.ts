@@ -32,6 +32,8 @@ export type ChargeBike = {
   from: string | null;
   /** Null: still out. */
   to: string | null;
+  /** With neither plate nor label: its rental's place under Lines, from 1. */
+  line?: number;
 };
 
 type HandedOver = {
@@ -45,15 +47,16 @@ type HandedOver = {
 /**
  * The order's vehicles, each once, by when it went out. After a swap both:
  * the first until the swap, the second from it. A vehicle on two rentals of
- * the order is the one that is out, else the one that came back last, as
- * the database finds it (unit_handover()).
+ * the order is the one that is out, else the one that went out last, as the
+ * database finds it (unit_handover()): by its start, which no correction
+ * moves, never by the time it came back.
  */
 export function chargeBikes(
   reservations: readonly HandedOver[],
-  rentals: readonly Pick<RentalView, "id" | "pickedUpAt" | "returnedAt">[],
+  rentals: readonly Pick<RentalView, "id" | "pickupAt" | "pickedUpAt" | "returnedAt">[],
 ): ChargeBike[] {
-  const byUnit = new Map<string, ChargeBike>();
-  for (const rental of rentals) {
+  const byUnit = new Map<string, { bike: ChargeBike; start: number }>();
+  for (const [at, rental] of rentals.entries()) {
     const own = reservations
       .filter((r) => r.rental_id === rental.id)
       // The one not swapped away is the last.
@@ -65,23 +68,33 @@ export function chargeBikes(
       );
     own.forEach((r, i) => {
       if (!r.unit) return;
+      const plate = r.unit.plate ?? r.unit.label;
       const bike: ChargeBike = {
         unitId: r.unit.id,
-        plate: r.unit.plate ?? r.unit.label,
+        plate,
         name: r.name,
         from: own[i - 1]?.swapped_at ?? rental.pickedUpAt,
         to: r.state === "out" ? null : (r.swapped_at ?? rental.returnedAt),
+        ...(plate === null ? { line: at + 1 } : {}),
       };
+      const start = time(own[i - 1]?.swapped_at ?? rental.pickupAt);
       const known = byUnit.get(bike.unitId);
-      if (!known || later(bike, known)) byUnit.set(bike.unitId, bike);
+      const isOut = Number(bike.to === null);
+      const wasOut = Number(known?.bike.to === null);
+      if (!known || isOut > wasOut || (isOut === wasOut && start > known.start))
+        byUnit.set(bike.unitId, { bike, start });
     });
   }
-  return [...byUnit.values()].sort((a, b) => time(a.from) - time(b.from));
+  return [...byUnit.values()]
+    .map((u) => u.bike)
+    .sort((a, b) => time(a.from) - time(b.from));
 }
 
+/** The vehicle chosen, while it is still on the list; the page may read the order again behind the sheet. */
+export const stillListed = (bikes: readonly ChargeBike[], picked: string | null): string | null =>
+  bikes.some((b) => b.unitId === picked) ? picked : null;
+
 const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
-const later = (a: ChargeBike, b: ChargeBike) =>
-  b.to !== null && (a.to === null || time(a.to) > time(b.to));
 
 /** What was typed beside a charge (platform.staff_charges), with the vehicle's plate. */
 export type StaffChargeRow = {
@@ -184,4 +197,22 @@ export async function saveUnitCharge<R extends Saved>(
   if (!answer.ok && answer.refusal.reason === "handover_changed")
     return { answer, target: await read() };
   return { answer };
+}
+
+/**
+ * The press itself, for the hand-over the sheet shows now: its id goes with
+ * what was typed, and the hand-over to show next comes back. After
+ * handover_changed the next press therefore sends the new one's.
+ */
+export async function pressUnitCharge<R extends Saved>(
+  shown: Extract<UnitChargeTarget, { ok: true }>,
+  typed: TypedCharge,
+  save: (typed: TypedCharge, handoverId: string) => Promise<R>,
+  read: () => Promise<UnitChargeTarget>,
+): Promise<{ answer: R; target: UnitChargeTarget }> {
+  const { answer, target = shown } = await saveUnitCharge(
+    () => save(typed, shown.handover_id),
+    read,
+  );
+  return { answer, target };
 }

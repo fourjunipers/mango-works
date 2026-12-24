@@ -160,6 +160,12 @@ export type ChargeView = {
   status: ChargeStatus;
   /** An extra charge typed by staff: what was typed beside it, and who. */
   staff?: StaffChargeView;
+  /**
+   * An extra charge only. `paid`: money is on it that the order's own
+   * credit did not put there. `older`: another charge, still open, is paid
+   * before this one.
+   */
+  money?: { paid: boolean; older: boolean };
 };
 
 export type StaffChargeView = {
