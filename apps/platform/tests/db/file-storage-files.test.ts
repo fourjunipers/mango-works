@@ -30,8 +30,9 @@ import {
   createUser,
   deleteTenant,
   deleteUser,
-  sql,
+  sqlBackground,
   sqlValue,
+  until,
   type TestTenant,
   type TestUser,
 } from "./helpers";
@@ -556,20 +557,26 @@ describe("next_file_work()", () => {
     try {
       const held = await add();
       const free = await add();
-      age(held, 30);
-      // psql holds the first row for a moment.
-      const holding = new Promise<void>((resolve) => {
-        setTimeout(() => {
-          sql(`begin; select 1 from platform.files where id = '${held}' for update; select pg_sleep(3); commit;`);
-          resolve();
-        }, 0);
-      });
-      await new Promise((r) => setTimeout(r, 1200));
+      // The held one is first in line: never tried, the other tried long ago.
+      sqlValue(`update platform.files set last_try_at = now() - interval '20 minutes' where id = '${free}';`);
+      // Another session holds its row, seen by a sleep no other session uses.
+      const holding = sqlBackground(
+        `begin; select 1 from platform.files where id = '${held}' for update; select pg_sleep(4.0417); commit;`,
+      );
+      await until(
+        `select 'holding' from pg_stat_activity where query like '%pg_sleep(4.0417)%' and wait_event = 'PgSleep' and pid <> pg_backend_pid();`,
+        60_000,
+      );
       const began = Date.now();
       const got = answerOf(await next({ p_tenant_id: shop.id }));
       expect(Date.now() - began).toBeLessThan(2500);
       expect(idOf(got)).toBe(free);
-      await holding;
+      // Nothing else is free: an empty answer at once, still no wait.
+      expect(answerOf(await next({ p_tenant_id: shop.id }))).toEqual({ ok: true, file: null });
+      expect(Date.now() - began).toBeLessThan(3000);
+      expect((await holding).failed).toBe("");
+      // Let go, it is handed out.
+      expect(idOf(answerOf(await next({ p_tenant_id: shop.id })))).toBe(held);
     } finally {
       dropFiles(shop);
       await deleteTenant(shop);

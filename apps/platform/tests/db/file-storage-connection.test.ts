@@ -458,6 +458,24 @@ describe("the secret", () => {
     }
     expect(connectionOf(a)).toMatchObject({ state: "connected", token });
   });
+
+  it("by an address, each of them refuses before it answers anything: also a call it would only have refused", async () => {
+    // Without the rule these would be answered (not_allowed, bad_input, no
+    // connection due), and a secret sent in an address would be judged.
+    const gets = [
+      await callPublic(anonClient(), "next_drive_check", { p_secret: SECRET, p_tenant_id: crypto.randomUUID() }, { get: true }),
+      await callPublic(anonClient(), "drive_checked", { p_secret: SECRET, p_tenant_id: a.id, p_token: sealed(), p_outcome: "nonsense" }, { get: true }),
+      await call(a.members.manager.db, "disconnect_drive", { p_secret: SECRET, p_tenant_id: a.id }, { get: true }),
+      await call(a.members.manager.db, "save_drive_connection", {
+        p_secret: SECRET, p_tenant_id: a.id, p_state: newSecret(), p_binder: newSecret(), p_account_id: "s", p_account_email: "e@drive.test", p_token: sealed(),
+      }, { get: true }),
+      await call(a.members.manager.db, "start_drive_connection", { p_tenant_id: a.id, p_state_hash: newSecret(), p_binder_hash: newSecret() }, { get: true }),
+    ];
+    for (const called of gets) {
+      expect(called.data).toBeNull();
+      expect(called.error?.code).toBe("25006");
+    }
+  });
 });
 
 describe("change 1: the server-only functions", () => {
