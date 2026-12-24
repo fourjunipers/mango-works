@@ -392,6 +392,17 @@ describe("with all five settings, against the pretend Drive", () => {
 
     it("deleted by hand: gone from the Drive in the same request, and it opens no more", async () => {
       expect((await post(`/api/files/${fileId}/delete`, { shop: B.slug }, jar)).status).toBe(404);
+      // A form on another site can delete nothing, nor say a file is gone.
+      for (const path of [`/api/files/${fileId}/delete`, `/api/files/${fileId}/gone`]) {
+        const foreign = await fetch(`${app.origin}${path}`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { "content-type": "application/json", origin: "https://evil.example", cookie: jar.header() },
+          body: JSON.stringify({ shop: A.slug }),
+        });
+        expect(foreign.status, path).toBe(403);
+      }
+      expect(await fileState(fileId)).toBe("ready");
       const done = await post(`/api/files/${fileId}/delete`, { shop: A.slug }, jar);
       expect(done.status, await done.clone().text()).toBe(200);
       expect(await done.json()).toEqual({ ok: true, state: "deleted" });
