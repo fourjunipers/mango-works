@@ -233,6 +233,7 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
       [
         "function platform_private.link_user(uuid,text,text)",
         "function platform_private.sync_admin_role(uuid,boolean)",
+        "function platform_private.take_sign_in_try(text,text,text)",
         "function platform_private.user_disabled(uuid)",
         "schema better_auth USAGE",
         "schema platform_private USAGE",
@@ -285,12 +286,13 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
 });
 
 /**
- * The two rights of better_auth_login that 20270101003340 takes away. The
- * steps before it expect them: a case that runs one of those again gives
- * them back first, in its own transaction.
+ * The two rights of better_auth_login that 20270101003340 takes away, and
+ * without the one it gives. The steps before it expect that: a case that runs
+ * one of those again puts it back first, in its own transaction.
  */
-const AS_BEFORE =
-  "grant execute on function platform_private.disable_user(uuid), platform_private.wipe_user(uuid) to better_auth_login";
+const AS_BEFORE = `
+  grant execute on function platform_private.disable_user(uuid), platform_private.wipe_user(uuid) to better_auth_login;
+  revoke execute on function platform_private.take_sign_in_try(text, text, text) from better_auth_login`;
 
 // Step 4.3's Neon-only step (20261222000200): better_auth_login gets
 // user_disabled(), and its end check also refuses USAGE on schema public held

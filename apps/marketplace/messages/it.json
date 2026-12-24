@@ -22,7 +22,8 @@
     "email": "Email",
     "send": "Inviami un link di accesso",
     "sending": "Invio in corso…",
-    "sendFailed": "Impossibile inviare il link. Controlla l'indirizzo e riprova."
+    "sendFailed": "Impossibile inviare il link. Controlla l'indirizzo e riprova.",
+    "tooManyTries": "Troppi tentativi. Attendi 15 minuti o accedi in un altro modo."
   },
   "Account": {
     "title": "Il tuo account",

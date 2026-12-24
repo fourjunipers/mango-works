@@ -229,6 +229,8 @@ const REVIEWED: Record<string, string> = {
     "The shop's row, then the invitation's, both `for no key update`; then the membership's insert (the user's row, the profile's, `for key share`).",
   "platform_private.clear_team_invitation_notes":
     "Invitation rows alone, `for no key update skip locked`: it waits for nothing.",
+  "platform_private.clear_old_tries":
+    "Tries (20270101003320): up to 20 old rows of platform_private.tries `for update skip locked`, waiting for none, and last in its transaction: whoever holds one never waits for a key afterwards. Before it, take_try() took the row of the address's key and then of the email's, by its inserts; nothing else reads or writes that table, and its callers hold no other lock.",
 
   // ---- Stage 8 (20261205000100), reviewed with this stage.
   "platform_private.queue_due_messages":

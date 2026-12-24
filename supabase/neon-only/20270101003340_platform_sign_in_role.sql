@@ -2,8 +2,8 @@
 -- the Supabase CLI never reads this folder.
 --
 -- better_auth_login signs people in: it links a user (link_user()), asks
--- whether one is disabled (user_disabled()) and keeps Moto Mangos' admin role
--- in step (sync_admin_role()). Locking, unlocking and wiping a person
+-- whether one is disabled (user_disabled()), keeps Moto Mangos' admin role in
+-- step (sync_admin_role()) and counts the tries (take_sign_in_try()). Locking, unlocking and wiping a person
 -- (disable_user(), enable_user(), wipe_user()) are for the database's owner:
 -- the removal script (packages/db/users/remove-user.mts) and the SQL editor
 -- connect as the owner. disable_user() was made again by 20270101003320, with
@@ -15,9 +15,8 @@
 -- they are; run again by hand they fail, because they expect the two rights
 -- that are gone: run this file instead.
 --
--- Locks: no table's. The revoke updates one function's catalog row; the
--- 3-second lock timeout makes a wait fail with nothing kept (55P03). It may
--- run again.
+-- Locks: no table's. It updates two functions' catalog rows; the 3-second
+-- lock timeout makes a wait fail with nothing kept (55P03). It may run again.
 
 do $$
 begin
@@ -34,6 +33,7 @@ end
 $$;
 
 revoke execute on function platform_private.wipe_user(uuid) from better_auth_login;
+grant execute on function platform_private.take_sign_in_try(text, text, text) to better_auth_login;
 
 do $check$
 declare
@@ -42,7 +42,8 @@ declare
   v_may regprocedure[] := array[
     'platform_private.link_user(uuid, text, text)'::regprocedure,
     'platform_private.user_disabled(uuid)'::regprocedure,
-    'platform_private.sync_admin_role(uuid, boolean)'::regprocedure];
+    'platform_private.sync_admin_role(uuid, boolean)'::regprocedure,
+    'platform_private.take_sign_in_try(text, text, text)'::regprocedure];
 begin
   -- 1. Attributes, as bootstrap.sql creates the role.
   if exists (

@@ -34,6 +34,7 @@ const LOGIN = "better_auth_login";
 const SIGN_IN = [
   "platform_private.link_user(uuid, text, text)",
   "platform_private.sync_admin_role(uuid, boolean)",
+  "platform_private.take_sign_in_try(text, text, text)",
   "platform_private.user_disabled(uuid)",
 ];
 /** For the database's owner alone. */
@@ -228,6 +229,7 @@ describe("who may call the functions", () => {
         "enable_user:true:false:search_path=\"\";lock_timeout=6s",
         "link_user:true:false:search_path=\"\";lock_timeout=6s",
         "sync_admin_role:true:false:search_path=\"\";lock_timeout=6s",
+        "take_sign_in_try:true:false:search_path=\"\";lock_timeout=6s",
         "user_disabled:true:false:search_path=\"\"",
         "wipe_user:true:false:search_path=\"\";lock_timeout=6s",
       ].join(","),
@@ -643,7 +645,7 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     );
   });
 
-  it("may execute no function in public, platform or platform_private but the five (step 4.4 adds sync_admin_role)", () => {
+  it("may execute no function in public, platform or platform_private but those of the list above (20270101003340)", () => {
     expect(
       sqlValue(`
         select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text collate "C"), 'none')

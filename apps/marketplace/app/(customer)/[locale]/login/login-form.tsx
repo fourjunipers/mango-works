@@ -40,7 +40,7 @@ export function LoginForm({ providers }: { providers: OAuthProvider[] }) {
   const forVendor = next.startsWith("/vendor");
 
   const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">(
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error" | "tooMany">(
     "idle",
   );
 
@@ -57,11 +57,11 @@ export function LoginForm({ providers }: { providers: OAuthProvider[] }) {
   async function sendLink(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setState("sending");
-    const { ok } = await sendSignInLink({
+    const { ok, reason } = await sendSignInLink({
       email,
       redirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
     });
-    setState(ok ? "sent" : "error");
+    setState(ok ? "sent" : reason === "too_many" ? "tooMany" : "error");
   }
 
   return (
@@ -121,9 +121,9 @@ export function LoginForm({ providers }: { providers: OAuthProvider[] }) {
           >
             {state === "sending" ? t("sending") : t("send")}
           </Button>
-          {state === "error" && (
+          {(state === "error" || state === "tooMany") && (
             <p role="alert" className="text-sm text-destructive">
-              {t("sendFailed")}
+              {t(state === "tooMany" ? "tooManyTries" : "sendFailed")}
             </p>
           )}
         </form>

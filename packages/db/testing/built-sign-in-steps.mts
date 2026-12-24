@@ -16,9 +16,10 @@ import { buildOutputNaming } from "./fake-providers-names.mts";
 export class Jar {
   private cookies = new Map<string, string>();
   /**
-   * This browser's client address (x-forwarded-for): Better Auth's rate
-   * limit (3 sign-ins per path in 10 s per client, in a production build)
-   * counts by it, and these tests sign in faster than that from one machine.
+   * This browser's client address, in the header Netlify sets
+   * (x-nf-client-connection-ip): Better Auth's rate limit (3 sign-ins per
+   * path in 10 s per client, in a production build) and our own (tries.ts)
+   * count by it, and these tests sign in faster than that from one machine.
    */
   readonly address = clientAddress();
   take(answer: Response): Response {
@@ -58,7 +59,7 @@ export function steps(app: () => RunningApp) {
       headers: {
         "content-type": "application/json",
         origin: origin(),
-        "x-forwarded-for": jar ? jar.address : clientAddress(),
+        "x-nf-client-connection-ip": jar ? jar.address : clientAddress(),
         ...(jar ? { cookie: jar.header() } : {}),
       },
       body: JSON.stringify(body),
@@ -71,7 +72,7 @@ export function steps(app: () => RunningApp) {
     const answer = await fetch(url, {
       redirect: "manual",
       headers: {
-        "x-forwarded-for": jar ? jar.address : clientAddress(),
+        "x-nf-client-connection-ip": jar ? jar.address : clientAddress(),
         ...(jar ? { cookie: jar.header() } : {}),
       },
     });

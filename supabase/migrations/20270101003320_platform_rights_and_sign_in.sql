@@ -8,7 +8,8 @@
 --  6. platform_private.enable_user(): the way back.
 --  7. platform.tenant_members(): names for everybody, addresses for the desk.
 --  8. Moto Mangos: a visitor writes nothing; a customer's contacts.
---  9. The end check.
+--  9. Tries: how many, counted for every server at once.
+--  10. The end check.
 --
 -- THE LOCK ALWAYS HOLDS. disable_user() first sets disabled_at, puts the
 -- profile's role back to customer and ends the sessions; then it removes the
@@ -779,7 +780,118 @@ using (
   )
 );
 
--- 9. End check --------------------------------------------------------------------------------
+-- 9. Tries ------------------------------------------------------------------------------------
+-- One row per thing counted, in windows that begin with the first try. A key
+-- is a SHA-256: no address and no email can be read here. Counting is one
+-- statement on one row, so two servers can't both take the last try.
+create table platform_private.tries (
+  key text primary key,
+  began_at timestamptz not null,
+  count integer not null
+);
+create index tries_began_at on platform_private.tries (began_at);
+comment on table platform_private.tries is
+  'Tries counted by take_try(), by a hashed key. Read and written by the functions here alone; clear_old_tries() takes a row older than two days away.';
+alter table platform_private.tries enable row level security;
+revoke all on table platform_private.tries from public, anon, authenticated, service_role;
+
+-- True when this try is within p_limit for the window of p_seconds. Takes the
+-- key's own row, and may wait for it.
+create function platform_private.take_try(p_key text, p_limit integer, p_seconds integer)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_key text := encode(sha256(convert_to(p_key, 'UTF8')), 'hex');
+  v_now timestamptz := clock_timestamp();
+  v_count integer;
+begin
+  -- The longest window is a day (Moto Mangos' reviews).
+  if p_limit is null or p_limit < 1 or p_seconds is null or p_seconds not between 1 and 86400 then
+    raise exception 'take_try: a limit of at least 1, within a day' using errcode = '22023';
+  end if;
+  insert into platform_private.tries as t (key, began_at, count)
+  values (v_key, v_now, 1)
+  on conflict (key) do update set
+    count = case when t.began_at <= v_now - make_interval(secs => p_seconds)
+      then 1 else least(t.count, p_limit) + 1 end,
+    began_at = case when t.began_at <= v_now - make_interval(secs => p_seconds)
+      then v_now else t.began_at end
+  returning t.count into v_count;
+  return v_count <= p_limit;
+end;
+$function$;
+
+-- Clears up to 20 old rows that nobody is using. The last thing a transaction
+-- does here: whoever holds a cleared row must not wait for another key.
+create function platform_private.clear_old_tries()
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  delete from platform_private.tries t
+  where t.key in (
+    select o.key from platform_private.tries o
+    where o.began_at < clock_timestamp() - interval '2 days'
+    order by o.began_at
+    limit 20
+    for update skip locked);
+$function$;
+
+-- One try to sign in: per address first, then per email, so a try refused for
+-- its address uses up nobody's email. The caller is Better Auth's login role,
+-- on the new stack (supabase/neon-only/20270101003340); on Supabase nobody
+-- calls it, and Supabase Auth's own limits hold.
+create function platform_private.take_sign_in_try(p_kind text, p_address text, p_email text)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  c_five_minutes constant integer := 300;
+  c_quarter_hour constant integer := 900;
+  v_per_address integer;
+  v_per_email integer;
+  v_email text := nullif(lower(btrim(p_email)), '');
+  v_ok boolean;
+begin
+  case p_kind
+    when 'password' then v_per_address := 30; v_per_email := 10;
+    -- A sign-in link, or a verification mail sent again.
+    when 'link' then v_per_address := 20; v_per_email := 5;
+    when 'reset' then v_per_address := 20; v_per_email := 5;
+    else raise exception 'take_sign_in_try: no such kind' using errcode = '22023';
+  end case;
+  v_ok := platform_private.take_try(
+    'sign-in ' || p_kind || ' address ' || coalesce(nullif(lower(btrim(p_address)), ''), 'unknown'),
+    v_per_address, c_five_minutes);
+  if v_ok and v_email is not null then
+    v_ok := platform_private.take_try(
+      'sign-in ' || p_kind || ' email ' || v_email, v_per_email, c_quarter_hour);
+  end if;
+  perform platform_private.clear_old_tries();
+  return v_ok;
+end;
+$function$;
+
+revoke all on function platform_private.take_try(text, integer, integer)
+  from public, anon, authenticated, service_role;
+revoke all on function platform_private.clear_old_tries()
+  from public, anon, authenticated, service_role;
+revoke all on function platform_private.take_sign_in_try(text, text, text)
+  from public, anon, authenticated, service_role;
+
+-- 10. End check -------------------------------------------------------------------------------
 do $check$
 declare
   v_bad text;
@@ -795,7 +907,10 @@ begin
   from pg_proc p
   where p.oid in (
       'platform_private.disable_user(uuid)'::regprocedure,
-      'platform_private.enable_user(uuid)'::regprocedure)
+      'platform_private.enable_user(uuid)'::regprocedure,
+      'platform_private.take_try(text,integer,integer)'::regprocedure,
+      'platform_private.clear_old_tries()'::regprocedure,
+      'platform_private.take_sign_in_try(text,text,text)'::regprocedure)
     and (not p.prosecdef
       or p.proconfig is distinct from array['search_path=""', 'lock_timeout=6s']
       or exists (select from aclexplode(p.proacl) a where a.grantee <> p.proowner)

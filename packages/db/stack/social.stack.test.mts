@@ -46,6 +46,10 @@ import { migrate, stackUrl, withClient } from "./helpers.mts";
 
 const jar = new Map<string, string>();
 const BASE = "http://platform.test";
+
+/** Every request from an address of its own: the limits on tries count by it (tries.ts). */
+const byte = () => Math.floor(Math.random() * 256);
+const anAddress = () => `10.${byte()}.${byte()}.${byte()}`;
 const cookieHeader = () => [...jar].map(([n, v]) => `${n}=${v}`).join("; ");
 
 vi.mock("server-only", () => ({}));
@@ -218,6 +222,7 @@ beforeAll(async () => {
     if (url.startsWith("/")) {
       const headers = new Headers(init?.headers);
       headers.set("origin", BASE);
+      headers.set("x-nf-client-connection-ip", anAddress());
       headers.set("cookie", cookieHeader());
       const response = await auth.handler(new Request(BASE + url, { ...init, headers }));
       keepCookies(response);
@@ -1405,7 +1410,7 @@ describe("the session cookies on the response itself", () => {
     const res = await there.handler(
       new Request(`${site}/auth/api/sign-in/email`, {
         method: "POST",
-        headers: { origin: site, "content-type": "application/json" },
+        headers: { origin: site, "content-type": "application/json", "x-nf-client-connection-ip": anAddress() },
         body: JSON.stringify({ email: a.email, password: PASSWORD }),
       }),
     );

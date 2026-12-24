@@ -28,7 +28,8 @@ const errorMessages = {
 } as const;
 
 type Mode = "password" | "link";
-type Status = "idle" | "busy" | "sent" | "wrongPassword" | "sendFailed";
+type Status =
+  "idle" | "busy" | "sent" | "wrongPassword" | "sendFailed" | "tooManyTries";
 
 export function LoginForm({
   providers,
@@ -58,7 +59,10 @@ export function LoginForm({
   // because signing in happens in the browser and not in a server action:
   // a refusal marks the fields it is about with aria-invalid, ties them to
   // its message with aria-describedby, and puts the focus on the first.
-  const refused = status === "wrongPassword" || status === "sendFailed";
+  const refused =
+    status === "wrongPassword" ||
+    status === "sendFailed" ||
+    status === "tooManyTries";
   const emailRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (refused) emailRef.current?.focus();
@@ -78,19 +82,22 @@ export function LoginForm({
     setStatus("busy");
 
     if (mode === "password") {
-      const { ok } = await signInWithPassword({ email, password });
-      if (!ok) return setStatus("wrongPassword");
+      const { ok, reason } = await signInWithPassword({ email, password });
+      if (!ok)
+        return setStatus(reason === "too_many" ? "tooManyTries" : "wrongPassword");
       router.replace(next);
       router.refresh();
       onSignedIn?.();
       return;
     }
 
-    const { ok } = await sendSignInLink({
+    const { ok, reason } = await sendSignInLink({
       email,
       redirectTo: location.origin + returnPath("/auth/confirm", next, again),
     });
-    setStatus(ok ? "sent" : "sendFailed");
+    setStatus(
+      ok ? "sent" : reason === "too_many" ? "tooManyTries" : "sendFailed",
+    );
   }
 
   function switchMode() {
@@ -139,7 +146,7 @@ export function LoginForm({
               ref={emailRef}
               id="email"
               type="email"
-              aria-invalid={refused ? true : undefined}
+              aria-invalid={refused && status !== "tooManyTries" ? true : undefined}
               aria-describedby={errorFor}
               required
               autoComplete="email"
