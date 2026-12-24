@@ -78,7 +78,7 @@ describe("404 while the app can't read its own top folder", () => {
     expect(still.delete_problem).toBe("folder_unreadable");
     expect(still.gone_at).toBeNull();
     const listed = await filesStillToDelete(member(a.members.owner), a.id);
-    expect(listed.ok && listed.files.map((f) => f.id)).toEqual([id]);
+    expect(listed.ok && listed.files.map((f: { id: string }) => f.id)).toEqual([id]);
 
     // The file is still in the shop's Drive, untouched.
     regainSight(pretend, whoA.sub);
