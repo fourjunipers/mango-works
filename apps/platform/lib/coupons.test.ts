@@ -1077,3 +1077,65 @@ describe("issue 278: New order compares the coupon and the returning discount on
     });
   });
 });
+
+// The pencil on New order (one-order-page.md, part F): staff type the price
+// per day (or month) the line shows; the line's total is worked out here.
+describe("a price typed per day or month", () => {
+  const DAY_MS = 86_400_000;
+  const until = (days: number) => new Date(start.getTime() + days * DAY_MS);
+  async function typed(
+    price: { each: number; per: "hour" | "day" | "week" | "month" | "rental" },
+    o: { end?: Date; period?: "day" | "month"; amount?: string; completed?: number } = {},
+  ) {
+    const s = staffDb({
+      pricing: {
+        ...pricing({ returning_enabled: true, returning_percent_bp: 1000, returning_rentals_needed: 1 }),
+        products: [{ ...product(SCOOTER, "vehicle", o.amount ?? "30000"), price_period: o.period ?? "day" }],
+      },
+      completed: o.completed ?? 0,
+    });
+    const planned = await planStaffBooking(s.db, TENANT, {
+      ...counter({
+        customerId: CUSTOMER,
+        lines: [{ productId: SCOOTER, start, end: o.end ?? until(3), quantity: 1 }],
+      }),
+      priceChanges: [{ line: 0, each: BigInt(price.each), per: price.per, reason: "" }],
+    });
+    if (!planned.ok) return { reason: planned.reason, line: planned.line };
+    return {
+      total: planned.charges.reduce((sum, c) => sum + Number(c.total), 0),
+      changed: planned.charges.some((c) => c.lines.some((l) => "price_changed" in l && l.price_changed)),
+      unit: planned.units[0],
+    };
+  }
+
+  it("฿250 instead of ฿300 a day, 3 days: ฿750; 5 days: ฿1,250", async () => {
+    expect(await typed({ each: 25_000, per: "day" })).toMatchObject({ total: 75_000, changed: true });
+    expect(await typed({ each: 25_000, per: "day" }, { end: until(5) })).toMatchObject({ total: 125_000 });
+  });
+  it("the unit says what the line came to before the change", async () => {
+    expect((await typed({ each: 25_000, per: "day" })).unit).toMatchObject({ per: "day", count: 3, before: 90_000 });
+  });
+  it("the price it has now: no change", async () => {
+    expect(await typed({ each: 30_000, per: "day" })).toMatchObject({ total: 90_000, changed: false });
+    // With 10% off for a returning customer it is ฿270 now.
+    expect(await typed({ each: 27_000, per: "day" }, { completed: 1 })).toMatchObject({ total: 81_000, changed: false });
+  });
+  it("higher: refused, naming the line", async () => {
+    expect(await typed({ each: 30_001, per: "day" })).toEqual({ reason: "price_too_high", line: 0 });
+    expect(await typed({ each: 30_000, per: "day" }, { completed: 1 })).toEqual({ reason: "price_too_high", line: 0 });
+  });
+  it("typed per day, and the line is per month now: asked again, never guessed", async () => {
+    expect(
+      await typed({ each: 25_000, per: "day" }, { period: "month", amount: "600000", end: new Date("2026-08-15T03:00:00Z") }),
+    ).toEqual({ reason: "price_unit_changed", line: 0 });
+  });
+  it("2 months at ฿6,000, typed ฿5,000 a month: ฿10,000 over its months", async () => {
+    expect(
+      await typed({ each: 500_000, per: "month" }, { period: "month", amount: "600000", end: new Date("2026-08-15T03:00:00Z") }),
+    ).toMatchObject({ total: 1_000_000, changed: true });
+  });
+  it("below 0: invalid", async () => {
+    expect(await typed({ each: -1, per: "day" })).toMatchObject({ reason: "invalid_request" });
+  });
+});

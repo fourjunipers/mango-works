@@ -378,12 +378,12 @@ describe("a staff price change", () => {
     return d;
   };
 
-  it("is sent with its reason, trimmed, as the line's price change", async () => {
+  it("is sent as typed, per day, for its line; the total is never the browser's", async () => {
     expect(
-      await placeOrder("bsr", changed({ amount: 80000, reason: "  Long stay " }), "reserve", KEY, SHOWN),
+      await placeOrder("bsr", changed({ each: 22000, per: "day" }), "reserve", KEY, SHOWN),
     ).toMatchObject({ ok: true });
     expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
-      { line: 0, amount: BigInt(80000), reason: "Long stay" },
+      { line: 0, each: BigInt(22000), per: "day", reason: "" },
     ]);
     // None asked: none sent.
     await placeOrder("bsr", draft(), "reserve", KEY, SHOWN);
@@ -392,7 +392,7 @@ describe("a staff price change", () => {
 
   it("staff with staff_can_change_price off: refused, never priced or booked; owners and managers may", async () => {
     state.staffCanChangePrice = false;
-    const asked = changed({ amount: 80000, reason: "Price match" });
+    const asked = changed({ each: 22000, per: "day" });
     expect(await placeOrder("bsr", asked, "reserve", KEY, SHOWN)).toMatchObject({
       refusal: { reason: "price_change_not_allowed" },
     });
@@ -408,30 +408,18 @@ describe("a staff price change", () => {
     }
   });
 
-  it("the reason is optional (Mark, 4 Dec 2026): none or blank is sent as none", async () => {
-    for (const reason of ["", "   "]) {
-      state.booked.mockClear();
+  it("refuses a price that is not a whole, positive number of minor units, or is for no known unit", async () => {
+    for (const price of [
+      { each: 220.5, per: "day" },
+      { each: -1, per: "day" },
+      { each: 22000, per: "year" },
+      { each: 22000 },
+      { amount: 80000, reason: "A page opened before the pencil" },
+    ])
       expect(
-        await placeOrder("bsr", changed({ amount: 80000, reason }), "reserve", KEY, SHOWN),
-        JSON.stringify(reason),
-      ).toMatchObject({ ok: true });
-      expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
-        { line: 0, amount: BigInt(80000), reason: "" },
-      ]);
-    }
-  });
-
-  it("refuses a reason over 500 characters or not text, and a price that is not a whole, positive number of minor units", async () => {
-    for (const [price, reason] of [
-      [{ amount: 80000, reason: "x".repeat(501) }, "invalid_request"],
-      [{ amount: 800.5, reason: "Long stay" }, "invalid_request"],
-      [{ amount: -1, reason: "Long stay" }, "invalid_request"],
-      [{ amount: 80000, reason: 42 }, "invalid_request"],
-    ] as const) {
-      expect(await placeOrder("bsr", changed(price), "reserve", KEY, SHOWN), JSON.stringify(price)).toMatchObject({
-        refusal: { reason },
-      });
-    }
+        await placeOrder("bsr", changed(price), "reserve", KEY, SHOWN),
+        JSON.stringify(price),
+      ).toMatchObject({ refusal: { reason: "invalid_request" } });
     expect(state.booked).not.toHaveBeenCalled();
   });
 });

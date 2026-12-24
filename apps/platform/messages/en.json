@@ -2853,6 +2853,7 @@
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
       "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
+      "price_unit_changed": "This line's price is counted another way now. Type its new price again, or undo the change.",
       "credit_exceeds_base": "This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
       "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason.",
@@ -3094,11 +3095,31 @@
     "monthOf": "{name}: Month {n}",
     "price": {
       "change": "Change price",
-      "amount": "New price",
-      "reason": "Why the price changed (optional)",
-      "undo": "Keep the price",
+      "label": {
+        "hour": "Price an hour",
+        "day": "Price a day",
+        "week": "Price a week",
+        "month": "Price a month",
+        "rental": "Price"
+      },
+      "each": {
+        "hour": "{price} an hour",
+        "day": "{price} a day",
+        "week": "{price} a week",
+        "month": "{price} a month",
+        "rental": "{price}"
+      },
+      "count": {
+        "hour": "{count, plural, one {# hour} other {# hours}}",
+        "day": "{count, plural, one {# day} other {# days}}",
+        "week": "{count, plural, one {# week} other {# weeks}}",
+        "month": "{count, plural, one {# month} other {# months}}"
+      },
+      "monthsAndDays": "{months}, {days}: {price}",
+      "list": "List price {price}",
+      "undo": "Undo the change",
       "invalid": "Type the price as a number, e.g. 450 or 450.50.",
-      "was": "Was {amount}"
+      "higher": "The price can only go down here: {price} at most."
     }
   },
   "OrderChanges": {

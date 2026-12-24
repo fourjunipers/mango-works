@@ -27,6 +27,7 @@ import {
 import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-problem";
 import { customerCall } from "@/lib/customers-data";
 import type { CountLine } from "@/lib/free-count";
+import type { LineUnit } from "@mango/core/line-price";
 import { readFreeCounts, type CountAnswer } from "@/lib/free-count-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
@@ -44,7 +45,7 @@ import {
  * in hold, draft or reserve mode). Everything is priced here by
  * @mango/core from the database's rows; the browser sends products, dates,
  * quantities, a unit when one is named, the customer and the coupon code,
- * never a price, except a staff price change with its reason, from a
+ * never a price, except a staff price change (per day or month), from a
  * member who may change a price (checked here and by the database). Owners, managers and staff (booking_roles('orders')); the
  * database checks the role again.
  */
@@ -124,7 +125,7 @@ function errorRefusal(error: unknown) {
 /** `plates`: false for a draft, which holds no bike (create_order() refuses one that names it). */
 function bookingOf(draft: NewOrderDraft, plates = true): StaffBooking {
   const priceChanges = draft.lines.flatMap((l, line) =>
-    l.price ? [{ line, amount: BigInt(l.price.amount), reason: l.price.reason.trim() }] : [],
+    l.price ? [{ line, each: BigInt(l.price.each), per: l.price.per, reason: "" }] : [],
   );
   return {
     ...(priceChanges.length > 0 ? { priceChanges } : {}),
@@ -145,7 +146,12 @@ function bookingOf(draft: NewOrderDraft, plates = true): StaffBooking {
 }
 
 export type PriceAnswer =
-  | { ok: true; priced: PricedDraft }
+  | {
+      ok: true;
+      priced: PricedDraft;
+      /** What each line's price is for, for the pencil; no part of the figures sent back. */
+      units: (LineUnit | null)[];
+    }
   | {
       ok: false;
       reason: string;
@@ -171,7 +177,7 @@ export async function priceDraft(
       { ...bookingOf(draft), now: new Date() },
     );
     if (!planned.ok) return planned;
-    return { ok: true, priced: pricedDraftOf(planned, draft) };
+    return { ok: true, priced: pricedDraftOf(planned, draft), units: planned.units };
   } catch (error) {
     return errorRefusal(error);
   }

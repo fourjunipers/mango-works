@@ -28,7 +28,6 @@ import {
 import { holdUntil, saveState } from "@/lib/free-count";
 import type { CountAnswer } from "@/lib/free-count-data";
 import { searchKeys } from "@/lib/list-keys";
-import { moneyInputValue, parseMoney } from "@/lib/money";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import {
   priceKey,
@@ -38,6 +37,7 @@ import {
   type PriceShown,
 } from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
+import { LinePrice } from "./line-price";
 import { SaveButtons } from "./save-buttons";
 import {
   freeCounts,
@@ -95,8 +95,8 @@ export function NewOrderForm({
   nowIso: string;
   /**
    * The member may change a price (owners and managers; staff when the
-   * shop allows it, staff_can_change_price): only then the price and
-   * reason fields (§9.2 answer 8). The server and the database check again.
+   * shop allows it, staff_can_change_price): only then the pencil at a
+   * line's price (§9.2 answer 8). The server and the database check again.
    */
   mayChangePrice: boolean;
 }) {
@@ -120,6 +120,9 @@ export function NewOrderForm({
   // A new round prices the same draft again: "Price again", or a Save
   // refused total_changed.
   const [round, setRound] = useState(0);
+  // A price field is open with something that can't be taken.
+  const [unread, setUnread] = useState(false);
+  const [removed, setRemoved] = useState(0);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
   // One idempotency key per draft as sent: the same draft sent again (a
@@ -227,7 +230,16 @@ export function NewOrderForm({
     setFailed(null);
     setCustomer(next);
   };
-  const saveable = lines.length > 0 && shownForSave(price, key) !== null;
+  // What each line's price is for (the pencil), and whose lines they are.
+  const priceUnits = shownPrice?.ok ? (shownPrice.units ?? []) : [];
+  const pricedProducts = useMemo(
+    () =>
+      price
+        ? (JSON.parse(price.key) as { draft: NewOrderDraft }).draft.lines.map((l) => l.productId)
+        : [],
+    [price],
+  );
+  const saveable = lines.length > 0 && !unread && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
   const addLine = (product: NewOrderProduct) => {
@@ -255,7 +267,8 @@ export function NewOrderForm({
   const update = (i: number, change: Partial<DraftLine>) =>
     setLines((now) => now.map((l, j) => (j === i ? { ...l, ...change } : l)));
 
-  const remove = (i: number) =>
+  const remove = (i: number) => {
+    setRemoved((n) => n + 1);
     setLines((now) =>
       now
         .filter((_, j) => j !== i)
@@ -269,6 +282,7 @@ export function NewOrderForm({
                 : l.parent,
         })),
     );
+  };
 
   const place = (how: "hold" | "draft" | "reserve") => {
     setFailed(null);
@@ -510,11 +524,6 @@ export function NewOrderForm({
                           >
                             {amount ? f.money(amount.amount) : "–"}
                           </span>
-                          {l.price && amount && amount.listPrice !== amount.amount && (
-                            <span className="sr-only">
-                              {t("price.was", { amount: f.money(amount.listPrice) })}
-                            </span>
-                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -538,14 +547,17 @@ export function NewOrderForm({
                           />
                         </div>
                       </div>
-                      {mayChangePrice && (
-                        <PriceChange
-                          index={i}
-                          currency={currency}
-                          value={l.price ?? null}
-                          onChange={(price) => update(i, { price })}
-                        />
-                      )}
+                      <LinePrice
+                        // A line removed: an open field never lands on the next one.
+                        key={removed}
+                        index={i}
+                        currency={currency}
+                        unit={pricedProducts[i] === l.productId ? (priceUnits[i] ?? null) : null}
+                        price={l.price ?? null}
+                        mayChange={mayChangePrice}
+                        onChange={(price) => update(i, { price })}
+                        onUnread={setUnread}
+                      />
                     </li>
                   );
                 })}
@@ -698,95 +710,6 @@ function useNow(nowIso: string): Date {
     };
   }, []);
   return now;
-}
-
-// ------------------------------------------------------------ price change
-
-/**
- * A staff price change on one line (§9.2 answer 8): the price the line
- * comes to instead, never above what it comes to now (the server answers
- * price_too_high), and why, if staff want to say (optional, Mark, 4 Dec
- * 2026; up to 500 characters: the database keeps it on the line with who
- * changed it, and History shows it). Shown only to members who may change
- * a price. An empty price is no price change.
- */
-function PriceChange({
-  index,
-  currency,
-  value,
-  onChange,
-}: {
-  index: number;
-  currency: string;
-  value: { amount: number; reason: string } | null;
-  onChange: (price: { amount: number; reason: string } | null) => void;
-}) {
-  const t = useTranslations("NewOrderForm.price");
-  const [open, setOpen] = useState(value !== null);
-  const [text, setText] = useState(value ? moneyInputValue(value.amount, currency) : "");
-  const [reason, setReason] = useState(value?.reason ?? "");
-  const send = (nextText: string, nextReason: string) => {
-    const minor = nextText.trim() === "" ? null : parseMoney(nextText, currency);
-    onChange(minor === null ? null : { amount: minor, reason: nextReason });
-  };
-  const invalid = text.trim() !== "" && parseMoney(text, currency) === null;
-  if (!open)
-    return (
-      <Button
-        type="button"
-        variant="link"
-        className="mt-1 h-11 px-0 sm:h-8"
-        data-testid={`new-line-${index}-change-price`}
-        onClick={() => setOpen(true)}
-      >
-        {t("change")}
-      </Button>
-    );
-  return (
-    <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-end">
-      <label className="flex flex-col gap-1 text-sm">
-        {t("amount")}
-        <input
-          id={`line-${index}-price`}
-          inputMode="decimal"
-          className={field}
-          value={text}
-          aria-invalid={invalid}
-          onChange={(e) => {
-            setText(e.target.value);
-            send(e.target.value, reason);
-          }}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        {t("reason")}
-        <input
-          id={`line-${index}-price-reason`}
-          className={field}
-          maxLength={500}
-          value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-            send(text, e.target.value);
-          }}
-        />
-      </label>
-      <Button
-        type="button"
-        variant="ghost"
-        className="h-11 sm:h-9"
-        onClick={() => {
-          setOpen(false);
-          setText("");
-          setReason("");
-          onChange(null);
-        }}
-      >
-        {t("undo")}
-      </Button>
-      {invalid && <p className="text-sm text-destructive sm:col-span-3">{t("invalid")}</p>}
-    </div>
-  );
 }
 
 // ------------------------------------------------------------ search to add
