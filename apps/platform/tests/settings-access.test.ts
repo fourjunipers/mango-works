@@ -50,6 +50,7 @@ const pages = pagesUnder(settingsDir)
 
 /** The pages owners and managers alone open. Extras is the one exception. */
 const OWNER_OR_MANAGER = [
+  "agreement/page.tsx",
   "booking-rules/page.tsx",
   "coupons/[id]/page.tsx",
   "coupons/new/page.tsx",

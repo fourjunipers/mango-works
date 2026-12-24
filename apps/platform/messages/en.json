@@ -372,7 +372,8 @@
       "bookingRules": "Booking rules",
       "orders": "Orders",
       "fleetCare": "Fleet care",
-      "files": "File storage"
+      "files": "File storage",
+      "agreement": "Agreement"
     },
     "pricing": {
       "title": "Pricing and tax",
@@ -764,6 +765,84 @@
         "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
         "saveFailed": "Could not save. Nothing was changed: try again.",
         "noShowWait": "Enter whole minutes from 0 to 1,440."
+      }
+    },
+    "agreement": {
+      "title": "Agreement",
+      "intro": "The rental agreement your customers will read and sign.",
+      "notUsedYet": "You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready.",
+      "languages": {
+        "legend": "Language",
+        "help": "One language is enough. If you write both, customers choose which one to read.",
+        "written": "written",
+        "empty": "empty"
+      },
+      "language": {
+        "en": "English",
+        "th": "Thai"
+      },
+      "signs": {
+        "label": "How to type it",
+        "heading": "<sign># Fuel</sign> a heading",
+        "bullet": "<sign>- Helmet</sign> a bullet",
+        "number": "<sign>1. Fuel</sign> a numbered line, with a space after the number; <sign>4.2</sign> and <sign>a)</sign> work too",
+        "deeper": "<sign>  - Helmet</sign> two spaces in front: one level deeper",
+        "bold": "<sign>**Helmet**</sign> bold",
+        "paragraph": "Leave an empty line between paragraphs.",
+        "only": "These signs work only in Terms and Privacy notice."
+      },
+      "look": "Finished look",
+      "lookEmpty": "Your text appears here as customers will see it.",
+      "struck": "The pasted text had struck-through passages. Please check them: they are in the text now.",
+      "terms": {
+        "title": "Terms",
+        "intro": "Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out, and tables lose their columns.",
+        "box": "Your terms",
+        "placeholder": "# First heading\nYour text"
+      },
+      "ticks": {
+        "title": "Tick boxes",
+        "intro": "Up to five sentences the customer must tick before signing, in your words. Leave a box empty if you don't need it.",
+        "box": "Tick box {number}"
+      },
+      "question": {
+        "title": "Cover question",
+        "intro": "One question with two answers, in your words. The customer must choose one. Leave all three empty for no question.",
+        "ask": "Question",
+        "yes": "Answer that counts as Yes",
+        "yesHelp": "Staff will see: “Cover: Yes”.",
+        "no": "Answer that counts as No",
+        "noHelp": "Staff will see: “Cover: No”."
+      },
+      "notice": {
+        "title": "Privacy notice",
+        "intro": "What you do with the customer's details. It will stand above the boxes the customer fills in.",
+        "box": "Your privacy notice",
+        "placeholder": "Your text",
+        "missing": "There is no privacy notice yet ({languages}). Please add one before customers sign."
+      },
+      "saveHelp": "Save makes a new version. Older versions are kept and never change.",
+      "saved": "Saved as version {version}.",
+      "version": "Version {version} is saved.",
+      "noVersion": "Nothing is saved yet.",
+      "errors": {
+        "noTerms": "Write the terms in this language, or empty its other boxes.",
+        "noQuestion": "Write the question, or empty both answers.",
+        "noAnswer": "A question needs both answers. Write this one.",
+        "tooLong": "This is too long. The most is {most, number} letters.",
+        "marks": "Line {line}: too many marks on one letter to print.",
+        "lettersInLine": "Line {line}: {letters} can't be printed.",
+        "letters": "{letters} can't be printed.",
+        "otherTicks": "{other} has a sentence in this box. Write it in this language too, or empty both.",
+        "otherQuestion": "{other} has a cover question. Write it in this language too, or leave it out of both.",
+        "check": "{count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}}",
+        "stale": "Not saved: version {version} was saved meanwhile. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need.",
+        "staleOpen": "Open the saved version",
+        "not_allowed": "Only an owner or a manager can save the agreement.",
+        "try_again": "Someone else is saving at the same moment. Nothing was saved: try again.",
+        "failed": "Could not save. Nothing was changed: try again.",
+        "signed_out": "Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save.",
+        "no_answer": "No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save."
       }
     }
   },
@@ -2641,9 +2720,7 @@
     },
     "cancel": {
       "titleOrder": "Cancel order #{number}",
-      "titleRental": "Cancel {name}",
       "introOrder": "Every rental on the order is canceled and its vehicles are released.",
-      "introRental": "Only this rental is canceled; the rest of the order stays.",
       "reason": "Reason",
       "by": "Cancelled by",
       "reasons": {
@@ -2662,7 +2739,6 @@
       "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
       "holdReleased": "The card hold is released.",
       "confirmOrder": "Cancel order",
-      "confirmRental": "Cancel rental",
       "back": "Back"
     },
     "canceled": {
@@ -2802,6 +2878,7 @@
       "unit_is_out": "The vehicle is out on a rental.",
       "not_editable": "This can only be changed before pickup. For a rental that is out, extend it.",
       "not_cancellable": "This rental can't be canceled: it is out or returned, or the order is closed.",
+      "rental_canceled": "This rental is canceled already. Nothing more was changed.",
       "last_rental": "It's the last rental on the order: cancel the order instead.",
       "not_canceled": "The order isn't canceled.",
       "not_restorable": "This order can't be restored.",
@@ -2822,6 +2899,7 @@
       "unchanged": "Nothing changed.",
       "charges_changed": "The charges changed since they were priced. Reload and try again.",
       "status_changed": "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
+      "total_changed_cancel": "Something on this order changed after these figures were shown (a price, a coupon or a payment). Nothing was canceled: check the new figures, then confirm again.",
       "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again.",
       "total_changed": "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
       "stale_price": "This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm.",
@@ -2873,6 +2951,7 @@
       "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
       "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
       "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+      "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet."
@@ -2907,6 +2986,16 @@
       "refundOwedConfirm": "Refund and make {amount} owed again",
       "dueNow": "Due now {now} · due later {later}. The deposit is never part of this.",
       "depositApart": "The deposit is kept apart: never part of the total or what is due."
+    },
+    "lost": {
+      "sending": "This was sent, and no answer has come yet.",
+      "look": "Look at the order first: is this there? Sending it again is always safe. Start a new one only for other money.",
+      "what": "What",
+      "note": "Note",
+      "again": "Send it again",
+      "startNew": "Start a new one",
+      "notice": "{what}, {amount}: no answer came back. It may have been saved already.",
+      "open": "Open it again"
     },
     "pickUp": {
       "title": "Pick up",
@@ -3028,7 +3117,8 @@
       "returnedLateFreeBooking": "Returned late, no late charge: carried from the free booking",
       "returnedLateWaived": "Returned late, late charge waived",
       "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
-      "recordedSwap": "Swapped at {time}, confirmed at {confirmed}"
+      "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
+      "customerAdded": "Customer added"
     }
   },
   "NewOrderForm": {
@@ -3220,6 +3310,27 @@
       "total": "Added",
       "deposit": "Security deposit, not in the total",
       "confirm": "Add to order"
+    },
+    "cancelRental": {
+      "title": "Cancel {name}",
+      "intro": "Only this rental is canceled; the rest of the order stays.",
+      "extras": "Canceled with it: {names}.",
+      "pricing": "Working out the new total…",
+      "dearer": "Canceling makes this order {amount} more expensive.",
+      "changed": "What stays, at another price",
+      "fromTo": "{before} → {after}",
+      "why": {
+        "price": "The shop's price has changed since this was booked.",
+        "coupon_off": "The coupon no longer applies.",
+        "discount": "The discount is worked out again for what stays.",
+        "other": "It was priced again."
+      },
+      "couponOff": "The coupon comes off this order: it can't be used for what stays (its minimum days or spend, or what it covers).",
+      "tax": "The VAT rate has changed since this was booked.",
+      "owed": "{amount} is still owed.",
+      "deposit": "Deposit asked",
+      "noFigures": "The new total couldn't be worked out: no answer came back. Nothing is canceled.",
+      "confirm": "Cancel rental"
     },
     "coupon": {
       "title": "Coupon",
@@ -4325,5 +4436,18 @@
         "unknown": "Another kind"
       }
     }
+  },
+  "AddCustomer": {
+    "open": "Add customer",
+    "help": "A customer is needed before pickup.",
+    "pickup": "This order has no customer yet, so it can't be picked up. Add the customer here, then press Pick up again.",
+    "confirm": "Add to this order",
+    "there": "This order already has a customer: {name}. They were added in the meantime. Nothing was changed.",
+    "thereUnread": "This order already has a customer. They were added in the meantime. Nothing was changed.",
+    "saved": "It was saved: {name} is on this order.",
+    "closed": "This order was canceled or archived in the meantime, so no customer can be added. Nothing was saved.",
+    "noAnswer": "No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice.",
+    "couponUsedUp": "This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order.",
+    "holdExpired": "The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer."
   }
 }

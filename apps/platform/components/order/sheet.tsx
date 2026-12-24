@@ -28,11 +28,16 @@ export function OrderSheet({
 }) {
   const t = useTranslations("Common");
   const ref = useRef<HTMLDialogElement>(null);
+  // What had the focus when it opened: the browser gives it back on closing.
+  const opener = useRef<Element | null>(null);
   const heading = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      opener.current = document.activeElement;
+      dialog.showModal();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
@@ -49,8 +54,13 @@ export function OrderSheet({
       onClose={(event) => {
         if (event.target !== ref.current) return;
         // A browser may close it all the same (a second Back): open it again.
-        if (locked) ref.current.showModal();
-        else onClose();
+        // A tap in between lands on the page and takes the focus from the
+        // button that opened it: given back first, so the browser goes on
+        // remembering that button.
+        if (locked) {
+          if (opener.current instanceof HTMLElement) opener.current.focus();
+          ref.current.showModal();
+        } else onClose();
       }}
       onClick={(event) => {
         if (event.target === ref.current && !locked) onClose();

@@ -34,6 +34,7 @@ import { exactlyOne } from "@mango/db/rows";
 import { km, reserved } from "./checkout";
 import { tried } from "./fleet-care";
 import { addStaffCharge } from "./staff-charges";
+import { full, save } from "./agreement-terms";
 
 type Row = Record<string, unknown>;
 type Fixture = TestTenant & {
@@ -570,6 +571,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   sqlValue(`
     insert into platform.file_access_log (tenant_id, file_id, user_id, action)
     values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
+  // The agreement: a version, through its function (the only writer).
+  const agreed = await save(tenant.members.owner.db, tenant.id, 0, { en: full });
+  if (!("ok" in agreed && agreed.ok)) throw new Error(JSON.stringify(agreed));
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -992,6 +996,15 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  // The agreement's texts: nobody is granted a write.
+  agreement_versions: (t, userId) => ({
+    tenant_id: t.id,
+    version: 2,
+    format: 1,
+    texts: { en: full },
+    hash: `\\x${"ab".repeat(32)}`,
+    created_by: userId,
+  }),
   document_settings: (t) => ({ tenant_id: t.id, legal_name: "Forged Ltd." }),
   document_counters: (t) => ({
     tenant_id: t.id,
@@ -1116,6 +1129,7 @@ const changes: Record<string, Row> = {
   // File storage, part 1.
   files: { state: "deleted" },
   file_access_log: { action: "deleted" },
+  agreement_versions: { texts: {} },
   audit_events: { action: "hijacked" },
 };
 
@@ -1166,6 +1180,7 @@ afterAll(async () => {
 describe("every tenant table", () => {
   it("is found by the report", () => {
     expect(tables.map((t) => t.table_name)).toEqual([
+      "agreement_versions",
       "audit_events",
       "cash_close_items",
       "cash_closes",

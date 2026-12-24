@@ -23,7 +23,33 @@ export type Database = {
           }
         },"platform": {
           Tables: {
-            "audit_events": {
+            "agreement_versions": {
+                  Row: {
+                    "created_at": string,"created_by": string,"format": number,"hash": string,"id": string,"tenant_id": string,"texts": NonNullable<Json>,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by": string,"format": number,"hash": string,"id"?: string,"tenant_id": string,"texts": NonNullable<Json>,"version": number
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"format"?: number,"hash"?: string,"id"?: string,"tenant_id"?: string,"texts"?: NonNullable<Json>,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "agreement_versions_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "agreement_versions_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"audit_events": {
                   Row: {
                     "action": string,"actor": string | null,"after": Json | null,"at": string,"before": Json | null,"entity": string,"entity_id": string,"id": number,"tenant_id": string
                   }
@@ -2337,6 +2363,9 @@ isOneToOne: false
                            },
 "sales_summary":
 { Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"save_agreement_terms":
+{ Args: { "p_base": number,"p_tenant_id": string,"p_texts": Json }; Returns: Json
                            },
 "save_booking_rules":
 { Args: { "p_rules": Json,"p_tenant_id": string }; Returns: Json

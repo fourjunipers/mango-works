@@ -23,6 +23,7 @@ export const settingsSections = [
   "extras",
   "bookingRules",
   "orders",
+  "agreement",
   "fleetCare",
   "files",
 ] as const;

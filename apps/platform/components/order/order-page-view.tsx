@@ -14,11 +14,7 @@ import type {
   RentalActionKey,
 } from "@/lib/order-view";
 import { OrderCard } from "./bits";
-import {
-  CancelDialog,
-  type CancelChoice,
-  type CancelTarget,
-} from "./cancel-dialog";
+import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
 import { useOrderFormat } from "./format";
@@ -64,13 +60,10 @@ export type OrderPageHandlers = {
   onMoreAction?: (action: Exclude<MoreActionKey, "cancel_order">) => void;
   onRentalAction?: (
     rentalId: string,
-    action: Exclude<RentalActionKey, "cancel_rental">,
+    action: RentalActionKey,
   ) => void;
-  onCancel?: (
-    target: { rentalId: string | null },
-    choice: CancelChoice | null,
-    /** False: not sent (another call is on its way); the dialog stays. */
-  ) => boolean;
+  /** Cancel order. False: not sent (another call is on its way); the dialog stays. */
+  onCancel?: (choice: CancelChoice) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
@@ -81,6 +74,8 @@ export type OrderPageHandlers = {
   onAddCharge?: () => void;
   onRemoveCharge?: (chargeId: string) => void;
   onKeepFromDeposit?: (charge: ChargeView) => void;
+  /** An order without a customer gets one; left out when it can't. */
+  onAddCustomer?: () => void;
 };
 
 /**
@@ -88,7 +83,7 @@ export type OrderPageHandlers = {
  * lines with the totals under them, and the sidebar (Payments, Charges,
  * Security deposit, Notes) on the right; one column below 56 rem of the
  * page's width, stacking in the §9.1 order. Presentational: everything comes
- * from `order`; the only state kept here is which cancel dialog is open.
+ * from `order`; the only state kept here is whether Cancel order is open.
  */
 export function OrderPageView({
   order,
@@ -98,7 +93,6 @@ export function OrderPageView({
   otherOrders,
   orderHref,
   customerProfile,
-  paidByRental,
   handlers = {},
   pending = false,
   banner,
@@ -115,8 +109,6 @@ export function OrderPageView({
   orderHref?: (orderId: string) => string;
   /** The customer's profile: its address and "Do not rent"; none before it can be read. */
   customerProfile?: CustomerCardProfile | null;
-  /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
-  paidByRental?: Record<string, number>;
   handlers?: OrderPageHandlers;
   /** A call is on its way: the cancel dialog's button waits. */
   pending?: boolean;
@@ -128,20 +120,8 @@ export function OrderPageView({
   rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
   const t = useTranslations("OrderPage");
-  const [cancelFor, setCancelFor] = useState<{
-    rentalId: string | null;
-  } | null>(null);
-  const cancelRental = cancelFor?.rentalId
-    ? order.rentals.find((r) => r.id === cancelFor.rentalId)
-    : undefined;
-  const cancelTarget: CancelTarget = cancelRental
-    ? { kind: "rental", name: cancelRental.productName }
-    : { kind: "order", number: order.number };
-  const heldHere = order.deposits.some(
-    (d) =>
-      (!cancelRental || d.rentalId === cancelRental.id) &&
-      d.events.at(-1)?.type === "held",
-  );
+  const [canceling, setCanceling] = useState(false);
+  const heldHere = order.deposits.some((d) => d.events.at(-1)?.type === "held");
 
   return (
     <div className="@container">
@@ -150,7 +130,7 @@ export function OrderPageView({
         onMainAction={handlers.onMainAction}
         onMoreAction={(a) =>
           a === "cancel_order"
-            ? setCancelFor({ rentalId: null })
+            ? setCanceling(true)
             : handlers.onMoreAction?.(a)
         }
       />
@@ -163,8 +143,13 @@ export function OrderPageView({
         />
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
-        <div className="@4xl:col-span-2">
-          <CustomerCard customer={order.customer} profile={customerProfile} />
+        {/* Takes the focus once a customer was added: the button is gone then. */}
+        <div id="order-customer" tabIndex={-1} className="scroll-mt-20 @4xl:col-span-2">
+          <CustomerCard
+            customer={order.customer}
+            profile={customerProfile}
+            onAdd={handlers.onAddCustomer}
+          />
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
@@ -175,11 +160,7 @@ export function OrderPageView({
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }
                 : undefined
             }
-            onRentalAction={(id, a) =>
-              a === "cancel_rental"
-                ? setCancelFor({ rentalId: id })
-                : handlers.onRentalAction?.(id, a)
-            }
+            onRentalAction={(id, a) => handlers.onRentalAction?.(id, a)}
             productAside={
               otherOrders
                 ? (r) => (
@@ -249,25 +230,21 @@ export function OrderPageView({
         </aside>
       </div>
       <CancelDialog
-        open={cancelFor !== null}
-        onClose={() => setCancelFor(null)}
-        target={cancelTarget}
+        open={canceling}
+        onClose={() => setCanceling(false)}
+        number={order.number}
         channel={order.channel}
-        pickupAt={cancelRental?.pickupAt ?? order.firstPickupAt}
+        pickupAt={order.firstPickupAt}
         noShowWaitMinutes={order.noShowWaitMinutes}
         now={now}
         currency={order.currency}
         timeZone={order.timeZone}
-        paidStaysAsCredit={
-          cancelRental
-            ? (paidByRental?.[cancelRental.id] ?? 0)
-            : order.payments.paid
-        }
+        paidStaysAsCredit={order.payments.paid}
         releasesHold={heldHere}
         pending={pending}
         onConfirm={(choice) => {
-          if (cancelFor && handlers.onCancel?.(cancelFor, choice) === false) return;
-          setCancelFor(null);
+          if (handlers.onCancel?.(choice) === false) return;
+          setCanceling(false);
         }}
       />
     </div>

@@ -26,7 +26,7 @@ Who can do this: owners, managers and staff. The choice **Set a new price** (bel
 1. Open the order and find the rental.
 2. Press **Change dates** on its line.
 3. Set **Pickup** and **Return**: each has a **Date** and a **Time**. Times follow the shop's time step ([Order settings](../shop-settings/order-settings.md)).
-4. Read the price. **Before** is what the rental came to, **New total** is what it comes to on the new dates. The prices are the shop's prices of today; a staff price change on the rental carries on with the same percentage off.
+4. Read the price. **Before** is what the rental came to, **New total** is what it comes to on the new dates. A rental that only gets longer keeps its booked price, and the added time costs today's price. Dates that move or get shorter are priced at today's prices. The other rentals on the order keep their booked price, and a draft always uses today's prices; a staff price change on the rental carries on with the same percentage off.
 5. Press **Save dates**. Press **Back** to leave without changing anything. The History shows **Dates changed**.
 
 ## If the rental has a special price and gets shorter

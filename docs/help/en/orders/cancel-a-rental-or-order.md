@@ -33,7 +33,7 @@ On **Cancel order** both answers (**Reason** and **Cancelled by**) are needed be
 
 - Money already paid stays on the order as credit: **"{amount} already paid stays on the order as credit. Refund it from Payments."** The cancelled order shows it under **Payments**. To pay it back, see [Refund or write off an order's credit](refund-or-write-off-credit.md).
 - When the whole order is cancelled, its charges are cancelled with it. The app adds no cancellation fee.
-- When one rental is cancelled, the rest of the order is priced again. A charge that was paid stays, and the difference is stored beside it, as credit.
+- When one rental is cancelled, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it, as credit.
 - If a deposit was held on a card, the dialog says **"The card hold is released."** A deposit taken as money is not given back by the cancel: the **Security deposit** box shows how much is **{amount} to hand back**. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## After the cancel

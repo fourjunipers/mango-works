@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import type { DepositSource } from "@/lib/order-page";
@@ -31,12 +31,18 @@ type Props = {
 export function SettleDepositDialog({
   open,
   sources,
+  lost,
   ...rest
-}: Props & { open: boolean; sources: DepositSource[] }) {
+}: Props & {
+  open: boolean;
+  sources: DepositSource[];
+  /** One sent and not surely answered: shown in place of the form. */
+  lost?: ReactNode;
+}) {
   const t = useTranslations("OrderActions.deposit");
   return (
     <OrderSheet open={open} onClose={rest.onClose} title={t("title")}>
-      {open && sources[0] && <SettleDepositForm source={sources[0]} {...rest} />}
+      {open && (lost ?? (sources[0] && <SettleDepositForm source={sources[0]} {...rest} />))}
     </OrderSheet>
   );
 }

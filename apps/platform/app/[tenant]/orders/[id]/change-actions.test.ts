@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ShownCancel } from "@/lib/cancel-figures";
 import { noLateChange, returnLateOverride, returnWaiver } from "@/lib/order-change-rules";
 
 /**
@@ -33,9 +34,16 @@ const state = vi.hoisted(() => ({
   /** What product_orders() answers (the booking in the way). */
   productOrders: [] as unknown[],
   productOrdersAsked: [] as unknown[][],
+  /** The order as it is read once more after a cancel is priced (its charges, lines and money). */
+  view: {} as Record<string, unknown>,
+  rentalStatus: "booked",
+  /** The second bike's rental: a cancel needs one that stays. */
+  other: null as Record<string, unknown> | null,
+  /** What revalidatePath() was asked for. */
+  revalidated: [] as string[],
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/cache", () => ({ revalidatePath: (path: string) => void state.revalidated.push(path) }));
 vi.mock("@/lib/session", () => ({
   requireMembership: async () => ({
     membership: { role: "staff", tenant: { id: "t1", slug: "bsr", currency: "THB" } },
@@ -47,6 +55,7 @@ vi.mock("@/lib/order-data", () => ({
     state.productOrdersAsked.push(args);
     return state.productOrders;
   },
+  readOrderView: async () => state.view,
 }));
 vi.mock("@/lib/new-order-data", () => ({
   getPriceCheckProducts: async () => [],
@@ -73,12 +82,13 @@ vi.mock("@/lib/order-changes", async (original) => ({
         parent_rental_id: null,
         product_id: "00000000-0000-4000-8000-0000000000d1",
         product_type: "vehicle",
-        status: "booked",
+        status: state.rentalStatus,
         starts_at: "2026-12-05T02:30:00.000Z",
         ends_at: "2026-12-06T02:30:00.000Z",
         picked_up_at: state.pickedUp,
         returned_at: null,
       },
+      ...(state.other ? [state.other] : []),
     ],
     // The bike was moved to another product after booking: the reservation
     // names the product it is on now (move_unit() takes it along).
@@ -107,6 +117,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
   additionFor: state.addition,
   repriceBooking: state.reprice,
   pricedAsNow: async () => state.pricedAsNow,
+  chargeBatches: async () => () => 1,
 }));
 
 const ORDER = "00000000-0000-4000-8000-0000000000a1";
@@ -137,6 +148,44 @@ const SWAP_PREVIEW = {
 const SHOWN_SWAP = { pricedAs: "booked", newCharged: 100000, unusedCredit: 60000, total: 40000, laterMonths: 0, laterTotal: 0 } as const;
 const SHOWN_EARLY = { pricedAs: "booked", credit: 180000, difference: null } as const;
 const SHOWN_BACK = { pricedAs: "booked", late: false, amount: null, freeBooking: false } as const;
+
+
+// Cancel rental: two bikes at ฿900 on one unpaid charge; the other stays at ฿900.
+const OTHER = "00000000-0000-4000-8000-0000000000b2";
+const CHARGE = "00000000-0000-4000-8000-0000000000c9";
+const stays = (over: Record<string, unknown> = {}) => ({
+  id: OTHER, parent_rental_id: null, product_id: "00000000-0000-4000-8000-0000000000d1",
+  product_type: "vehicle", status: "booked",
+  starts_at: "2026-12-05T02:30:00.000Z", ends_at: "2026-12-08T02:30:00.000Z",
+  picked_up_at: null, returned_at: null, ...over,
+});
+const viewLine = (rental_id: string, amount: number) => ({
+  id: `line-${rental_id}`, charge_id: CHARGE, rental_id, kind: "period",
+  period_start: "2026-12-05T02:30:00.000Z", period_end: "2026-12-08T02:30:00.000Z",
+  amount, discount_total: 0, deposit: 0, tax_rate_bp: 0, void: false,
+});
+/** The order as read: what is paid of its ฿1,800. */
+const viewOf = (paid = 0) => ({
+  ok: true,
+  rentals: [],
+  lines: [viewLine(RENTAL, 90000), viewLine(OTHER, 90000)],
+  charges: [{ id: CHARGE, status: "open", total: 180000, deposit: 0 }],
+  money: { open: 180000 - paid, credit: 0, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
+});
+/** The cancel priced: the ฿1,800 replaced by one charge of this much. */
+const cancelPriced = (total: number, over: Record<string, unknown> = {}) => ({
+  ok: true,
+  repriced: {
+    replace: [{ charge_id: CHARGE, allocated: "0" }],
+    charges: [{ total: String(total), lines: [{ rental: 1, kind: "period", amount: String(total), discount_total: "0", deposit: "0", tax_rate_bp: 0, period_start: "2026-12-05T02:30:00.000Z", period_end: "2026-12-08T02:30:00.000Z" }] }],
+    total, was: 180000, pricedAs: "booked", ...over,
+  },
+});
+/** What the Cancel rental dialog showed for that. */
+const SHOWN_CANCEL: ShownCancel = {
+  pricedAs: "booked", before: 180000, total: 90000, balance: 90000,
+  changed: [], couponOff: null, taxChanged: false, deposit: { before: 0, after: 0 },
+};
 
 const actions = await import("./change-actions");
 
@@ -189,6 +238,10 @@ beforeEach(() => {
   });
   state.orderStatus = "booked";
   state.pricedAsNow = null;
+  state.view = viewOf();
+  state.other = null;
+  state.rentalStatus = "booked";
+  state.revalidated = [];
   state.call.mockReset().mockResolvedValue({ ok: true });
 });
 
@@ -471,10 +524,16 @@ describe("issue 133: the status an edit was priced under", () => {
       ok: true,
       repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
     });
-    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
+    state.other = stays();
+    state.reprice.mockResolvedValue(cancelPriced(90000));
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
     expect(sent().p_request).toMatchObject({ priced_as: "booked" });
 
+    state.reprice.mockResolvedValue({
+      ok: true,
+      repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "booked" },
+    });
     expect(await actions.swapCoupon("bsr", ORDER, "TEN", "booked", SHOWN_COUPON)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("swap_order_coupon");
     expect(sent().p_request).toMatchObject({ priced_as: "booked" });
@@ -508,7 +567,9 @@ describe("issue 133: the status an edit was priced under", () => {
 
   it("the database's own status_changed comes back as it was given", async () => {
     state.call.mockResolvedValue({ ok: false, reason: "status_changed" });
-    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+    state.other = stays();
+    state.reprice.mockResolvedValue(cancelPriced(90000));
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL)).toMatchObject({
       ok: false,
       refusal: { reason: "status_changed" },
     });
@@ -648,10 +709,11 @@ describe("issue 230: the figures an edit was shown with", () => {
     );
   });
 
-  it("cancel a rental shows nothing first: sent as before, whatever it prices", async () => {
-    repriced({ total: 12345, pricedAs: "booked" });
-    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
-    expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
+  it("cancel a rental: other figures than those shown are total_changed, nothing sent", async () => {
+    state.other = stays();
+    state.reprice.mockResolvedValue(cancelPriced(12345));
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL)).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
   });
 });
 
@@ -1849,9 +1911,140 @@ describe("issue 303: an added rental's change leaves the order's coupon untouche
   });
 
   it("Cancel: no coupon key sent at all", async () => {
-    untouched();
-    expect(await actions.cancelRental("bsr", ORDER, RENTAL)).toEqual({ ok: true });
+    state.other = stays();
+    state.reprice.mockResolvedValue(cancelPriced(90000));
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL)).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
     expect(Object.keys(sent().p_request).filter((k) => k.startsWith("coupon"))).toEqual([]);
+  });
+});
+
+// Cancel rental shows the whole order's new total first (24 Dec 2026); its
+// figures go back with Confirm, which prices again and compares every one.
+describe("Cancel rental: shown first, and compared on Confirm", () => {
+  const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
+  const cancel = (shown: unknown = SHOWN_CANCEL) =>
+    actions.cancelRental("bsr", ORDER, RENTAL, shown as ShownCancel);
+
+  beforeEach(() => {
+    state.other = stays();
+    state.reprice.mockResolvedValue(cancelPriced(90000));
+  });
+
+  it("the preview: the figures, and nothing is sent; Confirm with them is sent", async () => {
+    const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
+    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [] });
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await cancel()).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
+    expect(state.call.mock.lastCall?.[2]).toEqual({
+      p_tenant_id: "t1",
+      p_order_id: ORDER,
+      p_rental_id: RENTAL,
+      p_request: {
+        replace: [{ charge_id: CHARGE, allocated: "0" }],
+        charges: cancelPriced(90000).repriced.charges,
+        priced_as: "booked",
+      },
+    });
+  });
+
+  it("trap 2: ฿500 paid after the figures were shown: total_changed, nothing sent; the new preview says ฿400 is owed", async () => {
+    state.view = viewOf(50000);
+    state.reprice.mockResolvedValue(
+      cancelPriced(90000, { replace: [{ charge_id: CHARGE, allocated: "50000" }], charges: [{ total: "-90000", lines: [] }] }),
+    );
+    expect(await cancel()).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+      ok: true,
+      shown: { before: 180000, total: 90000, balance: 40000 },
+    });
+  });
+
+  it("trap 2: a payment that lands while Confirm is pricing: total_changed, nothing sent", async () => {
+    // Priced with nothing paid; the read just after it has ฿500.
+    state.view = viewOf(50000);
+    expect(await cancel()).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("trap 3: a second press after a lost answer: canceled already, nothing priced or sent, and the page is read again", async () => {
+    state.other = stays();
+    state.rentalStatus = "canceled";
+    expect(await cancel()).toMatchObject(refusedWith("rental_canceled"));
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject(refusedWith("rental_canceled"));
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+    expect(state.revalidated).toContain(`/bsr/orders/${ORDER}`);
+  });
+
+  it("the last bike of the order: last_rental, also when the other one was canceled; nothing priced", async () => {
+    for (const other of [null, stays({ status: "canceled" }), stays({ parent_rental_id: RENTAL })]) {
+      state.other = other;
+      expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject(refusedWith("last_rental"));
+      expect(await cancel()).toMatchObject(refusedWith("last_rental"));
+    }
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("a bike that is out: not_cancellable, nothing priced", async () => {
+    state.pickedUp = "2026-12-05T02:31:00.000Z";
+    try {
+      expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject(refusedWith("not_cancellable"));
+    } finally {
+      state.pickedUp = null;
+    }
+    expect(state.reprice).not.toHaveBeenCalled();
+  });
+
+  it("the order reserved, or put back to a draft, since it was shown: status_changed before total_changed", async () => {
+    state.reprice.mockResolvedValue(cancelPriced(12345, { pricedAs: "draft" }));
+    expect(await cancel()).toMatchObject(refusedWith("status_changed"));
+    state.reprice.mockResolvedValue({ ok: false, reason: "cant_be_priced" });
+    state.pricedAsNow = "draft";
+    expect(await cancel()).toMatchObject(refusedWith("status_changed"));
+    state.pricedAsNow = "booked";
+    expect(await cancel()).toMatchObject(refusedWith("cant_be_priced"));
+    expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("no price for what stays: the preview answers it, with no figures", async () => {
+    state.reprice.mockResolvedValue({ ok: false, reason: "cant_be_priced" });
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject(refusedWith("cant_be_priced"));
+  });
+
+  it("the coupon: its new amount is sent; one that comes off is said and sent as null", async () => {
+    state.reprice.mockResolvedValue(cancelPriced(90000, { couponAmount: "20000" }));
+    expect(await cancel()).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[2]).toMatchObject({ p_request: { coupon_amount: "20000" } });
+    state.reprice.mockResolvedValue(cancelPriced(90000, { couponAmount: null }));
+    expect(await cancel()).toMatchObject(refusedWith("total_changed"));
+    expect(await cancel({ ...SHOWN_CANCEL, couponOff: "off" })).toEqual({ ok: true });
+    expect(state.call.mock.lastCall?.[2]).toMatchObject({ p_request: { coupon_amount: null } });
+    state.reprice.mockResolvedValue(cancelPriced(90000, { couponAmount: null, couponBeaten: true }));
+    expect(await cancel({ ...SHOWN_CANCEL, couponOff: "returning" })).toEqual({ ok: true });
+  });
+
+  it("without the figures, or not in that shape: invalid_request before anything is priced", async () => {
+    for (const shown of [
+      undefined,
+      null,
+      {},
+      { ...SHOWN_CANCEL, pricedAs: "new" },
+      { ...SHOWN_CANCEL, before: null },
+      { ...SHOWN_CANCEL, total: 0.5 },
+      { ...SHOWN_CANCEL, balance: "90000" },
+      { ...SHOWN_CANCEL, changed: null },
+      { ...SHOWN_CANCEL, changed: [{ rentalId: OTHER, before: 1 }] },
+      { ...SHOWN_CANCEL, couponOff: true },
+      { ...SHOWN_CANCEL, deposit: { before: 0 } },
+    ])
+      expect(await actions.cancelRental("bsr", ORDER, RENTAL, shown as never), JSON.stringify(shown)).toMatchObject(
+        refusedWith("invalid_request"),
+      );
+    expect(state.reprice).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
   });
 });

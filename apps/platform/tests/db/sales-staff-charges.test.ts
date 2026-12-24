@@ -64,6 +64,7 @@ const file = async (day: string, m: typeof en = en) => {
     method: (method) => m.Reports.method[method],
     extra: m.OrderPage.chargeName.staff_charge,
     reason: (reason) => m.StaffCharges.reason[reason],
+    noName: m.Team.noName,
   });
   expect(text).not.toContain("Private words");
   // What it was, sales, deposits, VAT, before VAT; oldest first.

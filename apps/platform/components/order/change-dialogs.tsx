@@ -8,11 +8,13 @@ import {
   addProducts,
   assignOptions,
   assignUnit,
+  cancelRental,
   changeDates,
   changeLateCharge,
   editReturnTime,
   extendRental,
   previewAdd,
+  previewCancelRental,
   previewChangeDates,
   previewCoupon,
   previewChangeLate,
@@ -40,6 +42,7 @@ import {
   checksToSend,
   swapRefusalFor,
 } from "@/lib/handover-checks";
+import type { ShownCancel } from "@/lib/cancel-figures";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ActionResult } from "@/lib/order-calls";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -85,6 +88,7 @@ import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
+import { CancelRentalView } from "./cancel-rental";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
@@ -98,9 +102,7 @@ import { OrderSheet } from "./sheet";
  * products and the coupon. Each is priced on the server
  * (lib/order-changes.ts, through app/[tenant]/orders/[id]/change-actions.ts)
  * and sent through the order functions; the dialog shows the server's
- * figures and the database's refusal in words. "cancel_rental" is the
- * page's CancelDialog (its rental path calls cancelRental()), so it opens
- * nothing here. "reserve" and "hold" are a draft's Reserve and Hold, priced
+ * figures and the database's refusal in words. "reserve" and "hold" are a draft's Reserve and Hold, priced
  * again (issue 119); the page opens "reserve" only (no Hold button, Mark
  * 17 Dec 2026).
  */
@@ -147,6 +149,8 @@ export type ChangeDialogsProps = {
   read: OrderViewRead;
   timeStepMinutes: number;
   now: Date;
+  /** Another call of the page is on its way: Cancel rental waits for it. */
+  pending?: boolean;
 };
 
 export type Refusal = { refusal: RefusalAnswer; overlap?: Overlap | null };
@@ -161,7 +165,7 @@ type Inner = ChangeDialogsProps & {
   busy: boolean;
 };
 
-const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
+const titleKey: Record<ChangeKind, string> = {
   return: "return.title",
   extend: "extend.title",
   swap: "swap.title",
@@ -169,6 +173,7 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   edit_return_time: "editReturn.title",
   change_late_charge: "changeLate.title",
   change_dates: "dates.title",
+  cancel_rental: "cancelRental.title",
   add_products: "add.title",
   coupon: "coupon.title",
   assign_unit: "assign.title",
@@ -205,10 +210,14 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
       openNow.current = null;
     };
   });
-  if (!props.open || kind === "cancel_rental" || !kind) return null;
+  if (!props.open || !kind) return null;
   const sentFrom = props.open;
   const action: RefusalContext["action"] =
-    kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined;
+    kind === "coupon"
+      ? "swap_coupon"
+      : kind === "change_dates" || kind === "cancel_rental"
+        ? kind
+        : undefined;
 
   const submit: Inner["submit"] = (run, after) => {
     if (!gate.take()) return;
@@ -256,6 +265,9 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
           <ChangeLateBody {...inner} rental={rental} />
         )}
         {kind === "change_dates" && <DatesBody {...inner} />}
+        {kind === "cancel_rental" && props.open.rentalId && (
+          <CancelRentalBody {...inner} rentalId={props.open.rentalId} />
+        )}
         {kind === "add_products" && <AddBody {...inner} />}
         {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
@@ -1902,6 +1914,48 @@ function DatesBody(p: Inner) {
         }
       />
     </>
+  );
+}
+
+// ------------------------------------------------------------ cancel rental
+
+/** Cancel rental: its figures (components/order/cancel-rental.tsx), sent back with Confirm. */
+function CancelRentalBody(p: Inner & { rentalId: string }) {
+  // A Confirm refused status_changed or total_changed prices again, and so
+  // does Price again.
+  const [round, setRound] = useState(0);
+  const preview = usePreview<{ shown: ShownCancel; extras: string[] }>(
+    () => previewCancelRental(p.slug, p.order.id, p.rentalId),
+    [round],
+  );
+  const shown = preview.value?.shown ?? null;
+  return (
+    <CancelRentalView
+      order={p.order}
+      shown={shown}
+      extras={preview.value?.extras ?? []}
+      refused={preview.refusal?.refusal ?? null}
+      said={p.refusal?.refusal ?? null}
+      releasesHold={p.order.deposits.some(
+        (d) => d.rentalId === p.rentalId && d.events.at(-1)?.type === "held",
+      )}
+      busy={p.busy}
+      pending={p.pending ?? false}
+      onPriceAgain={() => {
+        p.setRefusal(null);
+        setRound((n) => n + 1);
+      }}
+      onBack={p.onClose}
+      onConfirm={() =>
+        shown &&
+        p.submit(() =>
+          confirmOnce(
+            () => cancelRental(p.slug, p.order.id, p.rentalId, shown),
+            () => setRound((n) => n + 1),
+          ),
+        )
+      }
+    />
   );
 }
 

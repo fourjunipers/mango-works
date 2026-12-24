@@ -11,6 +11,8 @@ export const DEFAULT_WEIGHT = 30;
 // --- table: written by .github/scripts/shard-weights.mjs ---
 // Slowest time per file in CI runs 51233980324, 51238074301, 51239415519, 51246024625, taken 2026-12-23.
 export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
+  // Agreement terms: timed locally beside users-table (11.7 s : 21.6 s, 44 tests), scaled to its 15.
+  "tests/db/agreement-terms.test.ts": 8,
   "tests/db/availability.test.ts": 82,
   "tests/db/better-auth-role-sync.test.ts": 13,
   "tests/db/better-auth.test.ts": 12,

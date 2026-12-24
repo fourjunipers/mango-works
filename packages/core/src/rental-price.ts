@@ -101,6 +101,17 @@ export type PriceBasis =
       soFar: UnitPrice;
     }
   /**
+   * A booked rental made longer before its pickup: what was booked at its
+   * booked price, and the added time from `addedFrom` (booked-price.ts).
+   */
+  | {
+      kind: "booked_and_added";
+      booked: UnitPrice;
+      /** The added time, as a continuation at the prices when it was added. */
+      added: UnitPrice;
+      addedFrom: Date;
+    }
+  /**
    * The late part of a rental returned after its booked end
    * (charge-rules-plan.md §4.1): `lateReturnPrice()`.
    */
