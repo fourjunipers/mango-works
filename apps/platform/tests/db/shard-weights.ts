@@ -90,7 +90,6 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/file-storage-rekey.test.ts": 6,
   "tests/db/file-storage-review.test.ts": 10,
   "tests/db/file-storage-review-flow.test.ts": 25,
-  "tests/db/file-storage-settings.test.ts": 15,
   "tests/db/file-storage-settings-flow.test.ts": 5,
   "tests/db/fleet-care-races.test.ts": 30,
   "tests/db/fleet-care-saves.test.ts": 21,

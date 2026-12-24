@@ -269,16 +269,11 @@ const REVIEWED: Record<string, string> = {
   // section 9: record (light), connection (share), file's row. No advisory
   // lock, no order, unit or product row; no call to Google under a lock.
   "platform.start_upload":
-    "The record's row for key share (a customer's: class 3.6, as an order's key takes it; a job's row the same), then the shop's connection row for share, then the file's row for no key update (found, or inserted). It holds nothing a customer merge or delete waits for but the key-share on the customer, which their stronger lock makes wait or waits for, in one direction only: it takes no order, coupon, use or user row afterwards. No advisory lock.",
+    "The customer's row for key share (class 3.6, as an order's key takes it), then the shop's connection row for share, then the file's row for no key update (found, or inserted). It holds nothing a customer merge or delete waits for but the key-share on the customer, which their stronger lock makes wait or waits for, in one direction only: it takes no order, coupon, use or user row afterwards. No advisory lock.",
   "platform.delete_file":
     "The file's row for no key update, then its update and the log line. Nothing else.",
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
-  // ---- File storage, part 3 (20270101003130). The trigger on a deleted job
-  // (platform_private.files_record_gone) has no locking clause: it takes the
-  // job's file rows by its one update, after the delete's own rows, last.
-  "platform.leave_file":
-    "The file's row for no key update, then its update and the log line. Nothing else (root CLAUDE.md, Lock order (file storage), class 3).",
 };
 
 /**

@@ -177,11 +177,12 @@ describe("the shop's folder was replaced while an upload's answer was lost", () 
     const id = lost.fileId;
     const driveFile = fileRow(id).drive_file_id!;
 
-    // The shop's documents folder is another one now (the old one is still there).
+    // The shop's documents folder is another one now (the old one is still there);
+    // here the top folder itself, a folder that exists.
     const conn = connectionOf(a)!;
     sqlValue(
       `update platform_private.storage_connections
-       set folder_ids = jsonb_set(folder_ids, '{customer_documents}', to_jsonb('${conn.folder_ids.rental_photos}'::text))
+       set folder_ids = jsonb_set(folder_ids, '{customer_documents}', to_jsonb('${conn.root_folder_id}'::text))
        where tenant_id = '${a.id}';`,
     );
     try {

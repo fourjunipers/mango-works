@@ -38,7 +38,7 @@ function giveFolders(shop: TestTenant, root = ROOT, docs = DOCS) {
   sqlValue(
     `update platform_private.storage_connections
      set root_folder_id = '${root}',
-         folder_ids = '${JSON.stringify({ customer_documents: docs, vehicle_receipts: `${docs}-r`, rental_photos: `${docs}-p` })}'::jsonb
+         folder_ids = '${JSON.stringify({ customer_documents: docs })}'::jsonb
      where tenant_id = '${shop.id}';`,
   );
 }

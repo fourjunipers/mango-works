@@ -45,7 +45,7 @@ let stranger: TestUser;
 let customer = "";
 let customerB = "";
 let tokenA = "";
-const FOLDERS = { customer_documents: "folder-docs-a", vehicle_receipts: "folder-receipts-a", rental_photos: "folder-photos-a" };
+const FOLDERS = { customer_documents: "folder-docs-a" };
 
 const hex = () => randomBytes(32).toString("hex");
 const REFUSED = { code: "42501", message: "files_not_allowed" };
@@ -80,7 +80,7 @@ const there = (file: { id: string; sha: string; size: number }, more: object = {
     p_outcome: "there",
     p_size: file.size,
     p_sha256: file.sha,
-    p_parents: [...Object.values(FOLDERS), "folder-docs-b", "folder-receipts-b", "folder-photos-b"],
+    p_parents: [...Object.values(FOLDERS), "folder-docs-b"],
     p_mime: "image/jpeg",
     p_trashed: false,
     ...more,
@@ -117,7 +117,7 @@ beforeAll(async () => {
   tokenA = await connect(a, account("a"), sealed());
   await connect(b, account("b"), sealed());
   giveFolders(a);
-  giveFolders(b, { customer_documents: "folder-docs-b", vehicle_receipts: "folder-receipts-b", rental_photos: "folder-photos-b" });
+  giveFolders(b, { customer_documents: "folder-docs-b" });
   [customer, customerB] = await Promise.all([createCustomer(a.id), createCustomer(b.id)]);
 }, 120_000);
 
@@ -266,6 +266,8 @@ describe("start_upload()", () => {
       { type: "receipt" },
       { type: "selfie" },
       { kind: "order" },
+      // Decided by Mark, 24 Dec 2026: no photos of receipts.
+      { kind: "maintenance_job", type: "receipt" },
       { mime: "text/html" },
       { mime: "image/gif" },
       { size: 0 },
@@ -350,14 +352,6 @@ describe("start_upload()", () => {
     const third = answerOf(await start(a.members.owner, a, { print }));
     expect(third).toMatchObject({ ok: true, existing: false });
     expect(third.file_id).not.toBe(row.id);
-  });
-
-  // Part 3: a mechanic sees job costs and so adds receipts (file-storage-settings.test.ts holds the whole rule).
-  it("a receipt on a job: not for staff without 'job costs' or a driver", async () => {
-    expect(answerOf(await start(a.members.mechanic, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_found" });
-    for (const who of [a.members.staff, a.members.driver])
-      expect(answerOf(await start(who, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_allowed" });
-    expect(answerOf(await start(a.members.owner, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_found" });
   });
 });
 
@@ -824,7 +818,7 @@ describe("the lists", () => {
     }
     for (const who of [a.members.mechanic, a.members.driver, b.members.owner, stranger])
       expect(answerOf(await list(who))).toEqual({ ok: false, reason: "not_allowed" });
-    expect(answerOf(await list(b.members.owner, b))).toEqual({ ok: true, can_delete: true, files: [] });
+    expect(answerOf(await list(b.members.owner, b))).toEqual({ ok: true, files: [] });
   });
 
   it("'Still to delete': for owner and manager, from the moment a file is marked; nothing for staff, mechanic, driver or another shop", async () => {
@@ -847,7 +841,6 @@ describe("the lists", () => {
             id,
             record_kind: "customer",
             record_id: person,
-            record_gone: false,
             file_type: "passport",
             delete_reason: "by_hand",
             deleted_at: expect.any(String),

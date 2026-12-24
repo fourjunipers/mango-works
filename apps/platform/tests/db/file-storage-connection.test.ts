@@ -330,7 +330,7 @@ describe("who may connect and disconnect", () => {
     expect(viaApi.error?.code).toBe("PGRST106");
   });
 
-  it("the status: owner and manager see the account, staff and mechanic only whether there is a Drive, a driver and outsiders nothing", async () => {
+  it("the status: owner and manager see the account, staff only whether there is a Drive, a mechanic, a driver and outsiders nothing", async () => {
     forget(a);
     const acct = account("status");
     await connect(a, acct);
@@ -343,13 +343,13 @@ describe("who may connect and disconnect", () => {
         files_exist: false,
       });
     }
-    for (const person of [a.members.staff, a.members.mechanic]) {
+    for (const person of [a.members.staff]) {
       expect(answerOf(await call(person.db, "drive_connection_status", { p_tenant_id: a.id }))).toEqual({
         ok: true,
         connected: true,
       });
     }
-    for (const person of [a.members.driver, b.members.owner, stranger]) {
+    for (const person of [a.members.mechanic, a.members.driver, b.members.owner, stranger]) {
       expect(answerOf(await call(person.db, "drive_connection_status", { p_tenant_id: a.id }))).toEqual({
         ok: false,
         reason: "not_allowed",
@@ -586,7 +586,7 @@ describe("change 2: the daily check", () => {
   it("new folder ids and a new token from Google are saved", async () => {
     forget(a);
     const token = await connect(a, account("folders"));
-    const folders = { customer_documents: "fld-docs", vehicle_receipts: "fld-receipts", rental_photos: "fld-photos" };
+    const folders = { customer_documents: "fld-docs" };
     const renewed = sealed("k2");
     const saved = answerOf(
       await server("drive_checked", {
@@ -605,7 +605,7 @@ describe("change 2: the daily check", () => {
 
   it("folder ids of an unknown kind, or not ids at all, are refused and nothing changes", async () => {
     const before = connectionOf(a)!;
-    for (const bad of [{ selfies: "x" }, { customer_documents: "has space" }, { customer_documents: 7 }, ["x"]]) {
+    for (const bad of [{ selfies: "x" }, { vehicle_receipts: "x" }, { rental_photos: "x" }, { customer_documents: "has space" }, { customer_documents: 7 }, ["x"]]) {
       const called = await server("drive_checked", {
         p_tenant_id: a.id, p_token: before.token, p_outcome: "ok", p_root_folder_id: "fld-root", p_folder_ids: bad,
       });
@@ -787,6 +787,13 @@ describe("the tables", () => {
            values ('${a.id}', 'customer', '${record}', ${values});`).failed;
     const who = `'${a.members.owner.id}', now(), 'root', 'folder'`;
     expect(insert("", `'receipt', 'image/jpeg', 'uploading', now(), ${who}`)).toMatch(/files_type_check/);
+    // One kind of record, and no state or reason that only another kind had (Mark, 24 Dec 2026).
+    expect(
+      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at, root_folder_id, folder_id)
+           values ('${a.id}', 'maintenance_job', '${record}', 'passport', 'image/jpeg', 'uploading', now(), ${who});`).failed,
+    ).toMatch(/files_record_kind_check/);
+    expect(insert("", `'passport', 'image/jpeg', 'left', now(), ${who}`)).toMatch(/files_state_check/);
+    expect(insert(", delete_reason, deleted_at", `'passport', 'image/jpeg', 'to_delete', now(), ${who}, 'record_gone', now()`)).toMatch(/files_delete_reason_check/);
     expect(insert("", `'passport', 'text/html', 'uploading', now(), ${who}`)).toMatch(/files_mime_check/);
     const print = "ab".repeat(32);
     expect(insert(", original_fingerprint", `'passport', 'image/jpeg', 'uploading', now(), ${who}, '${print}'`)).toBe("");
@@ -820,6 +827,24 @@ describe("definitions and grants (pins: these can't be red before the migration 
       'platform_private.files_keep() true v lock_timeout=6s,search_path="" []',
       'platform_private.require_files_secret(text) true s lock_timeout=6s,search_path="" []',
     ].sort());
+  });
+
+  it("nothing is there that only photos of receipts needed (Mark, 24 Dec 2026)", () => {
+    expect(
+      sqlValue(`
+        select coalesce(string_agg(p.oid::regprocedure::text, ', '), '') from pg_proc p
+        where p.pronamespace in ('platform'::regnamespace, 'platform_private'::regnamespace)
+          and p.proname in ('receipt_right', 'leave_file', 'files_without_record', 'files_record_gone');`),
+    ).toBe("");
+    expect(
+      sqlValue(`
+        select coalesce(string_agg(attname, ', '), '') from pg_attribute
+        where attrelid = 'platform.files'::regclass and not attisdropped
+          and attname in ('left_at', 'left_by', 'record_gone_at');`),
+    ).toBe("");
+    // The kind stays named, so that another kind can come later.
+    expect(sqlValue("select count(*) from pg_attribute where attrelid = 'platform.files'::regclass and attname in ('record_kind', 'record_id');")).toBe("2");
+    expect(sqlValue("select count(*) from pg_trigger where tgrelid = 'platform.maintenance_jobs'::regclass and tgname ~ 'files';")).toBe("0");
   });
 
   it("the five tables: row security on, and no right for anon or authenticated", () => {

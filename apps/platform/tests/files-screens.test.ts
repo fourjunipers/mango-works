@@ -31,13 +31,11 @@ describe("the words of file storage", () => {
     for (const [key, value] of [...filesEn, ...filesTh]) expect(value, key).not.toMatch(/[\u2013\u2014]/);
   });
 
-  it("offer no 'Try again': a photo that didn't arrive says to refresh the page", () => {
+  it("offer no 'Try again'", () => {
     for (const [key, value] of filesEn) {
       expect(value, key).not.toMatch(/try again/i);
       expect(key).not.toMatch(/retry|tryAgain/i);
     }
-    const words = Object.fromEntries(filesEn);
-    expect(words["receipts.failed"]).toBe("This photo didn't arrive. Refresh the page and add it again.");
   });
 
   it("for a file we can no longer see, say what happened and what to do, naming the button", () => {
@@ -48,6 +46,11 @@ describe("the words of file storage", () => {
       expect(text).toContain("Google Drive");
       expect(text.length).toBeGreaterThan(200);
     }
+  });
+
+  it("name no receipt, job or vehicle: file storage is for customers' documents (Mark, 24 Dec 2026)", () => {
+    for (const [key, value] of filesEn) expect(`${key} ${value}`, key).not.toMatch(/receipt|\bjobs?\b|vehicle/i);
+    for (const [key, value] of filesTh) expect(value, key).not.toMatch(/ใบเสร็จ|งานซ่อม/);
   });
 
   it("the Thai is Thai", () => {
@@ -92,37 +95,13 @@ describe("Settings, File storage", () => {
     expect(buttons).toMatch(/window\.confirm\(t\("question"\)\)/);
   });
 
-  it("opens a file with a plain link, never Next's own", () => {
-    for (const source of [page, buttons, code("components/files/receipts.tsx")]) expect(source).not.toMatch(/from "next\/link"/);
-    expect(buttons).toMatch(/<a\s[^>]*href=\{`\/api\/files\/\$\{fileId\}\?shop=\$\{slug\}`\}/);
+  it("uses no link of Next's own, which may load a page in advance: an opening is logged", () => {
+    for (const source of [page, buttons]) expect(source).not.toMatch(/from "next\/link"/);
   });
 
   it("every button and link is 44 px high", () => {
-    for (const source of [buttons, code("components/files/receipts.tsx")]) {
-      const controls = [...source.matchAll(/<(Button|a|label)\b[^>]*>/g)].map((m) => m[0]);
-      expect(controls.length).toBeGreaterThan(2);
-      for (const control of controls) expect(control).toMatch(/\bh-11\b|underline/);
-    }
-  });
-});
-
-describe("the receipts of a job", () => {
-  const page = code("app/[tenant]/maintenance/receipts/[jobId]/page.tsx");
-  const field = code("components/files/receipts.tsx");
-
-  it("the page is not there while a setting is missing, and asks the database who may see", () => {
-    expect(page).toMatch(/if \(!filesConfig\(\) \|\| !UUID\.test\(jobId\)\) notFound\(\);/);
-    expect(page).toMatch(/recordFiles\(db, tenant\.id, "maintenance_job", jobId\)/);
-    expect(page).toMatch(/if \(!listed\.ok \|\| job\.error\) notFound\(\);/);
-  });
-
-  it("the field stands in no form: a photo that fails takes no typed text with it", () => {
-    expect(field).not.toMatch(/<form\b|ActionForm|useActionState/);
-    expect(field).toMatch(/fetch\("\/api\/files", \{ method: "POST", body: form \}\)/);
-  });
-
-  it("a photo is shrunk and redrawn in the browser before it is sent", () => {
-    expect(field.indexOf("shrinkPhoto(")).toBeGreaterThan(0);
-    expect(field.indexOf("shrinkPhoto(")).toBeLessThan(field.indexOf('fetch("/api/files"'));
+    const controls = [...buttons.matchAll(/<(Button|a|label)\b[^>]*>/g)].map((m) => m[0]);
+    expect(controls.length).toBeGreaterThan(2);
+    for (const control of controls) expect(control).toMatch(/\bh-11\b|underline/);
   });
 });

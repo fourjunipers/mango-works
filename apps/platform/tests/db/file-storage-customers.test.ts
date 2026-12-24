@@ -72,7 +72,7 @@ function giveFolders(shop: TestTenant) {
   sqlValue(
     `update platform_private.storage_connections
      set root_folder_id = 'root-${shop.slug}',
-       folder_ids = '{"customer_documents":"docs","vehicle_receipts":"receipts","rental_photos":"photos"}'::jsonb
+       folder_ids = '{"customer_documents":"docs"}'::jsonb
      where tenant_id = '${shop.id}' returning 1;`,
   );
 }
@@ -648,14 +648,6 @@ describe("no file is added to a merged or deleted customer", () => {
     expect(fileRow(file.id).record_id).toBe(keep);
     sqlValue(`update platform.files set last_send_at = last_send_at - interval '6 minutes' where id = '${theirs.id}' returning 1;`);
     expect(answerOf(await server("finish_delete", { p_file_id: theirs.id, p_outcome: "gone", p_problem: null }))).toMatchObject({ ok: true, state: "deleted" });
-  });
-
-  it("a receipt's row is not asked about any customer", async () => {
-    const job = randomUUID();
-    expect(
-      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at, root_folder_id, folder_id)
-           values ('${a.id}', 'maintenance_job', '${job}', 'receipt', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now(), 'root', 'folder');`).failed,
-    ).toBe("");
   });
 });
 

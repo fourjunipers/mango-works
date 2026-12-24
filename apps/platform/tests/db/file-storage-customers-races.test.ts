@@ -68,7 +68,7 @@ beforeAll(async () => {
   await connect(a, account(a.slug));
   sqlValue(
     `update platform_private.storage_connections
-     set root_folder_id = 'root', folder_ids = '{"customer_documents":"docs","vehicle_receipts":"receipts","rental_photos":"photos"}'::jsonb
+     set root_folder_id = 'root', folder_ids = '{"customer_documents":"docs"}'::jsonb
      where tenant_id = '${a.id}' returning 1;`,
   );
 }, 120_000);

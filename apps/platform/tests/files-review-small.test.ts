@@ -3,8 +3,8 @@
  *
  * - A download never reads more than the row's size from Drive.
  * - A HEAD request or a prefetch opens nothing and writes no log line.
- * - Receipts are sent no-store too, as long as signing out doesn't clear the
- *   browser's store.
+ * - A file is always sent no-store: signing out doesn't clear the browser's
+ *   store.
  * - The settings and the connect module are server-only.
  */
 import { readFileSync } from "node:fs";
@@ -31,7 +31,7 @@ vi.mock("@/lib/files/open", async (original) => ({
   ...(await original<typeof import("@/lib/files/open")>()),
   openFile: async () => {
     opening.opened += 1;
-    return { ok: true, bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg", name: "passport.jpg", identityDocument: true };
+    return { ok: true, bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg", name: "passport.jpg" };
   },
 }));
 
@@ -128,11 +128,8 @@ describe("HEAD and prefetch", () => {
 });
 
 describe("what a file is sent with", () => {
-  it.each([
-    ["a passport", true],
-    ["a receipt", false],
-  ])("%s is never kept by the browser: no-store", (_name, identityDocument) => {
-    const headers = fileHeaders({ mime: "image/jpeg", name: "x.jpg", identityDocument, bytes: new Uint8Array(3) });
+  it("it is never kept by the browser: no-store", () => {
+    const headers = fileHeaders({ mime: "image/jpeg", name: "x.jpg", bytes: new Uint8Array(3) });
     expect(headers["cache-control"]).toBe("no-store");
   });
 });

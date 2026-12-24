@@ -259,9 +259,10 @@ describe("the daily check", () => {
     expect(report).toMatchObject({ tried: 1, ok: 1 });
     const rowA = connectionOf(a)!;
     expect(rowA.root_folder_id).toEqual(expect.any(String));
-    expect(Object.keys(rowA.folder_ids).sort()).toEqual(["customer_documents", "rental_photos", "vehicle_receipts"]);
+    expect(Object.keys(rowA.folder_ids).sort()).toEqual(["customer_documents"]);
     expect(rowA.checked_at).not.toBeNull();
-    expect(pretend.fileIds(whoA.sub).length).toBe(4);
+    // The top folder and the one in it.
+    expect(pretend.fileIds(whoA.sub).length).toBe(2);
     expect(pretend.fileIds(whoB.sub).length).toBe(0);
 
     await runDriveChecks(config, pretend.fetch, server(), { tenantId: b.id });

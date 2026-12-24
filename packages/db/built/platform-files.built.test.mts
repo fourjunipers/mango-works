@@ -14,11 +14,12 @@
  * - Part 2: a photo is sent, opened and deleted through the built routes;
  *   only our own page may open one; the file is in the pretend Drive and
  *   then gone from it.
- * - Part 3: Settings > File storage and the receipts of a job, in the
- *   installed Chrome at 375 and 1280 px, in English and Thai: targets of 44
- *   px, nothing wider than the screen, no em dash, a receipt added, opened
- *   and deleted through the page. MW_FILES_SCREENS=<folder> keeps a picture
- *   of each screen there.
+ * - Part 3: Settings > File storage, in the installed Chrome at 375 and 1280
+ *   px, in English and Thai: targets of 44 px, nothing wider than the screen,
+ *   no em dash; "Check now" and "I deleted it in Drive myself" pressed on the
+ *   page. A customer's document sent, opened in a new tab and deleted from a
+ *   page of ours in that browser. MW_FILES_SCREENS=<folder> keeps a picture of
+ *   each screen there.
  * - Nothing secret is in the server's output, and the pretend Drive is in no
  *   file of the build.
  *
@@ -54,11 +55,6 @@ const A = { id: randomUUID(), name: `Files A ${run}`, slug: `files-a-${run}` };
 const B = { id: randomUUID(), name: `Files B ${run}`, slug: `files-b-${run}` };
 const OTHER_USER = randomUUID();
 const CUSTOMER = randomUUID();
-/** Part 3: a vehicle of shop A with two jobs; the second is deleted in the test. */
-const PRODUCT = randomUUID();
-const UNIT = randomUUID();
-const JOB = randomUUID();
-const GONE_JOB = randomUUID();
 /** Where a picture of each screen is kept, when asked for. */
 const SCREENS = process.env.MW_FILES_SCREENS;
 /** An invented photo: a JPEG's first bytes, then noise. Never a real document. */
@@ -216,7 +212,7 @@ const seenNotFound = (path: string) =>
   withPage(SIZES["375"], "en", async (page) => {
     await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
     const text = await page.evaluate(() => document.body.innerText);
-    return text.includes("Page not found") && !text.includes("Google Drive") && !text.includes("Receipt");
+    return text.includes("Page not found") && !text.includes("Google Drive");
   });
 const SIZES = { "375": { width: 375, height: 812 }, "1280": { width: 1280, height: 900 } } as const;
 async function look(name: string, path: string, more?: (page: Page, locale: string) => Promise<void>) {
@@ -289,14 +285,6 @@ beforeAll(async () => {
       );
     }
     await c.query("insert into platform.customers (id, tenant_id, full_name) values ($1, $2, 'Invented Person')", [CUSTOMER, A.id]);
-    await c.query("insert into platform.products (id, tenant_id, name, vehicle_type) values ($1, $2, 'Invented scooter', 'motorbike')", [PRODUCT, A.id]);
-    await c.query(
-      `insert into platform.units (id, tenant_id, product_id, location_id, plate)
-       select $1, $2, $3, l.id, 'FILES-1' from platform.locations l where l.tenant_id = $2 and l.is_default`,
-      [UNIT, A.id, PRODUCT],
-    );
-    for (const job of [JOB, GONE_JOB])
-      await c.query("insert into platform.maintenance_jobs (id, tenant_id, unit_id) values ($1, $2, $3)", [job, A.id, UNIT]);
     await c.query("insert into platform.users (id, email) values ($1, $2)", [
       OTHER_USER,
       `built-files-other-${run}@example.test`,
@@ -375,14 +363,11 @@ describe("with a FILES_ setting missing, nothing of file storage is there", () =
     expect((await openPhoto(randomUUID(), A.slug)).status).toBe(404);
     expect((await post(`/api/files/${randomUUID()}/delete`, { shop: A.slug }, jar)).status).toBe(404);
     expect((await post(`/api/files/${randomUUID()}/gone`, { shop: A.slug }, jar)).status).toBe(404);
-    // Part 3: no route, no Settings page, no entry in Settings' menu, no receipts page.
+    // Part 3: no route, no Settings page, no entry in Settings' menu.
     expect((await post("/api/storage/check", { shop: A.slug }, jar)).status).toBe(404);
-    expect((await post(`/api/files/${randomUUID()}/leave`, { shop: A.slug }, jar)).status).toBe(404);
-    expect((await post("/api/files/settle", { shop: A.slug, recordKind: "maintenance_job", recordId: JOB }, jar)).status).toBe(404);
+    expect((await post("/api/files/settle", { shop: A.slug, recordKind: "customer", recordId: CUSTOMER }, jar)).status).toBe(404);
     expect(notThere(await get(`/${A.slug}/settings/files`, jar))).toBe(true);
-    expect(notThere(await get(`/${A.slug}/maintenance/receipts/${JOB}`, jar))).toBe(true);
     expect(await seenNotFound(`/${A.slug}/settings/files`)).toBe(true);
-    expect(await seenNotFound(`/${A.slug}/maintenance/receipts/${JOB}`)).toBe(true);
     const settings = await get(`/${A.slug}/settings`, jar);
     expect(settings.status).toBe(200);
     expect(notThere(settings)).toBe(false);
@@ -713,16 +698,7 @@ describe("with all five settings, against the pretend Drive", () => {
     }, 600_000);
   });
 
-  describe("Settings and receipts (part 3)", () => {
-    const receiptsOf = async (job: string) =>
-      (
-        await withStackDb((c) =>
-          c.query<{ id: string; state: string; drive_file_id: string | null; record_gone_at: string | null; delete_reason: string | null }>(
-            "select id, state, drive_file_id, record_gone_at, delete_reason from platform.files where tenant_id = $1 and record_kind = 'maintenance_job' and record_id = $2 order by created_at, id",
-            [A.id, job],
-          ),
-        )
-      ).rows;
+  describe("Settings (part 3), and a document in the browser", () => {
     /** A real small JPEG, as a camera would give it: made by a canvas in the browser. */
     const realPhoto = (page: Page, colour: string) =>
       page.evaluate(async (fill) => {
@@ -734,7 +710,7 @@ describe("with all five settings, against the pretend Drive", () => {
         ctx.fillRect(0, 0, 640, 480);
         ctx.fillStyle = "#fff";
         ctx.font = "48px sans-serif";
-        ctx.fillText("INVENTED RECEIPT", 60, 240);
+        ctx.fillText("INVENTED DOCUMENT", 60, 240);
         const blob = await new Promise<Blob>((done) => canvas.toBlob((b) => done(b!), "image/jpeg", 0.9));
         return [...new Uint8Array(await blob.arrayBuffer())];
       }, colour);
@@ -775,128 +751,105 @@ describe("with all five settings, against the pretend Drive", () => {
       });
     });
 
-    it("the receipts of a job, in the browser: a photo is added, listed, opened in a new tab and deleted", async () => {
-      const path = `/${A.slug}/maintenance/receipts/${JOB}`;
-      expect(notThere(await get(`/${B.slug}/maintenance/receipts/${JOB}`, jar))).toBe(true);
-      expect(notThere(await get(`/${A.slug}/maintenance/receipts/${randomUUID()}`, jar))).toBe(true);
-      expect(notThere(await get(path, jar))).toBe(false);
-      expect(await seenNotFound(`/${A.slug}/maintenance/receipts/${randomUUID()}`)).toBe(true);
-
-      await withPage(SIZES["375"], "en", async (page) => {
-        await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
-        expect(await page.getByText("No receipt yet.").count()).toBe(1);
-        const bytes = Buffer.from(await realPhoto(page, "#0a6"));
-        await page.setInputFiles(`#receipt-${JOB}`, { name: "receipt.jpg", mimeType: "image/jpeg", buffer: bytes });
-        await page.getByText(/^Receipt, added on /).first().waitFor({ timeout: 30_000 });
-        const rows = await receiptsOf(JOB);
-        expect(rows.map((r) => r.state)).toEqual(["ready"]);
-        // What is in the Drive is what the browser redrew: a JPEG with no camera data in it.
-        const held = Buffer.from(drive().files[rows[0].drive_file_id!].bytes!, "base64");
-        expect(held.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true);
-        expect(held.includes(Buffer.from("Exif"))).toBe(false);
-        expect(drive().files[rows[0].drive_file_id!].name).toMatch(/^\d{4}-\d{2}-\d{2} receipt[.]jpg$/);
-
-        // "Open": a plain link, a new tab, the picture itself, one log line.
-        const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", { name: "Open" }).click()]);
-        await tab.waitForLoadState("load");
-        expect(new URL(tab.url()).pathname).toBe(`/api/files/${rows[0].id}`);
-        expect(await tab.evaluate(() => document.contentType)).toBe("image/jpeg");
-        expect(await logLines(rows[0].id)).toEqual(["opened"]);
-        await tab.close();
-
-        // A second photo that does not arrive: words, and no button to try again.
-        await page.route("**/api/files", (route) => route.abort());
-        await page.setInputFiles(`#receipt-${JOB}`, { name: "second.jpg", mimeType: "image/jpeg", buffer: Buffer.from(await realPhoto(page, "#06a")) });
-        await page.getByText("This photo didn't arrive. Refresh the page and add it again.").waitFor({ timeout: 30_000 });
-        expect(await page.getByRole("button", { name: /try again|retry/i }).count()).toBe(0);
-        await page.unroute("**/api/files");
-        expect((await receiptsOf(JOB)).length).toBe(1);
-        await holds(page, "receipts after a failure");
-        if (SCREENS) await page.screenshot({ path: join(SCREENS, "receipts-photo-did-not-arrive-en-375.png"), fullPage: true });
-      });
-
-      await look("receipts-one", path);
-
-      await withPage(SIZES["1280"], "en", async (page) => {
-        await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
-        page.once("dialog", (dialog) => void dialog.accept());
-        await page.getByRole("button", { name: "Delete" }).click();
-        await page.getByText(/^(Deleted\.|Marked for deletion)/).waitFor({ timeout: 30_000 });
-        const rows = await receiptsOf(JOB);
-        expect(rows[0].state).toMatch(/^(to_delete|deleted)$/);
-        expect(drive().files[rows[0].drive_file_id!]).toBeUndefined();
-        expect(await logLines(rows[0].id)).toEqual(["opened", "deleted"]);
-      });
-    }, 600_000);
-
-    it("a deleted job's receipt: listed in Settings, and 'Leave it in Drive' keeps it in the Drive", async () => {
-      // Two receipts on the job that is then deleted; one more job's file is made unreadable for the app.
-      const ids: string[] = [];
-      for (const fill of [1, 2]) {
-        const bytes = Buffer.concat([PHOTO.subarray(0, 24), randomBytes(5000 + fill).map((b) => (b === 0xff ? 0xfe : b))]);
-        const form = new FormData();
-        form.set("shop", A.slug);
-        form.set("recordKind", "maintenance_job");
-        form.set("recordId", GONE_JOB);
-        form.set("fileType", "receipt");
-        form.set("fingerprint", createHash("sha256").update(bytes).digest("hex"));
-        form.set("file", new Blob([new Uint8Array(bytes)], { type: "image/jpeg" }), "r.jpg");
-        const sent = await fetch(`${app.origin}/api/files`, { method: "POST", redirect: "manual", headers: { origin: app.origin, cookie: jar.header() }, body: form });
-        expect(sent.status, await sent.clone().text()).toBe(200);
-        ids.push(((await sent.json()) as { fileId: string }).fileId);
-      }
-      await withStackDb((c) => c.query("delete from platform.maintenance_jobs where id = $1", [GONE_JOB]));
-      expect((await receiptsOf(GONE_JOB)).map((r) => [r.state, r.record_gone_at !== null])).toEqual([["ready", true], ["ready", true]]);
-      // And one file under "Still to delete" that the app can no longer see.
-      await withStackDb((c) =>
-        c.query(
-          `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, drive_file_id, last_send_at,
-             created_by, created_at, delete_reason, deleted_at, delete_problem, last_try_at, root_folder_id, folder_id)
-           select $1, 'customer', $2, 'passport', 'image/jpeg', 'to_delete', 'made-up-unseen', now() - interval '2 days',
-             m.user_id, now() - interval '2 days', 'by_hand', now() - interval '1 day', 'top_folder_gone', now(), 'old-root', 'old-folder'
-           from platform.memberships m where m.tenant_id = $1 and m.role = 'owner' limit 1`,
-          [A.id, CUSTOMER],
-        ),
-      );
-
-      const texts = await look("settings-connected", `/${A.slug}/settings/files`);
-      for (const words of ["Files of deleted jobs and vehicles", "Leave it in Drive", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it.", "What to do: open Google Drive"])
-        expect(texts["en-375"], words).toContain(words);
-
-      // The route: not from another site, not for another shop; then the owner's word.
-      const foreign = await fetch(`${app.origin}/api/files/${ids[0]}/leave`, {
-        method: "POST",
-        redirect: "manual",
-        headers: { "content-type": "application/json", origin: "https://evil.example", cookie: jar.header() },
-        body: JSON.stringify({ shop: A.slug }),
-      });
-      expect(foreign.status).toBe(403);
-      expect((await post(`/api/files/${ids[0]}/leave`, { shop: B.slug }, jar)).status).toBe(404);
-      expect(await fileState(ids[0])).toBe("ready");
-
-      const calls = drive().calls.length;
+    it("a customer's document, from a page of ours in the browser: a photo a canvas made is sent, opened in a new tab and deleted", async () => {
       await withPage(SIZES["375"], "en", async (page) => {
         await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
-        page.once("dialog", (dialog) => void dialog.accept());
-        await page.getByRole("button", { name: "Leave it in Drive" }).first().click();
-        await expect.poll(async () => (await receiptsOf(GONE_JOB)).filter((r) => r.state === "left").length, { timeout: 30_000 }).toBe(1);
-        // "Check now", pressed on the page.
+        const bytes = await realPhoto(page, "#0a6");
+        // The browser itself sends it: its own Origin and its own form.
+        const sent = await page.evaluate(
+          async ({ bytes, shop, customer, print }) => {
+            const form = new FormData();
+            form.set("shop", shop);
+            form.set("recordKind", "customer");
+            form.set("recordId", customer);
+            form.set("fileType", "driving_licence");
+            form.set("fingerprint", print);
+            form.set("file", new Blob([new Uint8Array(bytes)]));
+            const response = await fetch("/api/files", { method: "POST", body: form });
+            return { status: response.status, body: (await response.json()) as { ok: boolean; fileId: string } };
+          },
+          { bytes, shop: A.slug, customer: CUSTOMER, print: createHash("sha256").update(Buffer.from(bytes)).digest("hex") },
+        );
+        expect(sent).toEqual({ status: 200, body: { ok: true, fileId: expect.any(String) } });
+        const id = sent.body.fileId;
+        expect(await fileState(id)).toBe("ready");
+        const inDrive = async () => {
+          const row = (await withStackDb((c) => c.query<{ drive_file_id: string }>("select drive_file_id from platform.files where id = $1", [id]))).rows[0];
+          return drive().files[row.drive_file_id];
+        };
+        // A JPEG with no camera data in it, under a name of ours.
+        const held = Buffer.from((await inDrive()).bytes!, "base64");
+        expect(held.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))).toBe(true);
+        expect(held.includes(Buffer.from("Exif"))).toBe(false);
+        expect((await inDrive()).name).toMatch(/^\d{4}-\d{2}-\d{2} driving licence[.]jpg$/);
+
+        // Opened by a plain link on a page of ours: a new tab, the picture itself, one log line.
+        const [tab] = await Promise.all([
+          page.context().waitForEvent("page"),
+          page.evaluate((href) => {
+            const link = document.createElement("a");
+            link.href = href;
+            link.target = "_blank";
+            link.rel = "noopener";
+            link.textContent = "Open";
+            document.body.append(link);
+            link.click();
+          }, `/api/files/${id}?shop=${A.slug}`),
+        ]);
+        await tab.waitForLoadState("load");
+        expect(new URL(tab.url()).pathname).toBe(`/api/files/${id}`);
+        expect(await tab.evaluate(() => document.contentType)).toBe("image/jpeg");
+        expect(await logLines(id)).toEqual(["opened"]);
+        await tab.close();
+
+        const deleted = await page.evaluate(
+          async ({ id, shop }) =>
+            (await fetch(`/api/files/${id}/delete`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shop }) })).status,
+          { id, shop: A.slug },
+        );
+        expect(deleted).toBe(200);
+        expect(await fileState(id)).toMatch(/^(to_delete|deleted)$/);
+        expect(await inDrive()).toBeUndefined();
+        expect(await logLines(id)).toEqual(["opened", "deleted"]);
+      });
+    }, 300_000);
+
+    it("Settings with files still to delete: what to do in plain words; 'Check now' and 'I deleted it in Drive myself' work on the page", async () => {
+      // One file under "Still to delete" that the app can no longer see.
+      const unseen = (
+        await withStackDb((c) =>
+          c.query<{ id: string }>(
+            `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, drive_file_id, last_send_at,
+               created_by, created_at, delete_reason, deleted_at, delete_problem, last_try_at, root_folder_id, folder_id)
+             select $1, 'customer', $2, 'passport', 'image/jpeg', 'to_delete', 'made-up-unseen', now() - interval '2 days',
+               m.user_id, now() - interval '2 days', 'by_hand', now() - interval '1 day', 'top_folder_gone', now(), 'old-root', 'old-folder'
+             from platform.memberships m where m.tenant_id = $1 and m.role = 'owner' limit 1
+             returning id`,
+            [A.id, CUSTOMER],
+          ),
+        )
+      ).rows[0].id;
+
+      const texts = await look("settings-connected", `/${A.slug}/settings/files`);
+      for (const words of ["Still to delete", "Driving licence", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it.", "What to do: open Google Drive"])
+        expect(texts["en-375"], words).toContain(words);
+      expect(texts["en-375"]).not.toMatch(/receipt|vehicle/i);
+
+      await withPage(SIZES["375"], "en", async (page) => {
+        await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
         await page.getByRole("button", { name: "Check now" }).click();
         await page.getByText(/^Checked\. /).waitFor({ timeout: 30_000 });
+        expect(await fileState(unseen)).toBe("to_delete");
+        page.once("dialog", (dialog) => void dialog.accept());
+        await page
+          .getByRole("listitem")
+          .filter({ hasText: "We can't see this file any more" })
+          .getByRole("button", { name: "I deleted it in Drive myself" })
+          .click();
+        await expect.poll(() => fileState(unseen), { timeout: 30_000 }).toBe("deleted");
       });
-      const rows = await receiptsOf(GONE_JOB);
-      const left = rows.find((r) => r.state === "left")!;
-      expect(drive().files[left.drive_file_id!]).toBeDefined();
-      expect(await logLines(left.id)).toEqual(["left"]);
-      expect(drive().calls.slice(calls).filter((c) => c.method === "DELETE")).toEqual([]);
-      expect((await openPhoto(left.id, A.slug)).status).toBe(404);
-
-      // "Delete" for the other one, over the route: marked with the reason that its record is gone.
-      const other = rows.find((r) => r.state === "ready")!;
-      const deleted = await post(`/api/files/${other.id}/delete`, { shop: A.slug }, jar);
-      expect(deleted.status).toBe(200);
-      expect((await receiptsOf(GONE_JOB)).find((r) => r.id === other.id)!.delete_reason).toBe("record_gone");
-      expect(drive().files[other.drive_file_id!]).toBeUndefined();
+      const said = await withStackDb((c) => c.query<{ who: string | null }>("select said_gone_by as who from platform.files where id = $1", [unseen]));
+      expect(said.rows[0].who).toEqual(expect.any(String));
     }, 600_000);
 
     it("the screens were looked at in the installed Chrome", () => {

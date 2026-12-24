@@ -35,7 +35,7 @@ function giveFolders(shop: TestTenant, root = ROOT, docs = DOCS) {
   sqlValue(
     `update platform_private.storage_connections
      set root_folder_id = '${root}',
-         folder_ids = '${JSON.stringify({ customer_documents: docs, vehicle_receipts: `${docs}-r`, rental_photos: `${docs}-p` })}'::jsonb
+         folder_ids = '${JSON.stringify({ customer_documents: docs })}'::jsonb
      where tenant_id = '${shop.id}';`,
   );
 }
@@ -367,7 +367,7 @@ describe("staff (or manager) in one shop and mechanic in another, using the othe
     expect(answerOf(await as("record_files", { p_tenant_id: b.id, p_record_kind: "customer", p_record_id: customerB }))).toEqual({ ok: false, reason: "not_allowed" });
     expect(answerOf(await as("files_to_delete", { p_tenant_id: b.id }))).toEqual({ ok: false, reason: "not_allowed" });
     // B's customer asked for under A's name: A's (empty) answer, nothing of B.
-    expect(answerOf(await as("record_files", { p_tenant_id: a.id, p_record_kind: "customer", p_record_id: customerB }))).toEqual({ ok: true, can_delete: true, files: [] });
+    expect(answerOf(await as("record_files", { p_tenant_id: a.id, p_record_kind: "customer", p_record_id: customerB }))).toEqual({ ok: true, files: [] });
 
     expect([fileRow(file.id).state, fileRow(listed.id).state]).toEqual(["ready", "to_delete"]);
     expect([logged(file.id), logged(listed.id)]).toEqual(["0", "1"]);

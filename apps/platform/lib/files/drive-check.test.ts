@@ -28,7 +28,7 @@ async function due(pretend = createPretendDrive(), who = person("owner")) {
 }
 
 describe("checkConnection()", () => {
-  it("a new connection: makes the top folder and one folder per kind, and reports them", async () => {
+  it("a new connection: makes the top folder and the folder for customers' documents, and reports them", async () => {
     const { pretend, who, connection } = await due();
     const report = await checkConnection(config, pretend.fetch, connection);
     expect(report).toEqual({
@@ -36,14 +36,12 @@ describe("checkConnection()", () => {
       rootFolderId: expect.any(String),
       folderIds: {
         customer_documents: expect.any(String),
-        vehicle_receipts: expect.any(String),
-        rental_photos: expect.any(String),
       },
       full: false,
     });
     if (report.outcome !== "ok") return;
-    expect(FOLDER_KINDS).toEqual(["customer_documents", "vehicle_receipts", "rental_photos"]);
-    expect(pretend.fileIds(who.sub).length).toBe(4);
+    expect(FOLDER_KINDS).toEqual(["customer_documents"]);
+    expect(pretend.fileIds(who.sub).length).toBe(2);
     expect(pretend.file(report.rootFolderId!)!.parents).toEqual([]);
     for (const id of Object.values(report.folderIds!)) expect(pretend.file(id)!.parents).toEqual([report.rootFolderId]);
     expect(pretend.file(report.folderIds!.customer_documents)!.name).toBe("Customer documents");
@@ -59,22 +57,20 @@ describe("checkConnection()", () => {
       folder_ids: first.folderIds!,
     });
     expect(again).toEqual({ outcome: "ok", full: false });
-    expect(pretend.fileIds(who.sub).length).toBe(4);
+    expect(pretend.fileIds(who.sub).length).toBe(2);
   });
 
-  it("a folder in the bin, or deleted: a new one is made, and the others stay", async () => {
+  it.each(["in the bin", "deleted"])("the folder %s: a new one is made, and the top folder stays", async (how) => {
     const { pretend, connection } = await due();
     const first = await checkConnection(config, pretend.fetch, connection);
     if (first.outcome !== "ok") throw new Error("setup");
     const known = { ...connection, root_folder_id: first.rootFolderId!, folder_ids: first.folderIds! };
-    pretend.bin(first.folderIds!.customer_documents);
-    pretend.loseFile(first.folderIds!.rental_photos);
+    if (how === "deleted") pretend.loseFile(first.folderIds!.customer_documents);
+    else pretend.bin(first.folderIds!.customer_documents);
     const second = await checkConnection(config, pretend.fetch, known);
     expect(second).toMatchObject({ outcome: "ok", rootFolderId: first.rootFolderId });
     if (second.outcome !== "ok") return;
-    expect(second.folderIds!.vehicle_receipts).toBe(first.folderIds!.vehicle_receipts);
     expect(second.folderIds!.customer_documents).not.toBe(first.folderIds!.customer_documents);
-    expect(second.folderIds!.rental_photos).not.toBe(first.folderIds!.rental_photos);
   });
 
   it("the top folder in the bin: a new top folder and new folders in it", async () => {
@@ -171,6 +167,6 @@ describe("checkConnection(): Drive leaves a folder's type or its parents out of 
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
     };
     expect(await checkConnection(config, leavingOut, known)).toEqual({ outcome: "no_answer" });
-    expect(pretend.fileIds(who.sub).length).toBe(4);
+    expect(pretend.fileIds(who.sub).length).toBe(2);
   });
 });

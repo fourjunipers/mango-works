@@ -398,7 +398,7 @@ describe("opening", () => {
     const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id });
     if (!opened.ok) throw new Error(opened.reason);
     expect(Buffer.from(opened.bytes).equals(Buffer.from(bytes))).toBe(true);
-    expect(opened).toMatchObject({ mime: "image/jpeg", name: "passport.jpg", identityDocument: true });
+    expect(opened).toMatchObject({ mime: "image/jpeg", name: "passport.jpg" });
     expect(logLines(id)).toEqual(["opened"]);
   });
 
@@ -411,8 +411,6 @@ describe("opening", () => {
     expect(headers["content-type"]).toBe("image/jpeg");
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["content-security-policy"]).toContain("sandbox");
-    // A receipt is not kept either: signing out does not clear a browser's store.
-    expect(fileHeaders({ ...opened, identityDocument: false })["cache-control"]).toBe("no-store");
   });
 
   it("a mechanic gets nothing and Google is not asked; no line is written", async () => {
