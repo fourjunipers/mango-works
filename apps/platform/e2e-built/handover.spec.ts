@@ -55,7 +55,7 @@ test.beforeAll(async () => {
       [SHOP.id, BIKE],
     );
     productId = product.rows[0].id;
-    for (let n = 1; n <= 40; n++)
+    for (let n = 1; n <= 45; n++)
       await c.query(
         `insert into platform.units (tenant_id, product_id, location_id, plate)
          values ($1, $2, $3, $4)`,
