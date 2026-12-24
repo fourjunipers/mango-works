@@ -136,6 +136,9 @@ describe("the folders noted on a file's row", () => {
       expect(noted(fresh.file_id as string)).toEqual({ root: ROOT, folder: "docs-noted-2" });
     } finally {
       giveFolders(a);
+      // The closed row would head the work list of the next test.
+      age(file.id, 6);
+      answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }));
     }
   });
 
