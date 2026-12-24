@@ -289,8 +289,9 @@ describe("the work list", () => {
     settle();
     const upload = await uploading();
     const removal = await marked();
-    sqlValue(`update platform.files set last_try_at = null where id in ('${upload.id}', '${removal.id}');`);
+    // By the try time alone the upload would come first: it has waited 3 hours, the deletion 10 minutes.
     sqlValue(`update platform.files set last_try_at = clock_timestamp() - interval '3 hours' where id = '${upload.id}';`);
+    sqlValue(`update platform.files set last_try_at = clock_timestamp() - interval '10 minutes' where id = '${removal.id}';`);
     const order = (await handedOut({ p_tenant_id: a.id })).map((f) => f.id);
     expect(order).toEqual([removal.id, upload.id]);
   });
@@ -318,5 +319,52 @@ describe("the work list", () => {
     expect(await handedOut({ p_tenant_id: a.id })).toEqual([]);
     setTry("6 hours 1 minute");
     expect((await handedOut({ p_tenant_id: a.id })).map((f) => f.id)).toEqual([file.id]);
+  });
+});
+
+// The review's point 9: one person in two shops, with two different roles.
+describe("staff (or manager) in one shop and mechanic in another, using the other shop's file id", () => {
+  const logged = (fileId: string) => sqlValue(`select count(*) from platform.file_access_log where file_id = '${fileId}';`);
+
+  it.each(["staff", "manager"] as const)("a %s of shop A who is a mechanic in shop B gets nothing of B's files, under either shop's name", async (role) => {
+    const person = a.members[role];
+    sqlValue(
+      `insert into platform.memberships (tenant_id, user_id, role) values ('${b.id}', '${person.id}', 'mechanic')
+       on conflict do nothing;`,
+    );
+    const file = await ready(b, customerB);
+    const listed = await marked(b, customerB);
+    const own = await ready(a, customer);
+    const as = (fn: string, args: object) => call(person.db, fn, args);
+
+    for (const [shop, word] of [[a, "not_found"], [b, "not_allowed"]] as const) {
+      // Opening: nothing comes out, and no log line says it did.
+      expect(answerOf(await as("open_file", { p_secret: SECRET, p_tenant_id: shop.id, p_file_id: file.id }))).toEqual({ ok: false, reason: word });
+      // Deleting.
+      expect(answerOf(await as("delete_file", { p_tenant_id: shop.id, p_file_id: file.id }))).toEqual({ ok: false, reason: word });
+      // Sending a photo onto B's customer.
+      expect(
+        answerOf(
+          await as("start_upload", {
+            p_secret: SECRET, p_tenant_id: shop.id, p_record_kind: "customer", p_record_id: customerB,
+            p_file_type: "passport", p_mime: "image/jpeg", p_size: 1000, p_sha256: hex(), p_fingerprint: hex(),
+          }),
+        ),
+      ).toEqual({ ok: false, reason: word });
+      // "I deleted it in Drive myself": staff may never; a manager only in their own shop.
+      const gone = answerOf(await as("say_file_gone", { p_tenant_id: shop.id, p_file_id: listed.id }));
+      expect(gone).toEqual({ ok: false, reason: shop === a && role === "manager" ? "not_found" : "not_allowed" });
+    }
+    // B's lists.
+    expect(answerOf(await as("record_files", { p_tenant_id: b.id, p_record_kind: "customer", p_record_id: customerB }))).toEqual({ ok: false, reason: "not_allowed" });
+    expect(answerOf(await as("files_to_delete", { p_tenant_id: b.id }))).toEqual({ ok: false, reason: "not_allowed" });
+    // B's customer asked for under A's name: A's (empty) answer, nothing of B.
+    expect(answerOf(await as("record_files", { p_tenant_id: a.id, p_record_kind: "customer", p_record_id: customerB }))).toEqual({ ok: true, files: [] });
+
+    expect([fileRow(file.id).state, fileRow(listed.id).state]).toEqual(["ready", "to_delete"]);
+    expect([logged(file.id), logged(listed.id)]).toEqual(["0", "1"]);
+    expect(sqlValue(`select count(*) from platform.files where tenant_id = '${b.id}' and created_by = '${person.id}';`)).toBe("0");
+    // In their own shop they still work.
+    expect(answerOf(await as("open_file", { p_secret: SECRET, p_tenant_id: a.id, p_file_id: own.id }))).toMatchObject({ ok: true });
   });
 });
