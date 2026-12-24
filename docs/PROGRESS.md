@@ -179,6 +179,18 @@ The figures are staging's after each push.
 
 - **Deleting a customer** (Mark, 23 Dec 2026): the customer leaves the customer list and search. Contact details, address, notes, tags, language, the Moto Mangos link and "Do not rent" are erased. The name and nationality stay on past orders. It no longer waits for an accountant's answer.
 
+## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)
+
+Not merged; on top of the sales build. Migration `20270101003400_platform_agreement_terms.sql` (it gets its last number at the join).
+
+- **What it is:** the place where owners and managers write the rental agreement: terms, up to five tick boxes, one cover question, the privacy notice, in English, Thai or both. **Nothing uses it yet**, and the page says so: the customer's page is the next part.
+- **A version is never changed or deleted.** Save makes a new one; a save with nothing changed makes none. A colleague's save in between is never overwritten: the second person is told and keeps the text.
+- **With both languages, both ask the same:** the same number of tick boxes, and the cover question in both or in neither. Otherwise an answer would mean two things.
+- **A paste is plain text**, and struck-through words in it are named in a message. Nothing is ever read as HTML (`lib/agreement/terms.ts` reads the text, `components/agreement/agreement-text.tsx` draws it). The signs' meaning is **format 1**, kept with each version: a change of what a sign means is a new format.
+- **Letters the papers' font can't draw are refused at Save.** The list (`lib/agreement/font-letters.ts`) is made from the font files by `npm run agreement:letters -w @mango/platform`; `lib/agreement/letters.test.ts` holds the two together. A new font means a new list, and a look at the versions already saved.
+- **The font files** (`assets/fonts/sarabun`) came unchanged from the PDF branch, which adds the same files: at the join they must stay the same.
+- **Left out on purpose:** drafts, a list of old versions, fields in the text, logo and fonts, a help article (it would have to be rewritten once customers can sign).
+
 ## 23 Dec 2026: CI shards rebalanced (branch `ci/shard-weights-dec23`)
 
 CI-only. Weights refreshed with `shard-weights.mjs` from runs 51233980324, 51238074301, 51239415519 and 51246024625 (139 files, all measured, so the hand-set figures and their comments are gone). New stack 10 shards to 11, RLS 7 to 8 (34 jobs a run, was 32; Playwright still 2). Predicted slowest (slowest file times plus the median time a job spends outside its files): new stack 8m25s, RLS 8m30s. Not yet run in CI.

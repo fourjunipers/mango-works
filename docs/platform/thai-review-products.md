@@ -3330,3 +3330,63 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `reports/money-owed.md` | `docs/help/en/reports/money-owed.md` |
 | `reports/cash-paid-out.md` | `docs/help/en/reports/cash-paid-out.md` |
 | `team/what-each-role-can-do.md` (one new row, **รายงาน**) | `docs/help/en/team/what-each-role-can-do.md` |
+
+## Settings › Agreement: the page where the shop writes its rental agreement (24 Dec 2026)
+
+Written by Claude, waiting for Korn. "สัญญาเช่า" is the rental agreement, "ความคุ้มครอง" the cover (the shop's own damage cover, not an insurance policy).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.nav.agreement` | Agreement | สัญญาเช่า |
+| `Settings.agreement.title` | Agreement | สัญญาเช่า |
+| `Settings.agreement.intro` | The rental agreement your customers will read and sign. | สัญญาเช่าที่ลูกค้าของคุณจะอ่านและเซ็น |
+| `Settings.agreement.notUsedYet` | You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready. | คุณเตรียมสัญญาไว้ที่นี่ได้ แต่ตอนนี้ยังไม่ใช้งานจริง ลูกค้าจะยังไม่เห็นและยังเซ็นไม่ได้จนกว่าหน้าสำหรับลูกค้าจะพร้อม |
+| `Settings.agreement.languages.legend` | Language | ภาษา |
+| `Settings.agreement.languages.help` | One language is enough. If you write both, customers choose which one to read. | เขียนภาษาเดียวก็พอ ถ้าเขียนทั้งสองภาษา ลูกค้าจะเลือกได้ว่าจะอ่านภาษาไหน |
+| `Settings.agreement.languages.written` | written | เขียนแล้ว |
+| `Settings.agreement.languages.empty` | empty | ว่าง |
+| `Settings.agreement.language.en` | English | ภาษาอังกฤษ |
+| `Settings.agreement.language.th` | Thai | ภาษาไทย |
+| `Settings.agreement.signs` | Start a line with # and a space for a heading, with - for a bullet, or with a number such as 1. or 4.2 or a) for a numbered line. Two spaces in front make it one level deeper, and **two stars** make words bold. | ขึ้นต้นบรรทัดด้วย # แล้วเว้นวรรคเพื่อทำหัวข้อ ด้วย - เพื่อทำรายการ หรือด้วยเลขข้อ เช่น 1. หรือ 4.2 หรือ ก) เพื่อทำรายการมีเลข เว้นวรรคสองครั้งหน้าบรรทัดเพื่อย่อยลงอีกหนึ่งระดับ และใส่ **ดาวสองดวง** เพื่อทำตัวหนา |
+| `Settings.agreement.look` | Finished look | หน้าตาเมื่อเสร็จ |
+| `Settings.agreement.lookEmpty` | Your text appears here as customers will see it. | ข้อความของคุณจะแสดงที่นี่แบบที่ลูกค้าจะเห็น |
+| `Settings.agreement.struck` | The pasted text had struck-through passages. Please check them: they are in the text now. | ข้อความที่วางมีส่วนที่ขีดฆ่าไว้ โปรดตรวจสอบ เพราะตอนนี้ส่วนนั้นอยู่ในข้อความแล้ว |
+| `Settings.agreement.terms.title` | Terms | ข้อกำหนด |
+| `Settings.agreement.terms.intro` | Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out. | พิมพ์หรือวางข้อความของคุณ เมื่อวางจะเก็บเฉพาะคำ ย่อหน้า และเลขข้อที่พิมพ์ไว้ ส่วนสี ขนาด ตัวหนา และรูปภาพจะไม่ถูกเก็บ |
+| `Settings.agreement.terms.box` | Your terms | ข้อกำหนดของคุณ |
+| `Settings.agreement.terms.placeholder` | # First heading<br>Your text | # หัวข้อแรก<br>ข้อความของคุณ |
+| `Settings.agreement.ticks.title` | Tick boxes | ช่องให้ติ๊ก |
+| `Settings.agreement.ticks.intro` | Up to five sentences the customer must tick before signing, in your words. Leave a box empty if you don't need it. | ข้อความไม่เกินห้าข้อที่ลูกค้าต้องติ๊กก่อนเซ็น เขียนด้วยคำของคุณเอง ช่องไหนไม่ใช้ให้เว้นว่าง |
+| `Settings.agreement.ticks.box` | Tick box {number} | ช่องที่ {number} |
+| `Settings.agreement.question.title` | Cover question | คำถามเรื่องความคุ้มครอง |
+| `Settings.agreement.question.intro` | One question with two answers, in your words. The customer must choose one. Leave all three empty for no question. | หนึ่งคำถามกับสองคำตอบ เขียนด้วยคำของคุณเอง ลูกค้าต้องเลือกหนึ่งคำตอบ ถ้าไม่ต้องการคำถามให้เว้นว่างทั้งสามช่อง |
+| `Settings.agreement.question.ask` | Question | คำถาม |
+| `Settings.agreement.question.yes` | Answer that counts as Yes | คำตอบที่นับเป็น “ใช่” |
+| `Settings.agreement.question.yesHelp` | Staff will see: “Cover: Yes”. | พนักงานจะเห็นว่า “ความคุ้มครอง: ใช่” |
+| `Settings.agreement.question.no` | Answer that counts as No | คำตอบที่นับเป็น “ไม่” |
+| `Settings.agreement.question.noHelp` | Staff will see: “Cover: No”. | พนักงานจะเห็นว่า “ความคุ้มครอง: ไม่” |
+| `Settings.agreement.notice.title` | Privacy notice | ประกาศความเป็นส่วนตัว |
+| `Settings.agreement.notice.intro` | What you do with the customer's details. It will stand above the boxes the customer fills in. | คุณทำอะไรกับข้อมูลของลูกค้า ข้อความนี้จะอยู่เหนือช่องที่ลูกค้ากรอก |
+| `Settings.agreement.notice.box` | Your privacy notice | ประกาศความเป็นส่วนตัวของคุณ |
+| `Settings.agreement.notice.placeholder` | Your text | ข้อความของคุณ |
+| `Settings.agreement.notice.missing` | There is no privacy notice yet ({languages}). Please add one before customers sign. | ยังไม่มีประกาศความเป็นส่วนตัว ({languages}) โปรดเพิ่มก่อนให้ลูกค้าเซ็น |
+| `Settings.agreement.saveHelp` | Save makes a new version. Older versions are kept and never change. | การบันทึกจะสร้างเวอร์ชันใหม่ เวอร์ชันเก่าจะถูกเก็บไว้และไม่เปลี่ยนแปลง |
+| `Settings.agreement.saved` | Saved as version {version}. | บันทึกเป็นเวอร์ชัน {version} แล้ว |
+| `Settings.agreement.version` | Version {version} is saved. | เวอร์ชันที่บันทึกไว้คือ {version} |
+| `Settings.agreement.noVersion` | Nothing is saved yet. | ยังไม่มีการบันทึก |
+| `Settings.agreement.errors.noTerms` | Write the terms in this language, or empty its other boxes. | เขียนข้อกำหนดในภาษานี้ หรือลบข้อความในช่องอื่นของภาษานี้ออก |
+| `Settings.agreement.errors.noQuestion` | Write the question, or empty both answers. | เขียนคำถาม หรือลบคำตอบทั้งสองออก |
+| `Settings.agreement.errors.noAnswer` | A question needs both answers. Write this one. | คำถามต้องมีคำตอบทั้งสอง โปรดเขียนคำตอบนี้ |
+| `Settings.agreement.errors.tooLong` | This is too long. The most is {most, number} letters. | ข้อความยาวเกินไป ใส่ได้ไม่เกิน {most, number} ตัวอักษร |
+| `Settings.agreement.errors.marks` | Line {line}: too many marks on one letter to print. | บรรทัด {line}: มีสระหรือวรรณยุกต์บนตัวอักษรเดียวมากเกินกว่าจะพิมพ์ได้ |
+| `Settings.agreement.errors.lettersInLine` | Line {line}: {letters} can't be printed. | บรรทัด {line}: พิมพ์ {letters} ไม่ได้ |
+| `Settings.agreement.errors.letters` | {letters} can't be printed. | พิมพ์ {letters} ไม่ได้ |
+| `Settings.agreement.errors.otherTicks` | {other} has more tick boxes. Write the same number in both languages. | {other}มีช่องให้ติ๊กมากกว่า โปรดเขียนให้จำนวนเท่ากันทั้งสองภาษา |
+| `Settings.agreement.errors.otherQuestion` | {other} has a cover question. Write it in this language too, or leave it out of both. | {other}มีคำถามเรื่องความคุ้มครอง โปรดเขียนในภาษานี้ด้วย หรือไม่ใส่ทั้งสองภาษา |
+| `Settings.agreement.errors.check` | {count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}} | {count, plural, other {ยังไม่ได้บันทึก โปรดตรวจสอบจุดที่ทำเครื่องหมายไว้ # จุด}} |
+| `Settings.agreement.errors.stale` | Not saved: a colleague saved version {version} while you were writing. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need. | ยังไม่ได้บันทึก เพราะเพื่อนร่วมงานบันทึกเวอร์ชัน {version} ระหว่างที่คุณเขียน ไม่มีอะไรถูกเขียนทับ และข้อความของคุณยังอยู่ที่นี่ เปิดเวอร์ชันที่บันทึกไว้ข้างกันแล้วคัดลอกส่วนที่ต้องการ |
+| `Settings.agreement.errors.staleOpen` | Open the saved version | เปิดเวอร์ชันที่บันทึกไว้ |
+| `Settings.agreement.errors.not_allowed` | Only an owner or a manager can save the agreement. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่บันทึกสัญญาได้ |
+| `Settings.agreement.errors.try_again` | Someone else is saving at the same moment. Nothing was saved: try again. | มีคนอื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึกอะไร โปรดลองอีกครั้ง |
+| `Settings.agreement.errors.failed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีอะไรเปลี่ยนแปลง โปรดลองอีกครั้ง |
+| `Settings.agreement.errors.no_answer` | No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. | ไม่ได้รับคำตอบกลับมา จึงอาจบันทึกไปแล้ว ข้อความของคุณยังอยู่ที่นี่ กดบันทึกอีกครั้งได้ จะไม่บันทึกซ้ำ |
