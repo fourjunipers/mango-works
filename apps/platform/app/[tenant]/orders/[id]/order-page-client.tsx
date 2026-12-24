@@ -379,10 +379,17 @@ export function OrderPageClient({
             order.status === "canceled" || order.status === "archived"
               ? undefined
               : () => setDialog({ kind: "payment" }),
-          onRefund: read.may.refund ? () => setDialog({ kind: "refund" }) : undefined,
-          onTakeDeposit: (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
+          // An archived order takes no refund and no deposit: unarchive it first.
+          onRefund:
+            read.may.refund && order.status !== "archived"
+              ? () => setDialog({ kind: "refund" })
+              : undefined,
+          onTakeDeposit:
+            order.status === "archived"
+              ? undefined
+              : (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
           onSettleDeposit:
-            depositSources.length > 0
+            depositSources.length > 0 && order.status !== "archived"
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
           onAddCharge:
@@ -392,7 +399,7 @@ export function OrderPageClient({
               ? (chargeId) => setDialog({ kind: "remove_charge", chargeId })
               : undefined,
           onKeepFromDeposit:
-            depositSources.length > 0
+            depositSources.length > 0 && order.status !== "archived"
               ? (keep) => setDialog({ kind: "deposit_settle", rentalId: "", keep })
               : undefined,
           onAddCustomer: mayAddCustomer(order) ? () => setAdding("card") : undefined,
