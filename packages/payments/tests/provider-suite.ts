@@ -969,10 +969,19 @@ export function providerSuite(
 
       for (const { title, needs, hold, steps, rows, atTheEnd } of cases)
         when(needs, title, async () => {
-          const { ref } = await open(
-            hold ? { kind: "hold", amount: 500000 } : {},
-          );
-          const watching = new Books();
+          const page = pageFor(hold ? { kind: "hold", amount: 500000 } : {});
+          const { ref } = good(await payments.openPage(page));
+          const { reference, kind, amount, currency } = page;
+          const { account } = payments.account;
+          const row = {
+            account,
+            reference,
+            live: false,
+            kind,
+            amount,
+            currency,
+          };
+          const watching = new Books(row);
           for (const step of steps) {
             const before = JSON.stringify(await ask(ref));
             await step(ref);
@@ -983,9 +992,10 @@ export function providerSuite(
           }
           expect(watching.plain).toEqual(rows);
 
-          const late = new Books();
+          const late = new Books(row);
           late.level(await ask(ref));
           expect(late.plain).toEqual(atTheEnd ?? rows);
+          expect([...watching.redLines, ...late.redLines]).toEqual([]);
         });
     });
   });

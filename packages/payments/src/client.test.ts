@@ -200,6 +200,9 @@ describe("input is checked before the provider is asked", () => {
     ["an unknown method", { methods: ["cash"] }],
     ["an unknown kind", { kind: "gift" }],
     ["no closing time", { closesAt: "soon" }],
+    ["a closing time without its zone", { closesAt: "2027-01-10T04:31" }],
+    ["the same with seconds", { closesAt: "2027-01-10T04:31:00.000" }],
+    ["a zone nobody can read", { closesAt: "2027-01-10T04:31:00 ICT" }],
     ["no title", { title: " " }],
     ["a script for an address", { returnTo: "javascript:alert(1)" }],
     ["an open line", { backTo: "http://shop.example/back" }],
@@ -226,11 +229,26 @@ describe("input is checked before the provider is asked", () => {
     ["closePage", ""],
     ["standing", undefined],
     ["changedSince", "yesterday"],
+    ["changedSince", "2027-01-10T04:31"],
+    ["changedSince", "2027-01-10"],
   ] as const)("%s with %j", async (call, input) => {
     const p = provider();
     const ask = clientFor(account, p)[call] as (x: unknown) => Promise<unknown>;
     expect(await ask(input)).toEqual({ ok: false, code: "invalid_request" });
     expect(p[call]).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "2027-01-10T04:31Z",
+    "2027-01-10T04:31:00Z",
+    "2027-01-10T04:31:00.000Z",
+    "2027-01-10T11:31:00+07:00",
+  ])("a time with its zone is taken: %s", async (time) => {
+    const payments = clientFor(account, provider());
+    expect((await payments.openPage({ ...page, closesAt: time })).ok).toBe(
+      true,
+    );
+    expect((await payments.changedSince(time)).ok).toBe(true);
   });
 
   it("an address on this computer may be an open line", async () => {
@@ -299,6 +317,53 @@ describe("no answer, and answers nobody should read", () => {
       });
     },
   );
+
+  describe("an answer that can't be read is no_answer, never thrown", () => {
+    const arrived = {
+      ref: "pay_1",
+      amount: 290000,
+      currency: "THB",
+      method: "card",
+      paidAt: "2027-01-10T04:05:00.000Z",
+      fromHold: true,
+      refunds: [],
+      disputes: [],
+    };
+    const without = (hole: string) => {
+      const rest = { ...arrived, [hole]: undefined };
+      return { ...facts, state: "taken", kind: "hold", payments: [rest] };
+    };
+    const holes: [string, unknown][] = [
+      ["a payment without its refunds", without("refunds")],
+      ["a payment without its disputes", without("disputes")],
+      ["a payment without its amount", without("amount")],
+      ["a payment without its currency", without("currency")],
+      [
+        "a refund without its amount",
+        {
+          ...facts,
+          payments: [{ ...arrived, refunds: [{ ref: "re_1", state: "done" }] }],
+        },
+      ],
+      ["no list of payments", { ...facts, payments: undefined }],
+      ["no page", { ...facts, state: "awaiting_customer", page: undefined }],
+      ["no state", { ...facts, state: undefined }],
+      ["nothing at all", undefined],
+    ];
+
+    it.each(holes)("%s", async (_, hole) => {
+      const broken = async () => ({ ok: true, facts: hole as Facts }) as const;
+      const payments = clientFor(
+        account,
+        provider({ takeFromHold: broken, standing: broken }),
+      );
+      for (const call of ["takeFromHold", "standing"] as const)
+        expect(await calls[call](payments), call).toEqual({
+          ok: false,
+          code: "no_answer",
+        });
+    });
+  });
 
   it("a refusal with a code nobody knows is no_answer", async () => {
     const p = provider({

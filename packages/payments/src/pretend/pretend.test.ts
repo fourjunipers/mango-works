@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Books } from "../../tests/books";
-import { mismatches, paymentsFor } from "../index";
+import { compare, paymentsFor } from "../index";
 import type { Answer, OpenPage, Payments } from "../types";
 import { newPretendWorld, pretendWorld, type PretendWorld } from "./index";
 import type { Call } from "./world";
@@ -29,6 +29,15 @@ const page: OpenPage = {
   backTo: "https://shop.example/back",
   locale: "en",
 };
+/** Our own row of that page. */
+const row = {
+  account: "acct_a",
+  reference: "row-1",
+  live: false,
+  kind: "payment",
+  amount: 105000,
+  currency: "THB",
+} as const;
 const holdPage: OpenPage = {
   ...page,
   kind: "hold",
@@ -105,16 +114,10 @@ describe("never where the real provider is meant", () => {
 
   it("and its money reads as a test's: wrong_site", async () => {
     const { ref } = await paid();
-    expect(
-      mismatches(await ask(ref), {
-        account: "acct_a",
-        reference: "row-1",
-        live: true,
-        kind: "payment",
-        amount: 105000,
-        currency: "THB",
-      }),
-    ).toEqual(["wrong_site"]);
+    expect(compare(await ask(ref), { ...row, live: true })).toEqual({
+      write: false,
+      wrong: ["wrong_site"],
+    });
   });
 });
 
@@ -215,14 +218,14 @@ describe("§7.3 messages late, twice, in the wrong order, never", () => {
   ];
 
   it("in time", async () => {
-    const books = new Books();
+    const books = new Books(row);
     await story(books);
     expect(books.plain).toEqual(all);
   });
 
   it("each twice: the same books", async () => {
     world.messages.next("twice", "twice", "twice", "twice");
-    const books = new Books();
+    const books = new Books(row);
     await story(books);
     expect(books.plain).toEqual(all);
   });
@@ -245,7 +248,7 @@ describe("§7.3 messages late, twice, in the wrong order, never", () => {
     const order = arrived.map(({ body }) => JSON.parse(body).message as number);
     expect(order).toHaveLength(3);
     expect(order).toEqual([...order].sort((a, b) => b - a));
-    const books = new Books();
+    const books = new Books(row);
     for (const { body, headers } of arrived) {
       const read = await payments.readMessage(body, headers);
       books.level(await ask(read.ok ? read.about! : ""));
@@ -257,7 +260,7 @@ describe("§7.3 messages late, twice, in the wrong order, never", () => {
   it("late: nothing, then all of it", async () => {
     world.messages.next({ lateMinutes: 5 }, { lateMinutes: 5 });
     await paid();
-    const books = new Books();
+    const books = new Books(row);
     world.clock.minutesPass(4);
     expect(await hear(books)).toBe(0);
     world.clock.minutesPass(1);
@@ -267,7 +270,7 @@ describe("§7.3 messages late, twice, in the wrong order, never", () => {
 
   it("never: the timer's question finds the page", async () => {
     world.messages.next("never", "never", "never", "never");
-    const books = new Books();
+    const books = new Books(row);
     const ref = await story(books);
     expect(books.rows).toEqual([]);
     const changed = await payments.changedSince(NOW);
@@ -457,20 +460,11 @@ describe("§7.8 a chargeback", () => {
 });
 
 describe("§7.9 another amount", () => {
-  const expected = {
-    account: "acct_a",
-    reference: "row-1",
-    live: false,
-    kind: "payment",
-    amount: 105000,
-    currency: "THB",
-  } as const;
-
   it.each([
-    [{}, []],
-    [{ amount: 10500 }, ["wrong_amount"]],
-    [{ currency: "USD" }, ["wrong_currency"]],
-  ])("the money that came is told as it came: %j", async (money, problems) => {
+    [{}, [["payment", 105000]], []],
+    [{ amount: 10500 }, [["payment", 10500]], ["wrong_amount"]],
+    [{ currency: "USD" }, [], ["wrong_currency"]],
+  ])("what came is told as it came: %j", async (money, rows, wrong) => {
     const { ref } = good(await payments.openPage(page));
     world.customer.pays(ref, { method: "card", ...money });
     const s = await ask(ref);
@@ -479,7 +473,10 @@ describe("§7.9 another amount", () => {
       currency: "THB",
       ...money,
     });
-    expect(mismatches(s, expected)).toEqual(problems);
+    const books = new Books(row);
+    books.level(s);
+    expect(books.plain).toEqual(rows);
+    expect([...books.redLines]).toEqual(wrong);
   });
 });
 

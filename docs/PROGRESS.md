@@ -37,7 +37,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - `packages/payments` (`@mango/payments`), stage 2 of `docs/platform/payments-design.md` §9 in the smaller cut Mark decided on 24 Dec: eight calls for one named account, the names of the states, the pretend provider, and one test suite for every provider. No Stripe yet, no table, no screen, and no app uses it yet. Its README says how it works.
 - **New in ESLint:** `mango-entries/payment-provider-only`. **New in CI:** a `@mango/payments` line in the check job. No new outside dependency.
 - **`PAYMENTS_ENVIRONMENT`** (`local`, `test`, `preview`, `staging` or `live`) decides whether the pretend provider may run; unset means no. It goes into the platform's `.env.example` with the first code there that uses the package.
-- **Known limit:** the pretend provider remembers in one server process only. Playing on the hosted test site needs a decision in the next part.
+- The pretend provider remembers in one server process only. The hosted test site will use Stripe's own test mode, once that part is built.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 

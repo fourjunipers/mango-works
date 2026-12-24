@@ -23,9 +23,10 @@ const isId = (value: unknown): value is string =>
 const isAmount = (value: unknown): value is number =>
   Number.isSafeInteger(value) && (value as number) > 0;
 
+/** With its zone: without one, the server would read it in its own. */
 const isTime = (value: unknown): value is string =>
   typeof value === "string" &&
-  /^\d{4}-\d\d-\d\dT/.test(value) &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/.test(value) &&
   !Number.isNaN(Date.parse(value));
 
 const isText = (value: unknown, most: number): value is string =>
@@ -111,14 +112,14 @@ export function clientFor(
     }
   }
 
-  async function askStanding(
-    call: () => Promise<FactsAnswer>,
-  ): Promise<Answer> {
-    const answer = await ask(call);
-    return answer.ok
-      ? { ok: true, standing: standingOf(answer.facts) }
-      : answer;
-  }
+  /** The facts are read inside `ask()`: a hole in them is no answer too. */
+  const askStanding = (call: () => Promise<FactsAnswer>): Promise<Answer> =>
+    ask(async () => {
+      const answer = await call();
+      return answer.ok
+        ? { ok: true as const, standing: standingOf(answer.facts) }
+        : answer;
+    });
 
   return Object.freeze<Payments>({
     account: namedAccount(account),

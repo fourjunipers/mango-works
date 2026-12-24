@@ -1,14 +1,29 @@
 import type { Facts } from "./provider";
-import type { Money, Open, Payment, Standing } from "./types";
+import type { Money, Open, Standing } from "./types";
 
-/** A provider's facts with what is worked out from them, here only. */
+/**
+ * A provider's facts with what is worked out from them, here only. Throws if
+ * they have a hole: half an answer about money is none.
+ */
 export function standingOf(facts: Facts): Standing {
+  mustBeWhole(facts);
   const payments = facts.payments.map((payment) => ({
     ...payment,
     leftToRefund: leftToRefund(payment),
   }));
   // The spread keeps kind, state and hold together; TypeScript loses that.
   return { ...facts, payments, open: openOf(facts) } as Standing;
+}
+
+function mustBeWhole({ state, asked, hold, payments }: Facts) {
+  const sums: Money[] = [asked, ...(hold ? [hold] : [])];
+  for (const payment of payments)
+    sums.push(payment, ...payment.refunds, ...payment.disputes);
+  if (
+    typeof state !== "string" ||
+    sums.some((s) => !Number.isSafeInteger(s.amount) || !s.currency)
+  )
+    throw new TypeError("A provider's facts have a hole");
 }
 
 function leftToRefund(payment: Facts["payments"][number]): number {
@@ -56,46 +71,66 @@ function openOf(facts: Facts): Open[] {
   return open;
 }
 
+/** Our own row of the page. */
 export type Expected = Money & {
   account: string;
   reference: string;
   live: boolean;
   kind: Standing["kind"];
+  /**
+   * What **our page asked for**, kept in our own row when it was opened.
+   * Never what the order costs by now: that can have changed meanwhile, and
+   * the customer paid what the page said.
+   */
+  amount: number;
 };
 
-export type Mismatch =
+/** Not the payment our row is about. */
+export type NotOurs =
   | "wrong_account"
   | "wrong_reference"
   /** A test payment where money is real, or the other way round. */
   | "wrong_site"
   | "wrong_kind"
-  | "wrong_amount"
   | "wrong_currency";
 
 /**
- * Is this the payment we asked for? Anything but an empty list: write
- * nothing to the order, and show it to a person. The money may be there all
- * the same.
+ * May it be written into our books? Whatever is `wrong` is a red line for a
+ * person, in both cases.
+ *
+ * - `write: true`: it is ours. **What arrived is written, as it arrived**,
+ *   also when it is another amount than our page asked for: that money is
+ *   there, and books that leave it out are wrong.
+ * - `write: false`: it is not ours. Nothing is written.
  */
-export function mismatches(standing: Standing, expected: Expected): Mismatch[] {
+export type Comparison =
+  | { write: true; wrong: "wrong_amount"[] }
+  | { write: false; wrong: (NotOurs | "wrong_amount")[] };
+
+export function compare(standing: Standing, expected: Expected): Comparison {
   // What was asked, what was held and every arrival. A part taken from a
   // hold is smaller by nature: its hold is compared instead.
   const sums: Money[] = [
     standing.asked,
     ...(standing.hold ? [standing.hold] : []),
-    ...standing.payments.filter((payment: Payment) => !payment.fromHold),
+    ...standing.payments.filter((payment) => !payment.fromHold),
   ];
   const currencies: Money[] = [...sums, ...standing.payments];
-  const wrong: [Mismatch, boolean][] = [
+  const checks: [NotOurs, boolean][] = [
     ["wrong_account", standing.account !== expected.account],
     ["wrong_reference", standing.reference !== expected.reference],
     ["wrong_site", standing.live !== expected.live],
     ["wrong_kind", standing.kind !== expected.kind],
-    ["wrong_amount", sums.some((s) => s.amount !== expected.amount)],
     [
       "wrong_currency",
       currencies.some((s) => s.currency !== expected.currency),
     ],
   ];
-  return wrong.filter(([, is]) => is).map(([name]) => name);
+  const notOurs = checks.filter(([, is]) => is).map(([name]) => name);
+  const amount = sums.some((s) => s.amount !== expected.amount)
+    ? (["wrong_amount"] as const)
+    : [];
+  return notOurs.length > 0
+    ? { write: false, wrong: [...notOurs, ...amount] }
+    : { write: true, wrong: [...amount] };
 }

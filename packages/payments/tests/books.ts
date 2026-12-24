@@ -1,3 +1,4 @@
+import { compare, type Expected } from "../src/standing";
 import type { Standing } from "../src/types";
 
 /**
@@ -21,6 +22,11 @@ export type Row = {
 
 export class Books {
   readonly rows: Row[] = [];
+  /** What a person has to look at. */
+  readonly redLines = new Set<string>();
+
+  /** `row`: our own row of the page, with the amount the page asked for. */
+  constructor(private readonly row: Expected) {}
 
   private once(kind: Row["kind"], ref: string, amount: number) {
     if (!this.has(kind, ref)) this.rows.push({ kind, ref, amount });
@@ -30,7 +36,12 @@ export class Books {
     return this.rows.some((row) => row.kind === kind && row.ref === ref);
   }
 
-  level({ hold, payments }: Standing) {
+  level(standing: Standing) {
+    const { write, wrong } = compare(standing, this.row);
+    for (const line of wrong) this.redLines.add(line);
+    if (!write) return;
+    // Another amount is written as it arrived.
+    const { hold, payments } = standing;
     if (hold) {
       this.once("deposit_hold", hold.ref, hold.amount);
       if (hold.taken) this.once("deposit_capture", hold.ref, hold.taken.amount);

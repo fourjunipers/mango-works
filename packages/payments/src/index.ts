@@ -5,7 +5,12 @@ import { pretendWorld } from "./pretend";
 import type { PaymentAccount, Payments } from "./types";
 
 export { PaymentsSetupError } from "./errors";
-export { mismatches, type Expected, type Mismatch } from "./standing";
+export {
+  compare,
+  type Comparison,
+  type Expected,
+  type NotOurs,
+} from "./standing";
 export * from "./types";
 
 /**

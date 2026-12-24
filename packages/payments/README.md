@@ -24,8 +24,8 @@ const answer = await payments.standing(ref);
 | `changedSince` | Every page on which anything moved since then: finds what no message told |
 
 Beside them `abilities` (card, PromptPay, hold, take a part, refund), and
-`mismatches()`: is this the payment we asked for? The states and the answer
-are in `src/types.ts`, which screens may import as `@mango/payments/types`.
+`compare()`: is this the payment our row is about, and is it written? The
+states and the answer are in `src/types.ts`, which screens may import as `@mango/payments/types`.
 
 ## Rules
 
@@ -37,6 +37,14 @@ are in `src/types.ts`, which screens may import as `@mango/payments/types`.
   the call. A new time under the old key is `key_reused`.
 - **`no_answer` is the only refusal after which money may have moved.**
 - **No state is final.** `expired` can become `paid`, `done` can become `failed`.
+- **Money that has arrived is always written.** `compare(standing, row)` says
+  `write: true` also for another amount than our page asked for: written as it
+  arrived, with a red line (`wrong_amount`). `write: false` is only for what
+  isn't ours: another account, reference, site, kind or currency. That is a red
+  line too. `row.amount` is what **our page asked for**, kept in our own row,
+  never what the order costs by now.
+- An answer with a hole in it is `no_answer`. A time carries its zone (`Z` or
+  an offset), or it is `invalid_request`.
 - A refusal is a code and nothing else. What a provider throws goes no
   further, so no key, card number or name can reach an error or a log.
 
@@ -50,11 +58,11 @@ Dashboard, in memory. A test says what goes wrong and when
 `test`, `preview` or `staging`; unset, `live` or any other word means no. It
 also refuses where `PAPERS_ENVIRONMENT` is `live` or any setting holds a live
 payment key, whatever the site is called. That is asked when a provider is
-made and at every call. Its payments say `live: false`, so `mismatches()`
-calls them `wrong_site` on the real one.
+made and at every call. Its payments say `live: false`, so `compare()`
+calls them `wrong_site` on the real one, and nothing is written.
 
-Its memory is one server process's. A hosted test site has several, so
-playing there (the plan's part 3) needs a decision first.
+Its memory is one server process's, so it is not for a hosted test site: that
+will use Stripe's own test mode.
 
 ## A new provider
 
