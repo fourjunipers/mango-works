@@ -118,6 +118,71 @@ jobs:
       - name: Build both apps, serve them, read the key files
         run: npm run test:jwks-served -w @mango/db
 
+  # The papers (receipts, tax invoices, agreements): a paper already issued
+  # must never change by itself. On one pinned Linux version, because the
+  # pictures are compared too: the samples' uncompressed content against
+  # apps/platform/tests/papers/expected, one sample drawn inside the built
+  # app, then pictures of all samples from the commit before (the main
+  # branch, on a pull request) and from this one, both made in this run with
+  # the same browser, so no picture is kept in the repo. A picture may differ
+  # only where its expected content changes in the same pull request. The
+  # first run has nothing before it to compare with, and says so.
+  papers:
+    name: "@mango/platform: papers (PDF)"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      BEFORE: ${{ github.workspace }}/.papers-before
+      PICTURES: ${{ github.workspace }}/.papers-pictures
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # This commit and the one before it.
+          fetch-depth: 2
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The samples' content, letters and figures
+        run: npx vitest run lib/papers tests/papers app/api/papers
+        working-directory: apps/platform
+      - name: A sample drawn inside the built app
+        run: npm run test:papers-built -w @mango/platform
+      - name: Install Playwright's Chromium
+        # As in the browser jobs: the browser must come, its system packages
+        # may fail (the runner image has what Chrome needs).
+        run: |
+          npx playwright install chromium
+          sudo timeout --kill-after=5 120 "$(command -v npx)" playwright install-deps chromium \
+            || echo "Chromium's system packages were not installed: going on with what the runner image has."
+        working-directory: apps/platform
+      - name: Pictures of this commit's samples
+        run: |
+          npm run papers:samples -w @mango/platform -- "$PICTURES/after"
+          npm run papers:pictures -w @mango/platform -- "$PICTURES/after"
+      - name: Pictures of the samples before it, and the comparison
+        run: |
+          git worktree add --detach "$BEFORE" HEAD^1
+          if [ ! -f "$BEFORE/apps/platform/scripts/papers-pictures.mts" ]; then
+            echo "::notice::The commit before has no papers yet: nothing to compare with."
+            exit 0
+          fi
+          (cd "$BEFORE" && npm ci --ignore-scripts)
+          (cd "$BEFORE" && npm run papers:samples -w @mango/platform -- "$PICTURES/before")
+          npm run papers:pictures -w @mango/platform -- "$PICTURES/before"
+          mapfile -t meant < <(git diff --name-only HEAD^1 HEAD -- apps/platform/tests/papers/expected | sed 's|.*/||; s|\.txt$||')
+          node apps/platform/scripts/papers-compare.mts "$PICTURES/before" "$PICTURES/after" "${meant[@]}"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: papers-pictures
+          path: .papers-pictures
+          include-hidden-files: true
+          retention-days: 14
+          overwrite: true
+
   # Both apps built against the new stack (Neon move step 5.2,
   # docs/platform/neon-move-plan.md §7.5 row 5.2): each app's real build and
   # next start with the switch on (NEXT_PUBLIC_MW_SIGN_IN=better-auth: sign-in
