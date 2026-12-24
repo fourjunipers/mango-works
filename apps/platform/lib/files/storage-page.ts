@@ -2,13 +2,11 @@ import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
 import type { Fetch } from "./google";
 import { runDriveChecks, runFileWork } from "./work";
-import { isOrderTryAgain } from "../try-again";
 
 /**
- * What Settings › Files and the receipts on a job ask of the database (the
- * building plan, revision 2, sections 3, 4 and 8; migration
- * 20270101003130). Who may see or do what is the database's to say: these
- * only hand its answers on, as our own words.
+ * What Settings › File storage asks of the database (the building plan,
+ * revision 2, sections 3 and 4). Who may see or do what is the database's to
+ * say: these only hand its answers on, as our own words.
  */
 export type DriveStatus =
   /** Owner and manager: the state in full. */
@@ -27,7 +25,7 @@ export type DriveStatus =
       /** Files exist: only the same Google account is accepted. */
       filesExist: boolean;
     }
-  /** Staff and mechanic: connected or not ("Ask the owner"). */
+  /** Staff: connected or not ("Ask the owner"). */
   | { ok: true; full: false; connected: boolean }
   | { ok: false; reason: "not_allowed" | "failed" };
 
@@ -53,51 +51,6 @@ export async function driveStatus(db: FilesDb, tenantId: string): Promise<DriveS
     checkedAt: text(a.checked_at),
     filesExist: a.files_exist === true,
   };
-}
-
-export type FileWithoutRecord = {
-  id: string;
-  recordKind: string;
-  fileType: string;
-  createdAt: string;
-  recordGoneAt: string;
-};
-
-/** Ready files whose job or vehicle was deleted: owner and manager. */
-export async function filesWithoutRecord(
-  db: FilesDb,
-  tenantId: string,
-): Promise<{ ok: true; files: FileWithoutRecord[] } | { ok: false; reason: "not_allowed" | "failed" }> {
-  const { data, error } = await db.rpc("files_without_record", { p_tenant_id: tenantId });
-  if (error) return { ok: false, reason: "failed" };
-  const answer = (data ?? {}) as { ok?: unknown; reason?: unknown; files?: unknown };
-  if (answer.ok !== true || !Array.isArray(answer.files))
-    return { ok: false, reason: answer.reason === "not_allowed" ? "not_allowed" : "failed" };
-  return {
-    ok: true,
-    files: (answer.files as Record<string, unknown>[]).map((f) => ({
-      id: String(f.id),
-      recordKind: String(f.record_kind),
-      fileType: String(f.file_type),
-      createdAt: String(f.created_at),
-      recordGoneAt: String(f.record_gone_at),
-    })),
-  };
-}
-
-/** "Leave it in Drive": owner and manager, for a ready file whose record is gone. */
-export async function leaveFile(
-  db: FilesDb,
-  tenantId: string,
-  fileId: string,
-): Promise<{ ok: true; changed: boolean } | { ok: false; reason: "not_allowed" | "not_found" | "has_record" | "try_again" | "failed" }> {
-  const { data, error } = await db.rpc("leave_file", { p_tenant_id: tenantId, p_file_id: fileId });
-  if (error) return { ok: false, reason: isOrderTryAgain(error) ? "try_again" : "failed" };
-  const answer = (data ?? {}) as Record<string, unknown>;
-  if (answer.ok === true) return { ok: true, changed: answer.changed === true };
-  if (answer.reason === "not_allowed" || answer.reason === "not_found" || answer.reason === "has_record")
-    return { ok: false, reason: answer.reason };
-  return { ok: false, reason: "failed" };
 }
 
 /**

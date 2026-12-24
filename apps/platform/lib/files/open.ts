@@ -24,8 +24,6 @@ export type Opened =
       mime: FileMime;
       /** Our own name for it: its type and extension, no personal data. */
       name: string;
-      /** "Identity documents and their previews are always sent no-store." */
-      identityDocument: boolean;
     }
   | {
       ok: false;
@@ -90,19 +88,17 @@ export async function openFile(
     bytes,
     mime,
     name: `${row.file_type.replaceAll("_", "-")}.${extensionOf(mime)}`,
-    identityDocument: row.record_kind === "customer",
   };
 }
 
 /**
  * The headers a file is sent with: our own type, never sniffed, never run,
- * never framed by another site. No file is kept by a browser or anything
- * between, a receipt as little as a passport: signing out does not clear a
- * browser's store, so a kept copy would outlive the person's right to see
- * it (the review of 24 Dec 2026). When signing out clears the store, a
- * receipt may be kept for a day again.
+ * never framed by another site. "Identity documents and their previews are
+ * always sent no-store": no file is kept by a browser or anything between.
+ * Signing out does not clear a browser's store, so a kept copy would outlive
+ * the person's right to see it (the review of 24 Dec 2026).
  */
-export function fileHeaders(opened: { mime: FileMime; name: string; identityDocument: boolean; bytes: Uint8Array }) {
+export function fileHeaders(opened: { mime: FileMime; name: string; bytes: Uint8Array }) {
   return {
     "content-type": opened.mime,
     "content-length": String(opened.bytes.length),

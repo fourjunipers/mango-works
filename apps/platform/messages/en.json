@@ -3929,7 +3929,7 @@
   },
   "Files": {
     "title": "File storage",
-    "intro": "Photos of passports, licences and receipts are kept in your shop's own Google Drive, not on our servers.",
+    "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
     "drive": {
       "title": "Google Drive",
       "none": "Google Drive is not connected.",
@@ -3980,13 +3980,11 @@
       "intro": "Marked for deletion and not yet gone from Google Drive. Nobody can open them through this site any more.",
       "none": "Nothing is waiting to be deleted.",
       "marked": "Marked on {date}.",
-      "recordGone": "Its job or vehicle was deleted.",
       "gone": "I deleted it in Drive myself",
       "goneQuestion": "Only say this if the file is really gone from Google Drive. Your name is recorded, and this can't be undone.",
       "reason": {
         "by_hand": "Deleted by hand.",
         "checks_failed": "It did not arrive whole, so it is removed again.",
-        "record_gone": "Its job or vehicle was deleted.",
         "customer_deleted": "Its customer was deleted.",
         "top_folder_changed": "It was still being sent when the access to Google Drive was given again."
       },
@@ -3999,16 +3997,6 @@
         "just_sent": "It was sent a moment ago. It is deleted in a few minutes.",
         "top_folder_gone": "We can't see this file any more, so we can't delete it. This app's access to Google Drive was removed and given again, and since then Google does not show the app the old “{folder}” folder. The file is most likely still in your Google Drive. What to do: open Google Drive, find the older “{folder}” folder, delete the file there, and then press “I deleted it in Drive myself”."
       }
-    },
-    "noRecord": {
-      "title": "Files of deleted jobs and vehicles",
-      "intro": "The job or vehicle was deleted. Its receipts are still in your Google Drive. Decide for each: delete it, or leave it in Google Drive.",
-      "row": "{type}, added on {added}. Its record was deleted on {gone}.",
-      "open": "Open",
-      "delete": "Delete",
-      "deleteQuestion": "Delete this file from Google Drive for good? There is no way back.",
-      "leave": "Leave it in Drive",
-      "leaveQuestion": "The file stays in your Google Drive. It can no longer be opened or deleted from here. Leave it?"
     },
     "disconnect": {
       "title": "Disconnect",
@@ -4027,8 +4015,7 @@
       "driving_licence": "Driving licence",
       "idp": "International driving permit",
       "visa": "Visa",
-      "other": "Other document",
-      "receipt": "Receipt"
+      "other": "Other document"
     },
     "problem": {
       "not_allowed": "You can't do that.",
@@ -4037,38 +4024,6 @@
       "just_sent": "This file was sent less than 5 minutes ago. Wait a few minutes, then refresh the page.",
       "not_connected": "Google Drive is not connected.",
       "generic": "That didn't work. Refresh the page."
-    },
-    "receipts": {
-      "title": "Receipts",
-      "pageTitle": "Receipts of a job",
-      "job": "Job opened on {date}",
-      "intro": "Photos or PDFs of what was paid for this job. They are kept in the shop's own Google Drive.",
-      "none": "No receipt yet.",
-      "row": "Receipt, added on {date} by {name}",
-      "rowNoName": "Receipt, added on {date}",
-      "open": "Open",
-      "delete": "Delete",
-      "deleteQuestion": "Delete this receipt from Google Drive for good? There is no way back.",
-      "add": "Add a receipt",
-      "adding": "Sending…",
-      "checking": "{count, plural, one {# photo is} other {# photos are}} still being checked.",
-      "failed": "This photo didn't arrive. Refresh the page and add it again.",
-      "notInDrive": "This file is no longer in Google Drive.",
-      "inBin": "This file is in the bin of Google Drive.",
-      "deleted": "Deleted.",
-      "toDelete": "Marked for deletion. It is removed from Google Drive as soon as Google answers.",
-      "notConnectedOwner": "Connect Google Drive in Settings to add photos.",
-      "notConnected": "Google Drive is not connected. Ask the owner.",
-      "toSettings": "Settings, File storage",
-      "refused": {
-        "not_a_photo": "That is not a photo or a PDF.",
-        "too_big": "That file is too big. The most is 4 MB.",
-        "cant_redraw": "This browser can't read that photo. Take it again as a JPEG, or use another browser.",
-        "drive_full": "The shop's Google Drive is full.",
-        "not_connected": "Google Drive is not connected.",
-        "not_allowed": "You can't add receipts.",
-        "not_found": "This job is no longer there."
-      }
     }
   },
   "Reports": {

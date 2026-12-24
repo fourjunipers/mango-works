@@ -8,10 +8,10 @@ import { filesConfig } from "@/lib/files/config";
 import { filesStillToDelete } from "@/lib/files/delete";
 import { ROOT_FOLDER_NAME } from "@/lib/files/drive-check";
 import { memberDb } from "@/lib/files/requests";
-import { driveStatus, filesWithoutRecord } from "@/lib/files/storage-page";
+import { driveStatus } from "@/lib/files/storage-page";
 import { formatInstant } from "@/lib/shop-time";
 import { cn } from "@/lib/utils";
-import { CheckNow, ConnectDrive, DisconnectDrive, NoRecordActions, SayGone } from "./storage-actions";
+import { CheckNow, ConnectDrive, DisconnectDrive, SayGone } from "./storage-actions";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Files");
@@ -21,18 +21,17 @@ export async function generateMetadata(): Promise<Metadata> {
 /** The words the return from Google may bring back (?files=...): one of ours, or nothing. */
 const RETURNED = ["connected", "cancelled", "other_account", "no_drive_access", "no_answer", "state_expired"] as const;
 const DISCONNECT_REASONS = ["owner", "revoked", "blocked_by_admin"] as const;
-const REASONS = ["by_hand", "checks_failed", "record_gone", "customer_deleted", "top_folder_changed"] as const;
+const REASONS = ["by_hand", "checks_failed", "customer_deleted", "top_folder_changed"] as const;
 const PROBLEMS = ["no_drive", "no_answer", "refused", "folder_unreadable", "just_sent", "top_folder_gone"] as const;
-const TYPES = ["passport", "driving_licence", "idp", "visa", "other", "receipt"] as const;
+const TYPES = ["passport", "driving_licence", "idp", "visa", "other"] as const;
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>
   list.find((word) => word === value) ?? null;
 
 /**
  * Settings › File storage (file storage part 3; the building plan, sections
  * 3 and 4). Owners and managers see the state in plain words, "Check now",
- * "Still to delete" with "I deleted it in Drive myself", and the files of
- * deleted jobs and vehicles. Only the owner connects and disconnects. With a
- * setting missing there is no such page.
+ * and "Still to delete" with "I deleted it in Drive myself". Only the owner
+ * connects and disconnects. With a setting missing there is no such page.
  */
 export default async function FilesSettingsPage({
   params,
@@ -43,12 +42,11 @@ export default async function FilesSettingsPage({
   if (!filesConfig()) notFound();
   const { tenant, role } = membership;
   const db = await memberDb();
-  const [t, locale, status, toDelete, noRecord] = await Promise.all([
+  const [t, locale, status, toDelete] = await Promise.all([
     getTranslations("Files"),
     getLocale(),
     driveStatus(db, tenant.id),
     filesStillToDelete(db, tenant.id),
-    filesWithoutRecord(db, tenant.id),
   ]);
   if (!status.ok || !status.full) notFound();
   const owner = role === "owner";
@@ -125,25 +123,6 @@ export default async function FilesSettingsPage({
         {connected && (
           <Panel title={t("check.title")} intro={t("check.intro")}>
             <CheckNow slug={slug} />
-          </Panel>
-        )}
-
-        {noRecord.ok && noRecord.files.length > 0 && (
-          <Panel title={t("noRecord.title")} intro={t("noRecord.intro")}>
-            <ul className="divide-y">
-              {noRecord.files.map((file) => (
-                <li key={file.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
-                  <p className="text-sm">
-                    {t("noRecord.row", {
-                      type: typeWords(file.fileType),
-                      added: when(file.createdAt),
-                      gone: when(file.recordGoneAt),
-                    })}
-                  </p>
-                  <NoRecordActions slug={slug} fileId={file.id} canOpen={connected} />
-                </li>
-              ))}
-            </ul>
           </Panel>
         )}
 

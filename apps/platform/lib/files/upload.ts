@@ -28,7 +28,8 @@ import { isOrderTryAgain } from "../try-again";
  * the next opening of the page, "Check now" or the timer finishes it by
  * asking Drive (work.ts). Nothing is marked failed here.
  */
-export type RecordKind = "customer" | "maintenance_job";
+/** What a file can hang on. One kind today; the database names it on every row. */
+export type RecordKind = "customer";
 
 export type Sending = {
   tenantId: string;

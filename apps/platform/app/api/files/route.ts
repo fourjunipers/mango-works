@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   const file = form.get("file");
   if (
     !isSlug(shop) ||
-    (recordKind !== "customer" && recordKind !== "maintenance_job") ||
+    recordKind !== "customer" ||
     !isUuid(recordId) ||
     typeof fileType !== "string" ||
     typeof fingerprint !== "string" ||

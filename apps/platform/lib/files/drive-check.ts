@@ -14,15 +14,13 @@ import { accessToken, type Fetch } from "./google";
  * token endpoint. Silence, or anything else we can't read, is "no_answer":
  * nothing changes and the check is tried again later.
  */
-export const FOLDER_KINDS = ["customer_documents", "vehicle_receipts", "rental_photos"] as const;
+export const FOLDER_KINDS = ["customer_documents"] as const;
 export type FolderKind = (typeof FOLDER_KINDS)[number];
 
 /** The names in the shop's Drive. English, the same for every shop. */
 export const ROOT_FOLDER_NAME = "Mango Works files";
 export const FOLDER_NAMES: Record<FolderKind, string> = {
   customer_documents: "Customer documents",
-  vehicle_receipts: "Vehicle receipts",
-  rental_photos: "Rental photos",
 };
 
 /** What next_drive_check() hands out. */

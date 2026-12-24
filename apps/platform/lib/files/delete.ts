@@ -64,8 +64,6 @@ export type FileToDelete = {
   id: string;
   recordKind: string;
   recordId: string;
-  /** Its record is gone (a deleted job or vehicle). */
-  recordGone: boolean;
   fileType: string;
   reason: string;
   deletedAt: string;
@@ -95,7 +93,6 @@ export async function filesStillToDelete(
       id: String(f.id),
       recordKind: String(f.record_kind),
       recordId: String(f.record_id),
-      recordGone: f.record_gone === true,
       fileType: String(f.file_type),
       reason: String(f.delete_reason),
       deletedAt: String(f.deleted_at),
@@ -118,28 +115,25 @@ export type RecordFile = {
 };
 
 /**
- * A record's files, for its page. A customer's: owner, manager and staff. A
- * job's receipts: the roles that see job costs. `canDelete`: whether the
- * database would take this person's "Delete" for a file here.
+ * A record's files, for its page: owner, manager and staff.
  */
 export async function recordFiles(
   db: FilesDb,
   tenantId: string,
   recordKind: string,
   recordId: string,
-): Promise<{ ok: true; canDelete: boolean; files: RecordFile[] } | { ok: false; reason: "not_allowed" | "failed" }> {
+): Promise<{ ok: true; files: RecordFile[] } | { ok: false; reason: "not_allowed" | "failed" }> {
   const { data, error } = await db.rpc("record_files", {
     p_tenant_id: tenantId,
     p_record_kind: recordKind,
     p_record_id: recordId,
   });
   if (error) return { ok: false, reason: "failed" };
-  const answer = (data ?? {}) as { ok?: unknown; reason?: unknown; files?: unknown; can_delete?: unknown };
+  const answer = (data ?? {}) as { ok?: unknown; reason?: unknown; files?: unknown };
   if (answer.ok !== true || !Array.isArray(answer.files))
     return { ok: false, reason: answer.reason === "not_allowed" ? "not_allowed" : "failed" };
   return {
     ok: true,
-    canDelete: answer.can_delete === true,
     files: (answer.files as Record<string, unknown>[]).map((f) => ({
       id: String(f.id),
       fileType: String(f.file_type),

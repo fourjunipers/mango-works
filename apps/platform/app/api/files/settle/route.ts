@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     return answer({ ok: false, reason: "bad_input" }, 400);
   }
   const { shop, recordKind, recordId } = body ?? {};
-  if (!isSlug(shop) || (recordKind !== "customer" && recordKind !== "maintenance_job") || !isUuid(recordId))
+  if (!isSlug(shop) || recordKind !== "customer" || !isUuid(recordId))
     return answer({ ok: false, reason: "bad_input" }, 400);
   const member = await memberOf(shop);
   if (member instanceof Response) return member;
