@@ -253,9 +253,9 @@ declare
   -- tags. paper_text_problem() lets many of them through, because the
   -- papers' drawing leaves them out.
   c_unseen constant text := E'[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c'
-    E'\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164'
-    E'\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a'
-    E'\U000e0000-\U000e0fff]';
+    '\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u206f\u3164'
+    '\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a'
+    '\U000e0000-\U000e0fff]';
   v_field text;
   v_raw text;
   v_value text;
@@ -349,10 +349,11 @@ begin
     v_differs := v_differs || 'nationality'::text;
   end if;
   if v_signed is distinct from v_known
-    and (v_signed ~ '^0[0-9]{6,14}$'
-      and v_known ~ ('^\+[1-9][0-9]{0,2}' || substr(v_signed, 2) || '$')) is not true
-    and (v_known ~ '^0[0-9]{6,14}$'
-      and v_signed ~ ('^\+[1-9][0-9]{0,2}' || substr(v_known, 2) || '$')) is not true
+    and not exists (
+      select 1 from (values (v_signed, v_known), (v_known, v_signed)) p(home, abroad)
+      where p.home ~ '^0[0-9]{6,14}$' and p.abroad ~ '^\+[1-9][0-9]+$'
+        and length(p.abroad) - length(p.home) between 1 and 3
+        and right(p.abroad, length(p.home) - 1) = substr(p.home, 2))
   then
     v_differs := v_differs || 'phone'::text;
   end if;
