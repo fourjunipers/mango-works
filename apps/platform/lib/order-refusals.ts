@@ -19,6 +19,8 @@ import { asksAboutReadings } from "./handover-checks";
 export const refusalReasons = [
   // Every function
   "not_allowed",
+  // A booking of the shop's own page still held: cancel only (20270101003410)
+  "online_hold",
   "not_found",
   "try_again",
   "not_booked",
@@ -282,6 +284,15 @@ export type RefusalContext = {
 export function isOnlineChannel(channel: string): boolean {
   return ["booking_page", "marketplace", "api"].includes(channel);
 }
+
+/**
+ * A booking from the shop's own booking page that is not paid or confirmed
+ * yet: the team may cancel it and nothing else (Mark, 25 Dec 2026), so that
+ * the customer pays the price the page showed. platform_private.online_hold()
+ * refuses the rest.
+ */
+export const isOnlineHold = (order: { channel: string; status: string }) =>
+  order.channel === "booking_page" && order.status === "held";
 
 /**
  * The message key a refusal is shown under: its reason's own, or the one for

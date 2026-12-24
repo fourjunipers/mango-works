@@ -32,7 +32,7 @@
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
-import { isOnlineChannel } from "./order-refusals";
+import { isOnlineChannel, isOnlineHold } from "./order-refusals";
 import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
@@ -619,13 +619,15 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   ].includes(status);
   const anyOut = live.some((r) => r.stage === "out");
 
+  // Still the customer's to pay or confirm: the team is offered the cancel alone.
+  const onlineHold = isOnlineHold({ channel: o.channel, status });
   const rentals: RentalView[] = top.map((r) => {
     const lines = oneLineForChange(
       read.lines.filter((l) => topOf(l.rental_id) === r.id),
       r.id,
     ).map(lineView);
     const actions: RentalAction[] = [];
-    if (status !== "archived" && status !== "canceled") {
+    if (status !== "archived" && status !== "canceled" && !onlineHold) {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });
       if (r.stage === "out") {
         actions.push({ action: "return" }, { action: "extend" });
@@ -868,7 +870,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     main = { action: "archive", rentalId: null, productName: null };
 
   const more: MoreAction[] = [];
-  if (status !== "canceled" && status !== "archived")
+  if (status !== "canceled" && status !== "archived" && !onlineHold)
     more.push({ action: "take_payment" });
   if (read.may.refund && read.money.paid > 0) more.push({ action: "refund" });
   if (read.may.write_off_credit)
@@ -877,9 +879,10 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         ? { action: "write_off" }
         : { action: "write_off", disabledReason: "no_credit" },
     );
-  if (openOrder) more.push({ action: "add_products" });
+  if (openOrder && !onlineHold) more.push({ action: "add_products" });
   // The coupon changes only on a held or draft order (swap_order_coupon).
-  if (status === "held" || status === "draft") more.push({ action: "coupon" });
+  if ((status === "held" && !onlineHold) || status === "draft")
+    more.push({ action: "coupon" });
   if (status === "archived" && read.may.archive)
     more.push({ action: "unarchive" });
   if (status === "reserved") more.push({ action: "unreserve" });

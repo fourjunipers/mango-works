@@ -2749,6 +2749,7 @@
       "unknown": "The database refused this ({reason}). Nothing was changed.",
       "look_at_readings": "Nothing was saved: an odometer reading needs a look. Open the dialog again and check it.",
       "not_allowed": "Your role or the shop's staff permissions don't allow this.",
+      "online_hold": "The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed.",
       "not_found": "This order, or something on it, no longer exists.",
       "try_again": "Someone else was changing this order. Nothing was saved: try again.",
       "not_booked": "The order isn't booked (its hold may have run out), so this wasn't done.",
