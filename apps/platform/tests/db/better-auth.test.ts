@@ -30,13 +30,19 @@ import {
 } from "./helpers";
 
 const LOGIN = "better_auth_login";
-const FUNCTIONS = [
-  "platform_private.disable_user(uuid)",
+/** What the login role calls to sign people in. */
+const SIGN_IN = [
   "platform_private.link_user(uuid, text, text)",
   "platform_private.sync_admin_role(uuid, boolean)",
   "platform_private.user_disabled(uuid)",
+];
+/** For the database's owner alone. */
+const OWNERS = [
+  "platform_private.disable_user(uuid)",
+  "platform_private.enable_user(uuid)",
   "platform_private.wipe_user(uuid)",
 ];
+const FUNCTIONS = [...SIGN_IN, ...OWNERS];
 /** Every API role a token may name, those that exist on this stack. */
 const API_ROLES = ["anon", "authenticated", "service_role", "platform_server", "anonymous"];
 
@@ -186,21 +192,23 @@ describe("Better Auth's tables (schema better_auth)", () => {
 
 // ---------------------------------------------------------- who may call
 
-describe("who may call the three functions", () => {
+describe("who may call the functions", () => {
   it(
     NEW_STACK
       ? "on the new stack: Better Auth's login role, and no other role but the owner"
       : "on Supabase: no role but the owner (Better Auth's login role is not there)",
     () => {
-      expect(
+      const callers = (functions: string[]) =>
         sqlValue(`
           select coalesce(string_agg(distinct r.rolname, ',' order by r.rolname), 'none')
-            from pg_roles r, unnest(array[${FUNCTIONS.map(quote).join(", ")}]) f
+            from pg_roles r, unnest(array[${functions.map(quote).join(", ")}]) f
            where has_function_privilege(r.oid, f::regprocedure, 'execute')
              and not r.rolsuper
              and r.oid <> (select proowner from pg_proc where oid = f::regprocedure)
-             and not pg_has_role(r.oid, (select proowner from pg_proc where oid = f::regprocedure), 'usage');`),
-      ).toBe(NEW_STACK ? LOGIN : "none");
+             and not pg_has_role(r.oid, (select proowner from pg_proc where oid = f::regprocedure), 'usage');`);
+      expect(callers(SIGN_IN)).toBe(NEW_STACK ? LOGIN : "none");
+      // Locking, unlocking and wiping a person: nobody but the owner, on both.
+      expect(callers(OWNERS)).toBe("none");
       expect(
         sqlValue(`select count(*) from pg_roles where rolname = '${LOGIN}';`),
       ).toBe(NEW_STACK ? "1" : "0");
@@ -217,6 +225,7 @@ describe("who may call the three functions", () => {
     ).toBe(
       [
         "disable_user:true:false:search_path=\"\";lock_timeout=6s",
+        "enable_user:true:false:search_path=\"\";lock_timeout=6s",
         "link_user:true:false:search_path=\"\";lock_timeout=6s",
         "sync_admin_role:true:false:search_path=\"\";lock_timeout=6s",
         "user_disabled:true:false:search_path=\"\"",
@@ -393,18 +402,22 @@ describe("the disable (L2): platform_private.disable_user(id)", () => {
     ).toMatch(/user_not_found/);
   });
 
-  it("a shop's last owner is refused, and nothing changes", async () => {
+  it("a shop's last owner is disabled too, and the membership is kept (locked-member.test.ts has what it opens: nothing)", async () => {
     const owner = shop.members.owner;
-    const failed = sql(
-      `select platform_private.disable_user('${owner.id}');`,
-    ).failed;
-    expect(failed).toMatch(/A shop needs at least one owner/);
-    expect(ourRow(owner.id)).toBe(`${owner.email}|false`);
     expect(
-      sqlValue(
-        `select count(*) from platform.memberships where user_id = '${owner.id}';`,
-      ),
-    ).toBe("1");
+      JSON.parse(sqlValue(`select platform_private.disable_user('${owner.id}');`)),
+    ).toEqual({ ok: true, last_owner: [shop.id], kept: [], market_shops: [] });
+    try {
+      expect(ourRow(owner.id)).toBe(`${owner.email}|true`);
+      expect(
+        sqlValue(
+          `select count(*) from platform.memberships where user_id = '${owner.id}';`,
+        ),
+      ).toBe("1");
+    } finally {
+      sqlValue(`select platform_private.enable_user('${owner.id}');`);
+    }
+    expect(ourRow(owner.id)).toBe(`${owner.email}|false`);
   });
 });
 
@@ -570,14 +583,14 @@ describe.runIf(NEW_STACK)("Better Auth's login role does its job and nothing els
     expect(out).toMatch(/^1$/m);
   });
 
-  it("calls the three functions", () => {
+  it("links a user, and is refused the lock, the unlock and the wipe", () => {
     const id = randomUUID();
-    expect(
-      asLogin(`
-        select platform_private.link_user('${id}', 'l-${tag}@platform-test.test', 'L');
-        select platform_private.disable_user('${id}');
-        select platform_private.wipe_user('${id}');`).failed,
-    ).toBe("");
+    const made = `select platform_private.link_user('${id}', 'l-${tag}@platform-test.test', 'L');`;
+    expect(asLogin(made).failed).toBe("");
+    for (const name of ["disable_user", "enable_user", "wipe_user"])
+      expect(asLogin(`${made} select platform_private.${name}('${id}');`).failed, name).toContain(
+        `permission denied for function ${name}`,
+      );
   });
 
   it("finds Better Auth's tables by its own search path, never through public", () => {

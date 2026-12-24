@@ -99,6 +99,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/late-charge-history.test.ts": 1,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
+  "tests/db/locked-member.test.ts": 60,
   // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (106.4 s : 97.2 s, 31 tests), scaled to its 96.
   "tests/db/maintenance-jobs-races.test.ts": 105,
   // Fleet care 5b: whole file timed locally beside coupon-booked, the slower of the sittings (78.7 s : 96.7 s, 38 tests), scaled to its 96.

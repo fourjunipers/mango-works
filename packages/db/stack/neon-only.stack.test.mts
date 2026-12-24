@@ -194,7 +194,7 @@ describe("no function body or constraint uses a POSIX class or a class shorthand
 // Better Auth's login role gets its schema, its four tables and the three
 // functions, nothing else; and PUBLIC loses USAGE on schema public.
 describe("Better Auth's login role on a fresh database (step 4.2)", () => {
-  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on five functions (step 4.3 adds user_disabled, step 4.4 sync_admin_role)", async () => {
+  it("holds exactly: USAGE on better_auth and platform_private, the four tables' rows, EXECUTE on three functions (link_user, user_disabled and sync_admin_role: 20270101003340)", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `with g as (
@@ -231,11 +231,9 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
     );
     expect(rows.map((r) => r.line)).toEqual(
       [
-        "function platform_private.disable_user(uuid)",
         "function platform_private.link_user(uuid,text,text)",
         "function platform_private.sync_admin_role(uuid,boolean)",
         "function platform_private.user_disabled(uuid)",
-        "function platform_private.wipe_user(uuid)",
         "schema better_auth USAGE",
         "schema platform_private USAGE",
         ...tables,
@@ -286,6 +284,14 @@ describe("Better Auth's login role on a fresh database (step 4.2)", () => {
   });
 });
 
+/**
+ * The two rights of better_auth_login that 20270101003340 takes away. The
+ * steps before it expect them: a case that runs one of those again gives
+ * them back first, in its own transaction.
+ */
+const AS_BEFORE =
+  "grant execute on function platform_private.disable_user(uuid), platform_private.wipe_user(uuid) to better_auth_login";
+
 // Step 4.3's Neon-only step (20261222000200): better_auth_login gets
 // user_disabled(), and its end check also refuses USAGE on schema public held
 // by Neon's anonymous (where it exists) or platform_server, by name or by
@@ -302,12 +308,14 @@ describe("step 4.3's Neon-only end check (Fable's N1)", () => {
    * The step run after `before`, rolled back: "" or the error's message.
    * Step 4.4 (20261223000200) gave better_auth_login a fifth function, which
    * this merged step's end check (written for four) refuses: each case takes
-   * that grant back first, so the step is checked as it stood.
+   * that grant back first, so the step is checked as it stood; and gives the
+   * two that 20270101003340 took away (AS_BEFORE).
    */
   const runAfter = (before: string) =>
     withClient(db.url, async (c) => {
       await c.query("begin");
       try {
+        await c.query(AS_BEFORE);
         await c.query(
           "revoke execute on function platform_private.sync_admin_role(uuid, boolean) from better_auth_login",
         );
@@ -379,6 +387,7 @@ describe("step 4.4's Neon-only step (sync_admin_role, fix 3e)", () => {
     withClient(db.url, async (c) => {
       await c.query("begin");
       try {
+        await c.query(AS_BEFORE);
         await c.query(before);
         await c.query(step());
         return "";
@@ -397,6 +406,7 @@ describe("step 4.4's Neon-only step (sync_admin_role, fix 3e)", () => {
     const seen = await withClient(db.url, async (c) => {
       await c.query("begin");
       try {
+        await c.query(AS_BEFORE);
         await c.query(
           "revoke execute on function platform_private.sync_admin_role(uuid, boolean) from better_auth_login",
         );
@@ -500,6 +510,7 @@ describe("step 4.5's Neon-only end check (Fable's review of 4.4)", () => {
     withClient(db.url, async (c) => {
       await c.query("begin");
       try {
+        await c.query(AS_BEFORE);
         await c.query(before);
         await c.query(sql());
         return "";
@@ -589,4 +600,57 @@ describe("step 4.5's Neon-only end check (Fable's review of 4.4)", () => {
         /better_auth_login's attributes are not bootstrap\.sql's/,
       );
     });
+});
+
+// The sign-in role (20270101003340): better_auth_login signs people in, and
+// locking, unlocking and wiping a person are for the database's owner alone.
+describe("the sign-in role's step (20270101003340)", () => {
+  const step = () =>
+    readFileSync(join(REPO, "supabase/neon-only/20270101003340_platform_sign_in_role.sql"), "utf8");
+  const runAfter = (before: string) =>
+    withClient(db.url, async (c) => {
+      await c.query("begin");
+      try {
+        await c.query(before);
+        await c.query(step());
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+
+  it("passes as the stack stands (and may run again)", async () => {
+    expect(await runAfter("select 1")).toBe("");
+  });
+
+  it("takes wipe_user() away where the role holds it", async () => {
+    expect(
+      await runAfter("grant execute on function platform_private.wipe_user(uuid) to better_auth_login"),
+    ).toBe("");
+  });
+
+  for (const name of ["disable_user", "enable_user"])
+    it(`refuses better_auth_login holding ${name}()`, async () => {
+      expect(
+        await runAfter(`grant execute on function platform_private.${name}(uuid) to better_auth_login`),
+      ).toMatch(/may lock, unlock or wipe a person/);
+    });
+
+  it("refuses any other function, a right on another table, and a fifth table in better_auth", async () => {
+    expect(
+      await runAfter(`
+        create function platform_private.zz_more() returns int language sql as 'select 1';
+        grant execute on function platform_private.zz_more() to better_auth_login;`),
+    ).toMatch(/better_auth_login may execute/);
+    expect(
+      await runAfter(`
+        create table platform_private.zz_table (id int);
+        grant select on platform_private.zz_table to better_auth_login;`),
+    ).toMatch(/holds a right on platform_private\.zz_table/);
+    expect(await runAfter("create table better_auth.zz_fifth (id uuid)")).toMatch(
+      /tables are not exactly/,
+    );
+  });
 });

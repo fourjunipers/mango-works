@@ -43,7 +43,7 @@ const REVIEWED: Record<string, Reviewed> = {
   },
   "platform_private.disable_user": {
     how: "gone",
-    reason: "The person is disabled in the same transaction: refuse_disabled_user() refuses them every new membership, and their own links die with the old one.",
+    reason: "The person is disabled first, in the same transaction: refuse_disabled_user() refuses them every new membership, and team_invitation_state() calls their links dead, whether or not a shop kept the membership; enable_user() withdraws those links before the person is back.",
   },
   "platform_private.wipe_user": {
     how: "gone",

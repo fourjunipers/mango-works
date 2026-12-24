@@ -45,3 +45,8 @@ Sixth file: extra charges typed by staff, `20270101002960_platform_staff_charge_
 `platform.add_staff_charge()` and `platform.add_unit_charge()` take an amount from the caller, so they
 leave `authenticated` and go to `platform_server`, as the 14 of the first file did. Its end check
 restates the first file's for all 16, and that nobody else holds the two.
+
+Seventh file: `20270101003340_platform_sign_in_role.sql`: `better_auth_login` signs people in and may no
+longer call `disable_user()` or `wipe_user()`; locking, unlocking and wiping a person are for the database's
+owner. Its end check is the role's whole reach. **The second to fifth files fail when run again by hand**
+(nothing kept): they expect the two rights that are gone.

@@ -80,6 +80,7 @@ const PUBLIC_ON_PUBLIC = "PUBLIC's USAGE on schema public";
  */
 const STEP_4_2_FUNCTIONS = [
   "platform_private.disable_user(p_user_id uuid)",
+  "platform_private.enable_user(p_user_id uuid)",
   "platform_private.link_session()",
   "platform_private.link_user(p_user_id uuid, p_email text, p_name text)",
   "platform_private.sync_admin_role(p_user_id uuid, p_listed boolean)",
@@ -96,11 +97,9 @@ const STEP_5_1_GRANTS = ["anon", "authenticated", "service_role"].map(
   (role) => `${role} | function | ${STEP_5_1_FUNCTION} | EXECUTE`,
 );
 const BETTER_AUTH_LOGIN_GRANTS = [
-  "better_auth_login | function | platform_private.disable_user(p_user_id uuid) | EXECUTE",
   "better_auth_login | function | platform_private.link_user(p_user_id uuid, p_email text, p_name text) | EXECUTE",
   "better_auth_login | function | platform_private.sync_admin_role(p_user_id uuid, p_listed boolean) | EXECUTE",
   "better_auth_login | function | platform_private.user_disabled(p_user_id uuid) | EXECUTE",
-  "better_auth_login | function | platform_private.wipe_user(p_user_id uuid) | EXECUTE",
   "better_auth_login | schema | platform_private | USAGE",
 ];
 

@@ -7,7 +7,11 @@
  *   disable  disabled_at set, their access gone (memberships,
  *            platform_admins, shop_members), their Better Auth sessions
  *            deleted, and their profile's role back to customer. The row stays,
- *            with their details.
+ *            with their details. It always holds: a shop with no other owner,
+ *            or one that somebody is changing at that moment, keeps the
+ *            membership, which opens nothing, and the script names the shop.
+ *            The way back is platform_private.enable_user(), by hand
+ *            (docs/platform/lock-a-person.md).
  *   wipe     as the disable, and their personal details wiped (our email;
  *            the profile's name, email, WhatsApp and LINE id; a finished
  *            booking's delivery address), Better Auth's user deleted with
@@ -34,8 +38,11 @@ import type pg from "pg";
 
 export type RemovalAction = "disable" | "wipe";
 
+/** What a disable left: shop ids, from disable_user()'s answer. */
+export type Kept = { lastOwner: string[]; busy: string[]; marketShops: string[] };
+
 export type RemovalResult =
-  | { ok: true; action: RemovalAction; id: string }
+  | { ok: true; action: RemovalAction; id: string; kept?: Kept }
   | { ok: false; kind: "bad_id" }
   | { ok: false; kind: "not_found" }
   | { ok: false; kind: "try_again"; code: string }
@@ -62,6 +69,18 @@ export function codeOf(error: unknown): string {
   return typeof code === "string" && /^[A-Za-z0-9_]{1,40}$/.test(code) ? code : "unknown";
 }
 
+/** The shops a disable's answer names; undefined when it names none. */
+function keptOf(result: unknown): Kept | undefined {
+  const answer = (result as { rows?: { disable_user?: Record<string, unknown> }[] } | undefined)?.rows?.[0]
+    ?.disable_user;
+  const ids = (key: string) => {
+    const value = answer?.[key];
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && UUID.test(v)) : [];
+  };
+  const kept = { lastOwner: ids("last_owner"), busy: ids("kept"), marketShops: ids("market_shops") };
+  return kept.lastOwner.length + kept.busy.length + kept.marketShops.length > 0 ? kept : undefined;
+}
+
 export async function removeUser(
   client: Queryable,
   action: RemovalAction,
@@ -69,8 +88,9 @@ export async function removeUser(
 ): Promise<RemovalResult> {
   if (!UUID.test(id)) return { ok: false, kind: "bad_id" };
   try {
-    await client.query(STATEMENT[action], [id]);
-    return { ok: true, action, id };
+    const kept = action === "disable" ? keptOf(await client.query(STATEMENT[action], [id])) : undefined;
+    if (action === "wipe") await client.query(STATEMENT[action], [id]);
+    return { ok: true, action, id, ...(kept ? { kept } : {}) };
   } catch (error) {
     const code = codeOf(error);
     if (TRY_AGAIN_CODES.includes(code)) return { ok: false, kind: "try_again", code };
@@ -169,6 +189,12 @@ export async function runCli(
     const result = await removeUser(client, action, id);
     if (result.ok) {
       out.log(`${action === "disable" ? "disabled" : "wiped"} ${id}`);
+      for (const shop of result.kept?.lastOwner ?? [])
+        out.log(`last owner of shop ${shop}: the membership is kept and opens nothing; give the shop another owner, then disable again`);
+      for (const shop of result.kept?.busy ?? [])
+        out.log(`shop ${shop} was busy: the membership is kept and opens nothing; disable again to remove it`);
+      for (const shop of result.kept?.marketShops ?? [])
+        out.log(`Moto Mangos shop ${shop} has no owner now`);
       return 0;
     }
     switch (result.kind) {
