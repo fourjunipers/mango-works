@@ -287,6 +287,9 @@ create table platform.documents (
   -- The paper's date: when the money was received, at the order's place.
   doc_date date not null,
   issued_at timestamptz not null,
+  -- The payment row's currency. No key of its own to the shop's currency:
+  -- the payment's (payments_currency_fkey) and the order's hold it already,
+  -- and apps/platform/lib/tenant-settings.ts lists those keys by name.
   currency text not null,
   -- Minor units: the payment row's amount.
   total bigint not null constraint documents_total_check check (total > 0),
@@ -327,8 +330,6 @@ create table platform.documents (
     references platform.documents (tenant_id, id),
   constraint documents_replaces_fkey foreign key (tenant_id, replaces_document_id)
     references platform.documents (tenant_id, id),
-  constraint documents_currency_fkey foreign key (tenant_id, currency)
-    references platform.tenants (id, currency) on delete cascade,
   constraint documents_cancel_together check (
     (status = 'issued' and canceled_at is null and canceled_by is null
       and cancel_reason is null)
