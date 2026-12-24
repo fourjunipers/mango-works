@@ -73,6 +73,13 @@ describe("the reports' help", () => {
       expect(drawer).toContain(lang === "en" ? "made by {day}" : "ปิดยอดครั้งแรกภายในวันที่ {day}");
     }
   });
+  it("says how an extra charge is named, in the list and in the file", () => {
+    for (const [lang, m] of [["en", en], ["th", th]] as const) {
+      const name = `**${m.OrderPage.chargeName.staff_charge}**`;
+      expect(read(`${lang}/reports/read-the-sales-page.md`)).toContain(name);
+      expect(read(`${lang}/reports/download-sales-as-csv.md`)).toContain(name);
+    }
+  });
   it("What each role can do has the reports, for owners and managers only", () => {
     for (const [lang, row] of [
       ["en", "| **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |"],

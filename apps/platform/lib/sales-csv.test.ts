@@ -146,6 +146,8 @@ const words: CsvWords = {
   columns: ["Date", "Time", "Time zone", "Location", "Order", "What it was", "Method", "Sales", "Deposits", "Credit kept", "Tax withheld", "VAT", "Before VAT", "Currency", "Recorded by", "Entered on"],
   line: (line) => `line:${line}`,
   method: (method) => `method:${method}`,
+  extra: "extra",
+  reason: (reason) => `reason:${reason}`,
 };
 
 describe("the file", () => {
@@ -177,6 +179,13 @@ describe("the file", () => {
       "2026-12-23", "00:30:05", "Asia/Bangkok", "Patong", "1042", "line:refund", "method:cash",
       "-300.00", "0.00", "0.00", "0.00", "-19.63", "-280.37", "THB", "Nok", "2026-12-24",
     ]);
+  });
+
+  it("money that went to an extra charge says so, with a plain amount when it is a part", () => {
+    const extra = [{ reason: "fuel" as const, amount: 20000 }];
+    const [, all, part] = read([listRow({ amount: 20000, extra_charges: extra }), listRow({ extra_charges: extra })]);
+    expect([all[5], part[5]]).toEqual(["line:payment · extra (reason:fuel)", "line:payment · extra (reason:fuel 200.00)"]);
+    expect(part).toHaveLength(16);
   });
 
   it("has no customer's name", () => {

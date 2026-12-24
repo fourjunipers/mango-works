@@ -329,6 +329,13 @@ describe("the list", () => {
     expect(text(list({ first: rows(listRow({ day: "2026-12-21", entered_day: "2026-12-22" })) }))).toContain("Entered Dec 22");
     expect(text(list())).not.toContain("Entered");
   });
+  it.each([["en", en], ["th", th]] as const)("%s: money that went to an extra charge says so, with its reason", (locale, words) => {
+    const extra = [{ reason: "damage" as const, amount: 80000 }];
+    const name = `${words.Reports.line.payment} · ${words.OrderPage.chargeName.staff_charge} (${words.StaffCharges.reason.damage}`;
+    expect(text(list({ first: rows(listRow({ amount: 80000, sales: 80000, extra_charges: extra })) }), locale)).toContain(`${name}) · `);
+    // Part of it: how much, in the page's own money.
+    expect(text(list({ first: rows(listRow({ amount: 230000, sales: 230000, extra_charges: extra })) }), locale)).toMatch(/\(\S+ ฿800\.00\) · /);
+  });
   it("a refund has its minus, a person without a name is not left out", () => {
     const page = text(list({ first: rows(listRow({ line: "refund", amount: -30000, sales: -30000, recorded_by_name: null })) }));
     expect(page).toContain("−฿300.00");

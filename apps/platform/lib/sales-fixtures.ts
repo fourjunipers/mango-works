@@ -37,6 +37,7 @@ export const listRow = (more: Partial<SalesRow> = {}): SalesRow => ({
   before_vat: 100000,
   recorded_by: nok,
   recorded_by_name: "Nok",
+  extra_charges: [],
   ...more,
 });
 
