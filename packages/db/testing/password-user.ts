@@ -1,8 +1,7 @@
 // An account with a password, for tests against the local stack. No route
 // makes one (instance.ts: accounts are made by email link, Google and LINE
-// only), so it is written straight to Better Auth's tables, as the move from
-// Supabase brings such accounts: the user, and a credential account with a
-// bcrypt hash. No session is made. Its own file, without import.meta, so
+// only), so it is written straight to Better Auth's tables, for the seed and the
+// tests: the user, and a credential account with a bcrypt hash. No session is made. Its own file, without import.meta, so
 // Playwright can load it. Test code only; loopback only (stack-db.ts).
 import bcrypt from "bcryptjs";
 import { withLocalStackDb } from "./stack-db.ts";

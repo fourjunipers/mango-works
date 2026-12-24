@@ -354,8 +354,12 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
   it("rule 2: a Google-only user's verification link works only in that user's own session", async () => {
     const jar = new Jar();
     const address = email("r2");
-    const r = await providerSignIn("google", { sub: `g-${run}-r2`, email: address, email_verified: false }, jar);
+    const r = await providerSignIn("google", { sub: `g-${run}-r2`, email: address, email_verified: true }, jar);
     expect(r.location ?? "").not.toContain("error=");
+    // No sign-in leaves such an address unproven: changed by hand for the rule.
+    await withStackDb((c) =>
+      c.query(`update better_auth."user" set "emailVerified" = false where email = $1`, [address]),
+    );
     const verified = async () =>
       (
         await withStackDb((c) =>
@@ -368,7 +372,7 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     const before = await verified();
     expect(before.verified).toBe(false);
     expect(
-      (await post("/auth/api/send-verification-email", { email: address, callbackURL: "/" }, jar)).status,
+      (await post("/auth/api/send-verification-email", { email: address, callbackURL: "/" }, new Jar())).status,
     ).toBe(200);
     const link = lastMail(address).url;
 

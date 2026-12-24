@@ -16,9 +16,10 @@
  *     signing key. The Data API's tokens come from our signer, fed by the
  *     helper's getSessionUser().
  *   - Accounts are made by email link, Google and LINE only. Email sign-up is
- *     off (disableSignUp), and no route sets a first password. Signing in
- *     with a password stays for the accounts that bring one: passwords copied
- *     from Supabase (bcrypt) still check (password.ts), for a verified
+ *     off (disableSignUp), and no route sets a first password. Google only
+ *     with an address it says is verified (providers.ts). Signing in with a
+ *     password stays for the demo and test accounts, which get theirs from
+ *     the seed (no password is copied from Supabase), and for a verified
  *     address only (requireEmailVerification).
  *   - When an address is proven, every password and session made before that
  *     proof ends: by the email link (Better Auth's own
@@ -78,7 +79,7 @@
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth, type AuthContext } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import { magicLink } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
@@ -282,11 +283,14 @@ async function endAccessBeforeProof(ctx: Inside, userId: string): Promise<void> 
  * Google says this address is verified (providers.ts): a user who holds it
  * without having proven it loses every account and session made before, and
  * the address counts as proven, as when its owner follows an email link. The
- * joining rule then joins the Google sign-in to that user. A LINE account
+ * joining rule then joins the Google sign-in to that user. Linking Google
+ * while signed in is no sign-in: it ends nothing, for the person linking or
+ * for anyone else (the state is the one Better Auth has just checked). A LINE account
  * keeps its LINE sign-in: its user is left as they are, and the join is
  * refused (none is made with an address, so this is only a guard).
  */
 async function endUnprovenAccess(ctx: Inside, email: string): Promise<void> {
+  if ((await getOAuthState())?.link) return;
   const found = await ctx.internalAdapter.findUserByEmail(email.toLowerCase(), {
     includeAccounts: true,
   });

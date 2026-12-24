@@ -88,7 +88,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const nextIdToken: { google?: string; line?: string } = {};
 const outsideCalls: string[] = [];
 
-function googleIdToken(claims: { sub: string; email: string; email_verified: unknown }) {
+function googleIdToken(claims: { sub: string; email: string; email_verified?: unknown }) {
   // Better Auth's Google provider decodes the token it gets from Google's
   // token endpoint over TLS; it does not check this signature.
   const header = b64url(JSON.stringify({ alg: "RS256", kid: "test", typ: "JWT" }));
@@ -375,6 +375,21 @@ const ours = async (id: string) =>
 const profileEmail = async (id: string) =>
   (await owner<{ email: string | null }>("select email from public.profiles where id = $1", [id]))[0]?.email;
 
+/**
+ * A signed-in user whose only account is Google and whose address is not
+ * proven. No sign-in makes one; the row is changed by hand for the rules that
+ * are to hold all the same.
+ */
+async function unprovenGoogleUser(sub: string, email: string) {
+  const { location } = await providerSignIn("google", googleIdToken({ sub, email, email_verified: true }));
+  expect(location.searchParams.get("error")).toBeNull();
+  const id = (await userOfAccount("google", sub))!;
+  await owner(`update better_auth."user" set "emailVerified" = false where id = $1`, [id]);
+  // The cookie cache still says what was true before.
+  for (const name of [...jar.keys()]) if (name.includes("session_data")) jar.delete(name);
+  return id;
+}
+
 const signedIn = () => helper.completeProviderSignIn(new URLSearchParams());
 
 const mailTo = () => mail.capturedMail().map((m) => m.to);
@@ -459,17 +474,54 @@ describe("Google", () => {
     expect((await signedIn()).user?.id).toBe(a.id);
   });
 
-  it("not joined when Google does not say the email is verified", async () => {
-    const a = await verifiedUser("g-unverified");
-    const sub = `g-${tag}-unverified`;
-    const before = await sessionCount(a.id);
-    const { location } = await providerSignIn("google", googleIdToken({ sub, email: a.email, email_verified: false }));
-    expect(location.pathname).toBe("/auth/callback");
-    expect(location.searchParams.get("error")).toBe("account_not_linked");
-    expect(await userOfAccount("google", sub)).toBeNull();
-    expect(await accountsOf(a.id)).toEqual(["credential"]);
-    expect(await sessionCount(a.id)).toBe(before);
-    expect(await signedIn()).toEqual({ ok: false, user: null });
+  // Refused the same way whatever is said, and whoever holds the address:
+  // the callback carries an error, which each app shows as its general one.
+  describe.each([
+    ["false", false],
+    ['the text "true"', "true"],
+    ["1", 1],
+    ["nothing", undefined],
+  ])("a sign-in where Google's email_verified is %s is refused, and nothing is written", (said, value) => {
+    const what = `g-not-${String(value)}`;
+    const refused = (location: URL) => {
+      expect(location.pathname).toBe("/auth/callback");
+      expect(location.searchParams.get("error")).toBe("unable_to_get_user_info");
+    };
+
+    it("a new person: no user, no account, no session, no mail", async () => {
+      const email = emailFor(`${what}-new`);
+      const sub = `g-${tag}-${what}-new`;
+      const { location } = await providerSignIn("google", googleIdToken({ sub, email, email_verified: value }));
+      refused(location);
+      expect(await owner(`select id from better_auth."user" where email = $1`, [email])).toEqual([]);
+      expect(await userOfAccount("google", sub)).toBeNull();
+      expect(await signedIn()).toEqual({ ok: false, user: null });
+      expect(mailTo()).toEqual([]);
+    });
+
+    it("a person whose address is there already: left exactly as they are", async () => {
+      const a = await verifiedUser(`${what}-old`);
+      const sub = `g-${tag}-${what}-old`;
+      const { location } = await providerSignIn("google", googleIdToken({ sub, email: a.email, email_verified: value }));
+      refused(location);
+      expect(await userOfAccount("google", sub)).toBeNull();
+      expect(await accountsOf(a.id)).toEqual(["credential"]);
+      expect(await sessionCount(a.id)).toBe(0);
+      expect(await baUser(a.id)).toEqual({ email: a.email, emailVerified: true });
+      expect(await signedIn()).toEqual({ ok: false, user: null });
+    });
+
+    it("a person who signed in with this Google account before: no new session", async () => {
+      const email = emailFor(`${what}-again`);
+      const sub = `g-${tag}-${what}-again`;
+      await providerSignIn("google", googleIdToken({ sub, email, email_verified: true }));
+      const id = (await userOfAccount("google", sub))!;
+      jar.clear();
+      refused((await providerSignIn("google", googleIdToken({ sub, email, email_verified: value }))).location);
+      expect(await sessionCount(id)).toBe(1);
+      expect(await baUser(id)).toEqual({ email, emailVerified: true });
+      expect(await signedIn()).toEqual({ ok: false, user: null });
+    });
   });
 });
 
@@ -819,9 +871,7 @@ describe("a verification link of a user with no password works only in that user
     jar.clear();
     const email = emailFor(what);
     const sub = `g-${tag}-${what}`;
-    const { location } = await providerSignIn("google", googleIdToken({ sub, email, email_verified: false }));
-    expect(location.searchParams.get("error")).toBeNull();
-    const id = (await userOfAccount("google", sub))!;
+    const id = await unprovenGoogleUser(sub, email);
     expect(await baUser(id)).toEqual({ email, emailVerified: false });
     expect(await accountsOf(id)).toEqual(["google"]);
     const asked = await post("/send-verification-email", { email, callbackURL: "/" });
@@ -952,9 +1002,7 @@ describe("a /verify-email token our own check can't verify is refused before Bet
     jar.clear();
     const email = emailFor("altgoogle");
     const sub = `g-${tag}-altgoogle`;
-    const { location } = await providerSignIn("google", googleIdToken({ sub, email, email_verified: false }));
-    expect(location.searchParams.get("error")).toBeNull();
-    const id = (await userOfAccount("google", sub))!;
+    const id = await unprovenGoogleUser(sub, email);
     expect(await accountsOf(id)).toEqual(["google"]);
     expect((await post("/send-verification-email", { email, callbackURL: "/" })).status).toBe(200);
     const res = await open(altered(lastLink(email), withEquals));
@@ -1123,7 +1171,7 @@ describe("a proven address ends every password and session made before the proof
     const u = await unproven("proof-not");
     const sub = `g-${tag}-proofnot`;
     const { location } = await providerSignIn("google", googleIdToken({ sub, email: u.email, email_verified: false }));
-    expect(location.searchParams.get("error")).toBe("account_not_linked");
+    expect(location.searchParams.get("error")).toBe("unable_to_get_user_info");
     expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
     expect(await accountsOf(u.id)).toEqual(["credential"]);
     expect(await sessionCount(u.id)).toBe(1);
@@ -1136,6 +1184,243 @@ describe("a proven address ends every password and session made before the proof
     expect(await accountsOf(a.id)).toEqual(["credential", "google"]);
     expect(await sessionCount(a.id)).toBe(2);
     expect(await passwordSignIn(a.email)).toBe(200);
+  });
+});
+
+describe("linking Google while signed in", () => {
+  /** /link-social from the jar's session, then Google's answer, as the browser makes it. */
+  async function linkGoogle(sub: string, email: string) {
+    nextIdToken.google = googleIdToken({ sub, email, email_verified: true });
+    const res = await post("/link-social", { provider: "google", callbackURL: "/account", errorCallbackURL: "/account" });
+    expect(res.status).toBe(200);
+    const state = new URL(((await res.json()) as { url: string }).url).searchParams.get("state")!;
+    const callback = await fetch(
+      `/auth/api/callback/google?code=code-${randomUUID()}&state=${encodeURIComponent(state)}`,
+    );
+    return new URL(callback.headers.get("location") ?? "", BASE);
+  }
+
+  it("a person whose own address is not proven: linked, still signed in, the password kept", async () => {
+    const a = await verifiedUser("link-own");
+    expect((await post("/sign-in/email", { email: a.email, password: PASSWORD })).status).toBe(200);
+    await owner(`update better_auth."user" set "emailVerified" = false where id = $1`, [a.id]);
+    const location = await linkGoogle(`g-${tag}-linkown`, a.email);
+    expect(location.searchParams.get("error")).toBeNull();
+    expect(await sessionCount(a.id)).toBe(1);
+    expect((await helper.getFreshSessionUser())?.id).toBe(a.id);
+    expect(await accountsOf(a.id)).toEqual(["credential", "google"]);
+  });
+
+  it("a Google account with another person's address: refused, and neither person changes", async () => {
+    const a = await verifiedUser("link-me");
+    const other = emailFor("link-other");
+    const otherId = await addPasswordUser({ email: other, password: PASSWORD, emailVerified: false });
+    expect((await post("/sign-in/email", { email: a.email, password: PASSWORD })).status).toBe(200);
+    const location = await linkGoogle(`g-${tag}-linkother`, other);
+    expect(location.searchParams.get("error")).toBe("email_does_not_match");
+    expect(await sessionCount(a.id)).toBe(1);
+    expect(await accountsOf(a.id)).toEqual(["credential"]);
+    expect(await accountsOf(otherId)).toEqual(["credential"]);
+    expect(await baUser(otherId)).toEqual({ email: other, emailVerified: false });
+  });
+
+  it("a person whose address is proven: linked, still signed in", async () => {
+    const a = await verifiedUser("link-proven");
+    expect((await post("/sign-in/email", { email: a.email, password: PASSWORD })).status).toBe(200);
+    expect((await linkGoogle(`g-${tag}-linkproven`, a.email)).searchParams.get("error")).toBeNull();
+    expect(await sessionCount(a.id)).toBe(1);
+    expect(await accountsOf(a.id)).toEqual(["credential", "google"]);
+  });
+});
+
+describe("two sign-ins for one address at the same moment", () => {
+  /** A Google sign-in in a browser of its own, stopped just before Google's answer comes back. */
+  async function googleReady(sub: string, email: string) {
+    jar.clear();
+    await browser.signInWithProvider("google", { redirectTo: "/auth/callback" });
+    const state = new URL(assigned.at(-1)!).searchParams.get("state")!;
+    const cookie = cookieHeader();
+    nextIdToken.google = googleIdToken({ sub, email, email_verified: true });
+    return () =>
+      auth.handler(
+        new Request(
+          `${BASE}/auth/api/callback/google?code=code-${randomUUID()}&state=${encodeURIComponent(state)}`,
+          { headers: { origin: BASE, cookie } },
+        ),
+      );
+  }
+  /** An email link asked for, stopped just before it is followed. */
+  async function emailLinkReady(email: string) {
+    jar.clear();
+    mail.clearCapturedMail();
+    expect(await browser.sendSignInLink({ email, redirectTo: `${BASE}/auth/confirm` })).toEqual({ ok: true });
+    const token = new URL(mail.capturedMail().at(-1)!.url).searchParams.get("token")!;
+    return () => auth.handler(new Request(`${BASE}/auth/api/magic-link/verify?token=${token}&callbackURL=%2F`));
+  }
+  const usersWith = (email: string) =>
+    owner<{ id: string; emailVerified: boolean }>(
+      `select id, "emailVerified" from better_auth."user" where email = $1`,
+      [email],
+    );
+  const entered = (r: Response) =>
+    r.status === 302 &&
+    !new URL(r.headers.get("location")!, BASE).searchParams.has("error") &&
+    r.headers.getSetCookie().some((c) => c.includes("session_token=") && !/max-age=0/i.test(c));
+
+  const PAIRS = ["Google twice", "an email link twice", "Google and an email link"] as const;
+  const ready = async (pair: (typeof PAIRS)[number], email: string, sub: string) => {
+    if (pair === "Google twice") return [await googleReady(sub, email), await googleReady(sub, email)];
+    if (pair === "an email link twice") return [await emailLinkReady(email), await emailLinkReady(email)];
+    return [await googleReady(sub, email), await emailLinkReady(email)];
+  };
+
+  it.each(PAIRS)("%s, an address held but not proven: one user, proven, and nothing from before the proof", async (pair) => {
+    const what = `race-old-${PAIRS.indexOf(pair)}`;
+    const email = emailFor(what);
+    const id = await addPasswordUser({ email, password: PASSWORD, emailVerified: false });
+    const earlier = `tok-${randomUUID()}`;
+    await owner(
+      `insert into better_auth."session" ("userId", token, "expiresAt", "createdAt", "updatedAt")
+       values ($1, $2, now() + interval '1 day', now(), now())`,
+      [id, earlier],
+    );
+    const both = await ready(pair, email, `g-${tag}-${what}`);
+    const answers = await Promise.all(both.map((go) => go()));
+    expect(await usersWith(email)).toEqual([{ id, emailVerified: true }]);
+    expect(await accountsOf(id)).not.toContain("credential");
+    expect(await owner(`select 1 from better_auth."session" where token = $1`, [earlier])).toEqual([]);
+    expect(await passwordSignIn(email)).toBe(401);
+    // Whoever was let in has a session, and nobody else.
+    expect(answers.filter(entered).length).toBeGreaterThan(0);
+    expect(await sessionCount(id)).toBeLessThanOrEqual(answers.filter(entered).length);
+  });
+
+  it.each(PAIRS)("%s, a new address: one user, proven", async (pair) => {
+    const what = `race-new-${PAIRS.indexOf(pair)}`;
+    const email = emailFor(what);
+    const both = await ready(pair, email, `g-${tag}-${what}`);
+    const answers = await Promise.allSettled(both.map((go) => go()));
+    const users = await usersWith(email);
+    expect(users).toEqual([{ id: users[0]?.id, emailVerified: true }]);
+    const inside = answers.filter((a) => a.status === "fulfilled" && entered(a.value)).length;
+    expect(inside).toBeGreaterThan(0);
+    expect(await sessionCount(users[0].id)).toBe(inside);
+  });
+});
+
+describe("a failure between ending the old access and marking the address proven leaves less access, never more", () => {
+  const boom = () => Promise.reject(new Error("the database went away"));
+  async function heldUnproven(what: string) {
+    const email = emailFor(what);
+    const id = await addPasswordUser({ email, password: PASSWORD, emailVerified: false });
+    await owner(
+      `insert into better_auth."session" ("userId", token, "expiresAt", "createdAt", "updatedAt")
+       values ($1, $2, now() + interval '1 day', now(), now())`,
+      [id, `tok-${randomUUID()}`],
+    );
+    return { email, id };
+  }
+  /** Follows the proof with the last step (marking the address) failing. */
+  async function withMarkingFailing(proof: () => Promise<unknown>) {
+    const { internalAdapter } = await auth.$context;
+    const byId = vi.spyOn(internalAdapter, "updateUser").mockImplementation(boom);
+    const byEmail = vi.spyOn(internalAdapter, "updateUserByEmail").mockImplementation(boom);
+    try {
+      await proof().catch(() => undefined);
+      expect(byId.mock.calls.length + byEmail.mock.calls.length).toBeGreaterThan(0);
+    } finally {
+      byId.mockRestore();
+      byEmail.mockRestore();
+    }
+  }
+
+  it.each(["Google", "the email link", "the verification link"] as const)("%s", async (way) => {
+    const what = `fail-${way.replaceAll(" ", "")}`;
+    const u = await heldUnproven(what.toLowerCase());
+    const sub = `g-${tag}-${what}`;
+    const google = () => providerSignIn("google", googleIdToken({ sub, email: u.email, email_verified: true }));
+    if (way === "the verification link") await verificationLinkTo(u.email);
+    await withMarkingFailing(
+      way === "Google" ? google : way === "the email link" ? () => emailLinkSignIn(u.email) : () => followMail(u.email),
+    );
+    expect(await baUser(u.id)).toEqual({ email: u.email, emailVerified: false });
+    expect(await accountsOf(u.id)).toEqual([]);
+    expect(await sessionCount(u.id)).toBe(0);
+    expect(await helper.getFreshSessionUser()).toBeNull();
+    expect(await passwordSignIn(u.email)).toBe(401);
+
+    // And the owner comes in afterwards, as the same user.
+    jar.clear();
+    expect((await google()).location.searchParams.get("error")).toBeNull();
+    expect((await signedIn()).user).toEqual({ id: u.id, email: u.email, emailVerified: true });
+  });
+});
+
+describe("a verification link opened again once the address is proven", () => {
+  it("ends nothing: the accounts and sessions made since stay", async () => {
+    const email = emailFor("again");
+    const id = await addPasswordUser({ email, password: PASSWORD, emailVerified: false });
+    await verificationLinkTo(email);
+    const link = mail.capturedMail().at(-1)!.url;
+    expect((await openLink(link)).status).toBeLessThan(400);
+    expect(await baUser(id)).toEqual({ email, emailVerified: true });
+
+    const { location } = await providerSignIn("google", googleIdToken({ sub: `g-${tag}-again`, email, email_verified: true }));
+    expect(location.searchParams.get("error")).toBeNull();
+    expect(await sessionCount(id)).toBe(1);
+
+    // In their own session, and signed out.
+    expect((await openLink(link, { inSession: true })).status).toBeLessThan(400);
+    await openLink(link);
+    expect(await accountsOf(id)).toEqual(["google"]);
+    expect(await sessionCount(id)).toBe(1);
+    expect((await helper.getFreshSessionUser())?.id).toBe(id);
+    expect(await baUser(id)).toEqual({ email, emailVerified: true });
+  });
+
+  it("ends nothing of an account that brought a password and has signed in since", async () => {
+    const email = emailFor("again-pw");
+    const id = await addPasswordUser({ email, password: PASSWORD, emailVerified: false });
+    await verificationLinkTo(email);
+    const link = mail.capturedMail().at(-1)!.url;
+    await owner(`update better_auth."user" set "emailVerified" = true where id = $1`, [id]);
+    expect(await passwordSignIn(email)).toBe(200);
+    expect((await openLink(link)).status).toBeLessThan(400);
+    expect(await accountsOf(id)).toEqual(["credential"]);
+    expect(await sessionCount(id)).toBe(1);
+  });
+});
+
+describe("the session cookies on the response itself", () => {
+  it.each([
+    ["https://platform.test", true],
+    ["http://platform.test", false],
+  ])("a password sign-in at %s", async (site, https) => {
+    const { createInstance } = await import("../src/auth/better-auth/instance.ts");
+    const there = createInstance(
+      { ...brand, baseURL: site },
+      { pool, checkPool, secret: SECRET, mail: mail.captureTransport() },
+    );
+    const a = await verifiedUser(`cookie-${https ? "s" : "p"}`);
+    const res = await there.handler(
+      new Request(`${site}/auth/api/sign-in/email`, {
+        method: "POST",
+        headers: { origin: site, "content-type": "application/json" },
+        body: JSON.stringify({ email: a.email, password: PASSWORD }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const lines = res.headers.getSetCookie().filter((c) => /session_(token|data)/.test(c.split("=")[0]));
+    expect(lines.map((c) => c.split("=")[0]).sort()).toEqual(
+      ["session_data", "session_token"].map((n) => `${https ? "__Secure-" : ""}${brand.cookiePrefix}.${n}`),
+    );
+    for (const line of lines) {
+      expect(/;\s*secure(;|$)/i.test(line)).toBe(https);
+      expect(line).toMatch(/;\s*httponly(;|$)/i);
+      expect(line).toMatch(/;\s*samesite=lax(;|$)/i);
+      expect(line).toMatch(/;\s*path=\/(;|$)/i);
+      expect(line).not.toMatch(/;\s*domain=/i);
+    }
   });
 });
 

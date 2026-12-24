@@ -284,7 +284,7 @@ describe("sign in with a password, then the Data API as that user", () => {
   });
 });
 
-describe("a password copied from Supabase", () => {
+describe("a password stored as a bcrypt hash made elsewhere", () => {
   it("a user whose stored hash is GoTrue's bcrypt signs in with that password, and not with another", async () => {
     const { GOTRUE_HASH, GOTRUE_PASSWORD } = await import("../src/auth/better-auth/gotrue-hash.fixture.ts");
     const a = await passwordUser("gotrue");

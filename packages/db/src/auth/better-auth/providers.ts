@@ -14,9 +14,10 @@
  * What each provider tells Better Auth about the user decides the joining
  * rule (instance.ts, account.accountLinking), so it is set here, not left to
  * the provider's defaults:
- *   - Google: emailVerified only when Google's email_verified is exactly
- *     true. Then the address is proven, and the instance hears of it before
- *     the joining rule is asked (onProvenAddress).
+ *   - Google: only with a verified address. When Google's email_verified is
+ *     anything but exactly true, the sign-in is refused and nothing is
+ *     written. Else the address is proven, and the instance hears of it
+ *     before the joining rule is asked (onProvenAddress).
  *   - LINE: emailVerified is always false, so a LINE sign-in is never joined
  *     to another account by email. A LINE account never holds an address
  *     either: every one gets the placeholder (placeholder.ts), also when LINE
@@ -31,7 +32,7 @@
  *     overwritten at sign-in (overrideUserInfoOnSignIn false), so a LINE
  *     user who has set a real email keeps it.
  */
-import type { GoogleOptions, LineOptions } from "better-auth/social-providers";
+import { google, type GoogleOptions, type LineOptions } from "better-auth/social-providers";
 import { verifyLineIdToken } from "./line-id-token";
 import { linePlaceholderEmail } from "./placeholder";
 
@@ -82,6 +83,26 @@ export function lineUserInfo(line: NonNullable<ProviderSecrets["line"]>): LineUs
   };
 }
 
+type GoogleUserInfo = NonNullable<GoogleOptions["getUserInfo"]>;
+
+/**
+ * Google's user as Better Auth reads it from the ID token, with a verified
+ * address only; null refuses the sign-in, as for LINE.
+ */
+export function googleUserInfo(
+  secrets: NonNullable<ProviderSecrets["google"]>,
+  onProvenAddress: (email: string) => Promise<void>,
+): GoogleUserInfo {
+  const provider = google(secrets);
+  return async (tokens) => {
+    const found = await provider.getUserInfo(tokens);
+    const email = found?.user.email;
+    if (!found || !email || found.data.email_verified !== true) return null;
+    await onProvenAddress(email);
+    return { ...found, user: { ...found.user, emailVerified: true } };
+  };
+}
+
 /**
  * `onProvenAddress` runs when Google says the address is verified, before
  * Better Auth looks for a user with it; if it fails, so does the sign-in.
@@ -97,11 +118,7 @@ export function socialProviders(
       clientSecret: secrets.google.clientSecret,
       disableIdTokenSignIn: true,
       overrideUserInfoOnSignIn: false,
-      mapProfileToUser: async (profile) => {
-        const emailVerified = profile.email_verified === true;
-        if (emailVerified && profile.email) await onProvenAddress(profile.email);
-        return { emailVerified };
-      },
+      getUserInfo: googleUserInfo(secrets.google, onProvenAddress),
     };
   if (secrets.line)
     providers.line = {

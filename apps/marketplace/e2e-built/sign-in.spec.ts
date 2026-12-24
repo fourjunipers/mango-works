@@ -89,18 +89,22 @@ test("email sign-up is refused, and a password of an unverified address can't re
 
 test("rule 2: a Google-only user's verification link opened in another browser is refused, and the page says why", async ({ page, browser, baseURL }) => {
   const target = address("unverified-google");
-  await playProvider(page, "google", { sub: lineSub("gv"), email: target, email_verified: false });
+  await playProvider(page, "google", { sub: lineSub("gv"), email: target, email_verified: true });
   await page.goto("/login");
   await page.getByRole("button", { name: "Continue with Google" }).click();
   await expect(page).not.toHaveURL(/\/login/);
-  const asked = await page.request.post("/auth/api/send-verification-email", {
+  // No sign-in leaves such an address unproven: changed by hand for the rule.
+  await withLocalStackDb((c) =>
+    c.query(`update better_auth."user" set "emailVerified" = false where email = $1`, [target]),
+  );
+  const other = await browser.newContext();
+  const asked = await other.request.post(`${baseURL}/auth/api/send-verification-email`, {
     headers: { origin: baseURL! },
     data: { email: target, callbackURL: "/login" },
   });
   expect(asked.status()).toBe(200);
   const link = (await lastMail(target)).url;
 
-  const other = await browser.newContext();
   const elsewhere = await other.newPage();
   await elsewhere.goto(link);
   await expect(elsewhere).toHaveURL(/\/login\?error=email-change/);

@@ -84,22 +84,31 @@ describe("socialProviders", () => {
     expect(socialProviders({})).toEqual({});
   });
 
-  it("Google: emailVerified only when Google says exactly true", async () => {
-    const map = providers.google!.mapProfileToUser!;
-    expect(await map({ email_verified: true } as never)).toMatchObject({ emailVerified: true });
-    for (const said of [false, "true", undefined, 1])
-      expect(await map({ email_verified: said } as never)).toMatchObject({ emailVerified: false });
-  });
+  describe("Google's user info", () => {
+    const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const token = (claims: object) =>
+      ({ idToken: `${part({ alg: "RS256" })}.${part({ sub: "g1", name: "G", picture: "https://p.test/1", ...claims })}.c2ln` }) as never;
 
-  it("Google: a verified address is announced before the user is looked for; an unverified one is not; a failure ends the sign-in", async () => {
-    const proven = vi.fn(async () => undefined);
-    const map = socialProviders(providerSecrets(both), proven).google!.mapProfileToUser!;
-    await map({ email: "a@b.test", email_verified: "true" } as never);
-    expect(proven).not.toHaveBeenCalled();
-    await map({ email: "a@b.test", email_verified: true } as never);
-    expect(proven).toHaveBeenCalledExactlyOnceWith("a@b.test");
-    proven.mockRejectedValueOnce(new Error("no database"));
-    await expect(map({ email: "a@b.test", email_verified: true } as never)).rejects.toThrow("no database");
+    it("a verified address: the user as Google names them, and the address announced first", async () => {
+      const proven = vi.fn(async () => undefined);
+      const info = socialProviders(providerSecrets(both), proven).google!.getUserInfo!;
+      const found = await info(token({ email: "a@b.test", email_verified: true }));
+      expect(found?.user).toEqual({ name: "G", email: "a@b.test", image: "https://p.test/1", emailVerified: true });
+      expect(found?.data).toMatchObject({ sub: "g1" });
+      expect(proven).toHaveBeenCalledExactlyOnceWith("a@b.test");
+      proven.mockRejectedValueOnce(new Error("no database"));
+      await expect(info(token({ email: "a@b.test", email_verified: true }))).rejects.toThrow("no database");
+    });
+
+    it("refused (null), and nothing announced, unless email_verified is exactly true and there is an address", async () => {
+      const proven = vi.fn(async () => undefined);
+      const info = socialProviders(providerSecrets(both), proven).google!.getUserInfo!;
+      for (const said of [false, "true", undefined, 1, null])
+        expect(await info(token({ email: "a@b.test", email_verified: said }))).toBeNull();
+      expect(await info(token({ email_verified: true }))).toBeNull();
+      expect(await info({} as never)).toBeNull();
+      expect(proven).not.toHaveBeenCalled();
+    });
   });
 
   describe("LINE's user info", () => {
