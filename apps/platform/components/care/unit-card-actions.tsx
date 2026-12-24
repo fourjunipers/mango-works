@@ -95,9 +95,10 @@ function ChargeButton({ shop }: { shop: JobShop }) {
 
 /**
  * The bike card's four large buttons, and under them "Add a charge" for a
- * role that may add one by the vehicle. The forms are the vehicle page's own. One
- * that can't be saved on this vehicle now is not there: a vehicle that has
- * left the fleet still takes a job that was done.
+ * role that may add one by the vehicle, while it is in the fleet (a charge for
+ * one that was sold is added on its order). The forms are the vehicle page's
+ * own. One that can't be saved on this vehicle now is not there: a vehicle
+ * that has left the fleet still takes a job that was done.
  */
 export function UnitCardActions({
   shop,
@@ -183,7 +184,7 @@ export function UnitCardActions({
           />
         )}
       </div>
-      {mayCharge && <ChargeButton shop={shop} />}
+      {inFleet && mayCharge && <ChargeButton shop={shop} />}
       <SavedNote place="actions" />
     </div>
   );
