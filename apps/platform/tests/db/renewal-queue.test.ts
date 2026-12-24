@@ -325,6 +325,12 @@ describe("a message in the sender's hands when the correction comes", () => {
     ).split(" ") as [string, string];
     const { id } = await renewal(expires);
     await run(now);
+    // A claim says which messages, not what is in them (20270101003200).
+    const message = Number(
+      sqlValue(
+        `select id from platform.notification_outbox where payload ->> 'renewal_id' = '${id}';`,
+      ),
+    );
     const claim = async (at: string) => {
       const { data, error } = await service.rpc("claim_outbox_messages", {
         p_now: at,
@@ -334,13 +340,9 @@ describe("a message in the sender's hands when the correction comes", () => {
       expect(error).toBeNull();
       return (
         data as {
-          messages: {
-            id: number;
-            attempt: number;
-            payload: { renewal_id: string };
-          }[];
+          messages: { id: number; attempt: number }[];
         }
-      ).messages.find((m) => m.payload.renewal_id === id);
+      ).messages.find((m) => m.id === message);
     };
     const mine = await claim(now);
     expect(mine).toBeDefined();
