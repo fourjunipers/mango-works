@@ -27,12 +27,19 @@ export async function GET(
   const { role, tenant } = membership;
   let answer: PdfAnswer;
   if (id !== SAMPLE) {
-    // "Print" has an address of its own: the first one asked for will be
-    // the original once part 1.3 counts it (lib/papers-pdf.ts).
-    const print = new URL(request.url).searchParams.get("print") === "1";
-    answer = await paperPdf(await createClient(), tenant.id, id, { print });
-  }
-  else if (canPapers(role, "settings"))
+    // "Print" has an address of its own: the first one asked for is the
+    // original, the next ones say COPY (lib/papers-pdf.ts). "original" is
+    // the owner's and manager's "Print the original again".
+    const asked = new URL(request.url).searchParams.get("print");
+    const originalAgain = asked === "original";
+    answer =
+      originalAgain && !canPapers(role, "list")
+        ? { kind: "not_found" }
+        : await paperPdf(await createClient(), tenant.id, id, {
+            print: asked === "1" || originalAgain,
+            originalAgain,
+          });
+  } else if (canPapers(role, "settings"))
     answer = await samplePdf(await createClient(), tenant.id);
   else answer = { kind: "not_found" };
 

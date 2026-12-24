@@ -8,11 +8,13 @@ import "server-only";
 import { currencyExponent } from "@mango/core/currency";
 import { vatOfGross } from "@mango/core/payment-vat";
 import type { createClient } from "@mango/db/platform-server";
+import { parsePaper } from "./papers/check";
 import type { Paper } from "./papers/content";
 import { drawPaper } from "./papers/draw";
 import { PaperContentError } from "./papers/errors";
 import { papersAreLive } from "./papers/live";
 import { LATEST_TEMPLATE } from "./papers/templates/index";
+import { markPrinted } from "./papers-print";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
@@ -27,6 +29,8 @@ export type PdfAnswer =
 type Options = {
   /** "Print": the file asks its reader to print it at once. */
   print?: boolean;
+  /** With `print`: the original once more, owner and manager. */
+  originalAgain?: boolean;
   /** false: readable content, for tests. */
   compress?: boolean;
 };
@@ -64,28 +68,58 @@ export async function paperPdf(
   db: Client,
   tenantId: string,
   id: string,
-  { compress, print }: Options = {},
+  { compress, print, originalAgain }: Options = {},
 ): Promise<PdfAnswer> {
   if (!isPaperId(id)) return { kind: "not_found" };
+  let read = await readPaper(db, tenantId, id);
+  if ("kind" in read) return read;
+  let copy = false;
+  if (print) {
+    // One that can't be drawn uses up no original.
+    try {
+      parsePaper(read.paper);
+    } catch {
+      return failed("draw", "content");
+    }
+    // COPY: the first print is the original, every later one says COPY /
+    // สำเนา, as the database counts it. NOT YET TRIED ON THE DATABASE: until
+    // papers part 1.3 is in, the answer is "not_there" and A SECOND PRINT
+    // LOOKS LIKE AN ORIGINAL. It must be in before a real shop switches
+    // papers on. "Show" is no print and is never counted.
+    const as = await markPrinted(db, tenantId, id, originalAgain);
+    if (as === "not_found") return { kind: "not_found" };
+    // Never an original on a guess.
+    if (as === "failed") return { kind: "failed" };
+    copy = as === "copy";
+    if (as === "canceled" && read.paper.status !== "canceled") {
+      // Canceled since it was read: it has to say so.
+      read = await readPaper(db, tenantId, id);
+      if ("kind" in read) return read;
+    }
+  }
+  return drawn(read.paper, String(read.paper.number ?? "paper"), {
+    test: !papersAreLive(),
+    copy,
+    print,
+    compress,
+  });
+}
+
+type Read = { paper: { number?: unknown; status?: unknown } } | PdfAnswer;
+
+async function readPaper(db: Client, tenantId: string, id: string): Promise<Read> {
   const { data, error } = await db.rpc("document_view", {
     p_tenant_id: tenantId,
     p_document_id: id,
   });
   if (error) return failed("read", error.code ?? "");
-  const answer = data as { ok?: boolean; paper?: { number?: unknown } } | null;
+  const answer = data as {
+    ok?: boolean;
+    paper?: { number?: unknown; status?: unknown };
+  } | null;
   if (typeof answer?.ok !== "boolean") return failed("read", "answer");
   if (!answer.ok) return { kind: "not_found" };
-  return drawn(answer.paper, String(answer.paper?.number ?? "paper"), {
-    test: !papersAreLive(),
-    // COPY BELONGS HERE. The first print is the original and every later one
-    // says COPY / สำเนา, as the database counts it. Nothing in the database
-    // records a first print before part 1.3 is in, so until then A SECOND
-    // PRINT LOOKS LIKE AN ORIGINAL. It must be in before a real shop
-    // switches papers on.
-    copy: false,
-    print,
-    compress,
-  });
+  return answer.paper ? { paper: answer.paper } : failed("read", "answer");
 }
 
 /**
