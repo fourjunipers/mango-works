@@ -4,6 +4,7 @@ import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { PageHeader, PlannedCard } from "@/components/page";
 import { CashCard } from "@/components/cash/cash-card";
+import { SalesCard } from "@/components/reports/sales-card";
 import { MotoMangosMark } from "@/components/brand/moto-mangos-mark";
 import { RefreshButton } from "@/components/refresh-button";
 import { canManageFleet } from "@/lib/roles";
@@ -467,6 +468,7 @@ export default async function DashboardPage({
         }
       />
       <CashCard tenant={tenant} role={membership.role} places={places} />
+      <SalesCard tenant={tenant} role={role} />
       {reviews.length > 0 && (
         <section
           aria-labelledby="moto-mangos-news"

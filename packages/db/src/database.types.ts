@@ -1867,6 +1867,9 @@ isOneToOne: false
 "cash_close_preview":
 { Args: { "p_location_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"cash_out_by_kind":
+{ Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "catalog_requests":
 { Args: Record<PropertyKey, never>; Returns: {
               "cc": number,"created_at": string,"id": string,"make": string,"model": string,"request_note": string,"requested_by_tenant_id": string,"requested_by_tenant_name": string,"slug": string,"status": Database["public"]['Enums']["catalog_status"],"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"year_from": number,"year_to": number
@@ -1967,6 +1970,9 @@ isOneToOne: false
                            },
 "merge_customers":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"money_owed":
+{ Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
                            },
 "move_product":
 { Args: { "p_current_order"?: (string)[],"p_place": string,"p_product_id": string,"p_target_id": string }; Returns: undefined
@@ -2106,6 +2112,15 @@ isOneToOne: false
                            },
 "review_catalog_request":
 { Args: { "p_approve": boolean,"p_catalog_id": string,"p_merge_into"?: string,"p_notes"?: string,"p_year_from"?: number,"p_year_to"?: number }; Returns: Json
+                           },
+"sales_cash_check":
+{ Args: { "p_day": string,"p_location_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"sales_rows":
+{ Args: { "p_cursor"?: Json,"p_filters": Json,"p_limit"?: number,"p_tenant_id": string }; Returns: Json
+                           },
+"sales_summary":
+{ Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
                            },
 "save_booking_rules":
 { Args: { "p_rules": Json,"p_tenant_id": string }; Returns: Json

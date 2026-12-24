@@ -2285,3 +2285,34 @@ describe("extra charges typed by staff (20270101002950)", () => {
     ]);
   });
 });
+
+describe("sales reports 1: the roles, the rows and the summary (20270101003000), the list and the cash check (…3010), money owed and cash paid out (…3020)", () => {
+  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed() and cash_out_by_kind() are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('platform', 'platform_private')
+          and (p.proname like 'sales%'
+            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind'))
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.cash_out_by_kind false true false false | true s search_path=""',
+      'platform.money_owed false true false false | true s search_path=""',
+      'platform.sales_cash_check false true false false | true s search_path=""',
+      'platform.sales_rows false true false false | true s search_path=""',
+      'platform.sales_summary false true false false | true s search_path=""',
+      'platform_private.report_roles false false false false | true s search_path=""',
+      'platform_private.sales_moves false false false false | true s search_path=""',
+      'platform_private.sales_unknown false false false false | true s search_path=""',
+    ]);
+  });
+});

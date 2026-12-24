@@ -25,6 +25,7 @@ Everyone can read this page. Only owners and managers change roles.
 | **Orders** | Yes | Yes | Yes | No | Yes |
 | **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |
 | **Cash** (the cash drawer) | Yes | Yes | Yes | No | No |
+| **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |
 | **Price check** | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
 | **Maintenance** | Yes | Yes | Yes | Yes (opens here) | No |
 | **Products** and **Fleet** | Yes | Yes | Yes | Yes | Yes (read only) |

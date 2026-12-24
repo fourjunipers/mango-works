@@ -6,14 +6,21 @@
 
 import { parseScaled } from "./number-input";
 
+const exponents = new Map<string, number>();
+
 /** Decimal places of a currency: 2 for THB, 0 for JPY and VND, 3 for KWD. */
 export function minorExponent(currency: string): number {
-  return (
-    new Intl.NumberFormat("en", {
-      style: "currency",
-      currency,
-    }).resolvedOptions().maximumFractionDigits ?? 2
-  );
+  // Remembered: a year's CSV asks 200,000 times, and each took a formatter.
+  let exponent = exponents.get(currency);
+  if (exponent === undefined) {
+    exponent =
+      new Intl.NumberFormat("en", {
+        style: "currency",
+        currency,
+      }).resolvedOptions().maximumFractionDigits ?? 2;
+    exponents.set(currency, exponent);
+  }
+  return exponent;
 }
 
 /**

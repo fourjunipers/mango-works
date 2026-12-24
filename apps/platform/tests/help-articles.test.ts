@@ -108,6 +108,19 @@ export const TEAM_ARTICLES = [
   "account/sign-in.md",
 ];
 
+/**
+ * The reports (sales plan, merge 2), in English and Thai. The Thai texts wait
+ * for review (docs/platform/thai-review-products.md). What is theirs alone is
+ * in report-help.test.ts.
+ */
+export const REPORT_ARTICLES = [
+  "reports/read-the-sales-page.md",
+  "reports/compare-with-the-cash-close.md",
+  "reports/download-sales-as-csv.md",
+  "reports/money-owed.md",
+  "reports/cash-paid-out.md",
+];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
   ...STAGE_12_ARTICLES,
@@ -116,6 +129,7 @@ const ALL_ARTICLES = [
   ...CASH_ARTICLES,
   ...FLEET_CARE_ARTICLES,
   ...TEAM_ARTICLES,
+  ...REPORT_ARTICLES,
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
