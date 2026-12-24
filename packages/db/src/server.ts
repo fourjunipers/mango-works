@@ -21,7 +21,7 @@ export async function createClient() {
   if (onBetterAuth())
     return (await import("./data-api/session")).sessionClient();
   const cookieStore = await cookies();
-  const cookieOptions = secureCookie((await headers()).get("x-forwarded-proto"));
+  const cookieOptions = secureCookie({ headers: await headers() });
 
   return createServerClient<Database>(supabaseUrl(), supabaseAnonKey(), {
     cookieOptions,

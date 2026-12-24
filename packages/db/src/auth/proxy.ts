@@ -95,9 +95,10 @@ export async function refreshSession(
   let response = respond();
 
   const supabase = createServerClient(supabaseUrl(), supabaseAnonKey(), {
-    cookieOptions: secureCookie(
-      request.headers.get("x-forwarded-proto") ?? request.nextUrl.protocol,
-    ),
+    cookieOptions: secureCookie({
+      headers: request.headers,
+      protocol: request.nextUrl.protocol,
+    }),
     cookies: {
       getAll() {
         return request.cookies.getAll();

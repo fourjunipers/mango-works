@@ -241,7 +241,7 @@ async function supabaseCookies(): Promise<OwnCookies | null> {
   } catch {
     return null;
   }
-  const secure = secureCookie((await headers()).get("x-forwarded-proto"));
+  const secure = secureCookie({ headers: await headers() });
   return {
     isOwn: (cookie) =>
       cookie === name ||

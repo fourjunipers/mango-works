@@ -1,8 +1,8 @@
 /**
- * The first way's (Supabase) session cookies carry Secure when the page came
- * over https, and not over plain http (a build on this machine), wherever
- * they are written: the server, the proxy, the browser, and the clearing of
- * a sign-out that could not be confirmed. Everything else about them is
+ * The first way's (Supabase) session cookies carry Secure, except on plain
+ * http (a build on this machine), wherever they are written: the server, the
+ * proxy, the browser, and the clearing of a sign-out that could not be
+ * confirmed. One rule for all of them (secure-cookie.ts). Everything else about them is
  * @supabase/ssr's own. The library is the real one; only its fetch is ours.
  */
 import { NextRequest, NextResponse } from "next/server";
@@ -71,8 +71,60 @@ const CASES = [
   ["https", true],
   ["https,http", true],
   ["http", false],
-  [null, false],
+  ["HTTP", false],
+  // Nobody named a protocol: Secure.
+  [null, true],
+  ["", true],
 ] as const;
+
+describe("the one rule", () => {
+  it.each([
+    ["https", "http:", true],
+    ["http", "https:", false],
+    ["http, https", "https:", false],
+    [undefined, "https:", true],
+    [undefined, "http:", false],
+    ["", "http:", false],
+    [undefined, null, true],
+    [undefined, undefined, true],
+  ])("x-forwarded-proto %s, the page's own protocol %s: Secure %s", async (forwarded, protocol, secure) => {
+    const { secureCookie } = await import("./secure-cookie");
+    const headers = new Headers(forwarded === undefined ? {} : { "x-forwarded-proto": forwarded });
+    expect(secureCookie({ headers, protocol })).toEqual(secure ? { secure: true } : {});
+  });
+});
+
+describe.each([
+  ["https", true],
+  ["http", false],
+] as const)("a route's own response, over %s", (proto, secure) => {
+  it("its Set-Cookie lines carry the flags, at a sign-in and at a sign-out that can't be confirmed", async () => {
+    web.proto = proto;
+    const lines = () => {
+      const response = new NextResponse();
+      for (const { name, value, options } of web.written) response.cookies.set(name, value, options);
+      return response.headers.getSetCookie().filter((l) => l.startsWith(KEY));
+    };
+    const flags = (line: string) => {
+      expect(/;\s*secure(;|$)/i.test(line)).toBe(secure);
+      expect(line).toMatch(/;\s*samesite=lax(;|$)/i);
+      expect(line).toMatch(/;\s*path=\/(;|$)/i);
+      expect(line).not.toMatch(/httponly/i);
+    };
+    const { completeEmailLink, signOut } = await import("./server");
+    await completeEmailLink(new URLSearchParams("token_hash=h&type=email"));
+    expect(lines().length).toBeGreaterThan(0);
+    lines().forEach(flags);
+
+    web.written = [];
+    web.sent.set(KEY, stored(3600));
+    vi.stubGlobal("fetch", vi.fn(answer(400, { code: "over_request_rate_limit", msg: "x" })));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await signOut()).ok).toBe(false);
+    expect(lines().length).toBeGreaterThan(0);
+    lines().forEach(flags);
+  });
+});
 
 describe.each(CASES)("the server, x-forwarded-proto %s", (proto, secure) => {
   it(`a sign-in sets the session cookie ${secure ? "with" : "without"} Secure, the rest as before`, async () => {
@@ -115,6 +167,7 @@ describe.each([
   ["http://localhost:3000/x", undefined, false],
   // Behind a host that ends TLS before the app.
   ["http://localhost:3000/x", "https", true],
+  ["https://app.example.test/x", "http", false],
 ])("the proxy, a page at %s (x-forwarded-proto %s)", (url, proto, secure) => {
   it(`a renewed session is set ${secure ? "with" : "without"} Secure`, async () => {
     const { refreshSession } = await import("./proxy");

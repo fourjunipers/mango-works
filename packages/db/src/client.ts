@@ -8,6 +8,6 @@ export function createClient() {
   // Null while Next.js renders the form on the server: no cookie is set there.
   const protocol = typeof window === "undefined" ? null : window.location.protocol;
   return createBrowserClient<Database>(supabaseUrl(), supabaseAnonKey(), {
-    cookieOptions: secureCookie(protocol),
+    cookieOptions: secureCookie({ protocol }),
   });
 }
