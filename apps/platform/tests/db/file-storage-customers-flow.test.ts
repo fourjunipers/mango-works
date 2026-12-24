@@ -15,11 +15,13 @@ import { filesStillToDelete, recordFiles, sayFileGone } from "@/lib/files/delete
 import { openFile } from "@/lib/files/open";
 import { sendFile } from "@/lib/files/upload";
 import { runFileWork } from "@/lib/files/work";
-import { callDelete, deleteRequest } from "./customer-delete";
+import { callDelete, deleteRequest, returned } from "./customer-delete";
 import { callMerge, mergeRequest, person } from "./customer-merge";
 import { withFilesSecret } from "./files";
 import { age, appConfig, connectShop, dropFiles, fileRow, filesOf, fingerprint, googleAccount, member, photo, server } from "./files-app";
-import { createTenant, deleteTenant, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
+import { addCharge, serverPays } from "./ledger";
+import { BANGKOK, paperOf, switchOn } from "./papers";
 
 withFilesSecret();
 
@@ -242,4 +244,47 @@ describe("a delete", () => {
     expect(await sending(pretend.fetch, who)).toMatchObject({ ok: false, reason: "customer_deleted" });
     expect(pretend.calls()).toEqual([]);
   });
+});
+
+// The papers (20270101003220) and the files (20270101003620) meet at one
+// customer: both hang on them, and each was built without the other.
+describe("a customer with a photo and a tax invoice", () => {
+  it("a merge moves the photo and leaves the paper as it was made; the next paper names the kept customer; a delete takes the photos and no paper", async () => {
+    const shop = await createTenant("files-papers", BANGKOK);
+    try {
+      await connectShop(pretend, shop, googleAccount("files-papers"));
+      await switchOn(shop);
+      const [keep, gone] = [await person(shop, { full_name: "Kept Person" }), await person(shop, { full_name: "Merged Person" })];
+      const send = async (record: string) => {
+        const done = await sendFile(appConfig, pretend.fetch, member(shop.members.staff), server(), {
+          tenantId: shop.id, recordKind: "customer", recordId: record, fileType: "passport", bytes: photo(), fingerprint: fingerprint(),
+        });
+        if (!done.ok) throw new Error(done.reason);
+        return done.fileId;
+      };
+      const [own, theirs] = [await send(keep), await send(gone)];
+      const { orderId } = await returned(shop, gone);
+      const paid = async () => {
+        await addCharge(shop, orderId, { total: 150_000, groups: [[700, 150_000]] });
+        return paperOf((await serverPays(shop, orderId, 150_000)).payment_id);
+      };
+      const before = await paid();
+      expect(before).toMatchObject({ customer_id: gone, content: { buyer: { name: "Merged Person" } } });
+
+      expect((await callMerge(shop.members.owner.db, shop, await mergeRequest(keep, gone))).data).toMatchObject({ ok: true });
+      for (const id of [own, theirs]) expect(fileRow(id)).toMatchObject({ state: "ready", record_id: keep });
+      expect(await paperOf(before.payment_id!)).toEqual(before);
+      const after = await paid();
+      expect(after).toMatchObject({ customer_id: keep, number: before.number + 1, content: { buyer: { name: "Kept Person" } } });
+
+      expect((await callDelete(shop.members.owner.db, shop, await deleteRequest(keep))).data).toMatchObject({ ok: true, files_left: 2 });
+      for (const id of [own, theirs]) expect(fileRow(id)).toMatchObject({ state: "to_delete", delete_reason: "customer_deleted" });
+      // A tax paper is kept by law: neither the merge nor the delete changed a letter.
+      for (const paper of [before, after]) expect(await paperOf(paper.payment_id!)).toEqual(paper);
+      expect(sqlValue(`select count(*) from platform.documents where tenant_id = '${shop.id}';`)).toBe("2");
+    } finally {
+      dropFiles(shop);
+      await deleteTenant(shop);
+    }
+  }, 60_000);
 });
