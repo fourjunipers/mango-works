@@ -142,6 +142,10 @@ const paperShape = z.strictObject({
           .strictObject({ original: minor, right: minor, difference: minor })
           .nullable(),
         earlier: list(number, limits.papers),
+        invoice_left: list(
+          z.strictObject({ rate_bp: rate, net: signed, vat: signed }),
+          limits.rates,
+        ).nullable(),
       })
       .nullable(),
     reason: z
@@ -239,6 +243,29 @@ function vatInside(gross: number, bp: number | null): number {
   const whole = BigInt(10000) + r;
   const two = BigInt(2);
   return Number((two * g * r + whole) / (two * whole));
+}
+
+/**
+ * A refund's VAT, the copy of platform_private.refund_vat() (migration
+ * 20270101003210): all the refunds of an invoice together never take more
+ * net or more VAT of a rate than the invoice has. `left` is what the invoice
+ * had of the rate before this refund. The formula's VAT, but at least the
+ * gross less the net left and at most the VAT left, and never below 0 or
+ * above the gross. Where nothing is said of the rate, or the refund is more
+ * than the invoice has left of it, the formula's alone.
+ */
+function refundVat(
+  gross: number,
+  bp: number | null,
+  left: { net: number; vat: number } | undefined,
+): number {
+  const formula = vatInside(gross, bp);
+  if (bp === null || bp === 0 || gross < 1 || !left) return formula;
+  if (gross > left.net + left.vat) return formula;
+  return Math.max(
+    0,
+    Math.min(gross, Math.max(gross - left.net, Math.min(formula, left.vat))),
+  );
 }
 
 /** The paper, if it can be right. Throws PaperContentError otherwise. */
@@ -414,6 +441,14 @@ export function readPaper(value: unknown): Paper {
       sum(content.rate_groups.map((g) => g.gross)) === whole,
       "content.rate_groups: don't add up to the total",
     );
+  // What a credit note says its invoice had left, rate by rate.
+  const invoiceLeft = content.corrects?.invoice_left ?? null;
+  const leftOf = (bp: number | null) => {
+    const rows = (invoiceLeft ?? []).filter((l) => l.rate_bp === bp);
+    return rows.length === 0
+      ? undefined
+      : { net: sum(rows.map((l) => l.net)), vat: sum(rows.map((l) => l.vat)) };
+  };
   for (const g of content.rate_groups) {
     must(
       g.net + g.vat === g.gross,
@@ -425,9 +460,15 @@ export function readPaper(value: unknown): Paper {
     );
     // Once per rate on a payment's paper, so exact. An order's paper adds up
     // its charges, each rounded by itself: a satang for each line at most.
+    // A credit note that says what its invoice had left: the refund rule's
+    // VAT for that, exactly, and nothing else.
     must(
-      Math.abs(g.vat - vatInside(g.gross, g.rate_bp)) <=
-        (billed ? content.lines.length : 0),
+      Math.abs(
+        g.vat -
+          (invoiceLeft
+            ? refundVat(g.gross, g.rate_bp, leftOf(g.rate_bp))
+            : vatInside(g.gross, g.rate_bp)),
+      ) <= (billed ? content.lines.length : 0),
       "content.rate_groups: not the VAT of the rate",
     );
   }
@@ -454,6 +495,10 @@ export function readPaper(value: unknown): Paper {
   );
   if (content.corrects) {
     const { figures } = content.corrects;
+    must(
+      content.corrects.invoice_left === null || kind === "credit_note",
+      "content.corrects.invoice_left: on a credit note only",
+    );
     must(
       (figures !== null) === (kind === "credit_note"),
       "content.corrects.figures: on a credit note only",
