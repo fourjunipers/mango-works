@@ -42,6 +42,9 @@ describe("the five priced order edits' names outside the tests", () => {
       .filter((file) => NAMED.test(withoutComments(readFileSync(file, "utf8"))))
       .map((file) => relative(ROOT, file).split(sep).join("/"));
     expect(files).toEqual([
+      // "Add customer": save_order with the customer alone. No charges and
+      // no lines are sent, so nothing is priced and no figure is compared.
+      "apps/platform/app/[tenant]/orders/[id]/customer-actions.ts",
       // UI only: the order page's action keys mapped to its dialogs
       // (edit_return_time, change_late_charge); it calls nothing by them.
       "apps/platform/app/[tenant]/orders/[id]/order-page-client.tsx",

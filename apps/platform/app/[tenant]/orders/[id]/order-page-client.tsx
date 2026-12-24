@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { AddCustomerSheet, type AddCustomerFrom } from "@/components/order/add-customer";
 import {
   ChangeDialogs,
   type ChangeKind,
@@ -44,6 +45,7 @@ import {
   type Unanswered,
 } from "@/lib/lost-answer";
 import type { ActionResult } from "@/lib/order-calls";
+import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import {
   holdRanOut,
@@ -185,6 +187,7 @@ export function OrderPageClient({
   // in the refund dialog (refund_other_payment).
   const [refundOffer, setRefundOffer] = useState<string | null>(null);
   const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
+  const [adding, setAdding] = useState<AddCustomerFrom | null>(null);
   const base = { slug, orderId: order.id };
   const timeStep = read.settings.time_step_minutes;
 
@@ -222,6 +225,10 @@ export function OrderPageClient({
   /** An action is sent: the refusals go, but for the late ones of other actions. */
   const clearFor = (action: string | null) =>
     setFailed((all) => all.filter((f) => f.late && f.late !== action));
+
+  /** Pick up; without a customer the database refuses it, so that comes first. */
+  const openPickUp = (rentalId: string | null) =>
+    mayAddCustomer(order) ? setAdding("pickup") : setDialog({ kind: "pick_up", rentalId });
 
   // Two quick taps on a Confirm send it once.
   const [gate] = useState(oneAtATime);
@@ -405,7 +412,7 @@ export function OrderPageClient({
                 // Issue 119: priced again and shown first, even unchanged.
                 return setChange({ kind: "reserve", rentalId: null });
               case "pick_up":
-                return setDialog({ kind: "pick_up", rentalId: main.rentalId });
+                return openPickUp(main.rentalId);
               case "return": {
                 const out = order.rentals.find(
                   (r) => r.stage === "out" && (!main.rentalId || r.id === main.rentalId),
@@ -441,7 +448,7 @@ export function OrderPageClient({
           },
           onRentalAction: (rentalId, action) => {
             if (action === "pick_up")
-              return setDialog({ kind: "pick_up", rentalId });
+              return openPickUp(rentalId);
             const kind = changeKinds[action];
             if (kind) setChange({ kind, rentalId });
           },
@@ -466,6 +473,7 @@ export function OrderPageClient({
             depositSources.length > 0
               ? (keep) => setDialog({ kind: "deposit_settle", rentalId: "", keep })
               : undefined,
+          onAddCustomer: mayAddCustomer(order) ? () => setAdding("card") : undefined,
           onOtherOrdersOpen: (rentalId) => {
             if (others[rentalId]) return;
             void answered(() => otherOrders(base, rentalId), []).then((rows) =>
@@ -475,6 +483,12 @@ export function OrderPageClient({
         }}
       />
 
+      <AddCustomerSheet
+        open={adding}
+        slug={slug}
+        order={order}
+        onClose={() => setAdding(null)}
+      />
       <PickUpDialog
         open={dialog?.kind === "pick_up" ? dialog : null}
         order={order}

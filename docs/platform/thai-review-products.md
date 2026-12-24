@@ -3330,3 +3330,24 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `reports/money-owed.md` | `docs/help/en/reports/money-owed.md` |
 | `reports/cash-paid-out.md` | `docs/help/en/reports/cash-paid-out.md` |
 | `team/what-each-role-can-do.md` (one new row, **รายงาน**) | `docs/help/en/team/what-each-role-can-do.md` |
+
+## Add customer on the order page (24 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and the new-customer form are New order's, unchanged.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `AddCustomer.open` | Add customer | เพิ่มลูกค้า |
+| `AddCustomer.help` | A customer is needed before pickup. | ต้องมีลูกค้าก่อนรับรถ |
+| `AddCustomer.pickup` | This order has no customer yet, so it can't be picked up. Add the customer here, then press Pick up again. | ออเดอร์นี้ยังไม่มีลูกค้า จึงยังรับรถไม่ได้ เพิ่มลูกค้าที่นี่ แล้วกดรับรถอีกครั้ง |
+| `AddCustomer.confirm` | Add to this order | เพิ่มในออเดอร์นี้ |
+| `AddCustomer.there` | This order already has a customer: {name}. They were added in the meantime. Nothing was changed. | ออเดอร์นี้มีลูกค้าอยู่แล้ว: {name} ซึ่งถูกเพิ่มเข้ามาในระหว่างนั้น ไม่มีการเปลี่ยนแปลงใด ๆ |
+| `AddCustomer.thereUnread` | This order already has a customer. They were added in the meantime. Nothing was changed. | ออเดอร์นี้มีลูกค้าอยู่แล้ว ซึ่งถูกเพิ่มเข้ามาในระหว่างนั้น ไม่มีการเปลี่ยนแปลงใด ๆ |
+| `AddCustomer.saved` | It was saved: {name} is on this order. | บันทึกแล้ว: {name} อยู่ในออเดอร์นี้ |
+| `AddCustomer.closed` | This order was canceled or archived in the meantime, so no customer can be added. Nothing was saved. | ออเดอร์นี้ถูกยกเลิกหรือเก็บเข้าคลังในระหว่างนั้น จึงเพิ่มลูกค้าไม่ได้ ยังไม่มีการบันทึก |
+| `AddCustomer.noAnswer` | No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice. | ไม่ได้รับคำตอบกลับ ลูกค้าอาจถูกเพิ่มแล้ว โปรดดูในออเดอร์ การกดอีกครั้งจะไม่เพิ่มซ้ำ |
+| `AddCustomer.couponUsedUp` | This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order. | ลูกค้ารายนี้ใช้คูปองของออเดอร์นี้ครบจำนวนครั้งที่กำหนดแล้ว ยังไม่มีการบันทึก เลือกลูกค้ารายอื่น หรือเปลี่ยนคูปองก่อน: กด “เปลี่ยนคูปอง” ในฉบับร่าง ส่วนออเดอร์ที่จองแล้วให้กด “กลับเป็นฉบับร่าง” ก่อน |
+| `AddCustomer.holdExpired` | The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer. | การกันรถหมดเวลาแล้ว จึงยังไม่ได้เพิ่มลูกค้า ออเดอร์กลับเป็นฉบับร่างแล้ว กดปุ่มอีกครั้งเพื่อเพิ่มลูกค้า |
+| `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
+
+Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
