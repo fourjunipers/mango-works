@@ -6,7 +6,11 @@
  * above, below, before and after the letter they belong to. A line may end
  * at a space or at a break point; a word too long for a line is parted
  * between clusters, never inside one.
+ *
+ * Shared by every version of the papers: see the rule in sheet.ts.
  */
+
+import { limits } from "./content";
 
 /** A break point: a line may end here, and nothing is printed. */
 export const BREAK = "\u200B";
@@ -20,7 +24,10 @@ const CLOSES = /[)\]}”’»,.;:!?%]/;
 /** A letter silenced by ์, with a vowel of its own perhaps: ต์, ธิ์. */
 const SILENCED = /^[\u0E01-\u0E2E][\u0E34-\u0E3A]?\u0E4C/;
 
-/** The smallest pieces a line may be parted into. */
+/** A letter with the marks above and below it, ำ too: never parted. */
+const LETTER = /[^]\p{M}*\u0E33?/gu;
+
+/** The pieces a line is parted into, if it can be. */
 export function clusters(text: string): string[] {
   const parts: string[] = [];
   let open = true;
@@ -41,9 +48,10 @@ export function clusters(text: string): string[] {
 
 /**
  * Text as it is drawn. The letters stay what they are; only what would be
- * drawn in the wrong place or as an empty box is put right: a tone mark
- * typed after ำ, ำ typed as its two halves, invisible characters, odd
- * spaces.
+ * drawn in the wrong place or as an empty box is put right: a tone mark or
+ * ์ typed before the vowel above or below its letter (ท ่ ี; ็ stands in the
+ * vowel's place, so it is moved like one), a tone mark typed after ำ, ำ typed
+ * as its two halves, invisible characters, odd spaces.
  */
 export function clean(text: string): string {
   return text
@@ -54,8 +62,19 @@ export function clean(text: string): string {
       /[\u00AD\u200C\u200D\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g,
       "",
     )
+    .replace(/([\u0E48-\u0E4C]+)([\u0E31\u0E34-\u0E3A\u0E47]+)/g, "$2$1")
     .replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g, "$1\u0E33")
     .replace(/\u0E33([\u0E48-\u0E4B])/g, "$1\u0E33");
+}
+
+/** What is wrong with a text that is to be printed; null if nothing is. */
+export function textProblem(value: string, most: number): string | null {
+  if (value.length > most) return `longer than ${most}`;
+  const shown = clean(value);
+  if (shown.replace(/[\s\u200B\p{M}\p{Cc}]+/gu, "") === "") return "empty";
+  if (new RegExp(`\\p{M}{${limits.marks + 1}}`, "u").test(shown))
+    return "too many marks on one letter";
+  return null;
 }
 
 /** The width of a piece of text on one line. */
@@ -63,7 +82,9 @@ export type Measure = (text: string) => number;
 
 /**
  * Text in lines no wider than `width`. Every letter comes back: only the
- * spaces at a line's end and the break points are gone.
+ * spaces at a line's end and the break points are gone. A word too wide for
+ * a line is parted between clusters, and a cluster too wide for one (a row
+ * of dots, "!!!!") between its letters.
  */
 export function wrapText(
   text: string,
@@ -92,10 +113,13 @@ export function wrapText(
         continue;
       }
       // Wider than a whole line: part it between clusters.
-      for (const cluster of clusters(word)) {
-        if (line !== "" && !fits(cluster)) end();
-        line += cluster;
-      }
+      for (const cluster of clusters(word))
+        for (const part of measure(cluster.trimEnd()) <= width
+          ? [cluster]
+          : (cluster.match(LETTER) ?? [])) {
+          if (line !== "" && !fits(part)) end();
+          line += part;
+        }
     }
     if (line !== "" || lines.length === 0) end();
     return lines;

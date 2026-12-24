@@ -7,8 +7,8 @@ import { samples } from "@/lib/papers/samples";
  * It is how we see that pdfkit runs and the fonts load in the built app and
  * on Netlify (tests/papers/built-app.papers.mts; a branch deploy), and what
  * a page costs there: the Server-Timing header says how long the drawing
- * took. Not there unless PAPERS_SAMPLE_ROUTE is "on", and never on live
- * (lib/papers/live.ts). It reads no database and takes nothing but a name.
+ * took. Not there unless PAPERS_SAMPLE_ROUTE is "on" and
+ * PAPERS_ENVIRONMENT names a place that isn't live (lib/papers/live.ts). It reads no database and takes nothing but a name.
  */
 export const dynamic = "force-dynamic";
 

@@ -1,5 +1,5 @@
 /**
- * Writes the fourteen sample papers (lib/papers/samples.ts, invented names
+ * Writes the sample papers (lib/papers/samples.ts, invented names
  * only) as PDF files, for a person to look at and for the CI job that turns
  * them into pictures.
  *

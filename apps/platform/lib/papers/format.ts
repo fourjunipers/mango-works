@@ -3,6 +3,8 @@
  * language tables (Intl) change with its version, and a paper drawn again
  * years later must not. A change here changes papers already issued, so the
  * CI job that compares the samples will fail on it, and should.
+ *
+ * Shared by every version of the papers: see the rule in sheet.ts.
  */
 
 const monthsEn = [

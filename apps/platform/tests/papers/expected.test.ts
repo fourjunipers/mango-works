@@ -1,6 +1,6 @@
 /**
  * A paper can't change by itself (the plan's section 10): the uncompressed
- * content of the fourteen samples is what it was. tests/papers/expected/
+ * content of the samples is what it was. tests/papers/expected/
  * holds, for each, every piece of text with its place and size, and a hash
  * of the pages' whole content (which holds the lines and each glyph's
  * number too). Another pdfkit, another font, a changed label or template

@@ -6,7 +6,7 @@
  * route (what Netlify packs) must name both fonts.
  *
  * Netlify itself is not proven here: open the same address on a branch
- * deploy with PAPERS_SAMPLE_ROUTE=on.
+ * deploy with PAPERS_SAMPLE_ROUTE=on and PAPERS_ENVIRONMENT=preview.
  *
  * Heavy (a production build): `npm run test:papers-built -w @mango/platform`.
  */
@@ -26,7 +26,7 @@ const env: NodeJS.ProcessEnv = {
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:9",
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "placeholder-not-a-key",
   PAPERS_SAMPLE_ROUTE: "on",
-  PAPERS_ENVIRONMENT: "",
+  PAPERS_ENVIRONMENT: "test",
 };
 
 let server: ChildProcess;

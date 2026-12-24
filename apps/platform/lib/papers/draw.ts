@@ -7,11 +7,16 @@ import "server-only";
  * Nothing is stored. The route that sends it (part 2.1) reads the paper as
  * the signed-in member, asks here, and forgets the answer.
  */
-import { PaperContentError, parsePaper } from "./check";
+import { parsePaper, versionOf } from "./check";
+import { limits } from "./content";
+import { PaperContentError } from "./errors";
 import { unprintable } from "./fonts";
 import { Sheet } from "./sheet";
-import { templates as allTemplates, type TemplateSet } from "./templates/index";
-import { titles, words } from "./templates/v1/labels";
+import {
+  templates as allTemplates,
+  type TemplateVersion,
+} from "./templates/index";
+import { textProblem } from "./thai";
 
 /**
  * A letter Sarabun hasn't: Cyrillic, Greek, Chinese, Arabic, an emoji. The
@@ -41,7 +46,7 @@ export type DrawOptions = {
   /** false: readable content, for the tests that compare it. */
   compress?: boolean;
   /** Tests only. */
-  templates?: Readonly<Record<number, TemplateSet>>;
+  templates?: Readonly<Record<number, TemplateVersion>>;
 };
 
 /** Refuses the first text of the paper that can't be printed. */
@@ -59,17 +64,19 @@ export async function drawPaper(
   value: unknown,
   options: DrawOptions,
 ): Promise<Uint8Array> {
-  const paper = parsePaper(value);
+  const versions = options.templates ?? allTemplates;
+  const paper = parsePaper(value, versions);
+  const version = versionOf(paper, versions);
   const { content } = paper;
-  const template = (options.templates ?? allTemplates)[
-    paper.template_version
-  ]?.[paper.kind];
-  if (!template)
-    throw new PaperContentError([
-      `template_version: ${paper.template_version} is not one we have`,
-    ]);
-  const passportNumber =
+  let passportNumber =
     paper.kind === "agreement" ? (options.passportNumber ?? null) : null;
+  if (passportNumber !== null) {
+    const problem = textProblem(passportNumber, limits.code);
+    // Blank is none: the line to fill in by hand is printed.
+    if (problem === "empty") passportNumber = null;
+    else if (problem)
+      throw new PaperContentError([`passport number: ${problem}`]);
+  }
   assertPrintable(
     { ...content, buyer: { ...content.buyer, passport_encrypted: null } },
     "",
@@ -81,18 +88,22 @@ export async function drawPaper(
     compress: options.compress ?? true,
     // Shown as the window's title: the paper's name and number, no person.
     title: [
-      titles[paper.kind][1],
+      version.title(paper.kind),
       paper.number ?? `#${content.order.number}`,
     ].join(" "),
     language: content.language,
     date: paper.date,
+    footer: content.seller.footer,
   });
-  template({ sheet, paper, copy: options.copy, passportNumber });
-  const canceled =
-    content.language === "th" ? words.canceled.join(" / ") : words.canceled[1];
+  version.draw[paper.kind]({
+    sheet,
+    paper,
+    copy: options.copy,
+    passportNumber,
+  });
   return sheet.finish({
-    left: content.seller.footer ?? "",
     test: options.test,
-    across: paper.status === "canceled" ? canceled : null,
+    across:
+      paper.status === "canceled" ? version.canceled(content.language) : null,
   });
 }

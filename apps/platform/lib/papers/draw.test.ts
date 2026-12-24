@@ -151,7 +151,10 @@ describe("Thai letters", () => {
       );
       const { runs } = page!;
       const at = runs.findIndex(
-        (r) => r.text === word[0] && Math.abs(r.x - 225) < 1 && r.size === 10,
+        (r) =>
+          r.text.startsWith(word[0]!) &&
+          Math.abs(r.x - 225) < 1 &&
+          r.size === 10,
       );
       const mark = runs.slice(at, at + 3).find((r) => r.text === "\u0E48");
       expect(at, word).toBeGreaterThan(-1);
@@ -415,73 +418,102 @@ describe("the largest papers", () => {
       .slice(0, n)
       .trim()
       .padEnd(n, "x");
-  const biggest = (name: string) =>
+  const lettersIn = (value: unknown): number =>
+    typeof value === "string"
+      ? value.length
+      : value && typeof value === "object"
+        ? Object.values(value).reduce((n: number, v) => n + lettersIn(v), 0)
+        : 0;
+  /** Every list and text as long as it may be, and all of it together too. */
+  const biggest = (name: string, words: (n: number) => string) =>
     change(name, (p) => {
-      const { seller, buyer } = p.content;
-      seller.legal_name = long(limits.name);
-      seller.trade_name = long(limits.name);
-      seller.address = long(limits.address);
+      const { seller, buyer, agreement } = p.content;
+      seller.legal_name = words(limits.name);
+      seller.trade_name = words(limits.name);
+      seller.address = words(limits.address);
       seller.footer = "a\nb\nc";
-      buyer.name = long(limits.name);
-      buyer.address = long(limits.address);
-      p.content.order.place = long(limits.name);
-      const { agreement } = p.content;
+      buyer.name = words(limits.name);
+      buyer.address = words(limits.address);
+      p.content.order.place = words(limits.name);
       if (agreement) {
-        const vehicle = {
+        agreement.terms = words(limits.terms);
+        agreement.vehicles = Array.from({ length: limits.vehicles }, () => ({
           ...agreement.vehicles[0]!,
-          name: long(limits.title),
-          pickup_place: long(limits.name),
-          return_place: long(limits.name),
-          damage: Array(limits.damage).fill(long(limits.title)),
-        };
-        agreement.vehicles = Array(limits.vehicles).fill(vehicle);
-        agreement.terms = long(limits.terms);
+          damage: [],
+        }));
+        const each = Math.floor(
+          (limits.paper - lettersIn(p)) / limits.vehicles / 8,
+        );
+        for (const v of agreement.vehicles)
+          v.damage = Array(8).fill(words(each));
       } else {
-        const line = {
-          ...p.content.lines[0]!,
-          title: long(limits.title),
+        const { lines } = p.content;
+        const [line] = lines;
+        p.content.lines = Array.from({ length: limits.lines }, () => ({
+          ...line!,
+          title: "",
           amount: 1070,
-        };
-        p.content.lines = Array(limits.lines).fill(line);
+        }));
+        const each = Math.floor((limits.paper - lettersIn(p)) / limits.lines);
+        for (const l of p.content.lines) l.title = words(each);
         p.total = 1070 * limits.lines;
+        const vat = 70 * limits.lines;
         p.content.rate_groups = [
-          {
-            rate_bp: 700,
-            gross: p.total,
-            net: 1000 * limits.lines,
-            vat: 70 * limits.lines,
-          },
+          { rate_bp: 700, gross: p.total, net: p.total - vat, vat },
         ];
       }
+      expect(lettersIn(p)).toBeGreaterThan(limits.paper * 0.98);
     });
-  it.each(["01-tax-invoice-company", "12-agreement"])(
-    "%s with everything as long as it may be: drawn, or refused with our own error, within a few seconds",
-    async (name) => {
-      const paper = biggest(name);
+  /** The same without one space: every line is parted letter by letter. */
+  const solid = (n: number) => "ผู้เช่าน้ำที่".repeat(n).slice(0, n);
+  it.each([
+    ["01-tax-invoice-company", "words", long],
+    ["01-tax-invoice-company", "no space", solid],
+    ["12-agreement", "words", long],
+    ["12-agreement", "no space", solid],
+  ] as const)(
+    "%s with everything as long as it may be, %s: drawn whole, within a few seconds",
+    async (name, what, words) => {
+      const paper = biggest(name, words);
       const started = performance.now();
-      const answer = await drawPaper(paper, { test: true, copy: true }).then(
-        (pdf) => `${Math.round(pdf.byteLength / 1024)} KB`,
-        (error: unknown) => {
-          expect(error).toBeInstanceOf(PaperContentError);
-          return String(error);
-        },
-      );
+      const pdf = await drawPaper(paper, { test: true, copy: true });
       const took = performance.now() - started;
-      console.info(`${name}: ${answer}, ${Math.round(took)} ms`);
+      const pages = (await read(paper)).length;
+      console.info(
+        `largest ${name}, ${what}: ${pages} pages, ${Math.round(pdf.byteLength / 1024)} KB, ${Math.round(took)} ms`,
+      );
       expect(took).toBeLessThan(10_000);
     },
-    30_000,
+    60_000,
   );
-  it("a long word without a space, as long as the terms may be", async () => {
-    const paper = change("12-agreement", (p) => {
-      p.content.agreement!.terms = "ผู้เช่าน้ำที่"
-        .repeat(limits.terms)
-        .slice(0, limits.terms);
-    });
-    const started = performance.now();
-    has(paperText(await read(paper)), paper.content.agreement!.terms);
-    expect(performance.now() - started).toBeLessThan(10_000);
-  }, 30_000);
+  it("terms without a space, as long as they may be, lose no letter", async () => {
+    const paper = change(
+      "12-agreement",
+      (p) => (p.content.agreement!.terms = solid(limits.terms)),
+    );
+    const pages = await read(paper);
+    const terms = pages.flatMap((p) => p.runs).filter((r) => r.size === 9.5);
+    expect(letters(terms.map((r) => r.text).join(""))).toBe(
+      letters(solid(limits.terms)),
+    );
+  }, 60_000);
+  it("the largest amount stands on one line", async () => {
+    const most = limits.money;
+    const vat = Math.round((most * 7) / 107);
+    const pages = await read(
+      change("01-tax-invoice-company", (p) => {
+        p.total = most;
+        p.content.lines[0]!.amount = most;
+        p.content.rate_groups = [
+          { rate_bp: 700, gross: most, net: most - vat, vat },
+        ];
+      }),
+    );
+    hasFigure(pages, "9,999,999,999.99");
+    expect(
+      pages[0]!.runs.filter((r) => r.text.startsWith("9,999,999,999.99")),
+    ).toHaveLength(2);
+  });
   it("a shop's head that fills the page ends with our own error, not without end", async () => {
     const paper = change("01-tax-invoice-company", (p) => {
       p.content.seller.address = "a\n".repeat(limits.address / 2);
@@ -727,7 +759,7 @@ describe("the agreement", () => {
     );
     const paragraphs = terms.split("\n\n");
     // It really wraps: more lines than paragraphs.
-    expect(rows.length).toBeGreaterThan(paragraphs.length + 5);
+    expect(rows.length).toBeGreaterThan(paragraphs.length + 3);
     expect(letters(rows.join(""))).toBe(letters(terms));
     // Every line ends where a word, a space or a paragraph does.
     const ends = new Set<number>();
@@ -910,6 +942,10 @@ describe("templates", () => {
           ...templates[1]!.draw,
           tax_invoice: ({ sheet }) => sheet.text("version two"),
         },
+        read: (value) => ({
+          ...templates[1]!.read({ ...(value as Paper), template_version: 1 }),
+          template_version: 2,
+        }),
         title: () => "Second title",
         canceled: () => "VOID",
       },

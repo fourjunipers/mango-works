@@ -5,12 +5,13 @@
  * beside this one.
  */
 import type { Paper } from "../../content";
-import { formatShortDate, formatTime } from "../../format";
+import { formatDate, formatShortDate } from "../../format";
 import { MARGIN, SOFT, WIDTH } from "../../sheet";
 import type { TemplateSet } from "../index";
-import { words } from "./labels";
+import { titles, words } from "./labels";
 import {
   buyer,
+  chargeTitle,
   corrects,
   detail,
   figures,
@@ -20,6 +21,7 @@ import {
   payment,
   say,
   table,
+  times,
   totalFigure,
   vatFigures,
   type Job,
@@ -90,7 +92,8 @@ function refundReceipt(job: Job) {
 
 function depositSlip(job: Job) {
   const { paper } = job;
-  const { deposit_slip_number, deposit_held_after } = paper.content;
+  const { deposit_slip_number, deposit_held_after, deposit_return } =
+    paper.content;
   const taken = paper.kind === "deposit_slip";
   head(job);
   notice(job, words.notASale);
@@ -100,7 +103,33 @@ function depositSlip(job: Job) {
     job.sheet.gap(8);
   }
   table(job, { rates: false });
-  figures(job, [totalFigure(paper, taken ? words.total : words.totalReturned)]);
+  // Where the deposit went: taken, less kept, less returned before, is this.
+  const amount = (label: string, value: number) => ({
+    label,
+    amount: money(paper, value),
+  });
+  figures(job, [
+    ...(deposit_return
+      ? [
+          amount(say(paper, words.depositTaken), deposit_return.taken),
+          ...deposit_return.kept.map((kept) =>
+            amount(
+              `${say(paper, words.keptFor)}: ${chargeTitle(paper, kept)}`,
+              kept.amount,
+            ),
+          ),
+          ...(deposit_return.returned_earlier > 0
+            ? [
+                amount(
+                  say(paper, words.returnedEarlier),
+                  deposit_return.returned_earlier,
+                ),
+              ]
+            : []),
+        ]
+      : []),
+    totalFigure(paper, taken ? words.total : words.totalReturned),
+  ]);
   payment(job, taken ? words.paidBy : words.returnedBy);
   if (deposit_held_after !== null)
     detail(
@@ -133,22 +162,29 @@ function invoice(job: Job) {
     },
   ]);
   if (bill.papers.length === 0) return;
-  sheet.text(say(paper, words.papersIssued), { size: 9, color: SOFT });
-  for (const p of bill.papers)
-    sheet.row([
-      { text: p.number, x: MARGIN, width: 150 },
-      {
-        text: formatShortDate(p.date, content.language),
-        x: MARGIN + 160,
-        width: 150,
-      },
-      {
-        text: money(paper, p.total),
-        x: MARGIN + WIDTH - 125,
-        width: 125,
-        align: "right",
-      },
-    ]);
+  const rows = bill.papers.map(
+    (p) => () =>
+      sheet.row([
+        { text: p.number, x: MARGIN, width: 150 },
+        {
+          text: formatShortDate(p.date, content.language),
+          x: MARGIN + 160,
+          width: 150,
+        },
+        {
+          text: money(paper, p.total),
+          x: MARGIN + WIDTH - 125,
+          width: 125,
+          align: "right",
+        },
+      ]),
+  );
+  // Its name never stands alone at a page's end.
+  sheet.keep(() => {
+    sheet.text(say(paper, words.papersIssued), { size: 9, color: SOFT });
+    rows[0]!();
+  });
+  for (const row of rows.slice(1)) row();
 }
 
 function agreement(job: Job & { passportNumber: string | null }) {
@@ -171,7 +207,7 @@ function agreement(job: Job & { passportNumber: string | null }) {
 
   for (const v of terms.vehicles) {
     const at = (when: string, place: string | null) =>
-      [formatTime(when, language), place].filter(Boolean).join("  ·  ");
+      [times(paper, [when], " / "), place].filter(Boolean).join("  ·  ");
     sheet.keep(() => {
       detail(job, say(paper, words.vehicle), v.name, true);
       show(words.plate, v.plate);
@@ -202,22 +238,45 @@ function agreement(job: Job & { passportNumber: string | null }) {
   );
   sheet.gap(10);
 
-  sheet.text(say(paper, words.terms), { bold: true, size: 11 });
-  for (const paragraph of terms.terms.split(/\n{2,}/)) {
+  const paragraphs = terms.terms.split(/\n{2,}/).map((paragraph) => () => {
     sheet.text(paragraph, { size: 9.5 });
     sheet.gap(4);
-  }
-
-  // Both signatures stay together, with room to sign above the lines.
+  });
+  // The heading and the first paragraph, or its first lines.
+  sheet.need(80);
   sheet.keep(() => {
+    sheet.text(say(paper, words.terms), { bold: true, size: 11 });
+    paragraphs[0]!();
+  });
+  for (const paragraph of paragraphs.slice(1)) paragraph();
+
+  // The signatures stay together with what is signed: which agreement, of
+  // which day, which version of the words, and who. Room to sign above.
+  sheet.keep(() => {
+    sheet.gap(10);
+    sheet.rule();
+    sheet.text(
+      [
+        say(paper, titles.agreement),
+        `${say(paper, words.order)} #${content.order.number}`,
+        formatDate(paper.date, language),
+        `${say(paper, words.termsVersion)} ${terms.terms_version}`,
+      ].join("  ·  "),
+      { size: 9, bold: true },
+    );
     sheet.gap(46);
     const half = WIDTH / 2 - 15;
-    const sign = (who: string) =>
-      `${"_".repeat(34)}\n${say(paper, words.signature)}: ${who}`;
+    const sign = (role: string, name: string) =>
+      `${"_".repeat(34)}\n${say(paper, words.signature)}: ${role}\n${name}`;
     sheet.row([
-      { text: sign(say(paper, words.renter)), x: MARGIN, width: half, size: 9 },
       {
-        text: sign(say(paper, words.shop)),
+        text: sign(say(paper, words.renter), who.name ?? BY_HAND),
+        x: MARGIN,
+        width: half,
+        size: 9,
+      },
+      {
+        text: sign(say(paper, words.shop), content.seller.legal_name),
         x: MARGIN + half + 30,
         width: half,
         size: 9,

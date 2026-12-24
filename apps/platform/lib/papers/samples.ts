@@ -1,5 +1,5 @@
 /**
- * Fourteen sample papers, every name invented. Mark and Korn look at them,
+ * The sample papers, every name invented. Mark and Korn look at them,
  * the CI job compares them, and the sample route draws one inside a built
  * app. The figures are the plan's own cases (its section 3).
  */
@@ -126,6 +126,7 @@ const content = (more: Partial<PaperContent>): PaperContent => ({
   reason_typed: null,
   deposit_slip_number: null,
   deposit_held_after: null,
+  deposit_return: null,
   bill: null,
   agreement: null,
   ...more,
@@ -171,9 +172,9 @@ const fortyLines = Array.from({ length: 40 }, (_, i) =>
 );
 
 const terms = [
-  "1. ผู้เช่าต้องมีใบอนุญาตขับขี่ที่ใช้ได้ตลอดเวลาที่เช่า และต้องสวมหมวกกันน็อกทุกครั้งที่ขับขี่หรือซ้อนท้าย",
+  "1. ผู้เช่าต้องมีใบอนุญาตขับขี่ที่ใช้ได้ตลอดเวลาที่เช่า และต้องสวมหมวกกันน็อกทุกครั้งที่ขับขี่หรือซ้อนท้าย หากผู้เช่าขับขี่โดยไม่มีใบอนุญาตหรือไม่สวมหมวกกันน็อก ผู้เช่ารับผิดชอบค่าปรับและความเสียหายที่เกิดขึ้นทั้งหมดด้วยตนเอง",
   "2. ผู้เช่ารับรถในสภาพที่บันทึกไว้ข้างต้น และจะคืนรถในสภาพเดิมพร้อมน้ำมันเท่ากับตอนรับรถ ยกเว้นการสึกหรอตามปกติ",
-  "3. หากรถเสียหายหรือสูญหาย ผู้เช่าต้องแจ้งร้านทันที ร้านอาจหักค่าเสียหายจากเงินประกันตามจำนวนที่เกิดขึ้นจริง",
+  "3. หากรถเสียหายหรือสูญหาย ผู้เช่าต้องแจ้งร้านทันทีและห้ามซ่อมรถเองโดยไม่ได้รับความยินยอมจากร้าน ร้านอาจหักค่าเสียหายจากเงินประกันตามจำนวนที่เกิดขึ้นจริง และจะคืนเงินส่วนที่เหลือพร้อมใบคืนเงินประกันในวันที่คืนรถ",
   "4. ห้ามนำรถออกนอกประเทศ ห้ามให้ผู้อื่นขับขี่โดยไม่ได้รับอนุญาต และห้ามใช้รถในการแข่งขัน",
   "5. หากต้องการเช่าต่อ ผู้เช่าต้องแจ้งร้านก่อนเวลาคืนรถ มิฉะนั้นร้านอาจคิดค่าเช่าเพิ่มเป็นรายวัน",
 ];
@@ -181,7 +182,7 @@ const sampleTerms = [
   "ข้อความตัวอย่างเท่านั้น ร้านแต่ละร้านเขียนสัญญาของตนเอง",
   ...terms,
   ...terms.map((t, i) => t.replace(/^\d+/, String(i + 6))),
-  "SAMPLE TEXT ONLY. Each shop writes its own agreement. The renter returns the motorbike in the condition recorded above.",
+  "SAMPLE TEXT ONLY. Each shop writes its own agreement. The renter returns the motorbike in the condition recorded above, with as much fuel as at pickup, at the time and place named on the first page.",
 ]
   .map(withBreakPoints)
   .join("\n\n");
@@ -317,7 +318,7 @@ export const samples: readonly Sample[] = [
   {
     name: "08-credit-note-second",
     about:
-      "A second credit note on one invoice, money that no charge gave back, a typed reason",
+      "A second credit note on 01's invoice after 07: it names 07 and starts from what 07 left; money that no charge gave back, a typed reason",
     copy: false,
     paper: paper({
       kind: "credit_note",
@@ -325,14 +326,15 @@ export const samples: readonly Sample[] = [
       date: "2026-12-28",
       total: 20000,
       content: content({
+        buyer: company,
         lines: [plain({ kind: "returned", charge: null, amount: 20000 })],
         rate_groups: [vat(20000, 18692, 1308)],
         payment: { method: "transfer", at: "2026-12-28T16:30" },
         corrects: {
           number: "TI-2026-00042",
           date: "2026-12-24",
-          figures: { original: 112150, right: 93458, difference: 18692 },
-          earlier: ["CN-2026-00004"],
+          figures: { original: 93458, right: 74766, difference: 18692 },
+          earlier: ["CN-2026-00003"],
         },
         reason: "other",
         reason_typed: "ลูกค้าคืนรถก่อนกำหนดเพราะฝนตก",
@@ -390,7 +392,8 @@ export const samples: readonly Sample[] = [
   },
   {
     name: "11-deposit-return-slip",
-    about: "1,800.00 of it given back (case D)",
+    about:
+      "1,800.00 of it given back, 1,200.00 kept for damage: taken, kept, returned (case D)",
     copy: false,
     paper: paper({
       kind: "deposit_return_slip",
@@ -411,6 +414,17 @@ export const samples: readonly Sample[] = [
         payment: { method: "cash", at: "2026-12-27T10:20" },
         deposit_slip_number: "DP-2026-00011",
         deposit_held_after: 0,
+        deposit_return: {
+          taken: 300000,
+          kept: [
+            {
+              charge: "damage",
+              title: "กระจกมองข้างซ้ายแตก",
+              amount: 120000,
+            },
+          ],
+          returned_earlier: 0,
+        },
       }),
     }),
   },
@@ -513,6 +527,76 @@ export const samples: readonly Sample[] = [
             { number: "TI-2026-00001", date: "2026-12-20", total: 1100 },
             { number: "TI-2026-00002", date: "2026-12-24", total: 2200 },
           ],
+        },
+      }),
+    }),
+  },
+  {
+    name: "15-tax-invoice-footer-branch",
+    about:
+      "Three last lines, a company with a branch and no tax ID, two VAT rates, and a name typed with the tone marks before the vowels",
+    copy: false,
+    paper: paper({
+      number: "TI-2026-00047",
+      total: 250000,
+      content: content({
+        seller: {
+          ...thaiShop,
+          footer:
+            "ขอบคุณที่ใช้บริการ Thank you for riding with us\nเปิดทุกวัน 08:00-20:00 Open every day\nกรุณาเก็บเอกสารนี้ไว้ Please keep this paper",
+        },
+        buyer: person("บริษัท ท\u0E48\u0E35ปร\u0E36กษา ก\u0E48ิงแก้ว จำกัด", {
+          branch: { type: "branch", number: "00002" },
+        }),
+        lines: [
+          line({}),
+          plain({
+            charge: "item",
+            title: "หมวกกันน็อก",
+            quantity: 2,
+            amount: 100000,
+            rates: [1000],
+          }),
+        ],
+        rate_groups: [
+          vat(150000, 140187, 9813),
+          { rate_bp: 1000, gross: 100000, net: 90909, vat: 9091 },
+        ],
+      }),
+    }),
+  },
+  {
+    name: "16-deposit-return-in-parts",
+    about:
+      "The second return of one deposit, in English: kept for two things, returned earlier, still held",
+    copy: false,
+    paper: paper({
+      kind: "deposit_return_slip",
+      number: "DR-2026-00012",
+      date: "2026-12-28",
+      total: 50000,
+      content: content({
+        language: "en",
+        lines: [
+          line({
+            kind: "deposit",
+            charge: null,
+            title: null,
+            amount: 50000,
+            rates: [null],
+          }),
+        ],
+        rate_groups: [],
+        payment: { method: "transfer", at: "2026-12-28T16:30" },
+        deposit_slip_number: "DP-2026-00011",
+        deposit_held_after: 30000,
+        deposit_return: {
+          taken: 300000,
+          kept: [
+            { charge: "damage", title: "Left mirror", amount: 80000 },
+            { charge: "fuel", title: null, amount: 40000 },
+          ],
+          returned_earlier: 100000,
         },
       }),
     }),

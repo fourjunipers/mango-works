@@ -40,7 +40,8 @@ describe("line breaks", () => {
     const allowed = new Set<number>();
     let at = 0;
     for (const part of clusters(text)) allowed.add((at += part.length));
-    for (let width = 1; width <= 40; width++) {
+    // Three: the widest piece here (เช่า). Narrower, even that must be parted.
+    for (let width = 3; width <= 40; width++) {
       const lines = wrap(text, width);
       expect(lines.join("")).toBe(text);
       let end = 0;

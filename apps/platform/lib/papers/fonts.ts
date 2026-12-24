@@ -3,6 +3,8 @@
  * OFL.txt), from github.com/cadsondemak/Sarabun at 854cdbc6afa0. Read once
  * per server process. next.config.ts puts the files beside the server's
  * code, because nothing imports them.
+ *
+ * Shared by every version of the papers: see the rule in sheet.ts.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

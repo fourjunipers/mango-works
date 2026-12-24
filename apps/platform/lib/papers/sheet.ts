@@ -3,21 +3,25 @@
  * over a page's end, and a head and foot that come back on every page.
  * Templates say what is printed; this says where.
  *
+ * **Every version of the papers is drawn with this file, format.ts, thai.ts
+ * and the two fonts: a change in any of them must leave the expected files
+ * (tests/papers/expected/) of every old version as they are.**
+ *
  * pdfkit's own line breaking is never used (`lineBreak: false`): it doesn't
  * know Thai. Every line comes from wrapText().
  */
 import PDFDocument from "pdfkit";
 import type { Language } from "./format";
+import { PaperContentError } from "./errors";
 import { fontData, type Weight } from "./fonts";
 import { clean, wrapText } from "./thai";
 
 export const MARGIN = 40;
 const PAGE = { width: 595.28, height: 841.89 };
 export const WIDTH = PAGE.width - 2 * MARGIN;
-/** Above this the text ends; the foot stands below. */
-const FLOOR = PAGE.height - 62;
-/** What a page surely holds under a head that came back. */
-const HOLDS = FLOOR - MARGIN - 160;
+const FOOT = { size: 8, width: WIDTH - 60, most: 3 };
+/** A paper longer than this is refused: it is a mistake, not a paper. */
+const PAGES = 100;
 /** Line height: Thai marks stand above and below the letters. */
 const LEADING = 1.5;
 
@@ -35,7 +39,14 @@ export class Sheet {
   readonly doc: PDFDocument;
   /** Where the next thing goes, from the top. */
   y = MARGIN;
+  /** Comes back at the top of every page. */
   private head: (() => void) | null = null;
+  private headHeight = 0;
+  /** The shop's last lines, at the foot of every page. */
+  private readonly footer: string[];
+  /** The rule over the foot; the text ends a little above it. */
+  private readonly foot: number;
+  private pages = 1;
   /** Measuring for keep(): nothing is drawn and no page is begun. */
   private trying = false;
 
@@ -44,6 +55,8 @@ export class Sheet {
     title: string;
     language: Language;
     date: string;
+    /** Printed whole on every page, in three lines at most. */
+    footer: string | null;
   }) {
     this.doc = new PDFDocument({
       size: "A4",
@@ -62,6 +75,34 @@ export class Sheet {
     });
     for (const weight of ["regular", "bold"] satisfies Weight[])
       this.doc.registerFont(weight, fontData(weight));
+    this.footer = this.lines(options.footer?.trim() ?? "", FOOT.width, FOOT);
+    if (this.footer.length > FOOT.most)
+      throw new PaperContentError([
+        "content.seller.footer: more than three lines",
+      ]);
+    this.foot =
+      PAGE.height - 50 - (this.footer.length - 1) * FOOT.size * LEADING;
+  }
+
+  /** Above this the text ends; the foot stands below. */
+  private get floor() {
+    return this.foot - 12;
+  }
+
+  /** What a page holds under the head that comes back. */
+  private get holds() {
+    return this.floor - MARGIN - this.headHeight;
+  }
+
+  /** How high `draw` is. Nothing is drawn, and no page is begun. */
+  private height(draw: () => void): number {
+    const before = { y: this.y, trying: this.trying };
+    this.y = 0;
+    this.trying = true;
+    draw();
+    const height = this.y;
+    Object.assign(this, before);
+    return height;
   }
 
   private use({ size = 10, bold = false, color = INK }: Style) {
@@ -78,29 +119,49 @@ export class Sheet {
     return wrapText(clean(text), width, (t) => this.doc.widthOfString(t));
   }
 
-  /** Runs now and at the top of every page after this one. */
-  repeat(head: () => void) {
-    this.head = head;
-    head();
+  /**
+   * `first` now, `again` at the top of every page after this one. Text goes
+   * on under them, so neither may fill a page.
+   */
+  repeat(first: () => void, again: () => void) {
+    this.headHeight = this.height(again);
+    if (
+      this.height(first) > (this.floor * 2) / 3 ||
+      this.headHeight > this.floor / 3
+    )
+      throw new PaperContentError([
+        "content.seller: too long for the head of a page",
+      ]);
+    first();
+    this.head = again;
   }
 
-  /** A second thing to repeat under the first, until `stop` is called. */
-  repeatAlso(more: () => void): { stop: () => void } {
-    const before = this.head;
+  /**
+   * A second thing to repeat under the first, until `stop` is called. It
+   * begins on a page that has room for `next` under it, so it never stands
+   * alone at a page's end.
+   */
+  repeatAlso(more: () => void, next: () => void): { stop: () => void } {
+    const before = { head: this.head, headHeight: this.headHeight };
+    const height = this.height(more);
+    this.need(Math.min(height + this.height(next), this.holds));
+    more();
     this.head = () => {
-      before?.();
+      before.head?.();
       more();
     };
-    more();
-    return { stop: () => (this.head = before) };
+    this.headHeight += height;
+    return { stop: () => void Object.assign(this, before) };
   }
 
   /** A new page if `height` doesn't fit on this one. */
   need(height: number) {
-    if (!this.trying && this.y + height > FLOOR) this.newPage();
+    if (!this.trying && this.y + height > this.floor) this.newPage();
   }
 
   private newPage() {
+    if (++this.pages > PAGES)
+      throw new PaperContentError([`paper: more than ${PAGES} pages`]);
     this.doc.addPage();
     this.y = MARGIN;
     this.head?.();
@@ -142,10 +203,10 @@ export class Sheet {
       step: (cell.size ?? 10) * LEADING,
     }));
     const height = Math.max(...set.map((s) => s.lines.length * s.step));
-    if (height <= HOLDS) this.need(height);
+    if (height <= this.holds) this.need(height);
     const step = Math.max(...set.map((s) => s.step));
     const count = Math.max(...set.map((s) => s.lines.length));
-    if (this.trying || this.y + height <= FLOOR) {
+    if (this.trying || this.y + height <= this.floor) {
       for (const s of set)
         for (const [i, line] of s.lines.entries())
           this.put(line, s.cell, this.y + i * s.step);
@@ -164,14 +225,8 @@ export class Sheet {
    * twice: first on nothing, to see how high it is.
    */
   keep(draw: () => void) {
-    const start = this.y;
-    this.y = 0;
-    this.trying = true;
-    draw();
-    const height = this.y;
-    this.trying = false;
-    this.y = start;
-    if (this.y + height > FLOOR && height <= HOLDS) this.newPage();
+    const height = this.height(draw);
+    if (height <= this.holds) this.need(height);
     draw();
   }
 
@@ -191,23 +246,22 @@ export class Sheet {
   }
 
   /** The foot, page numbers and marks, once every page is there; the file. */
-  async finish(foot: {
-    left: string;
+  async finish(marks: {
     test: boolean;
     across: string | null;
   }): Promise<Uint8Array> {
     const { count } = this.doc.bufferedPageRange();
     for (let page = 0; page < count; page++) {
       this.doc.switchToPage(page);
-      this.y = PAGE.height - 50;
+      this.y = this.foot;
       this.rule();
-      const style = { size: 8, color: SOFT };
-      const [left = ""] = this.lines(foot.left, WIDTH - 60, style);
-      this.put(
-        left,
-        { text: left, x: MARGIN, width: WIDTH - 60, ...style },
-        this.y,
-      );
+      const style = { size: FOOT.size, color: SOFT };
+      for (const [i, text] of this.footer.entries())
+        this.put(
+          text,
+          { text, x: MARGIN, width: FOOT.width, ...style },
+          this.y + i * FOOT.size * LEADING,
+        );
       const number = `${page + 1} / ${count}`;
       this.put(
         number,
@@ -220,9 +274,9 @@ export class Sheet {
         },
         this.y,
       );
-      if (foot.test) this.across("TEST", 170, "#7A7A7A", 0.17, 0);
-      if (foot.across)
-        this.across(foot.across, 62, "#C00000", 0.45, foot.test ? -190 : 0);
+      if (marks.test) this.across("TEST", 170, "#7A7A7A", 0.17, 0);
+      if (marks.across)
+        this.across(marks.across, 62, "#C00000", 0.45, marks.test ? -190 : 0);
     }
     const chunks: Buffer[] = [];
     return new Promise((resolve, reject) => {

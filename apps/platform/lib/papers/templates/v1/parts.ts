@@ -40,17 +40,14 @@ function branch(paper: Paper, at: Branch | null) {
     : `${say(paper, words.branch)} ${at.number}`;
 }
 
-/** Tax ID and branch, on one line. */
-const taxLine = (
-  paper: Paper,
-  who: { tax_id: string | null; branch: Branch | null },
-) =>
-  [
-    who.tax_id && `${say(paper, words.taxId)} ${who.tax_id}`,
-    branch(paper, who.branch),
-  ]
-    .filter(Boolean)
-    .join("  ·  ");
+/**
+ * What a customer must keep to, in English under or beside the Thai: a
+ * tourist signs for "27 Dec 2026", not for "27 ธ.ค. 2569".
+ */
+export const times = (paper: Paper, at: string[], between: string) =>
+  (paper.content.language === "th" ? (["th", "en"] as const) : ["en" as const])
+    .map((language) => at.map((t) => formatTime(t, language)).join(" – "))
+    .join(between);
 
 /** Title, number and seller: in full on the first page, short on the next. */
 export function head({ sheet, paper, copy }: Job) {
@@ -58,32 +55,29 @@ export function head({ sheet, paper, copy }: Job) {
   const { seller } = content;
   const [th, en] = titles[paper.kind];
   const title = content.language === "th" ? th : en;
-  let first = true;
-  sheet.repeat(() => {
-    const copyWord = (at: { x: number; width: number }) => {
-      if (copy)
-        sheet.text(say(paper, words.copy), {
-          ...at,
-          size: 12,
-          bold: true,
-          color: "#C00000",
-        });
-    };
-    const number = paper.number
-      ? `${say(paper, words.number)} ${paper.number}`
-      : `${say(paper, words.order)} #${content.order.number}`;
-    if (!first) {
-      copyWord({ x: RIGHT_X, width: RIGHT });
-      sheet.row([
-        { text: title, x: MARGIN, width: LEFT, size: 11, bold: true },
-        { text: number, x: RIGHT_X, width: RIGHT, size: 10, bold: true },
-      ]);
-      sheet.text(seller.legal_name, { size: 8.5, color: SOFT });
-      sheet.rule();
-      sheet.gap(4);
-      return;
-    }
-    first = false;
+  const copyWord = (at: { x: number; width: number }) => {
+    if (copy)
+      sheet.text(say(paper, words.copy), {
+        ...at,
+        size: 12,
+        bold: true,
+        color: "#C00000",
+      });
+  };
+  const number = paper.number
+    ? `${say(paper, words.number)} ${paper.number}`
+    : `${say(paper, words.order)} #${content.order.number}`;
+  const short = () => {
+    copyWord({ x: RIGHT_X, width: RIGHT });
+    sheet.row([
+      { text: title, x: MARGIN, width: LEFT, size: 11, bold: true },
+      { text: number, x: RIGHT_X, width: RIGHT, size: 10, bold: true },
+    ]);
+    sheet.text(seller.legal_name, { size: 8.5, color: SOFT });
+    sheet.rule();
+    sheet.gap(4);
+  };
+  const full = () => {
     const right = () => {
       const at = { x: RIGHT_X, width: RIGHT };
       copyWord(at);
@@ -132,7 +126,8 @@ export function head({ sheet, paper, copy }: Job) {
     sheet.gap(6);
     sheet.rule();
     sheet.gap(4);
-  });
+  };
+  sheet.repeat(full, short);
 }
 
 /** One line of a detail: its name, then what it is. */
@@ -158,12 +153,19 @@ export function buyer(job: Job) {
     true,
   );
   if (who.address) detail(job, say(paper, words.address), who.address);
-  const tax = taxLine(paper, who);
-  if (tax)
+  if (who.tax_id)
     detail(
       job,
       say(paper, words.taxId),
-      tax.replace(`${say(paper, words.taxId)} `, ""),
+      [who.tax_id, branch(paper, who.branch)].filter(Boolean).join("  ·  "),
+    );
+  else if (who.branch)
+    detail(
+      job,
+      say(paper, words.office),
+      who.branch.type === "branch"
+        ? who.branch.number
+        : say(paper, words.headOffice),
     );
   sheet.gap(8);
 }
@@ -171,23 +173,30 @@ export function buyer(job: Job) {
 const rateText = (paper: Paper, bp: number | null) =>
   bp === null ? say(paper, words.noVat) : formatRate(bp);
 
+/** "Damage: left mirror broken". */
+export function chargeTitle(
+  paper: Paper,
+  { charge, title }: Pick<PaperLine, "charge" | "title">,
+) {
+  const sort = charge && charges[charge];
+  return (
+    [sort && say(paper, sort), title].filter(Boolean).join(": ") ||
+    say(paper, words.item)
+  );
+}
+
 function lineTitle(paper: Paper, line: PaperLine) {
   if (line.kind !== "charge") return say(paper, lineKinds[line.kind]);
-  const sort = line.charge && charges[line.charge];
-  const title = [sort && say(paper, sort), line.title]
-    .filter(Boolean)
-    .join(": ");
   return (
-    (title || say(paper, words.item)) +
-    (line.quantity ? ` × ${line.quantity}` : "")
+    chargeTitle(paper, line) + (line.quantity ? ` × ${line.quantity}` : "")
   );
 }
 
 function lineDetails(paper: Paper, line: PaperLine) {
-  const { language, prices_include_vat } = paper.content;
+  const { prices_include_vat } = paper.content;
   const between =
     line.starts && line.ends
-      ? `${formatTime(line.starts, language)} – ${formatTime(line.ends, language)}`
+      ? times(paper, [line.starts, line.ends], "\n")
       : null;
   const list = say(
     paper,
@@ -215,7 +224,7 @@ export function table({ sheet, paper }: Job, { rates }: { rates: boolean }) {
   const titleWidth = WIDTH - 24 - vatWidth - amountWidth - 10;
   const vatX = titleX + titleWidth;
   const amountX = MARGIN + WIDTH - amountWidth;
-  const columns = sheet.repeatAlso(() => {
+  const heading = () => {
     const style = { size: 8.5, bold: true } as const;
     sheet.row([
       { text: "#", x: MARGIN, width: 20, ...style },
@@ -240,11 +249,11 @@ export function table({ sheet, paper }: Job, { rates }: { rates: boolean }) {
       },
     ]);
     sheet.rule();
-  });
-  for (const [index, line] of paper.content.lines.entries()) {
+  };
+  const rows = paper.content.lines.map((line, index) => {
     const title = lineTitle(paper, line);
     const details = lineDetails(paper, line);
-    sheet.keep(() => {
+    return () => {
       sheet.row([
         { text: String(index + 1), x: MARGIN, width: 20, size: 9, color: SOFT },
         { text: title, x: titleX, width: titleWidth },
@@ -274,8 +283,10 @@ export function table({ sheet, paper }: Job, { rates }: { rates: boolean }) {
           color: SOFT,
         });
       sheet.gap(4);
-    });
-  }
+    };
+  });
+  const columns = sheet.repeatAlso(heading, rows[0] ?? (() => {}));
+  for (const row of rows) sheet.keep(row);
   columns.stop();
   sheet.rule();
 }
