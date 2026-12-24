@@ -5,8 +5,9 @@
 // after.
 import { randomUUID } from "node:crypto";
 import { expect as baseExpect, type Browser, type Page } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 
 // Each step waits on the server.
 export const expect = baseExpect.configure({ timeout: 15_000 });
@@ -50,8 +51,8 @@ export function careShop(kind: string) {
       await c.query("commit");
     });
 
-    // The owner: signed up, verified and signed in through the app (its
-    // platform user is made then), then given the membership.
+    // The owner: signed in through the app (its platform user is made then),
+    // then given the membership.
     const context = await browser.newContext({
       baseURL,
       viewport: { width: 375, height: 812 },
@@ -62,13 +63,7 @@ export function careShop(kind: string) {
     // Every confirmation is answered yes.
     page.on("dialog", (dialog) => void dialog.accept());
     await page.goto("/login");
-    const up = await page.request.post("/auth/api/sign-up/email", {
-      headers: { origin: baseURL! },
-      data: { email: EMAIL, password: PASSWORD, name: "Built Owner" },
-    });
-    expect(up.status()).toBe(200);
-    await page.goto((await lastMail(EMAIL)).url);
-    await page.goto("/login");
+    await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Built Owner" });
     await page.getByLabel("Email").fill(EMAIL);
     await page.getByLabel("Password").fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();

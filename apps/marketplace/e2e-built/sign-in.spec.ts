@@ -8,6 +8,8 @@
 // loopback port, so an image there fails to load. These tests check no
 // image, and a failed image request fails nothing.
 import { expect, test, type Page } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
+import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, lastMail, lineSub, ownClientAddress, playProvider } from "./steps";
 
 test.beforeEach(async ({ context }) => ownClientAddress(context));
@@ -66,7 +68,7 @@ test("LINE: an ID token with a wrong signature signs nobody in", async ({ page }
   await expect(page).toHaveURL(/\/login/);
 });
 
-test("email verification is required: a sign-up through the app's route can't reach the account page before the link", async ({ page, baseURL }) => {
+test("email sign-up is refused, and a password of an unverified address can't reach the account page", async ({ page, baseURL }) => {
   const email = address("unverified");
   const password = "correct horse battery staple 4.7";
   await page.goto("/login");
@@ -74,7 +76,8 @@ test("email verification is required: a sign-up through the app's route can't re
     headers: { origin: baseURL! },
     data: { email, password, name: "E2E Moto Mangos" },
   });
-  expect(up.status()).toBe(200);
+  expect(up.status()).toBe(400);
+  await addPasswordUser({ email, password, name: "E2E Moto Mangos", emailVerified: false });
   const signIn = await page.request.post("/auth/api/sign-in/email", {
     headers: { origin: baseURL! },
     data: { email, password },
@@ -84,15 +87,15 @@ test("email verification is required: a sign-up through the app's route can't re
   await expect(page).toHaveURL(/\/login/);
 });
 
-test("rule 1: a change-of-email link opened in another browser is refused, and the page says why", async ({ page, browser, baseURL }) => {
-  await playProvider(page, "line", { sub: lineSub("chg") });
+test("rule 2: a Google-only user's verification link opened in another browser is refused, and the page says why", async ({ page, browser, baseURL }) => {
+  const target = address("unverified-google");
+  await playProvider(page, "google", { sub: lineSub("gv"), email: target, email_verified: false });
   await page.goto("/login");
-  await page.getByRole("button", { name: "Continue with LINE" }).click();
+  await page.getByRole("button", { name: "Continue with Google" }).click();
   await expect(page).not.toHaveURL(/\/login/);
-  const target = address("change-target");
-  const asked = await page.request.post("/auth/api/change-email", {
+  const asked = await page.request.post("/auth/api/send-verification-email", {
     headers: { origin: baseURL! },
-    data: { newEmail: target, callbackURL: "/account" },
+    data: { email: target, callbackURL: "/login" },
   });
   expect(asked.status()).toBe(200);
   const link = (await lastMail(target)).url;
@@ -106,7 +109,11 @@ test("rule 1: a change-of-email link opened in another browser is refused, and t
   ).toBeVisible();
   await other.close();
 
-  // On the device that asked: the address changes.
+  // On the device that is signed in: the address is verified.
   await page.goto(link);
-  await expectAccount(page, target);
+  await expect(page).not.toHaveURL(/error=/);
+  const { rows } = await withLocalStackDb((c) =>
+    c.query(`select "emailVerified" as verified from better_auth."user" where email = $1`, [target]),
+  );
+  expect(rows).toEqual([{ verified: true }]);
 });

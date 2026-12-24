@@ -14,8 +14,9 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const test = baseTest.extend({});
@@ -35,15 +36,11 @@ async function person(browser: Browser, baseURL: string, what: string): Promise<
   const context = await browser.newContext({ baseURL });
   await ownClientAddress(context);
   const headers = { origin: baseURL };
-  const data = { email, password: PASSWORD, name: `Team ${what}` };
-  expect((await context.request.post("/auth/api/sign-up/email", { headers, data })).status()).toBe(200);
-  await context.request.get((await lastMail(email)).url);
+  const data = { email, password: PASSWORD };
+  const id = await addPasswordUser({ ...data, name: `Team ${what}` });
   expect((await context.request.post("/auth/api/sign-in/email", { headers, data })).status()).toBe(200);
   const state = await context.storageState();
   await context.close();
-  const id = await withLocalStackDb(async (c) =>
-    (await c.query<{ id: string }>(`select id from better_auth."user" where email = $1`, [email])).rows[0].id,
-  );
   people.push(id);
   return { id, email, state };
 }

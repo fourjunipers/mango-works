@@ -10,8 +10,9 @@
 // stack's owner. The shop is made here and taken away after.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Locator, type Page, type Request, type Route } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 
 // Each step waits on the server (pricing, the order functions).
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -95,21 +96,15 @@ test.afterAll(async () => {
   });
 });
 
-/** Signed up, verified and signed in once; later tests take the session along. */
-async function signIn(page: Page, origin: string) {
+/** Signed in once; later tests take the session along. */
+async function signIn(page: Page) {
   await ownClientAddress(page.context());
   if (cookies.length > 0) {
     await page.context().addCookies(cookies);
     return;
   }
   await page.goto("/login");
-  const up = await page.request.post("/auth/api/sign-up/email", {
-    headers: { origin },
-    data: { email: EMAIL, password: PASSWORD, name: "Hana Staff" },
-  });
-  expect(up.status()).toBe(200);
-  await page.goto((await lastMail(EMAIL)).url);
-  await page.goto("/login");
+  await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Hana Staff" });
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -249,11 +244,10 @@ const setFuel = async (box: Locator, level: number) => {
 
 test("a phone: Confirm waits for the reading, fuel can be cleared, a lower reading and a busy row keep everything typed, a double tap hands over once; then the return", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(150_000);
   await page.setViewportSize(PHONE);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   const [{ unit_id: unit }] = await vehicles(orderId);
   await readMeanwhile(unit, 12_000);
@@ -353,8 +347,8 @@ test("a phone: Confirm waits for the reading, fuel can be cleared, a lower readi
   await fits(page);
 });
 
-test("a reserved rental's Change vehicle shows no check fields", async ({ page, baseURL }) => {
-  await signIn(page, baseURL!);
+test("a reserved rental's Change vehicle shows no check fields", async ({ page }) => {
+  await signIn(page);
   await reserve(page, 1, 0, 24 * 60);
   await page.getByRole("button", { name: /^(Change|Assign) / }).first().click();
   const dialog = page.getByRole("dialog");
@@ -365,10 +359,9 @@ test("a reserved rental's Change vehicle shows no check fields", async ({ page, 
 
 test("a late return: a changed price is shown before it can be confirmed; a lower reading is confirmed at the same time and charge", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(150_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const orderId = await reserve(page, 1, -(2 * 24 * 60 + 180), -180);
   const [{ unit_id: unit }] = await vehicles(orderId);
   await readMeanwhile(unit, 500);
@@ -431,9 +424,8 @@ test("a late return: a changed price is shown before it can be confirmed; a lowe
 
 test("the shop's unit changes under the open dialog: said, the box empty in the new unit, never converted", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   await readMeanwhile((await vehicles(orderId))[0].unit_id, 900);
   const dialog = await openPickup(page);
@@ -458,7 +450,7 @@ test("one vehicle and three, 375 and 1280, English and Thai: every screen fits; 
   baseURL,
 }) => {
   test.setTimeout(240_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const speak = async (locale: "en" | "th") => {
     await context.addCookies([{ name: "mw_locale", value: locale, url: baseURL! }]);
     await page.reload();
@@ -589,7 +581,7 @@ test("fuel: the word is no touch, Clear leaves the focus on the slider, and a fi
   page: signedIn,
   baseURL,
 }) => {
-  await signIn(signedIn, baseURL!);
+  await signIn(signedIn);
   const context = await browser.newContext({
     baseURL,
     hasTouch: true,
@@ -661,9 +653,8 @@ test("fuel: the word is no touch, Clear leaves the focus on the slider, and a fi
 
 test("a pickup with no answer: the dialog stays with everything typed and says the deposit is not recorded; the next press records it once", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(3_000);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   const [{ unit_id: unit }] = await vehicles(orderId);
@@ -691,9 +682,8 @@ test("a pickup with no answer: the dialog stays with everything typed and says t
 
 test("the vehicle went out and the answer was lost: the second press is refused in the dialog, and the deposit is still not recorded, never sent by itself", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(3_000);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   const [{ unit_id: unit }] = await vehicles(orderId);
@@ -720,10 +710,9 @@ test("the vehicle went out and the answer was lost: the second press is refused 
 
 test("closed while it was sending: a refusal and a lost answer show at the top of the page, for a pickup and for a return", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(3_000);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   await depositAsked(null);
@@ -790,9 +779,8 @@ test("closed while it was sending: a refusal and a lost answer show at the top o
 
 test("Cancel rental waits while a pickup is on its way, and closes only when it was sent", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   const orderId = await reserve(page, 2, 0, 24 * 60);
   for (const { unit_id } of await vehicles(orderId)) await readMeanwhile(unit_id, 2_000);
   const slow = onItsWay();
@@ -826,10 +814,9 @@ test("Cancel rental waits while a pickup is on its way, and closes only when it 
 
 test("a late return asked about its reading first, then the charge changes: the new figure is shown and confirmed by staff, the yes kept", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(150_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const orderId = await reserve(page, 1, -(2 * 24 * 60 + 180), -180);
   const [{ unit_id: unit }] = await vehicles(orderId);
   await readMeanwhile(unit, 500);
@@ -886,9 +873,8 @@ const takePayment = async (page: Page) => {
 
 test("fuel: where a tap doesn't move the handle, it takes the stop under the finger, Empty only at its end", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await reserve(page, 1, 0, 24 * 60);
   const dialog = await openPickup(page);
   const slider = dialog.getByTestId("fuel");
@@ -911,9 +897,8 @@ test("fuel: where a tap doesn't move the handle, it takes the stop under the fin
 
 test("fuel: a key pressed after a scroll that began on the slider counts", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await reserve(page, 1, 0, 24 * 60);
   const dialog = await openPickup(page);
   const slider = dialog.getByTestId("fuel");
@@ -929,10 +914,9 @@ test("fuel: a key pressed after a scroll that began on the slider counts", async
 
 test("an answer closes only its own dialog: a payment being typed stays open, whatever the pickup's answer", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(null);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   await readMeanwhile((await vehicles(orderId))[0].unit_id, 2_000);
@@ -960,10 +944,9 @@ test("an answer closes only its own dialog: a payment being typed stays open, wh
 
 test("a Return's answer closes only its own dialog: another change opened meanwhile stays", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(null);
   const orderId = await reserve(page, 2, 0, 24 * 60);
   for (const { unit_id } of await vehicles(orderId)) await readMeanwhile(unit_id, 2_000);
@@ -988,10 +971,9 @@ test("a Return's answer closes only its own dialog: another change opened meanwh
 
 test("a refusal that came after closing: in words, kept by a payment, gone when the pickup is sent again", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(null);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   const [{ unit_id: unit }] = await vehicles(orderId);
@@ -1023,9 +1005,8 @@ test("a refusal that came after closing: in words, kept by a payment, gone when 
 
 test("the deposit's line goes once the order shows the deposit as taken; the refusal beside it stays", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(3_000);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   await depositAsked(null);
@@ -1052,9 +1033,8 @@ test("the deposit's line goes once the order shows the deposit as taken; the ref
 
 test("a lost answer with no deposit ticked: the second press is refused at the top of the page, nothing said of a deposit", async ({
   page,
-  baseURL,
 }) => {
-  await signIn(page, baseURL!);
+  await signIn(page);
   await depositAsked(3_000);
   const orderId = await reserve(page, 1, 0, 24 * 60);
   await depositAsked(null);
@@ -1147,7 +1127,7 @@ test("Swap on a phone: each reading beside its own vehicle, another vehicle star
 }) => {
   test.setTimeout(180_000);
   await page.setViewportSize(PHONE);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const speak = speakTo(page, baseURL!);
   const o = await out(page, 12_000, 2);
   const [first, second] = await spare(2);
@@ -1243,11 +1223,10 @@ test("Swap on a phone: each reading beside its own vehicle, another vehicle star
 
 test("Return early on a phone: the comparison, a reading that moved meanwhile asked at the same time and credit, nothing typed lost", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(150_000);
   await page.setViewportSize(PHONE);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const o = await out(page, 3_000, 3);
   const sheet = await openChange(page, "Return early");
   const confirm = sheet.getByTestId("early-confirm");
@@ -1292,7 +1271,7 @@ test("Correct reading on a phone: the record's own values, a lower one asked abo
 }) => {
   test.setTimeout(150_000);
   await page.setViewportSize(PHONE);
-  await signIn(page, baseURL!);
+  await signIn(page);
   const speak = speakTo(page, baseURL!);
   // Typed with a nought too many.
   const o = await out(page, 80_000);
@@ -1398,11 +1377,10 @@ const sayYes = async (side: Locator, current: string) => {
 
 test("a yes is about one figure, in Swap (each vehicle its own), Return early and Correct reading: at another one by now it asks again", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(180_000);
   await page.setViewportSize(PHONE);
-  await signIn(page, baseURL!);
+  await signIn(page);
 
   // Swap: both ticked, then both moved.
   let o = await out(page, 12_000, 2);
@@ -1468,10 +1446,9 @@ test("a yes is about one figure, in Swap (each vehicle its own), Return early an
 
 test("the calendar: a Swap and an Extend refused after their dialog was closed say so above the timeline, until sent again", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(180_000);
-  await signIn(page, baseURL!);
+  await signIn(page);
   await page.setViewportSize({ width: 1280, height: 1000 });
   const o = await out(page, 9_000, 3);
   const [free] = await spare(1);
