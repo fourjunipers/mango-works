@@ -824,7 +824,7 @@ describe("the lists", () => {
     }
     for (const who of [a.members.mechanic, a.members.driver, b.members.owner, stranger])
       expect(answerOf(await list(who))).toEqual({ ok: false, reason: "not_allowed" });
-    expect(answerOf(await list(b.members.owner, b))).toEqual({ ok: true, files: [] });
+    expect(answerOf(await list(b.members.owner, b))).toEqual({ ok: true, can_delete: true, files: [] });
   });
 
   it("'Still to delete': for owner and manager, from the moment a file is marked; nothing for staff, mechanic, driver or another shop", async () => {
