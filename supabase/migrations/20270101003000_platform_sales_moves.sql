@@ -183,53 +183,79 @@ as $function$
     -- A coarse range on the time, for the index: a calendar day lies within
     -- a day and a half of the same day in UTC. The date itself is below.
     -- vat is the row's stored VAT as it stands; whether it counts is below.
+    -- Nearly every row has one rate: its VAT is read where it stands, which is
+    -- the sum of one. Several, none or no list at all go through the sum.
     select p.id, p.order_id, p.kind, p.method, p.amount, p.received_at, p.created_at,
       p.recorded_by, p.reverses_payment_id, p.deposit_source_id, p.capture_id,
-      coalesce((
-        select sum((g.value ->> 'vat')::bigint) from jsonb_array_elements(p.rate_groups) g(value)
-      ), 0)::bigint as vat
+      case when jsonb_array_length(p.rate_groups) = 1
+        then coalesce((p.rate_groups -> 0 ->> 'vat')::bigint, 0)
+        else coalesce((
+          select sum((g.value ->> 'vat')::bigint)
+          from jsonb_array_elements(p.rate_groups) g(value)
+        ), 0)::bigint
+      end as vat
     from platform.payments p
     where p.tenant_id = p_tenant_id
       and p.received_at >= (p_from - 2)::timestamp at time zone 'UTC'
       and p.received_at < (p_to + 3)::timestamp at time zone 'UTC'
   ),
-  orders as materialized (
-    select distinct m.order_id from ledger m
-  ),
   -- Where each order belongs, as cash_location() says it, for all of them at
   -- once: the first rental's location, else the shop's default.
-  first_rentals as materialized (
-    select distinct on (n.order_id) n.order_id, n.location_id
-    from platform.rentals n
-    where n.tenant_id = p_tenant_id
-      and n.order_id in (select o.order_id from orders o)
-    order by n.order_id, n.position, n.id
-  ),
   places as materialized (
-    select o.order_id, l.id as location_id,
+    select f.order_id, l.id as location_id,
       coalesce(l.timezone, platform_private.sales_unknown('an order with no location'))
         as timezone
-    from orders o
-    left join first_rentals f on f.order_id = o.order_id
+    from (
+      select distinct on (o.order_id) o.order_id, n.location_id
+      from (select distinct m.order_id from ledger m) o
+      left join platform.rentals n on n.tenant_id = p_tenant_id and n.order_id = o.order_id
+      order by o.order_id, n.position, n.id
+    ) f
     left join platform.locations l
       on l.tenant_id = p_tenant_id
       and l.id = coalesce(f.location_id,
         (select d.id from platform.locations d
          where d.tenant_id = p_tenant_id and d.is_default limit 1))
   ),
-  -- The rows asked for and no other. Materialized, and the days and the
-  -- place are judged here and not later: a row that no rule names, on
-  -- another day or at another place, then never reaches sales_unknown(),
-  -- whatever plan Postgres picks.
-  days as materialized (
-    -- cash_business_date()'s one expression, written here and not called: a
-    -- function with settings of its own is called once per row, and with it a
-    -- year's summary missed its 500 ms. sales-parity.test.ts compares the two.
-    select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
-    from ledger m
-    join places w on w.order_id = m.order_id
-    where (p_location_id is null or w.location_id = p_location_id)
-      and (m.received_at at time zone w.timezone)::date between p_from and p_to
+  -- The rows asked for and no other. Both "offset 0" stay: Postgres never
+  -- moves a condition or a column across one. The place and the days are
+  -- judged between them and not later: a row that no rule names, on another
+  -- day or at another place, then never reaches sales_unknown(), whatever
+  -- plan Postgres picks. (Not "materialized", which does the same and writes
+  -- a year's rows to disk on the way.)
+  days as (
+    select x.*,
+      -- The kind of the row this one is about: what a reversal undoes, what a
+      -- capture draws on, and for a kept deposit's payment what its capture
+      -- drew on. Looked up only for those three, which are few.
+      case
+        when x.kind in ('reversal', 'deposit_capture') then (
+          select a.kind
+          from platform.payments a
+          where a.tenant_id = p_tenant_id
+            and a.id = case x.kind
+              when 'reversal' then x.reverses_payment_id
+              else x.deposit_source_id
+            end)
+        when x.kind = 'payment' and x.capture_id is not null then (
+          select a.kind
+          from platform.payments c
+          join platform.payments a on a.tenant_id = p_tenant_id and a.id = c.deposit_source_id
+          where c.tenant_id = p_tenant_id and c.id = x.capture_id)
+      end as about
+    from (
+      -- cash_business_date()'s one expression, written here and not called: a
+      -- function with settings of its own is called once per row, and with it a
+      -- year's summary missed its 500 ms. sales-parity.test.ts compares the
+      -- two. Worked out once per row, for the condition and the answer.
+      select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
+      from ledger m
+      join places w on w.order_id = m.order_id
+      where (p_location_id is null or w.location_id = p_location_id)
+      offset 0
+    ) x
+    where x.day between p_from and p_to
+    offset 0
   ),
   named as (
     select d.*,
@@ -237,10 +263,10 @@ as $function$
         when 'payment' then
           case
             when d.capture_id is null then 'payment'
-            when drawn.kind = 'deposit_in' then 'kept_from_deposit'
-            when drawn.kind = 'deposit_hold' then 'kept_from_hold'
+            when d.about = 'deposit_in' then 'kept_from_deposit'
+            when d.about = 'deposit_hold' then 'kept_from_hold'
             else platform_private.sales_unknown(
-              'a payment kept from ' || coalesce(drawn.kind, 'nothing'))
+              'a payment kept from ' || coalesce(d.about, 'nothing'))
           end
         when 'refund' then 'refund'
         when 'chargeback' then 'chargeback'
@@ -249,20 +275,20 @@ as $function$
         when 'deposit_in' then 'deposit_taken'
         when 'deposit_out' then 'deposit_given_back'
         when 'deposit_capture' then
-          case about.kind
+          case d.about
             when 'deposit_in' then 'deposit_kept'
             when 'deposit_hold' then 'nothing'
             else platform_private.sales_unknown(
-              'a capture from ' || coalesce(about.kind, 'nothing'))
+              'a capture from ' || coalesce(d.about, 'nothing'))
           end
         when 'reversal' then
-          case about.kind
+          case d.about
             when 'refund' then 'refund_returned'
             when 'chargeback' then 'chargeback_returned'
             when 'deposit_out' then 'deposit_returned'
             when 'credit_write_off' then 'write_off_reversed'
             else platform_private.sales_unknown(
-              'a reversal of ' || coalesce(about.kind, 'nothing'))
+              'a reversal of ' || coalesce(d.about, 'nothing'))
           end
         when 'credit_applied' then 'nothing'
         when 'deposit_hold' then 'nothing'
@@ -270,19 +296,6 @@ as $function$
         else platform_private.sales_unknown('the kind ' || d.kind)
       end as line
     from days d
-    -- The row this one is about: what a reversal undoes, what a capture
-    -- draws on, and for a kept deposit's payment its capture; then what that
-    -- capture drew on.
-    left join platform.payments about
-      on about.tenant_id = p_tenant_id
-      and about.id = case d.kind
-        when 'reversal' then d.reverses_payment_id
-        when 'deposit_capture' then d.deposit_source_id
-        when 'payment' then d.capture_id
-      end
-    left join platform.payments drawn
-      on drawn.tenant_id = p_tenant_id
-      and drawn.id = case when d.kind = 'payment' then about.deposit_source_id end
   )
   select n.id, n.order_id, n.day, n.location_id, n.received_at, n.created_at, n.line, n.method,
     n.amount * r.sales, n.amount * r.deposits, n.amount * r.credit_kept,
