@@ -708,6 +708,41 @@ test("the vehicle went out and the answer was lost: the second press is refused 
   await depositAsked(null);
 });
 
+// NOT RUN YET (24 Dec 2026): it needs the local stack.
+test("picked up, and the deposit's answer lost: its own dialog opens with the same amount, and sent again it is there once", async ({
+  page,
+}) => {
+  await signIn(page);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await depositAsked(null);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const sent: string[] = [];
+  await page.route("**/orders/**", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (route.request().method() !== "POST" || !body.includes('"idempotencyKey"'))
+      return route.fallback();
+    sent.push(body);
+    await (sent.length === 1 ? answerLost(route) : route.continue());
+  });
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2010");
+  await dialog.getByLabel("Amount").fill("25");
+  await pickUpButton(dialog).click();
+  await expect(dialog.getByTestId("lost-answer")).toContainText("Pressing again never saves it twice.");
+  await expect(dialog.getByRole("heading", { name: "Take deposit" })).toBeVisible();
+  await expect(dialog.locator("input, select, textarea")).toHaveCount(0);
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  expect(await depositsTaken(orderId)).toEqual([2_500]);
+  await fits(page);
+  await dialog.getByRole("button", { name: "Send it again" }).click();
+  await expect(dialog).toBeHidden();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toBe(sent[0]);
+  expect(await depositsTaken(orderId)).toEqual([2_500]);
+});
+
 test("closed while it was sending: a refusal and a lost answer show at the top of the page, for a pickup and for a return", async ({
   page,
 }) => {
