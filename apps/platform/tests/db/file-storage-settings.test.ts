@@ -260,6 +260,18 @@ describe("receipts on a job: the roles that see job costs", () => {
   });
 });
 
+describe("who may call part 3's functions at all", () => {
+  const may = (role: string, fn: string) => sqlValue(`select has_function_privilege('${role}', '${fn}', 'execute');`);
+  it("a signed-in person calls the two of Settings; nobody without a sign-in, and nobody the trigger or the rule", () => {
+    for (const fn of ["platform.files_without_record(uuid)", "platform.leave_file(uuid,uuid)"]) {
+      expect(may("authenticated", fn), fn).toBe("t");
+      for (const role of ["anon", "service_role"]) expect(may(role, fn), `${role} ${fn}`).toBe("f");
+    }
+    for (const fn of ["platform_private.files_record_gone()", "platform_private.receipt_right(uuid)"])
+      for (const role of ["anon", "authenticated", "service_role"]) expect(may(role, fn), `${role} ${fn}`).toBe("f");
+  });
+});
+
 describe("a deleted job or vehicle leaves no photo behind without a row that says so", () => {
   it("a deleted job: a ready receipt stays and is marked; one still being sent is closed", async () => {
     const { job } = await newJob();
