@@ -164,7 +164,7 @@ begin
     end if;
 
     if jsonb_typeof(v_one -> 'terms') <> 'string'
-      or v_one ->> 'terms' !~ '\S'
+      or v_one ->> 'terms' !~ '[^ \t\n\r]'
       or char_length(v_one ->> 'terms') > c_terms
     then
       return v_lang || '.terms';
@@ -176,7 +176,7 @@ begin
     if jsonb_array_length(v_one -> 'ticks') > c_ticks or exists (
       select 1 from jsonb_array_elements(v_one -> 'ticks') t(tick)
       where jsonb_typeof(t.tick) <> 'string'
-        or t.tick #>> '{}' !~ '\S'
+        or t.tick #>> '{}' !~ '[^ \t\n\r]'
         or char_length(t.tick #>> '{}') > c_sentence
     ) then
       return v_lang || '.ticks';
@@ -193,7 +193,7 @@ begin
         or exists (
           select 1 from jsonb_each(v_question) q(key, value)
           where jsonb_typeof(q.value) <> 'string'
-            or q.value #>> '{}' !~ '\S'
+            or q.value #>> '{}' !~ '[^ \t\n\r]'
             or char_length(q.value #>> '{}')
               > case q.key when 'ask' then c_sentence else c_answer end)
       then
@@ -203,7 +203,7 @@ begin
 
     if jsonb_typeof(v_one -> 'notice') <> 'null' and (
       jsonb_typeof(v_one -> 'notice') <> 'string'
-      or v_one ->> 'notice' !~ '\S'
+      or v_one ->> 'notice' !~ '[^ \t\n\r]'
       or char_length(v_one ->> 'notice') > c_notice)
     then
       return v_lang || '.notice';
