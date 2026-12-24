@@ -21,6 +21,7 @@ const loaded = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({ getAll: () => [], set: () => {} }),
 }));
 vi.mock("../signer/index.ts", () => {

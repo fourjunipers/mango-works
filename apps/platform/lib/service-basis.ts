@@ -26,6 +26,12 @@ export type ServiceBasisCountedFrom = {
   km: number;
   /** A done job, a "last done" entry, or the schedule's start. */
   kind: "job" | "last_done" | "start";
+  /**
+   * There (and true) when the odometer was changed to a lower reading since:
+   * `on` is still the day of the job, the entry or the start, and `km` is the
+   * reading that the distance starts again from.
+   */
+  odometer_changed?: true;
 };
 
 export type ServiceBasisUnit = {

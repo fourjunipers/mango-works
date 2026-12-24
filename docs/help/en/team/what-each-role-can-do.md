@@ -4,7 +4,7 @@ summary: A plain list of what owners, managers, staff, mechanics and drivers can
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # What each role can do
@@ -25,6 +25,7 @@ Everyone can read this page. Only owners and managers change roles.
 | **Orders** | Yes | Yes | Yes | No | Yes |
 | **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |
 | **Cash** (the cash drawer) | Yes | Yes | Yes | No | No |
+| **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |
 | **Price check** | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
 | **Maintenance** | Yes | Yes | Yes | Yes (opens here) | No |
 | **Products** and **Fleet** | Yes | Yes | Yes | Yes | Yes (read only) |
@@ -42,6 +43,9 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | --- | --- | --- | --- | --- | --- |
 | Find, add, edit and archive customers | Yes | Yes | Yes | No | No |
 | Set, change or clear **Do not rent** | Yes | Yes | No | No | No |
+| [Merge two customers](../customers/merge-two-customers.md) | Yes | Yes | No | No | No |
+| [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
+| Add or remove an [extra charge](../orders/add-an-extra-charge.md) on an order | Yes | Yes | Yes | No | No |
 | See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
 | Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 
@@ -55,11 +59,15 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Mark a vehicle sold or retired; purchase and sale details | Yes | Yes | No | No | No |
 | Update the odometer | Yes | Yes | Yes | Yes | No |
 | Switch between Active and Maintenance | Yes | Yes | Yes | Yes | No |
+| Add an extra charge from the bike card | Yes | Yes | Yes | Yes | No |
 | Add or end downtime | Yes | Yes | Yes | Yes | No |
 | Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Delete a tax or insurance record | Yes | Yes | No | No | No |
-| See what service a vehicle needs | Yes | Yes | Yes | Yes | No |
+| See what service a vehicle needs, and the Services due list | Yes | Yes | Yes | Yes | No |
+| Log, start, edit and finish a maintenance job | Yes | Yes | Yes | Yes | No |
+| Void a maintenance job | Yes | Yes | No | No | No |
+| See and enter what a job cost (when the shop tracks costs) | Yes | Yes | If switched on | Yes | No |
 | Enter or remove **Last done** | Yes | Yes | No | Yes | No |
 | Give one vehicle its own service schedule | Yes | Yes | No | No | No |
 

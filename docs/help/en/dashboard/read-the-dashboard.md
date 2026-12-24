@@ -1,21 +1,21 @@
 ---
 title: Read the dashboard
-summary: What the Dashboard tab shows (pickups, returns, late vehicles and renewals), how its Today, Tomorrow, Upcoming and Late tabs work, and how to refresh it.
+summary: What the Dashboard tab shows (pickups, returns, late vehicles, renewals and sales), how its Today, Tomorrow, Upcoming and Late tabs work, and how to refresh it.
 roles: [owner, manager, staff, mechanic, driver]
-keywords: [dashboard, home, today, tomorrow, upcoming, late, what's coming up, overdue, refresh, shop time, หน้าหลัก, แดชบอร์ด, วันนี้, พรุ่งนี้, เร็วๆ นี้, เกินกำหนด, รีเฟรช]
+keywords: [dashboard, home, sales today, sales this month, ยอดขาย, today, tomorrow, upcoming, late, what's coming up, overdue, refresh, shop time, หน้าหลัก, แดชบอร์ด, วันนี้, พรุ่งนี้, เร็วๆ นี้, เกินกำหนด, รีเฟรช]
 screens: [/[tenant]/dashboard]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Read the dashboard
 
 The **Dashboard** tab is titled "What's coming up". It lists what needs doing, sorted by day, in your shop's time zone. Under the title it shows the time at the shop, for example "Shop time: 9:41 AM (Asia/Bangkok)", so you can see which day "today" is for the shop wherever you are.
 
-Today the dashboard lists the orders' pickups, returns, late vehicles and missed pickups (see [Read the Today board](today-board.md)) and tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. At the top of the page, owners, managers and staff also see the **Cash drawer** card: tap it to open the cash drawer (see [What the cash drawer figure means](../cash/what-the-drawer-figure-means.md)). Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
+Today the dashboard lists the orders' pickups, returns, late vehicles and missed pickups (see [Read the Today board](today-board.md)), services that are due or overdue (not for drivers: see [See which vehicles are due for service](../maintenance/see-services-due.md)) and tax and insurance renewals, and, for owners and managers, news about Moto Mangos reviews. At the top of the page, owners, managers and staff also see the **Cash drawer** card: tap it to open the cash drawer (see [What the cash drawer figure means](../cash/what-the-drawer-figure-means.md)). Under it, owners and managers see the **Sales** card: what was sold **Today** and **This month**, in all locations. The figures are those of the Sales page. Tap one to open that page with its period (see [Read the Sales page](../reports/read-the-sales-page.md)). Its other sections say "Coming in a later update": see [What each dashboard section means](dashboard-sections.md).
 
 ## Who can do this
 
-Everyone in the shop: owners, managers, staff, mechanics and drivers. Everyone except mechanics opens the app on the **Dashboard**; mechanics open on **Maintenance** and reach the Dashboard from the tab bar. The **Moto Mangos reviews** box shows only to owners and managers (see [See Moto Mangos review news on the dashboard](moto-mangos-reviews.md)).
+Everyone in the shop: owners, managers, staff, mechanics and drivers. Everyone except mechanics opens the app on the **Dashboard**; mechanics open on **Maintenance** and reach the Dashboard from the tab bar. The **Sales** card and the **Moto Mangos reviews** box show only to owners and managers (see [See Moto Mangos review news on the dashboard](moto-mangos-reviews.md)).
 
 ## Steps
 
@@ -38,4 +38,5 @@ Each item is in one tab only. Something due today is under **Today**, not also u
 - **A renewal shows under Upcoming but its date is after the "Next 7 days" range.** Renewals are listed from your first reminder day (for example 45 days before expiry), so they can be further out than the 7 days the line names. The renewals card has its own line with the last date it reaches, and each renewal shows its own date. We list them early on purpose: a reminder 7 days out would leave too little time to renew. To change when renewals first appear, see [Set tax and insurance reminders](../shop-settings/tax-and-insurance-reminders.md).
 - **A section says "Coming in a later update".** That kind of item isn't built yet: see [What each dashboard section means](dashboard-sections.md).
 - **The day looks wrong.** The dashboard uses the time zone shown as "Shop time": the time zone of your shop's default location. Only an owner can change a location's time zone: see [Change a location's time zone](../locations/change-time-zone.md).
+- **"This figure could not be read."** stands in the Sales card. No figure is shown, because it might be wrong. Press **Try again**. The rest of the dashboard is right.
 - **Something you just changed isn't showing.** Press **Refresh**.

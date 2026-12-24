@@ -35,6 +35,7 @@ export const CLOCKED = [
   "platform.void_cash_expense(uuid,uuid,text)",
   "platform.record_cash_collection(uuid,jsonb)",
   "platform.void_cash_collection(uuid,uuid,text)",
+  "platform.sales_cash_check(uuid,uuid,date)",
 ] as const;
 
 export const CLOCK_READ = "clock_timestamp()";

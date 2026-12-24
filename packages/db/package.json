@@ -32,6 +32,7 @@
     "./testing": "./testing/stack.mts",
     "./testing/clients": "./testing/clients.mts",
     "./testing/fake-storage": "./testing/fake-storage.mts",
+    "./testing/password-user": "./testing/password-user.ts",
     "./testing/sign-in-users": "./testing/sign-in-users.mts",
     "./testing/sql-caller": "./testing/sql-caller.mts",
     "./testing/built-app": "./testing/built-app.mts",

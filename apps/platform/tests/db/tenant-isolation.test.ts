@@ -33,6 +33,7 @@ import {
 import { exactlyOne } from "@mango/db/rows";
 import { km, reserved } from "./checkout";
 import { tried } from "./fleet-care";
+import { addStaffCharge } from "./staff-charges";
 
 type Row = Record<string, unknown>;
 type Fixture = TestTenant & {
@@ -56,7 +57,7 @@ type Fixture = TestTenant & {
   brakesTaskId: string;
   careJobId: string;
   /** Check-out PR 1: a second vehicle handed over on an order of its own. */
-  checkedOut: { unitId: string; orderId: string; rentalId: string; reservationId: string };
+  checkedOut: { unitId: string; orderId: string; rentalId: string; reservationId: string; staffChargeId: string };
   /** A service, offered with every vehicle (Phase 2, stage 5). */
   serviceId: string;
   /** Orders (Phase 3, stage 2a): a customer, an order, its rental and charge. */
@@ -593,6 +594,17 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   if (handed.error) throw new Error(handed.error.message);
   if (!(handed.data as { ok: boolean }).ok)
     throw new Error(JSON.stringify(handed.data));
+  // An extra charge typed on that vehicle, through its function (the only
+  // writer): 20270101002950.
+  const typed = await addStaffCharge(tenant.members.owner.db, tenant, {
+    order_id: out.orderId,
+    unit_id: second.id,
+    reason: "other",
+    note: "Fixture",
+    amount: 100,
+  });
+  if (typed.error) throw new Error(typed.error.message);
+  if (!typed.data?.ok) throw new Error(JSON.stringify(typed.data));
   // audit_events: written by the triggers on the rows above.
   return {
     ...tenant,
@@ -604,6 +616,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
       orderId: out.orderId,
       rentalId: out.rentalIds[0]!,
       reservationId: out.reservationIds[0]!,
+      staffChargeId: String(typed.data.charge_id),
     },
     modelId: model.id,
     unitId: unit.id,
@@ -788,6 +801,18 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     kind: "in",
     via: "return",
     at: "2026-01-01T03:00:00Z",
+  }),
+  // Extra charges (20270101002950): nor here.
+  staff_charges: (t, userId) => ({
+    charge_id: t.checkedOut.staffChargeId,
+    tenant_id: t.id,
+    order_id: t.checkedOut.orderId,
+    rental_id: t.checkedOut.rentalId,
+    unit_id: t.checkedOut.unitId,
+    reason: "damage",
+    created_by: userId,
+    created_at: "2026-01-01T03:00:00Z",
+    idempotency_key: randomUUID(),
   }),
   // The fixture row is the first reading the unit's insert wrote.
   odometer_readings: (t) => ({
@@ -1009,6 +1034,7 @@ const changes: Record<string, Row> = {
   cash_close_items: { amount: 1 },
   odometer_readings: { note: "Hijacked" },
   inspections: { fuel_eighths: 1 },
+  staff_charges: { note: "Hijacked" },
   service_tasks: { name: "Hijacked" },
   service_schedules: { every_km: 1 },
   maintenance_jobs: { notes: "Hijacked" },
@@ -1131,6 +1157,7 @@ describe("every tenant table", () => {
       "reservations",
       "service_schedules",
       "service_tasks",
+      "staff_charges",
       "stock_movements",
       "tax_profiles",
       "team_invitations",

@@ -2226,3 +2226,95 @@ describe("team invites 1: the table and its functions", () => {
     ]);
   });
 });
+
+describe("extra charges typed by staff (20270101002950)", () => {
+  it("staff_charges: members and the server read (the policy decides who) and write nothing; signed-out visitors and PUBLIC get nothing; row level security is on, with one policy", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.staff_charges', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity || ' ' || c.relforcerowsecurity
+        from pg_class c where c.oid = 'platform.staff_charges'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || p.polroles::regrole[]::text
+          || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.staff_charges'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated select",
+      "service_role select",
+      "PUBLIC false | true false",
+      "Owners, managers and staff read staff charges | r | {authenticated} | (tenant_id = ANY (( SELECT platform_private.my_tenant_ids(platform_private.staff_charge_roles('read'::text)) AS my_tenant_ids)::uuid[]))",
+    ]);
+  });
+
+  it("the four functions are members' only (the two that take an amount through platform_server on the new stack), never the service role's; the rest is granted to nobody but the policy's role list", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('add_staff_charge', 'add_unit_charge', 'void_staff_charge', 'unit_charge_target',
+          'add_staff_charge_core', 'staff_charge_roles', 'staff_charge_limit', 'staff_charge_vat',
+          'unit_handover', 'staff_charges_guard', 'staff_charges_audit',
+          'staff_charge_has_money', 'staff_charges_with_money')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.add_staff_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      `platform.add_unit_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      'platform.staff_charges_with_money false true false false | true s search_path=""',
+      'platform.unit_charge_target false true false false | true s search_path=""',
+      'platform.void_staff_charge false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.add_staff_charge_core false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.staff_charge_has_money false false false false | false s search_path=""',
+      'platform_private.staff_charge_limit false false false false | false i search_path=""',
+      'platform_private.staff_charge_roles false true false false | false i search_path=""',
+      'platform_private.staff_charge_vat false false false false | false s search_path=""',
+      'platform_private.staff_charges_audit false false false false | true v search_path=""',
+      'platform_private.staff_charges_guard false false false false | true v search_path=""',
+      'platform_private.unit_handover false false false false | true s search_path=""',
+    ]);
+  });
+});
+
+describe("sales reports 1: the roles, the rows and the summary (20270101003000), the list and the cash check (…3010), money owed and cash paid out (…3020)", () => {
+  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed() and cash_out_by_kind() are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname in ('platform', 'platform_private')
+          and (p.proname like 'sales%'
+            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind'))
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.cash_out_by_kind false true false false | true s search_path=""',
+      'platform.money_owed false true false false | true s search_path=""',
+      'platform.sales_cash_check false true false false | true s search_path=""',
+      'platform.sales_rows false true false false | true s search_path=""',
+      'platform.sales_summary false true false false | true s search_path=""',
+      'platform_private.report_roles false false false false | true s search_path=""',
+      'platform_private.sales_moves false false false false | true s search_path=""',
+      'platform_private.sales_unknown false false false false | true s search_path=""',
+    ]);
+  });
+});

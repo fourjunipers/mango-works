@@ -713,7 +713,7 @@ describe("what a task counts from", () => {
     expect(await countedFrom(unit)).toMatchObject({ km: 4000, kind: "job" });
   });
 
-  it("a reading below the counted-from km: the basis carries both as they are, and no km is used", async () => {
+  it("a reading below the counted-from km: the distance counts from that reading, the day stays the entry's", async () => {
     const unit = await addUnit(shop, model, { current_odometer_km: 10000 });
     await ok(
       setLastDone(service, shop.id, unit, tasks.oil, "2026-03-01", 10000),
@@ -721,13 +721,18 @@ describe("what a task counts from", () => {
     await reading(shop.id, unit, 9500, { confirm: true });
     const b = await of(unit);
     expect(b.units[0]!.current_km).toBe(9500);
-    expect(b.units[0]!.tasks[0]!.counted_from.km).toBe(10000);
+    expect(b.units[0]!.tasks[0]!.counted_from).toEqual({
+      on: "2026-03-01",
+      km: 9500,
+      kind: "last_done",
+      odometer_changed: true,
+    });
     const [state] = serviceStatesFromBasis(b, new Date("2026-04-01T05:00:00Z"));
     expect(state!.state).toMatchObject({
       state: "fine",
       kmUsed: 0,
       kmLeft: 3000,
-      dueKm: 13000,
+      dueKm: 12500,
     });
   });
 });

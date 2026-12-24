@@ -317,6 +317,9 @@ const USER_KEYS = [
   "platform.rentals.picked_up_by no action",
   "platform.rentals.returned_by no action",
   "platform.reservations.created_by no action",
+  // Extra charges typed by staff (20270101002950): who typed it, who voided it.
+  "platform.staff_charges.created_by no action",
+  "platform.staff_charges.voided_by no action",
   "platform.stock_movements.created_by no action",
   // Team invites 1: who joined, made and withdrew a link.
   "platform.team_invitations.accepted_by no action",

@@ -73,6 +73,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/default-grants.test.ts": 7,
   "tests/db/deposit-follow-ups.test.ts": 2,
   "tests/db/disabled-user-guard.test.ts": 9,
+  // Fleet care 7: whole file timed locally on its own (13.0 s, 23 tests), rounded up by the scale of the fleet care files below.
+  "tests/db/due-screens.test.ts": 14,
   "tests/db/extend-add-shown-total.test.ts": 16,
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
@@ -86,6 +88,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/guards-ids-shops-zones.test.ts": 8,
   "tests/db/handover-checks.test.ts": 2,
   "tests/db/job-costs.test.ts": 10,
+  // Fleet care 6: timed locally beside fleet-care-saves in one sitting (20.2 s : 25.3 s, 21 tests), scaled to its 21.
+  "tests/db/job-screens.test.ts": 17,
   "tests/db/large-fleet.test.ts": 1,
   "tests/db/large-location.test.ts": 1,
   "tests/db/large-order-money.test.ts": 5,
@@ -160,6 +164,21 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/return-time-rule.test.ts": 5,
   "tests/db/review-fixes.test.ts": 5,
   "tests/db/review-followups.test.ts": 6,
+  // Sales reports (20270101003000 to ...3030): whole files timed locally beside fleet-care-saves in one sitting on 24 Dec 2026 (22.5 s), scaled to its 21;
+  // report-screens and sales-staff-charges by the slower of their two sittings. The two speed files keep about three times their local times (33 s, 35 s), until a CI run is read.
+  "tests/db/cash-out.test.ts": 2,
+  "tests/db/money-owed.test.ts": 5,
+  "tests/db/sales-cash-check.test.ts": 10,
+  "tests/db/report-screens.test.ts": 13,
+  "tests/db/sales-customers.test.ts": 2,
+  "tests/db/sales-moves.test.ts": 17,
+  "tests/db/sales-one-place.test.ts": 3,
+  "tests/db/sales-parity.test.ts": 6,
+  "tests/db/sales-rows.test.ts": 24,
+  "tests/db/sales-speed.test.ts": 94,
+  "tests/db/sales-speed-lists.test.ts": 100,
+  "tests/db/sales-staff-charges.test.ts": 13,
+  "tests/db/sales-summary.test.ts": 4,
   // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (86.9 s : 92.8 s, 17 tests), scaled to its 96.
   "tests/db/save-job-races.test.ts": 90,
   // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (79.4 s : 92.8 s, 55 tests), scaled to its 96.
@@ -172,6 +191,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/service-basis.test.ts": 12,
   "tests/db/smoke-cancel-rental.test.ts": 1,
   "tests/db/sql-helpers.test.ts": 1,
+  "tests/db/staff-charges-handover.test.ts": 13,
+  "tests/db/staff-charges-money.test.ts": 15,
+  "tests/db/staff-charges-races.test.ts": 30,
+  "tests/db/staff-charges.test.ts": 22,
   "tests/db/swap-buffer.test.ts": 4,
   "tests/db/swap-follow-ups.test.ts": 225,
   "tests/db/swap-later-months.test.ts": 39,

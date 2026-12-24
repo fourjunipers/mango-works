@@ -283,6 +283,10 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
     .getByRole("region", { name: "Find a vehicle" })
     .getByRole("link", { name: new RegExp(plate) })
     .click();
+  // A mechanic's result opens the bike card; the vehicle page is one click on.
+  await page.getByRole("link", { name: "Open full page" }).click();
+  // The card's heading is the plate as well: only the address says it is here.
+  await expect(page).toHaveURL(/\/fleet\/units\//);
   await expect(
     page.getByRole("heading", { name: plate, level: 1 }),
   ).toBeVisible();
@@ -337,7 +341,7 @@ test("a mechanic: one status control, the odometer with a confirmation when lowe
   await expect
     .poll(() => question)
     .toBe(
-      `Are you sure? This is lower than the current reading (${reading + 10} km).`,
+      `Are you sure? ${reading + 4} km is lower than the current reading (${reading + 10} km).`,
     );
   await page.reload();
   await expect(panel(page, "Odometer").getByLabel("Odometer (km)")).toHaveValue(
@@ -710,7 +714,8 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   await expect(page.getByText("This vehicle has no plate yet.")).toBeVisible();
 
   // An old form can't overwrite a newer save. The same bike is open in a
-  // second tab and saved there; saving from this, now stale, tab is refused.
+  // second tab and its odometer saved there; saving a colour from this, now
+  // older, tab goes through and leaves the newer reading alone.
   const second = await page.context().newPage();
   await second.goto(page.url());
   const secondDetails = panel(second, "Details");
@@ -721,15 +726,31 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   const details = panel(page, "Details");
   await details.getByLabel("Colour").fill("Blue");
   await details.getByRole("button", { name: "Save" }).click();
-  await expect(
-    details.getByText(/changed by someone else while this form was open/),
-  ).toBeVisible();
+  await expect(details.getByText("Saved")).toBeVisible();
   await page.reload();
-  // The newer reading is still there; after the reload the change saves.
   await expect(panel(page, "Details").getByLabel(/^Odometer/)).toHaveValue(
     "1500",
   );
-  await panel(page, "Details").getByLabel("Colour").fill("Blue");
+  await expect(panel(page, "Details").getByLabel("Colour")).toHaveValue("Blue");
+  // Anything else changed there is still refused here, until a reload.
+  const third = await page.context().newPage();
+  await third.goto(page.url());
+  await panel(third, "Details").getByLabel("Notes").fill("From the other tab");
+  await panel(third, "Details").getByRole("button", { name: "Save" }).click();
+  await expect(panel(third, "Details").getByText("Saved")).toBeVisible();
+  await third.close();
+  await panel(page, "Details").getByLabel("Colour").fill("Red");
+  await panel(page, "Details").getByRole("button", { name: "Save" }).click();
+  await expect(
+    panel(page, "Details").getByText(
+      /changed by someone else while this form was open/,
+    ),
+  ).toBeVisible();
+  await page.reload();
+  await expect(panel(page, "Details").getByLabel("Notes")).toHaveValue(
+    "From the other tab",
+  );
+  await panel(page, "Details").getByLabel("Colour").fill("Red");
   await panel(page, "Details").getByRole("button", { name: "Save" }).click();
   await expect(panel(page, "Details").getByText("Saved")).toBeVisible();
 

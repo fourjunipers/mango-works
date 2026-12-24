@@ -471,6 +471,11 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       return [c.id, dues.indexOf(dueOf(c)) + 1] as const;
     }),
   );
+  // The read lists them as money pays them: the oldest due first.
+  const olderOpen = (id: string) =>
+    read.money.charges
+      .slice(0, Math.max(0, read.money.charges.findIndex((x) => x.charge_id === id)))
+      .some((x) => x.status !== "void" && x.total > 0 && x.open > 0);
   const charges: ChargeView[] = read.charges.map((c) => {
     let name: ChargeName;
     if (monthOf.has(c.id)) name = { kind: "month", n: monthOf.get(c.id)! };
@@ -504,6 +509,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       dueAt,
       total: c.total,
       status: chargeStatus,
+      ...(c.kind === "staff_charge"
+        ? { olderOpen: olderOpen(c.id) }
+        : {}),
     };
   });
 

@@ -17,6 +17,7 @@ import {
   themeCookie,
   themes,
 } from "@/lib/preferences";
+import { canReport } from "@/lib/report-permissions";
 import { tabsFor } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { menuAreasFor } from "@/lib/settings-access";
@@ -83,7 +84,7 @@ function Choice({
 
 export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
   const { tenant: slug } = await params;
-  const [{ user, membership }, cookieStore, locale, t, tNav, tRoles] =
+  const [{ user, membership }, cookieStore, locale, t, tNav, tRoles, tReports] =
     await Promise.all([
       requireMembership(slug),
       cookies(),
@@ -91,16 +92,24 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
       getTranslations("Me"),
       getTranslations("Nav"),
       getTranslations("Roles"),
+      getTranslations("Reports"),
     ]);
   const own = await ownLabel(user, membership.tenant.id);
   const theme = parseTheme(cookieStore.get(themeCookie)?.value);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
-  // Customers first: no tab on a phone, and used more than the shop areas.
+  // Customers and Reports first: no tab on a phone, and used more than the
+  // shop areas.
   const links = [
     ...(canSeeCustomers(membership.role)
-      ? [{ key: "customers" as const, path: "customers" }]
+      ? [{ path: "customers", label: tNav("customers") }]
       : []),
-    ...menuAreasFor(membership.role).map(({ area, path }) => ({ key: area, path })),
+    ...(canReport(membership.role)
+      ? [{ path: "reports", label: tReports("menu") }]
+      : []),
+    ...menuAreasFor(membership.role).map(({ area, path }) => ({
+      path,
+      label: tNav(area),
+    })),
   ];
 
   return (
@@ -118,13 +127,13 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
             <div className="lg:hidden">
               <h3 className="mb-2 text-sm font-medium">{t("adminLinks")}</h3>
               <ul className="divide-y rounded-md border">
-                {links.map(({ key, path }) => (
-                  <li key={key}>
+                {links.map(({ path, label }) => (
+                  <li key={path}>
                     <Link
                       href={`/${slug}/${path}`}
                       className="flex min-h-12 items-center justify-between px-3 hover:bg-muted"
                     >
-                      {tNav(key)}
+                      {label}
                       <ChevronRight aria-hidden className="size-4" />
                     </Link>
                   </li>

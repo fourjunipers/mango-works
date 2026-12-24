@@ -9,16 +9,21 @@ import { Button } from "@/components/ui/button";
  * box from 640 px (the same pattern as Products › Stock). Closes with its
  * button, Escape or a tap outside. What is inside is drawn only while it is
  * open, so a form starts fresh each time.
+ *
+ * `locked`: what is inside is sending, and its answer must be seen: neither
+ * the button, Escape (a phone's Back) nor a tap outside closes it.
  */
 export function OrderSheet({
   open,
   onClose,
   title,
+  locked = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
+  locked?: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations("Common");
@@ -34,9 +39,21 @@ export function OrderSheet({
     <dialog
       ref={ref}
       aria-labelledby={heading}
-      onClose={onClose}
+      aria-busy={locked || undefined}
+      onKeyDown={(event) => {
+        if (locked && event.key === "Escape") event.preventDefault();
+      }}
+      onCancel={(event) => {
+        if (locked && event.target === ref.current) event.preventDefault();
+      }}
+      onClose={(event) => {
+        if (event.target !== ref.current) return;
+        // A browser may close it all the same (a second Back): open it again.
+        if (locked) ref.current.showModal();
+        else onClose();
+      }}
       onClick={(event) => {
-        if (event.target === ref.current) onClose();
+        if (event.target === ref.current && !locked) onClose();
       }}
       className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-full overflow-y-auto rounded-t-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/50 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg sm:rounded-xl"
     >
@@ -50,6 +67,7 @@ export function OrderSheet({
               type="button"
               variant="ghost"
               className="-mt-1 -mr-2 h-11 px-3"
+              disabled={locked}
               onClick={onClose}
             >
               {t("close")}
