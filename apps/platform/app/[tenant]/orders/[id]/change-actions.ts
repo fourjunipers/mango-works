@@ -1,5 +1,7 @@
 "use server";
 
+import type { ShownCancel } from "@/lib/cancel-figures";
+import { cancelFor } from "@/lib/cancel-rental";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
@@ -39,6 +41,7 @@ import {
 } from "@/lib/order-changes";
 import {
   confirmAdd,
+  confirmCancel,
   confirmChangeLate,
   confirmCoupon,
   confirmDates,
@@ -243,6 +246,38 @@ function swapShownOf(shown: unknown): ShownSwap | null {
     total: f.total,
     laterMonths: f.laterMonths,
     laterTotal: f.laterTotal,
+  };
+}
+
+/**
+ * What the Cancel rental dialog showed, as it sent it back on Confirm
+ * (lib/cancel-figures.ts). Required, every figure of it.
+ */
+function cancelShownOf(shown: unknown): ShownCancel | null {
+  const f = fieldsOf(shown);
+  const deposit = fieldsOf(f?.deposit);
+  if (!f || !deposit || !Array.isArray(f.changed)) return null;
+  const pricedAs = shownAsOf(f.pricedAs);
+  const couponOff = f.couponOff === "off" || f.couponOff === "returning" ? f.couponOff : null;
+  if (!pricedAs || (f.couponOff !== null && couponOff === null)) return null;
+  // An order's total is below 0 only when its credits are more than its charges.
+  if (!isSigned(f.before) || !isSigned(f.total) || !isSigned(f.balance)) return null;
+  if (!isFigure(deposit.before) || !isFigure(deposit.after)) return null;
+  const changed: ShownCancel["changed"] = [];
+  for (const one of f.changed) {
+    const c = fieldsOf(one);
+    if (!c || typeof c.rentalId !== "string" || !isSigned(c.before) || !isSigned(c.after)) return null;
+    changed.push({ rentalId: c.rentalId, before: c.before, after: c.after, why: [] });
+  }
+  return {
+    pricedAs,
+    before: f.before,
+    total: f.total,
+    balance: f.balance,
+    changed,
+    couponOff,
+    taxChanged: f.taxChanged === true,
+    deposit: { before: deposit.before, after: deposit.after },
   };
 }
 
@@ -1026,43 +1061,41 @@ export async function changeDates(
 // ------------------------------------------------------------ cancel rental
 
 /**
- * cancel_rental(): the rental and its extras cancelled, the booking
- * re-priced on what is left (a paid charge stays beside a difference,
- * which is then credit) and the coupon decided again (null gives its use
- * back).
+ * Cancel rental, shown first: the rental and its extras off, what stays
+ * priced again (a paid charge stays beside a difference, which is then
+ * credit) and the coupon decided again. Nothing is written.
  */
+export async function previewCancelRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+): Promise<ActionResult<{ shown: ShownCancel; extras: string[] }>> {
+  if (!UUID.test(rentalId)) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await cancelFor(o.ctx, rentalId);
+  if (!built.ok) return refused(built);
+  return { ok: true, shown: built.shown, extras: built.extras };
+}
+
+/** cancel_rental(), priced again and compared with what the dialog showed (confirmCancel()). */
 export async function cancelRental(
   slug: string,
   orderId: string,
   rentalId: string,
+  /** What the preview showed. */
+  shown: ShownCancel,
 ): Promise<ActionResult> {
-  if (!UUID.test(rentalId)) return bad();
+  const figures = cancelShownOf(shown);
+  if (!UUID.test(rentalId) || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const cancel = [
-    rentalId,
-    ...o.ctx.rentals
-      .filter((r) => r.parent_rental_id === rentalId)
-      .map((r) => r.id),
-  ];
-  const built = await repriceBooking(o.ctx, { cancel });
-  if (!built.ok) return refused(built);
-  const { replace, charges, couponAmount, pricedAs } = built.repriced;
-  // No preview is shown before a cancel: the status it was priced under
-  // here is checked by the database (issue 133).
-  const answer = await orderCall(o.db, "cancel_rental", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: {
-      replace,
-      charges,
-      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
-      priced_as: pricedAs,
-    },
-  });
-  done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  const confirmed = await confirmCancel(o.ctx, rentalId, figures, (fn, args) => orderCall(o.db, fn, args));
+  // Canceled already (a second press after a lost answer): the page still
+  // shows the rental, so it is read again.
+  if (confirmed.sent || confirmed.answer.reason === "rental_canceled")
+    done(slug, orderId, confirmed.answer);
+  return confirmed.answer.ok ? { ok: true } : refused(confirmed.answer);
 }
 
 // ------------------------------------------------------------ coupon

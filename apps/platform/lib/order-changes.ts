@@ -2959,6 +2959,12 @@ export type Repriced = {
    */
   couponUntouched?: true;
   /**
+   * A cancel on a draft takes the coupon off (a null amount) because the
+   * returning-customer discount is bigger on what stays, not because the
+   * coupon doesn't fit it. For the dialog's words; never sent.
+   */
+  couponBeaten?: true;
+  /**
    * For swap_order_coupon, and for Reserve and Hold (issue 119): the coupon
    * and what it took, or null for none.
    */
@@ -3693,12 +3699,12 @@ async function repricePart(
   // Issue 243: the draft's own coupon lost to the returning discount (not
   // refused by its own rules): a date change takes it off, and so do
   // Reserve and Hold (issue 119).
-  const couponOff =
-    (change.dates !== undefined || change.reserve === true) &&
+  const beaten =
     draft &&
     ownCoupon &&
     outcome?.applied === false &&
     outcome.because === "returning_discount_is_better";
+  const couponOff = (change.dates !== undefined || change.reserve === true) && beaten;
   // Reserve or Hold (Fable's review of PR 292; Mark, 17 Dec 2026): the
   // draft's own coupon not applied today for any other reason (it takes
   // nothing, or its own rules refuse it) is coupon_not_valid, with nothing
@@ -3792,6 +3798,7 @@ async function repricePart(
             ? { couponAmount }
             : {}),
       ...(couponOff ? { couponOff } : {}),
+      ...(change.cancel && beaten ? { couponBeaten: true as const } : {}),
       ...(couponDropped ? { couponDropped: true as const } : {}),
       ...(couponKeptAsBooked ? { couponKeptAsBooked: true as const } : {}),
       total,

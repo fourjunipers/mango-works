@@ -82,7 +82,6 @@ import {
   voidStaffCharge,
   writeOffCredit,
 } from "./actions";
-import { cancelRental } from "./change-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -127,6 +126,7 @@ const changeKinds: Record<string, ChangeKind> = {
   extend: "extend",
   swap: "swap",
   change_dates: "change_dates",
+  cancel_rental: "cancel_rental",
   edit_return_time: "edit_return_time",
   change_late_charge: "change_late_charge",
   return_early: "return_early",
@@ -432,18 +432,7 @@ export function OrderPageClient({
             const kind = changeKinds[action];
             if (kind) setChange({ kind, rentalId });
           },
-          onCancel: (target, choice) =>
-            send(
-              () =>
-                target.rentalId
-                  ? cancelRental(slug, order.id, target.rentalId)
-                  : cancelOrder(base, {
-                      by: choice?.by ?? "",
-                      reason: choice?.reason ?? "",
-                    }),
-              undefined,
-              target.rentalId ? "cancel_rental" : undefined,
-            ),
+          onCancel: (choice) => send(() => cancelOrder(base, choice)),
           onTakePayment:
             order.status === "canceled" || order.status === "archived"
               ? undefined
@@ -643,6 +632,7 @@ export function OrderPageClient({
         read={read}
         timeStepMinutes={timeStep}
         now={now}
+        pending={pending}
       />
     </>
   );
