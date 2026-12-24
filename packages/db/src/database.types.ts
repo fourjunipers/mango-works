@@ -1952,6 +1952,9 @@ isOneToOne: false
 "customer_view":
 { Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"delete_file":
+{ Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
                            },
@@ -1969,6 +1972,9 @@ isOneToOne: false
                            },
 "extend_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"files_to_delete":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "finish_outbox_message":
 { Args: { "p_attempt": number,"p_error"?: string,"p_id": number,"p_outcome": string,"p_retry_at"?: string }; Returns: Json
@@ -1993,6 +1999,9 @@ isOneToOne: false
                            },
 "move_unit":
 { Args: { "p_details"?: Json,"p_expected_bookings"?: number,"p_expected_updated_at"?: string,"p_location_id": string,"p_product_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
+                           },
+"open_file":
+{ Args: { "p_file_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
                            },
 "open_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
@@ -2072,6 +2081,9 @@ isOneToOne: false
                            },
 "record_deposit":
 { Args: { "p_deposit": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"record_files":
+{ Args: { "p_record_id": string,"p_record_kind": string,"p_tenant_id": string }; Returns: Json
                            },
 "record_odometer":
 { Args: { "p_at"?: string,"p_confirm_lower"?: boolean,"p_km": number,"p_note"?: string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
@@ -2184,6 +2196,9 @@ isOneToOne: false
 "save_tax_profile":
 { Args: { "p_profile": Json,"p_tenant_id": string }; Returns: string
                            },
+"say_file_gone":
+{ Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
@@ -2201,6 +2216,9 @@ isOneToOne: false
                            },
 "start_drive_connection":
 { Args: { "p_binder_hash": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
+                           },
+"start_upload":
+{ Args: { "p_file_type": string,"p_fingerprint": string,"p_mime": string,"p_record_id": string,"p_record_kind": string,"p_secret": string,"p_sha256": string,"p_size": number,"p_tenant_id": string }; Returns: Json
                            },
 "submit_product_to_catalog":
 { Args: { "p_cc"?: number,"p_make"?: string,"p_model"?: string,"p_note"?: string,"p_product_id": string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type": Database["public"]['Enums']["bike_type"],"p_year"?: number }; Returns: string
@@ -2810,6 +2828,12 @@ isOneToOne: true
 "drive_checked":
 { Args: { "p_folder_ids"?: Json,"p_new_token"?: string,"p_outcome": string,"p_reason"?: string,"p_root_folder_id"?: string,"p_secret": string,"p_tenant_id": string,"p_token": string }; Returns: Json
                            },
+"finish_delete":
+{ Args: { "p_file_id": string,"p_outcome": string,"p_problem"?: string,"p_secret": string }; Returns: Json
+                           },
+"finish_upload":
+{ Args: { "p_file_id": string,"p_in_folder"?: boolean,"p_mime"?: string,"p_outcome": string,"p_root_readable"?: boolean,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
+                           },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -2845,6 +2869,9 @@ isOneToOne: true
 "next_drive_check":
 { Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
+"next_file_work":
+{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_tenant_id"?: string }; Returns: Json
+                           },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string
                            },
@@ -2866,6 +2893,9 @@ isOneToOne: true
 { Args: { "p_catalog_id"?: string,"p_cc_max"?: number,"p_cc_min"?: number,"p_end"?: string,"p_lat"?: number,"p_lng"?: number,"p_min_rating"?: number,"p_now"?: boolean,"p_passport_not_held"?: boolean,"p_price_max_day"?: number,"p_radius_km"?: number,"p_shop_id"?: string,"p_start"?: string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type"?: Database["public"]['Enums']["bike_type"] }; Returns: {
               "bike_model_id": string,"boost": Database["public"]['Enums']["boost_level"],"catalog_id": string,"catalog_slug": string,"cc": number,"days": number,"deposit": number,"distance_km": number,"free_units": number,"make": string,"mode": string,"model": string,"per_day": number,"photo": string,"rating": number,"ready_today": boolean,"ready_updated_at": string,"review_count": number,"score": number,"shop_id": string,"shop_lat": number,"shop_lng": number,"shop_name": string,"shop_slug": string,"stock_photo": string,"total": number,"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"walkin_max_days": number,"year_from": number,"year_to": number
             }[]
+                           },
+"set_drive_id":
+{ Args: { "p_drive_file_id": string,"p_file_id": string,"p_secret": string }; Returns: Json
                            },
 "shop_coordinates":
 { Args: { "p_shop_id": string }; Returns: {

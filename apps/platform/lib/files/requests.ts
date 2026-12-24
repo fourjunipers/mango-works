@@ -63,3 +63,45 @@ export function sameText(a: string, b: string): boolean {
   const digest = (text: string) => createHash("sha256").update(text, "utf8").digest();
   return timingSafeEqual(digest(a), digest(b));
 }
+
+/**
+ * A member of the shop at `slug`, signed in; or the answer to send. A shop
+ * the person is not in is "nothing here". Which roles may do what is the
+ * database's to say; this only finds the shop.
+ */
+export async function memberOf(slug: string): Promise<{ tenantId: string } | Response> {
+  const user = await getUser();
+  if (!user) return answer({ ok: false, reason: "signed_out" }, 401);
+  const membership = (await getMemberships()).find((m) => m.tenant.slug === slug);
+  if (!membership) return notHere();
+  return { tenantId: membership.tenant.id };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const isUuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
+export const isSlug = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9-]{1,80}$/.test(value);
+
+/** The status a refusal is answered with. */
+export function statusOf(reason: string): number {
+  switch (reason) {
+    case "not_allowed":
+      return 403;
+    case "not_found":
+    case "not_in_drive":
+      return 404;
+    case "bad_input":
+    case "not_a_photo":
+      return 400;
+    case "too_big":
+      return 413;
+    case "customer_merged":
+    case "customer_deleted":
+    case "not_connected":
+    case "not_marked":
+    case "checks_failed":
+    case "drive_full":
+      return 409;
+    default:
+      return 503;
+  }
+}

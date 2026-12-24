@@ -255,6 +255,16 @@ const REVIEWED: Record<string, string> = {
     "The one-time state's row (its delete), then the shop's connection row for update, then it looks for files with no lock: an upload's start holds that row for share, so no upload slips into an account that is being replaced. No advisory lock and no other row. Root CLAUDE.md, files.",
   "platform.disconnect_drive":
     "The shop's connection row for update, then the audit. Nothing else: it leaves the one-time states alone, which save_drive_connection() takes before the connection's row. Root CLAUDE.md, files.",
+
+  // ---- File storage, part 2 (20270101003110). Building plan, revision 2,
+  // section 9: record (light), connection (share), file's row. No advisory
+  // lock, no order, unit or product row; no call to Google under a lock.
+  "platform.start_upload":
+    "The record's row for key share (a customer's: class 3.6, as an order's key takes it; a job's row the same), then the shop's connection row for share, then the file's row for no key update (found, or inserted). It holds nothing a customer merge or delete waits for but the key-share on the customer, which their stronger lock makes wait or waits for, in one direction only: it takes no order, coupon, use or user row afterwards. No advisory lock.",
+  "platform.delete_file":
+    "The file's row for no key update, then its update and the log line. Nothing else.",
+  "platform.say_file_gone":
+    "The file's row for no key update, then its update. Nothing else.",
 };
 
 /**
@@ -269,6 +279,16 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "One connection's row, for no key update skip locked: it never waits, and holds nothing else. The building plan, section 9 (the sweep's rule, for connections).",
   "public.drive_checked":
     "The shop's connection row for update, then its update and the audit. Nothing else.",
+
+  // ---- File storage, part 2 (20270101003110).
+  "public.set_drive_id":
+    "The file's row for no key update. Nothing else.",
+  "public.finish_upload":
+    "The finish takes only the file's row (for no key update). Nothing else.",
+  "public.next_file_work":
+    "The sweep: rows of files that never got an id, in id order, skip locked; then one file's row, for no key update skip locked. It never waits for a row, and reads the connection with no lock.",
+  "public.finish_delete":
+    "The file's row for no key update. Nothing else.",
 };
 
 const LOCKS =
