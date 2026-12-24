@@ -128,7 +128,8 @@ export async function savePaperSettings(
 
   const now = await versionNow(db, tenantId);
   if (now === null) return { ok: false, errors: { form: "errors.saveFailed" } };
-  if (now !== get("version")) return { ok: false, errors: { form: "errors.changed" } };
+  // "" too for somebody who may not read them: the database refuses that one.
+  if (now !== "" && now !== get("version")) return { ok: false, errors: { form: "errors.changed" } };
   const { data, error } = await db.rpc("save_document_settings", {
     p_tenant_id: tenantId,
     p_settings: { ...details, branch, vat_registered: get("vat_registered") !== "", first_numbers },
