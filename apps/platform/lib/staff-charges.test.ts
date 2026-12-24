@@ -112,6 +112,45 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
         expect(chargeBikes(read, rentals).map((x) => x.handoverId), a + b).toEqual([id(wins)]);
   });
 
+  describe("a pickup undone and made again", () => {
+    const swappedAway = { id: id(11), rental_id: "a", state: "returned", swapped_at: at(10), unit: unit(1), name: "A" };
+    const later = { id: id(21), rental_id: "b", state: "returned", swapped_at: null, unit: unit(1), name: "A" };
+    const listed = (...of: Parameters<typeof chargeBikes>) =>
+      chargeBikes(...of).map((b) => [b.handoverId, b.from, b.to]);
+
+    it.each([
+      ["undone", null],
+      ["made again", at(15)],
+    ])("%s: a vehicle that was swapped away counts by its swap", (_, pickedUpAt) => {
+      const a = { id: "a", pickedUpAt, returnedAt: null };
+      for (const rentals of [[a, rental("b", 12, 13)], [rental("b", 12, 13), a]])
+        expect(listed([swappedAway, later], rentals)).toEqual([[id(21), at(12), at(13)]]);
+      // Alone it is still listed, with no start later than its end.
+      expect(listed([swappedAway], [a])).toEqual([[id(11), null, at(10)]]);
+    });
+
+    it("the rental's last vehicle counts by the later of the last swap and the pickup, and that is its start", () => {
+      const last = { id: id(12), rental_id: "a", state: "returned", swapped_at: null, unit: unit(2), name: "B" };
+      const other = { ...later, unit: unit(2) };
+      expect(
+        listed(
+          [swappedAway, last, other],
+          [{ id: "a", pickedUpAt: at(15), returnedAt: at(16) }, rental("b", 12, 13)],
+        ),
+      ).toEqual([
+        [id(11), null, at(10)],
+        [id(12), at(15), at(16)],
+      ]);
+      // Picked up before the swap, as usual: the swap.
+      expect(
+        listed([swappedAway, last], [{ id: "a", pickedUpAt: at(8), returnedAt: at(16) }]),
+      ).toEqual([
+        [id(11), at(8), at(10)],
+        [id(12), at(10), at(16)],
+      ]);
+    });
+  });
+
   it("neither plate nor label: its place under Lines tells it from another of its model", () => {
     const bare = (n: number) => ({ id: id(n), plate: null, label: null });
     expect(

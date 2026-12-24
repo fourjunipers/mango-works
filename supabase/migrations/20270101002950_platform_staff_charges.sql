@@ -330,14 +330,18 @@ for each row execute function platform_private.staff_charges_audit();
 -- or the start of its block when that is later (a bike swapped in went out at
 -- the swap). Never by its booked start alone, which a customer who comes late
 -- leaves long behind. Never by the time it came back either: staff can change
--- that one (revert_return(), edit_return_time()). Only pick_up() writes
--- picked_up_at, with the time of the press, and only revert_pickup() clears
--- it, together with the hand-over itself; nothing moves the start of a block
--- once its rental was picked up. Two rentals of one order picked up in one
--- press have one instant: then the lower id, as on the order page
--- (chargeBikes(), lib/staff-charges.ts).
--- No row: the bike never left (on that order). since: when it went out (at the swap,
--- for a bike that was swapped in), or came back. A read: no lock.
+-- that one (revert_return(), edit_return_time()). Nothing moves the start of
+-- a block once its rental was picked up.
+-- A bike that was swapped away counts by its swap instead. Only pick_up()
+-- writes picked_up_at, with the time of the press, but revert_pickup() clears
+-- it for the whole rental: the bike swapped away earlier stays "returned",
+-- and the next pickup would give it a time long after it left the customer.
+-- swapped_at is written once, by swap_rental_unit(), and never changed.
+-- Two rentals of one order picked up in one press have one instant: then the
+-- lower id, as on the order page (chargeBikes(), lib/staff-charges.ts).
+-- No row: the bike never left (on that order). since: when it went out (the
+-- later of the rental's last swap and its pickup), or came back. A read: no
+-- lock.
 create function platform_private.unit_handover(
   p_tenant_id uuid,
   p_unit_id uuid,
@@ -356,7 +360,7 @@ security definer
 set search_path = ''
 as $function$
   select r.booking_id, r.rental_id, r.id, r.state = 'out',
-    case when r.state = 'out' then coalesce((
+    case when r.state = 'out' then greatest((
       select max(x.swapped_at) from platform.reservations x
       where x.tenant_id = r.tenant_id and x.rental_id = r.rental_id), n.picked_up_at)
     else coalesce(r.swapped_at, n.returned_at) end
@@ -366,7 +370,8 @@ as $function$
   where b.tenant_id = p_tenant_id and b.unit_id = p_unit_id
     and r.product_type = 'vehicle' and r.state in ('out', 'returned')
     and (p_order_id is null or r.booking_id = p_order_id)
-  order by (r.state = 'out') desc, greatest(lower(b.period), n.picked_up_at) desc, r.id
+  order by (r.state = 'out') desc,
+    coalesce(r.swapped_at, greatest(lower(b.period), n.picked_up_at)) desc, r.id
   limit 1;
 $function$;
 

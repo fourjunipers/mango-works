@@ -40,6 +40,7 @@ export type ChargeBike = {
   handoverId: string;
   plate: string | null;
   name: string | null;
+  /** Null: not known any more (its pickup was undone after it was swapped away). */
   from: string | null;
   /** Null: still out. */
   to: string | null;
@@ -60,10 +61,13 @@ type HandedOver = {
  * The order's vehicles, each once, by when it went out. After a swap both:
  * the first until the swap, the second from it. A vehicle on two rentals of
  * the order is the one that is out, else the one that went out last, as the
- * database finds it (unit_handover()): by when it went out, the pickup or the
- * swap, never by its booked start (a customer may come late, or in the time
- * kept free before it) and never by the time it came back. The same instant:
- * the lower id.
+ * database finds it (unit_handover()): by when it went out, the later of the
+ * pickup and the last swap, never by its booked start (a customer may come
+ * late, or in the time kept free before it) and never by the time it came
+ * back. A vehicle that was swapped away counts by its swap, which nothing
+ * changes: undoing the pickup (revert_pickup()) clears the pickup's time for
+ * the whole rental, that vehicle included, and the next pickup gives a later
+ * one. The same instant: the lower id.
  */
 export function chargeBikes(
   reservations: readonly HandedOver[],
@@ -83,16 +87,22 @@ export function chargeBikes(
     own.forEach((r, i) => {
       if (!r.unit) return;
       const plate = r.unit.plate ?? r.unit.label;
+      const swappedIn = own[i - 1]?.swapped_at ?? null;
+      const from =
+        r.swapped_at === null
+          ? later(swappedIn, rental.pickedUpAt)
+          : (swappedIn ?? rental.pickedUpAt);
       const bike: ChargeBike = {
         unitId: r.unit.id,
         handoverId: r.id,
         plate,
         name: r.name,
-        from: own[i - 1]?.swapped_at ?? rental.pickedUpAt,
+        // A pickup made again after it was swapped away is not its start.
+        from: micros(from) > micros(r.swapped_at ?? from) ? null : from,
         to: r.state === "out" ? null : (r.swapped_at ?? rental.returnedAt),
         ...(plate === null ? { line: at + 1 } : {}),
       };
-      const went = micros(bike.from);
+      const went = micros(r.swapped_at ?? from);
       const known = byUnit.get(bike.unitId);
       const isOut = Number(bike.to === null);
       const wasOut = Number(known?.bike.to === null);
@@ -108,7 +118,7 @@ export function chargeBikes(
   }
   return [...byUnit.values()]
     .map((u) => u.bike)
-    .sort((a, b) => time(a.from) - time(b.from));
+    .sort((a, b) => time(a.from ?? a.to) - time(b.from ?? b.to));
 }
 
 /** The vehicle chosen, while it is still on the list; the page may read the order again behind the sheet. */
@@ -116,6 +126,8 @@ export const stillListed = (bikes: readonly ChargeBike[], picked: string | null)
   bikes.some((b) => b.unitId === picked) ? picked : null;
 
 const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
+
+const later = (a: string | null, b: string | null) => (micros(a) > micros(b) ? a : b);
 
 /** The database's own precision: a Date drops everything below a millisecond. */
 const micros = (iso: string | null) =>

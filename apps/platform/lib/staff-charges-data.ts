@@ -15,20 +15,22 @@ import {
  * one, and the vehicles a new one can be about. Plain selects as the
  * signed-in member, so row-level security decides (owners, managers and
  * staff read platform.staff_charges). Nothing is read for an order that has
- * no such charge and no vehicle that went out.
+ * no such charge and no vehicle that can have gone out. One that is reserved
+ * can: its pickup was undone after a swap, and the vehicle swapped away came
+ * back all the same.
  */
 export async function readStaffCharges(
   tenantId: string,
   order: OrderView,
 ): Promise<{ rows: StaffChargeRow[]; bikes: ChargeBike[] }> {
-  const wentOut = order.rentals.some(
-    (r) => r.stage === "out" || r.stage === "returned",
+  const canHaveGoneOut = order.rentals.some((r) =>
+    ["reserved", "out", "returned"].includes(r.stage),
   );
   const [rows, reservations] = await Promise.all([
     order.charges.some((c) => c.kind === "staff_charge")
       ? typedBeside(tenantId, order.id)
       : [],
-    wentOut
+    canHaveGoneOut
       ? vehicleReservations(tenantId, order.id, ["out", "returned"], null)
       : [],
   ]);

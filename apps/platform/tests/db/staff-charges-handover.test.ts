@@ -17,6 +17,7 @@ import {
   order,
   pickUp,
   returnRental,
+  revertPickup,
   revertReturn,
   setGrace,
   vehicle,
@@ -359,5 +360,212 @@ describe("the order page and the database name the same hand-over", () => {
     await comeBack(o.a);
     await comeBack(o.b);
     expect(await both(o.a.orderId, o.unitId)).toEqual({ page: [first], database: first });
+  });
+});
+
+/**
+ * revert_pickup() sets back only the bike that is out, but it clears the
+ * whole rental's picked_up_at: a bike that was swapped away earlier stays
+ * "returned", and the next pickup gives its rental a later time. A swap's own
+ * time never changes.
+ */
+describe("a pickup undone and made again after a swap", () => {
+  type Story = {
+    units: string[];
+    /** The rental that was swapped, and the reservation it is on after the last swap. */
+    a: One;
+    last: string;
+    /** The other rental, and the bike it has. */
+    b: One;
+    unit: string;
+    bRes: string;
+    starts: Date;
+  };
+  const read: Record<string, Story> = {};
+  const live = (rentalId: string) =>
+    sqlValue(
+      `select id from platform.reservations where rental_id = '${rentalId}' and swapped_at is null;`,
+    );
+  const onUnit = (rentalId: string, unitId: string) =>
+    sqlValue(
+      `select string_agg(r.id::text, ',' order by r.swapped_at nulls last) from platform.reservations r join platform.unit_blocks b on b.reservation_id = r.id where r.rental_id = '${rentalId}' and b.unit_id = '${unitId}';`,
+    );
+
+  /** A picks up bike 0 and swaps along `path`; B is booked on bike `second` after A's booked end. */
+  async function made(path: number[], second: number, oneOrder: boolean): Promise<Story> {
+    const bike = await vehicle(shop, 3);
+    const mine = between(-60, 0.2);
+    // Two seconds between them: one order never has a bike twice at touching times.
+    const starts = new Date(mine.end.getTime() + 2_000);
+    const lines = [
+      { product: bike.id, from: mine.start, to: mine.end, unit: bike.units[0] },
+      { product: bike.id, from: starts, to: between(0, 600).end },
+    ];
+    // A comes back after its booked end: no question about a late charge here.
+    const priced = {
+      charge: 1000,
+      rules: { version: 1, day_counting: "periods_24h", grace_minutes: 600, late_hourly: false },
+    };
+    const orders = oneOrder
+      ? [await order(shop, lines, priced)]
+      : [
+          await order(shop, [lines[0]], priced),
+          await order(shop, [lines[1]], priced),
+        ];
+    const a = { orderId: orders[0].orderId, rentalId: orders[0].rentalIds[0] };
+    const b = { orderId: orders.at(-1)!.orderId, rentalId: orders.at(-1)!.rentalIds.at(-1)! };
+    const { data, error } = await staff().rpc("assign_order_units" as never, {
+      p_tenant_id: shop.id,
+      p_order_id: b.orderId,
+      p_rental_id: b.rentalId,
+      p_unit_ids: [bike.units[second]],
+    } as never);
+    if (error) throw new Error(error.message);
+    must(data as unknown as { ok: boolean });
+    await goOut(a);
+    let was = 0;
+    for (const to of path) {
+      must(
+        await answer(
+          swapUnit(staff(), shop, a.orderId, a.rentalId, {
+            unit_id: bike.units[to],
+            was_unit_id: bike.units[was],
+            same_price: true,
+          }),
+        ),
+      );
+      was = to;
+    }
+    return {
+      units: bike.units,
+      a,
+      last: live(a.rentalId),
+      b,
+      unit: bike.units[second],
+      bRes: reservationOf(b.rentalId),
+      starts,
+    };
+  }
+
+  beforeAll(async () => {
+    setGrace(shop, 600);
+    for (const [name, path, second, oneOrder] of [
+      ["two orders", [1], 0, false],
+      ["typed", [1], 0, false],
+      ["one order", [1], 0, true],
+      ["its last bike", [1], 1, true],
+      ["two swaps", [1, 2], 1, true],
+      ["out and in", [1, 0], 1, true],
+    ] as const)
+      read[name] = await made([...path], second, oneOrder);
+    const latest = Math.max(...Object.values(read).map((s) => s.starts.getTime()));
+    run(`select pg_sleep_until('${new Date(latest).toISOString()}');`);
+  });
+
+  const undo = async (o: One) =>
+    must(await answer(revertPickup(owner(), shop, o.orderId, [o.rentalId])));
+  const database = (unitId: string) =>
+    sqlValue(`select reservation_id from platform_private.unit_handover('${shop.id}', '${unitId}');`);
+  /** The times the page shows of a bike on this order, and "since" as the mechanic is shown it. */
+  const times = async (orderId: string, unitId: string) => {
+    signedIn.client = staff();
+    const view = await readOrderView(shop.id, orderId);
+    if (!view.ok) throw new Error(view.reason);
+    const { bikes } = await readStaffCharges(shop.id, orderViewFrom(view, new Date()));
+    const { from, to } = bikes.find((b) => b.unitId === unitId)!;
+    const { since } = await unitChargeTarget(mechanic(), shop, unitId);
+    const at = (iso: string | null | undefined) => (iso ? Date.parse(iso) : null);
+    return { from: at(from), to: at(to), since: at(since) };
+  };
+  const at = (expression: string, rentalId: string) => Date.parse(utc(expression, rentalId));
+
+  it("over two orders: B, who had it last, while A's pickup is undone, and once it is made again and back", async () => {
+    const s = read["two orders"];
+    await goOut(s.b);
+    await comeBack(s.b);
+    const own = onUnit(s.a.rentalId, s.unit);
+    await undo(s.a);
+    expect(database(s.unit)).toBe(s.bRes);
+    // On A's own order it is still a bike a charge can be about, and for both the same.
+    expect(await both(s.a.orderId, s.unit)).toEqual({ page: [own], database: own });
+    await goOut(s.a);
+    expect(database(s.unit)).toBe(s.bRes);
+    await comeBack(s.a);
+    expect(database(s.unit)).toBe(s.bRes);
+    expect(await both(s.a.orderId, s.unit)).toEqual({ page: [own], database: own });
+    // It went out before it was swapped away, whatever the new pickup says: no such time is shown.
+    const shown = await times(s.a.orderId, s.unit);
+    expect(shown.from).toBeNull();
+    expect(shown.to).toBeLessThan(at("picked_up_at", s.a.rentalId));
+  });
+
+  it("the mechanic's charge for it is B's", async () => {
+    const s = read["typed"];
+    await goOut(s.b);
+    await comeBack(s.b);
+    await undo(s.a);
+    await goOut(s.a);
+    expect(await press(s.unit)).toMatchObject({ state: "returned", handover_id: s.bRes });
+    expect(charged(s)).toEqual(["", "open 80000"]);
+  });
+
+  it("on one order: B's, on the page and in the database, undone, out again and back", async () => {
+    const s = read["one order"];
+    await goOut(s.b);
+    await comeBack(s.b);
+    for (const step of [undo, goOut, comeBack]) {
+      await step(s.a);
+      expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.bRes], database: s.bRes });
+    }
+  });
+
+  it("the bike it was swapped to, which another rental had in between: the later pickup counts, not the swap; out since that pickup", async () => {
+    const s = read["its last bike"];
+    await undo(s.a);
+    await goOut(s.b);
+    await comeBack(s.b);
+    expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.bRes], database: s.bRes });
+    await goOut(s.a);
+    expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.last], database: s.last });
+    const pickedUp = at("picked_up_at", s.a.rentalId);
+    expect(await times(s.a.orderId, s.unit)).toEqual({ from: pickedUp, to: null, since: pickedUp });
+    await comeBack(s.a);
+    expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.last], database: s.last });
+    expect(await times(s.a.orderId, s.unit)).toEqual({
+      from: pickedUp,
+      to: at("returned_at", s.a.rentalId),
+      since: at("returned_at", s.a.rentalId),
+    });
+  });
+
+  it("after two swaps: the middle bike is B's, the first and the last are its own", async () => {
+    const s = read["two swaps"];
+    await goOut(s.b);
+    await comeBack(s.b);
+    const first = onUnit(s.a.rentalId, s.units[0]);
+    for (const step of [undo, goOut, comeBack]) {
+      await step(s.a);
+      expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.bRes], database: s.bRes });
+      expect(await both(s.a.orderId, s.units[0])).toEqual({ page: [first], database: first });
+      expect((await both(s.a.orderId, s.units[2])).page).toEqual(step === undo ? [] : [s.last]);
+      expect((await both(s.a.orderId, s.units[2])).database).toBe(step === undo ? "" : s.last);
+    }
+  });
+
+  it("swapped out and in again: its first bike's second time, the other bike is B's; undone, the first time", async () => {
+    const s = read["out and in"];
+    await goOut(s.b);
+    await comeBack(s.b);
+    const [first, second] = onUnit(s.a.rentalId, s.units[0]).split(",");
+    expect(second).toBe(s.last);
+    for (const [step, own] of [
+      [undo, first],
+      [goOut, second],
+      [comeBack, second],
+    ] as const) {
+      await step(s.a);
+      expect(await both(s.a.orderId, s.unit)).toEqual({ page: [s.bRes], database: s.bRes });
+      expect(await both(s.a.orderId, s.units[0])).toEqual({ page: [own], database: own });
+    }
   });
 });
