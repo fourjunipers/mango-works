@@ -21,6 +21,8 @@ const session = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   finished: 0,
   checks: 0,
+  /** What mustSignInAgain() answers. */
+  again: false as boolean | "unavailable",
   jar: new Map<string, string>(),
   /** What finishConnection() answers. */
   outcome: { ok: true, tenantId: "t", slug: "shop" } as object,
@@ -46,6 +48,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (session.jar.has(name) ? { name, value: session.jar.get(name)! } : undefined) }),
 }));
 vi.mock("@/lib/session", () => ({ getUser: async () => session.user, getMemberships: async () => session.memberships }));
+vi.mock("@/lib/fresh-session", () => ({ mustSignInAgain: async () => session.again }));
 vi.mock("@/lib/files/requests", () => ({
   notHere: () => new Response(null, { status: 404 }),
   memberDb: async () => ({}),
@@ -80,7 +83,7 @@ const BACK = `/api/storage/google/callback?state=${STATE}&code=${encodeURICompon
 const at = (path: string) => new NextRequest(new URL(path, "https://site.test"));
 
 beforeEach(() => {
-  Object.assign(session, { signedIn: false, refresh: false, user: null, finished: 0, checks: 0, memberships: [] });
+  Object.assign(session, { signedIn: false, refresh: false, user: null, finished: 0, checks: 0, again: false, memberships: [] });
   session.outcome = { ok: true, tenantId: "t", slug: "shop" };
   session.jar = new Map([["mw-files-connect", "binder"]]);
 });
@@ -132,6 +135,23 @@ describe("the route, for a browser that is signed out", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://site.test/shop/settings/files?files=connected");
     expect(session.finished).toBe(1);
+  });
+});
+
+describe("the route asks for a fresh sign-in, as the start does (the review of files-11, point 5)", () => {
+  it.each([
+    [true, "sign_in_again"],
+    ["unavailable", "try_again"],
+  ] as const)("no fresh session (%s): Google and the database are not asked, the cookies go, and the page says why", async (again, word) => {
+    session.user = { id: "u", email: "owner@shop.test" };
+    session.again = again;
+    session.jar.set("mw-files-shop", "shop");
+    session.memberships = [{ role: "owner", tenant: { slug: "shop" } }];
+    const res = await GET(new Request(`https://site.test${BACK}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(`https://site.test/shop/settings/files?files=${word}`);
+    expect(res.headers.getSetCookie()).toHaveLength(2);
+    expect([session.finished, session.checks]).toEqual([0, 0]);
   });
 });
 

@@ -4,7 +4,8 @@
  * id, no secret, no call.
  */
 import { describe, expect, it } from "vitest";
-import { drive } from "./drive";
+import { drive, saysAll } from "./drive";
+import { askTopFolder } from "./session";
 import { accessToken, authorizationUrl, exchangeCode, SCOPES } from "./google";
 import { codeFor, createPretendDrive, newVerifier, person, testConfig } from "@/tests/files-test-kit";
 
@@ -240,6 +241,16 @@ describe("Drive", () => {
 
     pretend.revoke(who.sub);
     expect(await d.get(folder.value)).toEqual({ ok: false, reason: "unauthorized" });
+  });
+
+  it("an answer without 'trashed' does not say 'not in the bin' (the review of files-11, point 10)", async () => {
+    const without: typeof fetch = async () => Response.json({ id: "x", size: "8", sha256Checksum: "ab", parents: ["f"], mimeType: "image/jpeg" });
+    const got = await drive(without, "ya29.x").get("x");
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.value.trashed).toBeNull();
+    expect(saysAll(got.value)).toBe(false);
+    expect(saysAll({ ...got.value, trashed: false })).toBe(true);
+    expect(await askTopFolder(drive(without, "ya29.x"), "x")).toBe("unknown");
   });
 
   it("every call to Google is marked 'don't cache', and a failure carries a word of ours, never Google's text", async () => {

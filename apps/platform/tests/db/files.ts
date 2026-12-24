@@ -81,6 +81,7 @@ export async function startConnection(shop: TestTenant, as: TestUser = shop.memb
   const state = newSecret();
   const binder = newSecret();
   const called = await call(as.db, "start_drive_connection", {
+    p_secret: SECRET,
     p_tenant_id: shop.id,
     p_state_hash: sha256(state),
     p_binder_hash: sha256(binder),

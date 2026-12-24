@@ -246,12 +246,27 @@ describe("who may connect and disconnect", () => {
     }
     expect(statesOf(a)).toBe(0);
     const visitor = await call(anonClient(), "start_drive_connection", {
+      p_secret: SECRET,
       p_tenant_id: a.id,
       p_state_hash: sha256(newSecret()),
       p_binder_hash: sha256(newSecret()),
     });
     expect(visitor.data).toBeNull();
     expect(visitor.error).not.toBeNull();
+    expect(statesOf(a)).toBe(0);
+  });
+
+  it("start_drive_connection() wants our server's secret: an owner's session alone begins nothing", async () => {
+    forget(a);
+    const hashes = { p_tenant_id: a.id, p_state_hash: sha256(newSecret()), p_binder_hash: sha256(newSecret()) };
+    for (const secret of [null, "", newSecret()]) {
+      const called = await call(a.members.owner.db, "start_drive_connection", { p_secret: secret, ...hashes });
+      expect(called.data).toBeNull();
+      expect(called.error).toMatchObject({ code: "42501", message: "files_not_allowed" });
+    }
+    const without = await call(a.members.owner.db, "start_drive_connection", hashes);
+    expect(without.data).toBeNull();
+    expect(without.error).not.toBeNull();
     expect(statesOf(a)).toBe(0);
   });
 
@@ -469,7 +484,7 @@ describe("the secret", () => {
       await call(a.members.manager.db, "save_drive_connection", {
         p_secret: SECRET, p_tenant_id: a.id, p_state: newSecret(), p_binder: newSecret(), p_account_id: "s", p_account_email: "e@drive.test", p_token: sealed(),
       }, { get: true }),
-      await call(a.members.manager.db, "start_drive_connection", { p_tenant_id: a.id, p_state_hash: newSecret(), p_binder_hash: newSecret() }, { get: true }),
+      await call(a.members.manager.db, "start_drive_connection", { p_secret: SECRET, p_tenant_id: a.id, p_state_hash: newSecret(), p_binder_hash: newSecret() }, { get: true }),
     ];
     for (const called of gets) {
       expect(called.data).toBeNull();
@@ -821,7 +836,7 @@ describe("definitions and grants (pins: these can't be red before the migration 
       'platform.disconnect_drive(text,uuid) true v lock_timeout=6s,search_path="" [authenticated]',
       'platform.drive_connection_status(uuid) true s lock_timeout=6s,search_path="" [authenticated]',
       'platform.save_drive_connection(text,uuid,text,text,text,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
-      'platform.start_drive_connection(uuid,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
+      'platform.start_drive_connection(text,uuid,text,text) true v lock_timeout=6s,search_path="" [authenticated]',
       'platform_private.file_access_log_keep() true v lock_timeout=6s,search_path="" []',
       'platform_private.files_exist(uuid) true s lock_timeout=6s,search_path="" []',
       'platform_private.files_keep() true v lock_timeout=6s,search_path="" []',

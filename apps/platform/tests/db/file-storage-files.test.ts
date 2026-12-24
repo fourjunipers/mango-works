@@ -488,6 +488,24 @@ describe("finish_upload()", () => {
     expect(fileRow(binned.id)).toMatchObject({ state: "ready", problem: null });
   });
 
+  it("a ready file whose size or checksum in Drive is another one now is not the file we sent (the review of files-11, point 9)", async () => {
+    for (const more of [{ p_size: 999 }, { p_sha256: "0".repeat(64) }]) {
+      const file = await ready();
+      expect(answerOf(await there(file, more))).toEqual({ ok: true, state: "ready", changed: true, remove: false, problem: "not_in_drive" });
+      expect(fileRow(file.id)).toMatchObject({ state: "ready", problem: "not_in_drive", original_fingerprint: null });
+      // The old content is back: the problem goes.
+      expect(answerOf(await there(file))).toMatchObject({ state: "ready", changed: true, problem: null });
+    }
+  });
+
+  it.each([["p_trashed"], ["p_size"], ["p_sha256"]])("ready or being sent, an answer without %s is no answer yet (point 10)", async (field) => {
+    for (const file of [await ready(), await sentTo()]) {
+      const before = fileRow(file.id);
+      expect(answerOf(await there(file, { [field]: null }))).toEqual({ ok: true, state: before.state, changed: false, remove: false, unsure: true });
+      expect(fileRow(file.id)).toEqual(before);
+    }
+  });
+
   it("a finish after a delete sees 'to delete' and tells the server to remove the file", async () => {
     const file = await sentTo();
     answerOf(await call(a.members.owner.db, "delete_file", { p_tenant_id: a.id, p_file_id: file.id }));

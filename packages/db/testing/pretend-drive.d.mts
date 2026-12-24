@@ -23,6 +23,7 @@ export type PretendFaults = {
   noChecksum: number;
   noParents: number;
   noType: number;
+  noTrashed: number;
   refuseRemoval: boolean;
   answerAs: { sub: string; email: string } | null;
   rotateRefresh: number;

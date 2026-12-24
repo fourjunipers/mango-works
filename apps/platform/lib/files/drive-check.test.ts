@@ -153,8 +153,8 @@ describe("checkConnection()", () => {
 
 // The second look (24 Dec 2026), cure 4: an answer about a folder that leaves
 // out its type or the folder it lies in is no answer. Nothing is made anew.
-describe("checkConnection(): Drive leaves a folder's type or its parents out of its answer", () => {
-  it.each(["mimeType", "parents"] as const)("no %s: no answer, and no new folder", async (field) => {
+describe("checkConnection(): Drive leaves out a folder's type, its parents or whether it is in the bin", () => {
+  it.each(["mimeType", "parents", "trashed"] as const)("no %s: no answer, and no new folder", async (field) => {
     const { pretend, who, connection } = await due();
     const first = await checkConnection(config, pretend.fetch, connection);
     if (first.outcome !== "ok") throw new Error("setup");

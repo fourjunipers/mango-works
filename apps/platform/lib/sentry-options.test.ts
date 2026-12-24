@@ -173,6 +173,34 @@ it("both callbacks are the cleaner, and every trace is refused", () => {
  * never go into an error. The Sentry filter also learns the look of Google's
  * tokens." Made-up values of each look.
  */
+describe("a file's id in the shop's Google Drive (the review of files-11, 24 Dec 2026, point 11)", () => {
+  const id = `1${randomBytes(24).toString("base64url")}`;
+  const call = `https://www.googleapis.com/drive/v3/files/${id}`;
+
+  it("goes from the path of a call to Google, wherever that address stands", () => {
+    const cut = "https://www.googleapis.com/drive/v3/files/[Filtered]";
+    expect(cleanAddress(`${call}?fields=id`)).toBe(cut);
+    expect(cleanText(`GET ${call}?alt=media failed`)).toBe(`GET ${cut} failed`);
+    const sent = cleanEvent(
+      event({
+        message: `fetch failed: ${call}`,
+        exception: { values: [{ type: "TypeError", value: `DELETE ${encodeURIComponent(call)}` }] },
+        contexts: { trace: { data: { "url.path": `/drive/v3/files/${id}` } } } as never,
+        breadcrumbs: [{ category: "http", data: { url: call, "http.method": "GET", status_code: 404 } }],
+      }),
+    );
+    expect(JSON.stringify(sent)).not.toContain(id);
+    expect(JSON.stringify(cleanBreadcrumb({ data: { url: call } }))).not.toContain(id);
+  });
+
+  it("our own addresses stay readable", () => {
+    expect(cleanAddress("https://site.test/api/files/0b0e8f0e-5a57-4b62-9d2e-0a8a3f0c1d11?shop=x")).toBe(
+      "https://site.test/api/files/0b0e8f0e-5a57-4b62-9d2e-0a8a3f0c1d11",
+    );
+    expect(cleanAddress("https://www.googleapis.com/drive/v3/files?fields=id")).toBe("https://www.googleapis.com/drive/v3/files");
+  });
+});
+
 describe("Google's tokens", () => {
   const tail = randomBytes(40).toString("base64url");
   const looks = {

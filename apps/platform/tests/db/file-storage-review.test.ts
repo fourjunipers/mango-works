@@ -113,19 +113,23 @@ afterAll(async () => {
 }, 120_000);
 
 describe("the folders noted on a file's row", () => {
-  it("start_upload() notes the top folder and the folder, and answers those of the row after the shop's folder of the kind was replaced", async () => {
+  it("start_upload() notes the top folder and the folder, and a shop's new folder of the kind makes a new row, as a new top folder does (the review of files-11, point 4)", async () => {
     const file = await uploading();
     expect(file.answer).toMatchObject({ root_folder_id: ROOT, folder_id: DOCS });
     expect(noted(file.id)).toEqual({ root: ROOT, folder: DOCS });
 
-    // Another folder under the same top folder. (Another TOP folder makes a
-    // new row: file-storage-cures.test.ts.)
+    // Another folder under the same top folder. (Another TOP folder:
+    // file-storage-cures.test.ts.)
     giveFolders(a, ROOT, "docs-noted-2");
     try {
-      // The same photo again: the row, and where it was sent, stand.
+      // The same photo again: a new row, for today's folder. The row of
+      // before keeps where it was sent, and is no more "the same photo".
       const again = answerOf(await start(a, customer, { sha: file.sha, print: file.print }));
-      expect(again).toMatchObject({ ok: true, file_id: file.id, existing: true, root_folder_id: ROOT, folder_id: DOCS });
+      expect(again).toMatchObject({ ok: true, existing: false, root_folder_id: ROOT, folder_id: "docs-noted-2" });
+      expect(again.file_id).not.toBe(file.id);
       expect(noted(file.id)).toEqual({ root: ROOT, folder: DOCS });
+      expect(fileRow(file.id)).toMatchObject({ delete_reason: "top_folder_changed", original_fingerprint: null });
+      expect(answerOf(await start(a, customer, { sha: file.sha, print: file.print }))).toMatchObject({ existing: true, file_id: again.file_id });
       // A new photo goes where the shop's folders are today.
       const fresh = answerOf(await start(a, customer));
       expect(fresh).toMatchObject({ ok: true, existing: false, root_folder_id: ROOT, folder_id: "docs-noted-2" });

@@ -79,6 +79,8 @@ export const emptyState = () => ({
     noParents: 0,
     /** The next n answers about a file leave out its type. */
     noType: 0,
+    /** The next n answers about a file leave out whether it is in the bin. */
+    noTrashed: 0,
     /** A removal is refused (403), and not done. */
     refuseRemoval: false,
     /**
@@ -271,6 +273,8 @@ export function createPretendDrive(store) {
     /** What Drive says about a file; its checksum is left out while the fault says so. */
     const about = (id, file) => {
       const answer = shown(id, file, fields);
+      // Drive says it of a file in a folder that is in the bin, too.
+      if ("trashed" in answer) answer.trashed = inBin(state, id);
       if ("sha256Checksum" in answer && state.faults.noChecksum > 0) {
         state.faults.noChecksum -= 1;
         delete answer.sha256Checksum;
@@ -284,6 +288,10 @@ export function createPretendDrive(store) {
         if ("mimeType" in answer && state.faults.noType > 0) {
           state.faults.noType -= 1;
           delete answer.mimeType;
+        }
+        if ("trashed" in answer && state.faults.noTrashed > 0) {
+          state.faults.noTrashed -= 1;
+          delete answer.trashed;
         }
       }
       return answer;
@@ -380,7 +388,7 @@ export function createPretendDrive(store) {
               headers: { "content-type": file.mimeType, "content-disposition": `inline; filename="${file.name}"` },
             }),
           );
-        return done(json(200, { ...about(id, file), ...(fields?.includes("trashed") ? { trashed: inBin(state, id) } : {}) }));
+        return done(json(200, about(id, file)));
       }
       if (method === "DELETE") {
         if (state.faults.silentRemoval) {
