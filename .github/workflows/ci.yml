@@ -589,6 +589,7 @@ jobs:
     env:
       # Throwaway password for this run's demo users.
       DEMO_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      DEMO_ADMIN_PASSWORD: ci-admin-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Move outgoing connections' ports above every port this job listens on
         # Linux's default range (32768-60999) holds the Supabase ports, so one

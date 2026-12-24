@@ -11,7 +11,8 @@ The rental management platform (product name not chosen yet).
 
 1. From the repo root: `npm install` and `npx supabase start` (Docker).
 2. Copy `.env.example` to `.env.local`. Fill the Supabase values from
-   `npx supabase status` and pick a `DEMO_PASSWORD`.
+   `npx supabase status` and pick a `DEMO_PASSWORD` (and a `DEMO_ADMIN_PASSWORD`
+   for the demo's platform admin).
 3. `npm run seed -w @mango/platform` creates the demo shops and users.
 4. `npm run dev -w @mango/platform` and open http://localhost:3200.
    Sign in as `owner@bsr.demo.test` (or any user the seed prints) with
