@@ -26,8 +26,8 @@ vi.mock("@/lib/papers-pdf", () => ({
 }));
 const { GET } = await import("./route");
 
-const ask = (id: string, tenant = "mine") =>
-  GET(new Request("http://localhost/x"), { params: Promise.resolve({ tenant, id }) });
+const ask = (id: string, tenant = "mine", query = "") =>
+  GET(new Request(`http://localhost/x${query}`), { params: Promise.resolve({ tenant, id }) });
 
 beforeEach(() => {
   state.role = "staff";
@@ -43,7 +43,9 @@ describe("/[tenant]/papers/[id]/pdf", () => {
     expect(sent.headers.get("cache-control")).toBe("private, no-store");
     expect(sent.headers.get("content-disposition")).toBe('inline; filename="TI-2026-00042.pdf"');
     expect(await sent.text()).toBe("%PDF-1");
-    expect(state.asked).toEqual([["paper", "db", "t1", "p1"]]);
+    expect(state.asked).toEqual([["paper", "db", "t1", "p1", { print: false }]]);
+    await ask("p1", "mine", "?print=1");
+    expect(state.asked[1]).toEqual(["paper", "db", "t1", "p1", { print: true }]);
   });
 
   it("says in words that a paper isn't there, or can't be shown now; never cached either", async () => {

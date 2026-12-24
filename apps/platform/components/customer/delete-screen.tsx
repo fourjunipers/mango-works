@@ -21,6 +21,8 @@ import {
 } from "@/lib/customer-delete";
 import { formatMoney } from "@/lib/money";
 import { answered } from "@/lib/no-answer";
+import { MissingPapersWarning, PapersStay } from "@/components/papers/delete-papers";
+import type { MissingTaxPapers, PapersRead } from "@/lib/papers-data";
 import { ArchiveButton } from "./archive-button";
 import { useLive } from "./use-live";
 
@@ -33,7 +35,16 @@ const mayBeDeleted = (refusal: DeleteRefusal) => refusal.reason === "no_answer" 
  * page is drawn again after a delete (there is no customer by then), so this
  * holds every state it can be in.
  */
-export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead }) {
+export function DeleteScreen({
+  slug,
+  read,
+  papers = null,
+}: {
+  slug: string;
+  read: DeleteRead;
+  /** The tax papers still missing on this customer's orders. */
+  papers?: PapersRead<MissingTaxPapers> | null;
+}) {
   const t = useTranslations("Customers.delete");
   const router = useRouter();
   const [done, setDone] = useState<string | null>(null);
@@ -175,6 +186,7 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
           </p>
         )}
       </div>
+      <MissingPapersWarning slug={slug} papers={papers} />
       <OrderCard title={t("erased.title")}>
         <Lines>
           <li>{t("erased.details")}</li>
@@ -187,6 +199,7 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
         <Lines>
           <li>{t("stays.name")}</li>
           <li>{t("stays.orders")}</li>
+          <PapersStay papers={papers} />
           <li>{t("stays.typed")}</li>
           <li>{t("stays.history")}</li>
         </Lines>

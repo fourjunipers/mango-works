@@ -6,6 +6,7 @@ import {
   ChartColumn,
   ClipboardList,
   Contact,
+  FileText,
   LayoutDashboard,
   MapPin,
   Package,
@@ -21,7 +22,7 @@ import type { AdminArea, StaffTab } from "@/lib/roles";
 export type NavItem = {
   href: string;
   label: string;
-  key: StaffTab | AdminArea | "customers" | "reports" | "me";
+  key: StaffTab | AdminArea | "customers" | "reports" | "papers" | "me";
 };
 
 /** The icon for a nav entry. */
@@ -50,6 +51,8 @@ export function NavIcon({
       return <Banknote {...props} />;
     case "reports":
       return <ChartColumn {...props} />;
+    case "papers":
+      return <FileText {...props} />;
     case "maintenance":
       return <Wrench {...props} />;
     case "products":

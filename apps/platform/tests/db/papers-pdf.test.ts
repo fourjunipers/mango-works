@@ -50,6 +50,13 @@ describe("a paper's PDF", () => {
       expect(text).toContain("1,500.00");
       expect(text).toContain("98.13");
     }
+    // "Print" asks the browser to print; "Show" doesn't.
+    const raw = async (print: boolean) => {
+      const answer = await paperPdf(as(shop, "staff"), shop.id, paper.id, { ...plain, print });
+      return answer.kind === "ready" ? Buffer.from(answer.pdf).toString("latin1") : answer.kind;
+    };
+    expect(await raw(true)).toContain("/OpenAction");
+    expect(await raw(false)).not.toContain("/OpenAction");
     // Drawing wrote nothing and made nothing.
     expect(await shopPapers(shop)).toEqual([paper]);
   });

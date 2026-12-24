@@ -34,10 +34,13 @@ const APP = join(import.meta.dirname, "../..");
 const REPO = join(APP, "../..");
 const NEXT = join(REPO, "node_modules/next/dist/bin/next");
 /**
- * The pages and routes that draw a paper. The route that sends one
- * (/[tenant]/papers/[id]/pdf, part 2.1) is added here with it.
+ * The pages and routes that draw a paper: the samples, and the route that
+ * sends a real one (part 2.1).
  */
-const DRAWS = ["app/api/papers/sample/route.js"];
+const DRAWS = [
+  "app/api/papers/sample/route.js",
+  "app/[tenant]/papers/[id]/pdf/route.js",
+];
 const SERVER = join(APP, ".next/server");
 const ROUTE = join(SERVER, DRAWS[0]!);
 /** What a page or route is packed with, as full paths. */
@@ -194,6 +197,9 @@ describe("papers in the built app", () => {
               .replace(/\.nft\.json$/, ""),
           );
     }
-    expect(found).toEqual(Object.fromEntries(parts.map((p) => [p, DRAWS])));
+    for (const routes of Object.values(found)) routes.sort();
+    expect(found).toEqual(
+      Object.fromEntries(parts.map((p) => [p, [...DRAWS].sort()])),
+    );
   });
 });

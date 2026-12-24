@@ -19,14 +19,19 @@ const SAMPLE = "sample";
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: RouteContext<"/[tenant]/papers/[id]/pdf">,
 ) {
   const { tenant: slug, id } = await params;
   const { membership } = await requireMembership(slug);
   const { role, tenant } = membership;
   let answer: PdfAnswer;
-  if (id !== SAMPLE) answer = await paperPdf(await createClient(), tenant.id, id);
+  if (id !== SAMPLE) {
+    // "Print" has an address of its own: the first one asked for will be
+    // the original once part 1.3 counts it (lib/papers-pdf.ts).
+    const print = new URL(request.url).searchParams.get("print") === "1";
+    answer = await paperPdf(await createClient(), tenant.id, id, { print });
+  }
   else if (canPapers(role, "settings"))
     answer = await samplePdf(await createClient(), tenant.id);
   else answer = { kind: "not_found" };

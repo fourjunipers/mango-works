@@ -25,6 +25,8 @@ export type PdfAnswer =
   | { kind: "failed" };
 
 type Options = {
+  /** "Print": the file asks its reader to print it at once. */
+  print?: boolean;
   /** false: readable content, for tests. */
   compress?: boolean;
 };
@@ -41,7 +43,7 @@ const failed = (step: string, code: string): PdfAnswer => {
 async function drawn(
   paper: unknown,
   name: string,
-  options: { test: boolean; copy: boolean; compress?: boolean },
+  options: { test: boolean; copy: boolean } & Options,
 ): Promise<PdfAnswer> {
   try {
     const pdf = await drawPaper(paper, options);
@@ -62,7 +64,7 @@ export async function paperPdf(
   db: Client,
   tenantId: string,
   id: string,
-  { compress }: Options = {},
+  { compress, print }: Options = {},
 ): Promise<PdfAnswer> {
   if (!isPaperId(id)) return { kind: "not_found" };
   const { data, error } = await db.rpc("document_view", {
@@ -81,6 +83,7 @@ export async function paperPdf(
     // PRINT LOOKS LIKE AN ORIGINAL. It must be in before a real shop
     // switches papers on.
     copy: false,
+    print,
     compress,
   });
 }
