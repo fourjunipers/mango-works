@@ -183,18 +183,26 @@ describe("the same photo after the shop's top folder became another one", () => 
     }
   });
 
-  it("the same top folder: the row of before is the same photo, as it always was", async () => {
+  it("the same top folder but another folder of the kind (ours was made anew): the row of before is closed and a new one goes there", async () => {
     const person = await createCustomer(a.id);
     const old = await uploading(person);
-    // Only the kind's folder is another one: the top folder decides.
     giveFolders(a, ROOT, DOCS2);
     try {
       const again = answerOf(await start(a, person, { sha: old.sha, print: old.print }));
-      expect(again).toMatchObject({ ok: true, existing: true, file_id: old.id, root_folder_id: ROOT, folder_id: DOCS });
-      expect(fileRow(old.id).state).toBe("uploading");
+      expect(again).toMatchObject({ ok: true, existing: false, root_folder_id: ROOT, folder_id: DOCS2 });
+      expect(again.file_id).not.toBe(old.id);
+      expect(fileRow(old.id)).toMatchObject({ state: "to_delete", delete_reason: "top_folder_changed", original_fingerprint: null });
     } finally {
       giveFolders(a);
     }
+  });
+
+  it("both folders the same: the row of before is the same photo, as it always was", async () => {
+    const person = await createCustomer(a.id);
+    const old = await uploading(person);
+    const again = answerOf(await start(a, person, { sha: old.sha, print: old.print }));
+    expect(again).toMatchObject({ ok: true, existing: true, file_id: old.id, root_folder_id: ROOT, folder_id: DOCS });
+    expect(fileRow(old.id).state).toBe("uploading");
   });
 
   it("two sends at the same moment end on one new row", async () => {

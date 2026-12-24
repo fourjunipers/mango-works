@@ -400,7 +400,7 @@ describe("finish_upload()", () => {
     expect(answerOf(await there(file))).toEqual({ ok: true, state: "ready", changed: true, remove: false });
     expect(fileRow(file.id)).toMatchObject({ state: "ready", size: file.size, sha256: file.sha, problem: null });
     // Told again: nothing changes.
-    expect(answerOf(await there(file))).toEqual({ ok: true, state: "ready", changed: false, remove: false });
+    expect(answerOf(await there(file))).toEqual({ ok: true, state: "ready", changed: false, remove: false, problem: null });
   });
 
   it("Drive has a file whose row is closed as deleted: the row is 'to delete' again, listed, and the server is told to remove the file", async () => {

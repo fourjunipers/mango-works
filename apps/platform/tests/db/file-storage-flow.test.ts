@@ -221,7 +221,11 @@ describe("connecting", () => {
 
   it("a site with the wrong database secret saves nothing, and its answer names no secret", async () => {
     const wrong = { ...config, dbSecret: newSecret() };
-    const begun = await beginConnection(wrong, member(b.members.owner), b.id);
+    // It can't begin one: the start wants the secret too.
+    const started = await beginConnection(wrong, member(b.members.owner), b.id);
+    expect(started).toEqual({ ok: false, reason: "failed" });
+    // Nor finish one that a right site began.
+    const begun = await beginConnection(config, member(b.members.owner), b.id);
     if (!begun.ok) throw new Error(begun.reason);
     const back = googleReturn(begun.url, whoB);
     const done = await finishConnection(wrong, pretend.fetch, member(b.members.owner), { ...back, cookie: begun.cookie });
