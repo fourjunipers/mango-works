@@ -1,4 +1,4 @@
-import { maxOdometer, parseDistance, toKm, withUnit, type DistanceUnit } from "./distance";
+import { maxOdometer, parseDistance, showsSame, toKm, withUnit, type DistanceUnit } from "./distance";
 import type { RefusalAnswer } from "./order-refusals";
 
 /**
@@ -260,8 +260,8 @@ export function typedReadings(state: ChecksState): number[] {
 }
 
 /**
- * Is this vehicle's reading asked about? Lower than its current one, unless
- * the return is dated strictly before its latest reading (the writer's own
+ * Is this vehicle's reading asked about? Lower than its current one (a number
+ * that shows the same is that very reading, showsSame()), unless the return is dated strictly before its latest reading (the writer's own
  * rule: such a reading is only logged). `at` null: now.
  */
 export function lowerAsked(
@@ -275,7 +275,9 @@ export function lowerAsked(
   if (!state.setup || !vehicle || typed === null) return false;
   // The record's own reading left as it is (Correct reading): not a new one.
   if (!entry.asked && entry.odometer === vehicle.start?.odometer) return false;
-  if (toKm(typed, state.setup.unit) >= vehicle.currentKm) return false;
+  const { unit } = state.setup;
+  const km = toKm(typed, unit);
+  if (km >= vehicle.currentKm || showsSame(km, vehicle.currentKm, unit)) return false;
   return (
     entry.asked ||
     at === null ||
@@ -441,6 +443,10 @@ export function checkRequest(
  * database's own question comes back and nothing was written. `checks` are
  * checkRequest()'s, in the order of `sent`. A swap's two are of one rental:
  * the answer's "check" says which, and `names` has theirs in that order.
+ *
+ * A number that shows the same as the reading asked about (showsSame()) is
+ * that reading, and nobody is asked. The database keeps a hand-over's km to
+ * the number typed, a tenth of a km below, so it is told yes here.
  */
 export async function withYes<
   A extends { ok: boolean } & Record<string, unknown>,
@@ -450,29 +456,27 @@ export async function withYes<
   send: (checks: Record<string, unknown>[]) => Promise<A>,
   names?: readonly string[],
 ): Promise<A> {
-  const held = new Set(
-    sent.flatMap((s, i) =>
-      s.confirmLower && typeof s.confirmedKm === "number" ? [i] : [],
-    ),
-  );
+  const now = checks.map((check, i) => {
+    if (typeof sent[i]!.confirmedKm !== "number") return check;
+    const asks = { ...check };
+    delete asks.confirm_lower;
+    return asks;
+  });
   for (;;) {
-    const answer = await send(
-      checks.map((check, i) => {
-        if (!held.has(i)) return check;
-        const asks = { ...check };
-        delete asks.confirm_lower;
-        return asks;
-      }),
-    );
+    const answer = await send([...now]);
     if (answer.ok || answer.reason !== "lower_reading") return answer;
-    const meant = [...held].find(
-      (i) =>
-        sent[i]!.rentalId === answer.rental_id &&
+    const { current } = answer;
+    const meant = sent.findIndex(
+      (s, i) =>
+        now[i]!.confirm_lower !== true &&
+        s.rentalId === answer.rental_id &&
         (!names || names[i] === answer.check) &&
-        sent[i]!.confirmedKm === answer.current,
+        typeof current === "number" &&
+        ((s.confirmLower && s.confirmedKm === current) ||
+          (s.odometer !== null && showsSame(toKm(s.odometer, s.unit), current, s.unit))),
     );
-    if (meant === undefined) return answer;
-    held.delete(meant);
+    if (meant < 0) return answer;
+    now[meant] = { ...now[meant], confirm_lower: true };
   }
 }
 

@@ -109,6 +109,52 @@ describe("pickUp()", () => {
     expect(checks()).toEqual([{ rental_id: RENTAL, ...IN_KM }]);
   });
 
+  const two = "00000000-0000-4000-8000-0000000000b2";
+  const asks = (rental_id: string, current: number) => ({
+    ok: false, reason: "lower_reading", rental_id, unit_id: "u", current,
+  });
+  const confirmed = () =>
+    state.call.mock.calls.map((c) =>
+      c[2].p_request.checks.map((e: Record<string, unknown>) => e.confirm_lower ?? false),
+    );
+
+  it("two vehicles, a yes for each: both are passed on, one after the other, and the pickup is saved", async () => {
+    const yes = { ...reading, confirmLower: true, confirmedKm: 13_000 };
+    state.call.mockResolvedValueOnce(asks(RENTAL, 13_000)).mockResolvedValueOnce(asks(two, 14_000));
+    expect(
+      await pickUp(base, null, [yes, { ...yes, rentalId: two, confirmedKm: 14_000 }]),
+    ).toEqual({ ok: true });
+    expect(confirmed()).toEqual([[false, false], [true, false], [true, true]]);
+  });
+
+  it("a yes for one, and the other vehicle is lower only now: asked about that one, and nothing is confirmed for it", async () => {
+    const yes = { ...reading, confirmLower: true, confirmedKm: 13_000 };
+    state.call.mockResolvedValueOnce(asks(RENTAL, 13_000)).mockResolvedValueOnce(asks(two, 14_000));
+    expect(await pickUp(base, null, [yes, { ...reading, rentalId: two }])).toEqual({
+      ok: false,
+      refusal: asks(two, 14_000),
+    });
+    expect(confirmed()).toEqual([[false, false], [true, false]]);
+  });
+
+  // 100.0 km shows as 62.1 mi, and 62.1 mi is 99.9 km.
+  it("62.1 mi on a vehicle at 100.0 km: a pickup, a return and Correct reading ask nothing", async () => {
+    const miles = { ...reading, unit: "mi" as const, odometer: 62.1 };
+    const P = new Date(Date.now() - 60_000).toISOString();
+    const shown = { pricedAs: "booked", late: true, amount: 30_000, freeBooking: false };
+    for (const save of [
+      () => pickUp(base, null, [miles]),
+      () => returnRental("bsr", ORDER, RENTAL, "now", null, null, null, P, shown as never, miles),
+      () => correctReading(base, two, miles),
+    ]) {
+      state.call.mockReset().mockResolvedValue({ ok: true }).mockResolvedValueOnce(asks(RENTAL, 100));
+      expect(await save()).toEqual({ ok: true });
+      expect(state.call).toHaveBeenCalledTimes(2);
+      state.call.mockReset().mockResolvedValueOnce(asks(RENTAL, 100.1));
+      expect(await save()).toEqual({ ok: false, refusal: asks(RENTAL, 100.1) });
+    }
+  });
+
   it("with no vehicle to read sends no key at all, as before", async () => {
     await pickUp(base, null, null);
     expect(request()).toBeNull();

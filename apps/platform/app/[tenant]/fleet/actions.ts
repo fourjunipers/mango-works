@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/action-form";
 import { CsvError, parseCsv } from "@/lib/csv";
-import { fromKm, parseDistance, toKm } from "@/lib/distance";
+import { fromKm, parseDistance, showsSame, toKm } from "@/lib/distance";
 import {
   bikeTypes,
   catalogSubmitSchema,
@@ -335,7 +335,7 @@ export async function saveUnit(
   const { data: current } = await atMostOne(
     supabase
       .from("units")
-      .select("product_id, location_id")
+      .select("product_id, location_id, current_odometer_km")
       .eq("tenant_id", tenant.id)
       .eq("id", id),
   );
@@ -347,17 +347,20 @@ export async function saveUnit(
     current.location_id !== parsed.data.location_id;
   const warned = field(formData, "upcoming_bookings");
   const { location_id, ...details } = parsed.data;
-  // The odometer is sent only when its box was edited, and the
-  // confirmation only when the person was asked and said yes.
+  // The odometer is sent only when its box was edited and the number is
+  // another than the record shows (showsSame()), and the confirmation only
+  // when the person was asked and said yes.
   const edited = odometerEdited(
     field(formData, "odometer"),
     formData.has("odometer_shown") ? field(formData, "odometer_shown") : null,
   );
+  const another = (km: number) =>
+    edited && !showsSame(odometer ?? 0, km, tenant.distanceUnit);
   const confirmed = field(formData, "confirm_lower") === "1";
   // moveUnit() answers `try_again` when a lock could not be had in time
   // (a booking of this bike or its model being saved): nothing was saved,
   // "Couldn't save. Please try again." is right.
-  const send = (updatedAt: string, confirmedLower: boolean, reading = edited) =>
+  const send = (updatedAt: string, confirmedLower: boolean, reading: boolean) =>
     moveUnit(supabase as unknown as StaffDb, tenant.id, {
       unitId: id,
       productId: modelId,
@@ -374,7 +377,7 @@ export async function saveUnit(
   let updatedAt = field(formData, "updated_at");
   let answer: Awaited<ReturnType<typeof moveUnit>>;
   try {
-    answer = await send(updatedAt, confirmed);
+    answer = await send(updatedAt, confirmed, another(current.current_odometer_km));
     if (!answer.ok && answer.reason === "stale") {
       // The page is older than the record. When all that changed of what it
       // showed is the odometer, a save undoes nothing, so it goes on from the
@@ -386,14 +389,12 @@ export async function saveUnit(
       const now = await odometerMoved(supabase, tenant, id, formData);
       if (now) {
         updatedAt = now.updated_at;
-        const typed = parseDistance(field(formData, "odometer"));
-        const current = Number(now.odometer);
-        const another = edited && typed !== current;
-        if (another && typeof typed === "number" && typed > current)
+        const reading = another(now.km);
+        if (reading && (odometer ?? 0) > now.km)
           return askAboutReading("odometerChanged", now.odometer, tenant.distanceUnit, {
             updated_at: updatedAt,
           });
-        answer = await send(updatedAt, false, another);
+        answer = await send(updatedAt, false, reading);
       }
     }
   } catch (moveError) {
@@ -426,7 +427,7 @@ async function odometerMoved(
   tenant: { id: string; distanceUnit: "km" | "mi" },
   id: string,
   formData: FormData,
-): Promise<ReturnType<typeof unitFormValues> | null> {
+): Promise<(ReturnType<typeof unitFormValues> & { km: number }) | null> {
   const { data } = await atMostOne(
     supabase
       .from("units")
@@ -438,7 +439,7 @@ async function odometerMoved(
   const now = unitFormValues(data, tenant.distanceUnit);
   return now.odometer !== field(formData, "odometer_shown") &&
     shownDetails(now) === formData.get("details_shown")
-    ? now
+    ? { ...now, km: data.current_odometer_km }
     : null;
 }
 
@@ -495,7 +496,8 @@ function distance(
  * lower one, and any other than the reading of now when that is not what the
  * page showed (`odometer_shown`), is saved only after the form's question was
  * answered yes; the audit trail records who changed the vehicle's value, from
- * what, to what.
+ * what, to what. A number that shows the same as the record is the reading
+ * that is there (showsSame()): nothing is asked and nothing is sent.
  */
 export async function updateOdometer(
   _prev: FormState,
@@ -512,24 +514,27 @@ export async function updateOdometer(
   const about = formData.has("confirm_about")
     ? field(formData, "confirm_about")
     : null;
-  // The number was typed beside an older reading: always asked about first,
-  // as in Details (saveUnit()). A higher one would undo a new odometer.
-  if (formData.has("odometer_shown")) {
-    const { data, error } = await atMostOne(
-      supabase
-        .from("units")
-        .select("current_odometer_km")
-        .eq("tenant_id", tenant.id)
-        .eq("id", field(formData, "id")),
-    );
-    if (error) return { errors: { form: "saveFailed" } };
-    // No such vehicle here: the database says so below.
-    const now =
-      data && String(fromKm(data.current_odometer_km, tenant.distanceUnit));
+  const { data: unit, error } = await atMostOne(
+    supabase
+      .from("units")
+      .select("current_odometer_km")
+      .eq("tenant_id", tenant.id)
+      .eq("id", field(formData, "id")),
+  );
+  if (error) return { errors: { form: "saveFailed" } };
+  const isThere = (km: number) => showsSame(odometer, km, tenant.distanceUnit);
+  // No such vehicle here: the database says so below.
+  if (unit) {
+    if (isThere(unit.current_odometer_km)) {
+      refresh(slug);
+      return { ok: true };
+    }
+    // The number was typed beside an older reading: always asked about first,
+    // as in Details (saveUnit()). A higher one would undo a new odometer.
+    const now = String(fromKm(unit.current_odometer_km, tenant.distanceUnit));
     if (
-      now !== null &&
+      formData.has("odometer_shown") &&
       now !== field(formData, "odometer_shown") &&
-      now !== String(parseDistance(field(formData, "odometer"))) &&
       now !== about
     )
       return askAboutReading("odometerChanged", now, tenant.distanceUnit, {
@@ -555,7 +560,10 @@ export async function updateOdometer(
     String(fromKm(answer.currentKm, tenant.distanceUnit)) === about
   )
     answer = await record(true);
-  if (!answer.ok) {
+  // It became the very number typed since the read above.
+  const there =
+    !answer.ok && answer.reason === "lower_reading" && isThere(answer.currentKm);
+  if (!answer.ok && !there) {
     if (answer.reason === "not_allowed") return notAllowed;
     return lowerReading(answer, tenant.distanceUnit);
   }

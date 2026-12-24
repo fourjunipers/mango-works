@@ -1,7 +1,6 @@
 import type { CareReason } from "./care-save";
 import { raisedReason, type DbError } from "./db-errors";
-import type { DistanceUnit } from "./distance";
-import { showsSame } from "./job-form";
+import { showsSame, type DistanceUnit } from "./distance";
 import { isOrderTryAgain } from "./try-again";
 
 /**

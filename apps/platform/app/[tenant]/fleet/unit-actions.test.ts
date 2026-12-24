@@ -181,6 +181,44 @@ describe("Details, opened before the odometer rose", () => {
     expect(sent()[1].p_details).not.toHaveProperty("current_odometer_km");
   });
 
+  // 100.0 km shows as 62.1 mi, and 62.1 mi is 99.9 km.
+  it("in miles, a number that shows the same as the record is that reading: nothing asked, no reading sent", async () => {
+    state.unit = "mi";
+    const boxes = { odometer_shown: "62.1", odometer: "062.1", colour: "Blue" };
+    // On a page that is up to date.
+    state.row = { ...row, current_odometer_km: 100 };
+    state.rpc.mockResolvedValueOnce(OK);
+    expect(await saveUnit({}, form(boxes))).toEqual({ ok: true });
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0].p_details).toMatchObject({ colour: "Blue" });
+    expect(sent()[0].p_details).not.toHaveProperty("current_odometer_km");
+    // On one that showed 50 mi.
+    state.row = { ...state.row, updated_at: NOW };
+    state.rpc.mockReset().mockResolvedValueOnce(STALE).mockResolvedValueOnce(OK);
+    expect(await saveUnit({}, form({ ...boxes, odometer_shown: "50" }))).toEqual({ ok: true });
+    expect(sent()[1].p_details).not.toHaveProperty("current_odometer_km");
+    // A lower number is a question as ever.
+    state.rpc.mockReset().mockResolvedValueOnce(lower(100));
+    expect(await saveUnit({}, form({ ...boxes, odometer: "62" }))).toMatchObject({
+      errors: { odometer: "odometerLower" },
+      values: { current: "62.1", unit: "mi" },
+    });
+  });
+
+  it("the location and the plate's tick go along with the yes to the late question", async () => {
+    state.row = { ...row, updated_at: NOW, current_odometer_km: 0 };
+    state.rpc.mockResolvedValueOnce(STALE);
+    const typed = { odometer: "20100", location_id: PRODUCT, plate: "", plate_pending: "on" };
+    const answer = await saveUnit({}, form(typed));
+    expect(answer).toMatchObject({ errors: { odometer: "odometerChanged" } });
+    state.rpc.mockResolvedValueOnce(OK);
+    expect(await saveUnit(answer, form({ ...typed, ...answer.ask }))).toEqual({ ok: true });
+    expect(sent()[1]).toMatchObject({
+      p_location_id: PRODUCT,
+      p_details: { plate_pending: true, current_odometer_km: 20_100 },
+    });
+  });
+
   it("anything else changed by somebody else is still refused: a save never undoes it", async () => {
     for (const change of [
       { colour: "Green" },
@@ -283,14 +321,35 @@ describe("the staff's odometer box, opened before the odometer rose", () => {
     expect(sent()).toHaveLength(0);
   });
 
-  it("the very number of now asks nothing; nor does a page that is not outdated, in miles too", async () => {
-    state.rpc.mockResolvedValue(OK);
+  it("the very number of now is that reading: nothing asked, nothing sent; in miles too", async () => {
     state.row = { ...row, current_odometer_km: 25_000 };
     expect(await updateOdometer({}, box({ ...shown, odometer: "25,000" }))).toEqual({ ok: true });
+    // 100.0 km shows as 62.1 mi, and 62.1 mi is 99.9 km.
+    state.unit = "mi";
+    state.row = { ...row, current_odometer_km: 100 };
+    const pages: Record<string, string>[] = [{ odometer_shown: "62.1" }, { odometer_shown: "50" }, {}];
+    for (const page of pages)
+      expect(await updateOdometer({}, box({ ...page, odometer: "62.1" }))).toEqual({ ok: true });
+    expect(sent()).toHaveLength(0);
+    // It became that reading only after the action had looked.
+    state.row = { ...row, current_odometer_km: 80.5 };
+    state.rpc.mockResolvedValueOnce(lower(100));
+    expect(await updateOdometer({}, box({ odometer_shown: "50", odometer: "62.1" }))).toEqual({ ok: true });
+    expect(sent()).toHaveLength(1);
+    // 62 is a lower number: a question as ever.
+    state.rpc.mockReset().mockResolvedValueOnce(lower(100));
+    state.row = { ...row, current_odometer_km: 100 };
+    expect(await updateOdometer({}, box({ odometer_shown: "62.1", odometer: "62" }))).toMatchObject({
+      errors: { odometer: "odometerLower" },
+    });
+  });
+
+  it("a page that is not outdated asks nothing about a higher number, in miles too", async () => {
+    state.rpc.mockResolvedValue(OK);
     state.unit = "mi";
     state.row = { ...row, current_odometer_km: 16_093.4 };
     const miles = { odometer_shown: "10000", odometer: "10050" };
     expect(await updateOdometer({}, box(miles))).toEqual({ ok: true });
-    expect(sent()).toHaveLength(2);
+    expect(sent()).toHaveLength(1);
   });
 });

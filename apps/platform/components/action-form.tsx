@@ -204,20 +204,32 @@ export function ActionForm({
   }, [state, formAction]);
   // `steady`: the box somebody pressed Enter in is another element once the
   // save has drawn it anew, and the focus is on nothing. It goes back there,
-  // whichever render draws it, unless the person has moved on.
+  // whichever render draws it, unless the person has moved on: with a tap, or
+  // with the keyboard to another element. Once it is back, the box is
+  // forgotten, so a later save elsewhere never brings the focus here.
   const boxRef = useRef<string>(null);
   useEffect(() => {
     if (!steady) return;
     const movedOn = () => (boxRef.current = null);
+    const movedTo = ({ target }: FocusEvent) => {
+      if (target !== formRef.current?.elements.namedItem(boxRef.current ?? ""))
+        movedOn();
+    };
     document.addEventListener("pointerdown", movedOn, true);
-    return () => document.removeEventListener("pointerdown", movedOn, true);
+    document.addEventListener("focusin", movedTo, true);
+    return () => {
+      document.removeEventListener("pointerdown", movedOn, true);
+      document.removeEventListener("focusin", movedTo, true);
+    };
   }, [steady]);
   useEffect(() => {
     const name = boxRef.current;
     if (!name || !state.ok || pending) return;
     if (document.activeElement && document.activeElement !== document.body) return;
     const box = formRef.current?.elements.namedItem(name);
-    if (box instanceof HTMLElement) box.focus();
+    if (!(box instanceof HTMLElement)) return;
+    box.focus();
+    boxRef.current = null;
   });
   const error = (field: string) => {
     const key = state.errors?.[field];

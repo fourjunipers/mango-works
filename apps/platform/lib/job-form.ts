@@ -1,4 +1,4 @@
-import { fromKm, parseDistance, toKm, type DistanceUnit } from "./distance";
+import { parseDistance, toKm, type DistanceUnit } from "./distance";
 import { isIsoDate } from "./fleet";
 import { moneyInputValue, parseMoney } from "./money";
 import { fromLocalInput, toLocalInput } from "./shop-time";
@@ -223,7 +223,3 @@ export function readJob(
   }
   return Object.keys(errors).length > 0 ? { errors } : { job: sent };
 }
-
-/** Whether two readings show as the same number in the shop's unit. */
-export const showsSame = (a: number, b: number, unit: DistanceUnit) =>
-  fromKm(a, unit) === fromKm(b, unit);

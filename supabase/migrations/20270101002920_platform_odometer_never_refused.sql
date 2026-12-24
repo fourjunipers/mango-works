@@ -58,9 +58,11 @@
 -- does every other save. They wait from the moment this migration asks for
 -- the second lock, for at most 3 seconds while it waits for saves that are
 -- under way, and then until it commits: one read of the readings to build
--- the index, and three functions. A save waits up to its own lock timeout (6
--- seconds) and then goes on. If the migration can't have a lock within its 3
--- seconds it fails with 55P03, nothing is kept and the push can be sent again.
+-- the index, and three functions. A save that waits longer than its own lock
+-- timeout (6 seconds) fails with nothing saved, says so, and has to be pressed
+-- again; a shorter wait is only a slow save. If the migration can't have a
+-- lock within its 3 seconds it fails with 55P03, nothing is kept and the push
+-- can be sent again.
 --
 -- Written once for Supabase and Neon: no auth schema, no extension, no role
 -- setting.

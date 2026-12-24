@@ -625,6 +625,86 @@ test("while Details is saving its boxes can't be changed; after Enter the focus 
   await expect(box).toBeFocused();
 });
 
+test("Enter in Odometer, then with the keyboard to Status and a save there: the focus doesn't jump back to Odometer", async () => {
+  const reading = details().getByLabel(/^Odometer/);
+  await reading.fill("20100");
+  await reading.press("Enter");
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  await expect(reading).toBeFocused();
+  const status = page.getByRole("region", { name: "Status", exact: true });
+  const [here, there] = await Promise.all([reading.boundingBox(), status.boundingBox()]);
+  const inStatus = () => status.evaluate((box) => box.contains(document.activeElement));
+  for (let i = 0; i < 80 && !(await inStatus()); i++)
+    await page.keyboard.press(there!.y < here!.y ? "Shift+Tab" : "Tab");
+  expect(await inStatus()).toBe(true);
+  await status.getByRole("radio", { checked: true }).focus();
+  await page.keyboard.press("ArrowDown");
+  const button = status.getByRole("button", { name: "Save", exact: true });
+  for (let i = 0; i < 6 && !(await button.evaluate((b) => b === document.activeElement)); i++)
+    await page.keyboard.press("Tab");
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(status.getByRole("status")).toHaveText("Saved");
+  // The page is drawn anew with what was saved, and Details with it.
+  await expect
+    .poll(async () => (await sql<{ status: string }>("select status from platform.units where id = $1", unit))[0]!.status)
+    .toBe("maintenance");
+  await page.waitForLoadState("networkidle");
+  await expect(reading).not.toBeFocused();
+});
+
+test("the location and Plate pending changed too, saved through the late question: both arrive", async () => {
+  const [place] = await sql<{ id: string }>(
+    `insert into platform.locations (tenant_id, name, is_default, timezone)
+     values ($1, $2, false, 'Asia/Singapore') returning id`, SHOP.id, `Airport ${unit.slice(0, 4)}`);
+  await page.reload();
+  await details().getByLabel(/^Odometer/).fill("20100");
+  await details().getByLabel("Location").selectOption(place!.id);
+  // A vehicle that has a plate is never "pending" (unitSchema).
+  await details().getByLabel("Plate", { exact: true }).fill("");
+  await details().getByLabel(/^Plate pending/).check();
+  await elsewhere(0);
+  await saveDetails();
+  await expect(details().getByRole("status")).toHaveText("Saved");
+  expect(asked).toEqual([changed("0", "20100")]);
+  expect(await km()).toBe(20_100);
+  expect(await sql("select location_id, plate_pending from platform.units where id = $1", unit)).toEqual([
+    { location_id: place!.id, plate_pending: true },
+  ]);
+});
+
+test("in miles, 100.0 km shows as 62.1: typed again there, in Details and in the staff's box, it asks nothing and the reading stays", async () => {
+  const readings = async () =>
+    (await sql<{ n: number }>("select count(*)::int as n from platform.odometer_readings where unit_id = $1", unit))[0]!.n;
+  await sql("update platform.tenants set distance_unit = 'mi' where id = $1", SHOP.id);
+  try {
+    await vehicle(80.5);
+    await details().getByLabel("Colour").fill("Blue");
+    await details().getByLabel(/^Odometer/).fill("62.1");
+    await elsewhere(100);
+    const before = await readings();
+    await saveDetails();
+    await expect(details().getByRole("status")).toHaveText("Saved");
+    expect(await colour()).toBe("Blue");
+    expect([await km(), await readings()]).toEqual([100, before]);
+
+    await role("staff");
+    await vehicle(80.5);
+    await elsewhere(100);
+    const mine = await readings();
+    const box = page.getByRole("region", { name: "Odometer", exact: true });
+    await box.getByLabel(/^Odometer/).fill("62.1");
+    await box.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(box.getByRole("status")).toHaveText("Saved");
+    await expect(box.getByLabel(/^Odometer/)).toHaveValue("62.1");
+    expect(asked).toEqual([]);
+    expect([await km(), await readings()]).toEqual([100, mine]);
+  } finally {
+    await role("owner");
+    await sql("update platform.tenants set distance_unit = 'km' where id = $1", SHOP.id);
+  }
+});
+
 test("the box can't be changed before the late question comes: the number asked about is the one saved", async () => {
   const reading = details().getByLabel(/^Odometer/);
   await reading.fill("21000");

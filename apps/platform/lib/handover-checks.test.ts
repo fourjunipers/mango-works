@@ -133,6 +133,35 @@ describe("a lower reading is a question (point 4)", () => {
     }
   });
 
+  // 100.0 km shows as 62.1 mi, and 62.1 mi is 99.9 km.
+  it("in miles, a number that shows the same as the vehicle's is that reading: not asked, and the database's question is answered", async () => {
+    const miles = after(startChecks, {
+      type: "loaded",
+      setup: setup([vehicle(1, { currentKm: 100 }), vehicle(2, { currentKm: 100 })], "mi"),
+    });
+    const s = after(miles, type(1, "62.1"), type(2, "63"));
+    expect(lowerAsked(s, ID(1))).toBe(false);
+    expect(checksReady(s)).toBe(true);
+    const sent = checksToSend(s)!;
+    expect(sent.map((c) => c.confirmLower)).toEqual([false, false]);
+    const send = async (currents: number[]) => {
+      const seen: unknown[][] = [];
+      const answer = await withYes(sent, sent.map((c) => checkRequest(c, true)!), async (checks) => {
+        seen.push(checks.map((c) => c.confirm_lower ?? false));
+        const i = checks.findIndex((c, n) => !c.confirm_lower && (c.odometer_km as number) < currents[n]);
+        return i < 0
+          ? { ok: true }
+          : { ok: false, reason: "lower_reading", rental_id: ID(i + 1), current: currents[i] };
+      });
+      return { seen, answer };
+    };
+    expect(await send([100, 100])).toEqual({ seen: [[false, false], [true, false]], answer: { ok: true } });
+    // It shows 62.2 by now: a question.
+    expect(await send([100.1, 100])).toMatchObject({ seen: [[false, false]], answer: { ok: false, current: 100.1 } });
+    // So does a tenth of a mile less.
+    expect(lowerAsked(after(s, type(1, "62")), ID(1))).toBe(true);
+  });
+
   it("typing another reading takes the tick back", () => {
     const s = after(
       loaded(vehicle(1)),

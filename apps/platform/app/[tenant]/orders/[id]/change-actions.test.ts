@@ -1108,6 +1108,30 @@ describe("issue 234, R-B: Swap, Return and Return early confirm what they showed
       expect(confirmed()).toEqual([[false, false]]);
     }));
 
+  it("62.1 mi on a vehicle at 100.0 km (it shows 62.1): Swap, for either vehicle, and Return early ask nothing", () =>
+    withClock(async () => {
+      const P = at(NOW - 10 * MIN);
+      const miles = {
+        rentalId: RENTAL, odometer: 62.1, unit: "mi" as const, fuel: null, confirmLower: false, reason: null,
+      };
+      const lower = (check?: string) => ({
+        ok: false, reason: "lower_reading", rental_id: RENTAL, unit_id: "u", current: 100,
+        ...(check ? { check } : null),
+      });
+      state.call.mockClear();
+      state.call.mockResolvedValueOnce(lower("check_in")).mockResolvedValueOnce(lower("check_out"));
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, P, SHOWN_SWAP as never, { in: miles, out: miles }),
+      ).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledTimes(3);
+      state.call.mockClear();
+      state.call.mockResolvedValueOnce(lower());
+      expect(
+        await actions.returnEarly("bsr", ORDER, RENTAL, "now", "credit", "recalculate", P, SHOWN_EARLY as never, miles),
+      ).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledTimes(2);
+    }));
+
   it("P left out or not a time: invalid_request, nothing priced or sent", () =>
     withClock(async () => {
       for (const P of [undefined, null, "", "yesterday", 1765000000000]) {
