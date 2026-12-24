@@ -45,6 +45,12 @@ App code and `@mango/core` only: no migration, no change to a database function.
   - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
   - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
+## 25 Dec 2026: The payments package (branch `platform/payments-package`, not merged)
+
+- `packages/payments` (`@mango/payments`), stage 2 of `docs/platform/payments-design.md` §9 in the smaller cut Mark decided on 24 Dec: eight calls for one named account, the names of the states, the pretend provider, and one test suite for every provider. No Stripe yet, no table, no screen, and no app uses it yet. Its README says how it works.
+- **New in ESLint:** `mango-entries/payment-provider-only`. **New in CI:** a `@mango/payments` line in the check job. No new outside dependency.
+- **`PAYMENTS_ENVIRONMENT`** (`local`, `test`, `preview`, `staging` or `live`) decides whether the pretend provider may run; unset means no. It goes into the platform's `.env.example` with the first code there that uses the package.
+- The pretend provider remembers in one server process only. The hosted test site will use Stripe's own test mode, once that part is built.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
