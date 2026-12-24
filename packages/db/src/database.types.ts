@@ -2870,7 +2870,7 @@ isOneToOne: true
 { Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
 "next_file_work":
-{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string }; Returns: Json
+{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string,"p_uploads_first"?: boolean }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string

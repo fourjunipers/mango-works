@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
-import type { Drive, DriveFile } from "./drive";
+import { saysAll, type Drive, type DriveFile } from "./drive";
 import type { Fetch } from "./google";
 import { afterRemoval404, askTopFolder, driveFor } from "./session";
 import { MAX_FILE_BYTES, carriesCameraData, extensionOf, sniff, type FileMime } from "./sniff";
@@ -79,8 +79,10 @@ const fileName = (fileType: string, mime: FileMime, now = new Date()) =>
 
 /**
  * What Drive holds, as finish_upload() wants it. The database judges it
- * against the folder noted on the file's row; an answer without a size or a
- * checksum is "no answer yet" there, and changes nothing.
+ * against the folder noted on the file's row; an answer without a size, a
+ * checksum, the folders or a type is "no answer yet" there, and changes
+ * nothing (an empty list and an empty type are how drive.ts hands on what
+ * Drive left out).
  */
 export const seenInDrive = (file: DriveFile) => ({
   p_outcome: "there",
@@ -241,13 +243,13 @@ export async function sendFile(
       held = there.value;
     }
 
-    // Drive's own answer to the upload may leave the size or the checksum
-    // out: it is asked once more. Still none: "no answer yet". The photo
-    // stays in Drive and "being checked"; the file work asks again.
-    if (held!.size === null || held!.sha256 === null) {
+    // Drive's own answer to the upload may leave the size, the checksum,
+    // the folders or the type out: it is asked once more. Still not all:
+    // "no answer yet". The photo stays in Drive and "being checked"; the
+    // file work asks again.
+    if (!saysAll(held!)) {
       const asked = await api.get(driveFileId);
-      if (!asked.ok || asked.value.size === null || asked.value.sha256 === null)
-        return { ok: false, reason: "no_answer", fileId };
+      if (!asked.ok || !saysAll(asked.value)) return { ok: false, reason: "no_answer", fileId };
       held = asked.value;
     }
     const told = await finish(seenInDrive(held!));

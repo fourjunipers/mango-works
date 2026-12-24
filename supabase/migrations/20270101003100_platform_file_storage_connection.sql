@@ -291,8 +291,11 @@ create table platform.files (
   created_at timestamptz not null,
   ready_at timestamptz,
   -- Marked for deletion: why, by whom (null: our server, or a rule), when.
+  -- top_folder_changed: the same photo came again after the shop's top
+  -- folder became another one, while this row was still being sent.
   delete_reason text constraint files_delete_reason_check check (
-    delete_reason in ('by_hand', 'checks_failed', 'record_gone', 'customer_deleted')),
+    delete_reason in (
+      'by_hand', 'checks_failed', 'record_gone', 'customer_deleted', 'top_folder_changed')),
   deleted_by uuid constraint files_deleted_by_fkey references platform.users (id),
   deleted_at timestamptz,
   -- Why it is still to delete, after a try. top_folder_gone: Drive answers

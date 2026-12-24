@@ -154,3 +154,23 @@ describe("checkConnection()", () => {
     expect(pretend.calls()).toEqual([]);
   });
 });
+
+// The second look (24 Dec 2026), cure 4: an answer about a folder that leaves
+// out its type or the folder it lies in is no answer. Nothing is made anew.
+describe("checkConnection(): Drive leaves a folder's type or its parents out of its answer", () => {
+  it.each(["mimeType", "parents"] as const)("no %s: no answer, and no new folder", async (field) => {
+    const { pretend, who, connection } = await due();
+    const first = await checkConnection(config, pretend.fetch, connection);
+    if (first.outcome !== "ok") throw new Error("setup");
+    const known = { ...connection, root_folder_id: first.rootFolderId!, folder_ids: first.folderIds! };
+    const leavingOut: typeof fetch = async (input, init) => {
+      const answer = await pretend.fetch(input, init);
+      if ((init?.method ?? "GET") !== "GET" || !String(input).includes("/drive/v3/files/") || !answer.ok) return answer;
+      const body = (await answer.json()) as Record<string, unknown>;
+      delete body[field];
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    expect(await checkConnection(config, leavingOut, known)).toEqual({ outcome: "no_answer" });
+    expect(pretend.fileIds(who.sub).length).toBe(4);
+  });
+});

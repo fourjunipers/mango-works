@@ -31,11 +31,24 @@ export type DriveFile = {
   id: string;
   size: number | null;
   sha256: string | null;
+  /** Empty: Drive's answer left them out. */
   parents: string[];
   /** In the bin, by itself or with a folder above it. */
   trashed: boolean;
+  /** "": Drive's answer left it out. */
   mimeType: string;
 };
+
+/**
+ * Whether Drive's answer says where the file lies, and what it is. One
+ * that does not is "no answer yet", like one without a size or a checksum:
+ * nothing is judged on it, by the upload, the file work or the daily check.
+ */
+export const saysFolders = (file: DriveFile) => file.parents.length > 0;
+export const saysType = (file: DriveFile) => file.mimeType !== "";
+/** Everything an upload is judged by: size, checksum, folders, type. */
+export const saysAll = (file: DriveFile) =>
+  file.size !== null && file.sha256 !== null && saysFolders(file) && saysType(file);
 
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3/files";

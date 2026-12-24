@@ -169,6 +169,9 @@ export type FileWorkReport = {
   stopped: boolean;
 };
 
+/** Every fourth turn of a run asks for an upload first. */
+const UPLOAD_TURN = 4;
+
 export async function runFileWork(
   config: FilesConfig,
   fetcher: Fetch,
@@ -195,6 +198,13 @@ export async function runFileWork(
 ): Promise<FileWorkReport> {
   const capped = withDeadline(fetcher, until);
   const report: FileWorkReport = { tried: 0, finished: 0, failed: 0, deleted: 0, stillToDelete: 0, leftAlone: 0, stopped: false };
+  /**
+   * Shops whose files are left out for the rest of this run, without their
+   * Drive having been silent: a removal was refused, or there is no way in
+   * (access removed, blocked). Their daily check still runs in this run: it
+   * is the check that says a shop is disconnected.
+   */
+  const refusing = new Set<string>();
   /** One sign-in at Google per shop and run. */
   const sessions = new Map<string, Awaited<ReturnType<typeof driveFor>>>();
 
@@ -208,7 +218,10 @@ export async function runFileWork(
       // shop (a record's page, "Check now", a delete) goes on with that shop's
       // other files: one stuck file never holds the others back, and the
       // run's deadline bounds it.
-      ...(!tenantId && silent.size > 0 ? { p_skip_tenant_ids: [...silent] } : {}),
+      ...(!tenantId && silent.size + refusing.size > 0 ? { p_skip_tenant_ids: [...silent, ...refusing] } : {}),
+      // Every fourth turn is an upload's, if one waits: deletions that are
+      // refused again and again never keep a photo from being finished.
+      ...(round % UPLOAD_TURN === UPLOAD_TURN - 1 ? { p_uploads_first: true } : {}),
     });
     const answer = (next.data ?? {}) as { ok?: unknown; file?: unknown; token?: unknown; root_folder_id?: unknown; folder_id?: unknown };
     if (next.error || answer.ok !== true) return { ...report, stopped: true };
@@ -230,7 +243,9 @@ export async function runFileWork(
       session = await driveFor(config, capped, shop, answer.token);
       sessions.set(shop, session);
     }
-    if (!session.ok && session.reason === "no_answer") silent.add(shop);
+    // No way into this shop's Drive (silent, access removed, blocked, a token
+    // we can't open): its other files would get the same answer in this run.
+    if (!session.ok) (session.reason === "no_answer" ? silent : refusing).add(shop);
     const call = async (fn: string, args: Record<string, unknown>) => {
       const done = await db.rpc(fn, { p_secret: config.dbSecret, p_file_id: file.id, ...args });
       return done.error ? null : ((done.data ?? {}) as Record<string, unknown>);
@@ -252,8 +267,11 @@ export async function runFileWork(
         : removed.reason === "not_found"
           ? await afterRemoval404(session.api, rootFolderId)
           : { p_outcome: "still_there", p_problem: removed.reason === "no_answer" ? "no_answer" : "refused" };
-      // Silence, also from the top folder: this shop is left out for the rest of the run.
-      if ("p_problem" in outcome && (outcome.p_problem === "no_answer" || outcome.p_problem === "folder_unreadable")) silent.add(shop);
+      // Silence, also from the top folder, or a refusal: this shop is left out for the rest of the run.
+      if ("p_problem" in outcome) {
+        if (outcome.p_problem === "no_answer" || outcome.p_problem === "folder_unreadable") silent.add(shop);
+        else if (outcome.p_problem === "refused") refusing.add(shop);
+      }
       const told = await call("finish_delete", outcome);
       if (!told) return { ...report, stopped: true };
       // "Gone" closes a row only 5 minutes after its last send (the database's rule).
@@ -298,8 +316,10 @@ export async function runFileWork(
  * passport that should be gone never waits behind a check. Then the daily
  * checks. One deadline for all of it, which also cuts off every single call
  * to Google; the file work stops taking new files after its share, so the
- * checks always get some of the time. A shop whose Drive was silent once is
- * left out for the rest of the run, files and check alike.
+ * checks always get some of the time. A shop whose Drive was silent once,
+ * refused a removal or could not be entered is left out for the rest of the
+ * run (a silent one: files and check alike), and every fourth turn of the
+ * file work asks for an upload first.
  *
  * Counts only.
  */

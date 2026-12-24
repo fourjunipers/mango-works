@@ -22,7 +22,8 @@
 --   public.set_drive_id(secret, file, drive_id)
 --   public.finish_upload(secret, file, outcome, size, sha256, parents,
 --                        mime, trashed, readable_root)
---   public.next_file_work(secret, tenant, kind, record, skip_tenants)
+--   public.next_file_work(secret, tenant, kind, record, skip_tenants,
+--                         uploads_first)
 --   public.finish_delete(secret, file, outcome, problem, readable_root)
 --
 -- THE RULES, word for word from the plan:
@@ -48,7 +49,16 @@
 --   marked file stays listed with the problem top_folder_gone until an
 --   owner or manager says "I deleted it in Drive myself".
 --   A file is judged against the folder noted on its row too, and Drive's
---   answer without a size or a checksum is no answer yet (same review).
+--   answer without a size or a checksum is no answer yet (same review);
+--   without the folders it lies in, or without its type, neither (the
+--   second look, 24 Dec 2026).
+--   THE SAME PHOTO AFTER THE TOP FOLDER CHANGED (the second look). The row
+--   of before has the folders of before, Drive answers 404 for both, and
+--   every later send into them would end in "no answer". No 404 is
+--   believed: when the found row's top folder is not the shop's top folder
+--   of today, start_upload() makes an uploading row "to delete"
+--   (top_folder_changed; listed), lets a ready row only lose its
+--   fingerprint, and writes a new row with today's folders.
 --   "A file is listed from the moment it is marked, not only after Google
 --   refuses."
 --   "It isn't closed until 5 minutes after the last send" (section 9): a
@@ -97,7 +107,8 @@ $$;
 -- drive_file_id, existing, token, root_folder_id, folder_id}: the sealed
 -- token, and the top folder and the folder of the kind AS NOTED ON THE ROW
 -- (a new row notes the shop's folders of this moment; a photo sent again
--- keeps those of its first send), for our server alone. Or {ok: false, reason}:
+-- keeps those of its first send, as long as the shop's top folder is still
+-- that one), for our server alone. Or {ok: false, reason}:
 -- not_allowed, bad_input, not_found, customer_merged (with customer_id and
 -- customer_name of the kept one), customer_deleted, not_connected,
 -- no_folder (the check has not made the folders yet), try_again.
@@ -130,6 +141,7 @@ declare
   v_now timestamptz;
   v_existing boolean := true;
   v_round integer := 0;
+  v_marked text;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
@@ -229,9 +241,37 @@ begin
       and f.file_type = p_file_type
       and f.original_fingerprint = p_fingerprint
     for no key update;
-    exit when found;
-    if v_round > 3 then
+    exit when found and v_file.root_folder_id = v_conn.root_folder_id;
+    if v_round > 4 then
       return jsonb_build_object('ok', false, 'reason', 'try_again');
+    end if;
+    if found then
+      -- The row of before was sent under another top folder than the shop
+      -- has today (access removed and given again). Nothing Drive says
+      -- about that folder is believed, and nothing is asked. The row gives
+      -- up its fingerprint, so it is "the same photo" no more:
+      --   being sent: "to delete", listed from now; one that never got a
+      --     Drive id was never sent, and is closed at once (as in
+      --     delete_file()), so set_drive_id() refuses it from now;
+      --   ready: it stays as it is, and still opens.
+      -- Then the loop writes the new row. A second send of this moment
+      -- waited for the row, finds it without the fingerprint, and ends on
+      -- the same new row.
+      v_now := clock_timestamp();
+      if v_file.state = 'uploading' then
+        v_marked := case when v_file.drive_file_id is null then 'deleted' else 'to_delete' end;
+        update platform.files f
+        set state = v_marked,
+            delete_reason = 'top_folder_changed',
+            deleted_by = null,
+            deleted_at = v_now,
+            gone_at = case when v_marked = 'deleted' then v_now end,
+            original_fingerprint = null
+        where f.id = v_file.id;
+      else
+        update platform.files f set original_fingerprint = null where f.id = v_file.id;
+      end if;
+      continue;
     end if;
 
     v_now := clock_timestamp();
@@ -348,8 +388,9 @@ grant execute on function public.set_drive_id(text, uuid, text) to anon;
 --     row's own top folder counts.
 -- {ok, state, changed, remove}; remove: the row is "to delete", so our
 -- server removes the file from Drive now.
---   uploading + there, with no size or no checksum: no answer yet. Nothing
---     changes ({unsure: true}); the file work asks again.
+--   uploading + there, with no size, no checksum, no folders or no type:
+--     no answer yet. Nothing changes ({unsure: true}); the file work asks
+--     again.
 --   uploading + there, all fits (size, checksum and type of one of the
 --     row's sends, the folder, not in the bin): ready, with that send's type.
 --   uploading + there, something does not fit: to_delete (checks_failed).
@@ -428,9 +469,13 @@ begin
 
   if p_outcome = 'there' then
     if v_file.state = 'uploading' then
-      -- Drive has the file and has not said its size or its checksum: that
-      -- is no answer yet. Nothing changes; the file work asks again.
-      if p_size is null or p_sha256 is null then
+      -- Drive has the file and has not said its size, its checksum, the
+      -- folders it lies in or its type: that is no answer yet. Nothing
+      -- changes; the file work asks again.
+      if p_size is null or p_sha256 is null
+        or p_mime is null or p_mime = ''
+        or p_parents is null or jsonb_typeof(p_parents) <> 'array' or jsonb_array_length(p_parents) = 0
+      then
         return jsonb_build_object(
           'ok', true, 'state', 'uploading', 'changed', false, 'remove', false, 'unsure', true);
       end if;
@@ -441,8 +486,6 @@ begin
             and e ->> 'sha256' = p_sha256
             and e ->> 'mime' = p_mime)
         -- The folder noted on the row, not the shop's folder of today.
-        and p_parents is not null
-        and jsonb_typeof(p_parents) = 'array'
         and p_parents ? v_file.folder_id
         and p_trashed is false;
       if v_fits then
@@ -532,7 +575,11 @@ grant execute on function public.finish_upload(text, uuid, text, bigint, text, j
 -- files to delete come before uploads to finish (among each, the one tried
 -- longest ago); p_skip_tenant_ids leaves out the shops whose Drive was
 -- silent earlier in the same run; and a marked file with the problem
--- top_folder_gone rests 6 hours after a try, not 5 minutes.
+-- top_folder_gone rests 6 hours after a try, not 5 minutes. After the
+-- second look: p_uploads_first turns that order round for one call, so
+-- that deletions which are refused again and again never keep an upload
+-- from being finished (our server asks so on every fourth turn); with no
+-- upload waiting, the turn goes to a deletion.
 --
 -- Only files of a connected shop are handed out: "Drive disconnected or
 -- silent: nothing is marked as failed or deleted."
@@ -544,7 +591,8 @@ create function public.next_file_work(
   p_tenant_id uuid default null,
   p_record_kind text default null,
   p_record_id uuid default null,
-  p_skip_tenant_ids uuid[] default null
+  p_skip_tenant_ids uuid[] default null,
+  p_uploads_first boolean default false
 )
 returns jsonb
 language plpgsql
@@ -597,7 +645,8 @@ begin
     -- A shop whose Drive was silent in this run.
     and (p_skip_tenant_ids is null or f.tenant_id <> all (p_skip_tenant_ids))
   -- Deletions before uploads: a passport that should be gone comes first.
-  order by (f.state = 'to_delete') desc, f.last_try_at nulls first, f.id
+  order by ((f.state = 'to_delete') = (p_uploads_first is not true)) desc,
+    f.last_try_at nulls first, f.id
   limit 1
   for no key update of f skip locked;
   if not found then
@@ -631,9 +680,9 @@ begin
 end;
 $function$;
 
-revoke all on function public.next_file_work(text, uuid, text, uuid, uuid[])
+revoke all on function public.next_file_work(text, uuid, text, uuid, uuid[], boolean)
   from public, anon, authenticated, service_role;
-grant execute on function public.next_file_work(text, uuid, text, uuid, uuid[]) to anon;
+grant execute on function public.next_file_work(text, uuid, text, uuid, uuid[], boolean) to anon;
 
 -- 5. Deleting: the finish -----------------------------------------------------------------------
 -- Only our server: "Deleted, or still there." p_outcome 'gone': Drive
@@ -1030,7 +1079,7 @@ begin
       ('public.set_drive_id(text,uuid,text)', 'v', array['anon']),
       ('public.finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text)', 'v',
         array['anon']),
-      ('public.next_file_work(text,uuid,text,uuid,uuid[])', 'v', array['anon']),
+      ('public.next_file_work(text,uuid,text,uuid,uuid[],boolean)', 'v', array['anon']),
       ('public.finish_delete(text,uuid,text,text,text)', 'v', array['anon'])
     ) as t(name, volatility, grantees)
   loop
