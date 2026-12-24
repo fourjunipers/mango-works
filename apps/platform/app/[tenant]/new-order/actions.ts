@@ -24,6 +24,7 @@ import {
   type CustomerRow,
   type PickedCustomer,
 } from "@/lib/customers";
+import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-problem";
 import { customerCall } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
@@ -61,54 +62,10 @@ type Member = NonNullable<Awaited<ReturnType<typeof member>>>;
  * clock, and the customer the shop's own, neither merged away nor deleted
  * since the page was opened.
  */
-async function serverProblem(m: Member, draft: NewOrderDraft): Promise<Problem | null> {
+async function serverProblem(m: Member, draft: NewOrderDraft): Promise<CustomerProblem | null> {
   const reason = await orderProblem(m, draft);
   if (reason) return { reason };
-  return draft.customerId ? customerProblem(m, draft.customerId) : null;
-}
-
-/** Why the draft can't go on; with customer_merged, the customer it became. */
-type Problem = { reason: string; mergedInto?: CustomerHit };
-
-/**
- * The customer's own problem (customer profiles PR 2): not this shop's,
- * merged into another (named, through a chain of merges, so the screen can
- * offer them) or deleted. "Do not rent" is no problem: it warns on the
- * screen and blocks nothing. On a database without those columns yet, the
- * check is as it was.
- */
-async function customerProblem(m: Member, customerId: string): Promise<Problem | null> {
-  const read = (id: string) =>
-    m.db
-      .from("customers")
-      .select(
-        "id, full_name, phone, email, do_not_rent, do_not_rent_reason, merged_into_id, anonymised_at",
-      )
-      .eq("tenant_id", m.membership.tenant.id)
-      .eq("id", id);
-  let id = customerId;
-  // A merge never makes a ring; the count only keeps a surprise from looping.
-  for (let hop = 0; hop < 20; hop++) {
-    const { data, error } = await read(id);
-    if (error) {
-      if (reasonOfError(error, "new order customer") !== "not_available")
-        return { reason: "server_error" };
-      const old = await m.db
-        .from("customers")
-        .select("id")
-        .eq("tenant_id", m.membership.tenant.id)
-        .eq("id", id);
-      if (old.error) throw old.error;
-      return old.data.length === 0 ? { reason: "customer_not_found" } : null;
-    }
-    const row = data[0];
-    if (!row) return { reason: "customer_not_found" };
-    if (row.anonymised_at) return { reason: "customer_anonymised" };
-    if (!row.merged_into_id)
-      return hop === 0 ? null : { reason: "customer_merged", mergedInto: pickedOf(row) };
-    id = row.merged_into_id;
-  }
-  return { reason: "customer_not_found" };
+  return draft.customerId ? pickedCustomerProblem(m.db, m.membership.tenant.id, draft.customerId) : null;
 }
 
 /**
@@ -123,10 +80,10 @@ async function customerSince(
   m: Member,
   draft: NewOrderDraft,
   reason: string,
-): Promise<Problem | null> {
+): Promise<CustomerProblem | null> {
   if (!draft.customerId || (reason !== "customer_not_found" && reason !== "customer_merged"))
     return null;
-  const problem = await customerProblem(m, draft.customerId).catch(() => null);
+  const problem = await pickedCustomerProblem(m.db, m.membership.tenant.id, draft.customerId).catch(() => null);
   return problem?.reason === "server_error" ? null : problem;
 }
 
