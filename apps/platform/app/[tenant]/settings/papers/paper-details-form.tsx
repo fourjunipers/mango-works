@@ -1,15 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   ActionForm,
   CheckboxInput,
   Panel,
-  SelectInput,
   TextArea,
   TextInput,
 } from "@/components/action-form";
+import { BranchFields } from "@/components/papers/branch-fields";
 import { moneyPaperKinds } from "@/lib/papers-kinds";
 import type { PaperSettings } from "@/lib/papers-settings";
 import { savePaperSettingsAction } from "./actions";
@@ -24,8 +23,6 @@ export function PaperDetailsForm({
 }) {
   const t = useTranslations("Settings.papers");
   const tKind = useTranslations("Papers.kind");
-  const numbered = /^\d/.test(settings.branch);
-  const [branch, setBranch] = useState(numbered ? "branch" : settings.branch);
   return (
     <ActionForm
       action={savePaperSettingsAction}
@@ -65,27 +62,7 @@ export function PaperDetailsForm({
               maxLength={40}
               defaultValue={settings.taxId}
             />
-            <SelectInput
-              name="branch"
-              label={t("details.branch")}
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              options={[
-                { value: "", label: t("details.branchNone") },
-                { value: "head_office", label: t("details.headOffice") },
-                { value: "branch", label: t("details.branchNumbered") },
-              ]}
-            />
-            {branch === "branch" && (
-              <TextInput
-                name="branch_number"
-                label={t("details.branchNumber")}
-                help={t("details.branchNumberHelp")}
-                inputMode="numeric"
-                maxLength={5}
-                defaultValue={numbered ? settings.branch : ""}
-              />
-            )}
+            <BranchFields branch={settings.branch} />
           </div>
         </div>
       </Panel>

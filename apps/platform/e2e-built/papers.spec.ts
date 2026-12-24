@@ -356,3 +356,12 @@ test("deleting a customer warns of a missing tax paper, and says what issued one
   await go(page, `customers/${customer}/delete`);
   await expect(warning).toHaveCount(0);
 });
+
+test("Paper to: before its functions are in the database, the page says it isn't open yet", async ({ browser }) => {
+  const anna = await shop.order("Anna Smith");
+  const { page } = await open(browser, "staff", PHONE);
+  await go(page, `papers/to/${anna.id}`);
+  await expect(main(page)).toContainText(t.to.notThere);
+  await fits(page);
+  await missing((await open(browser, "driver", PHONE)).page, `papers/to/${anna.id}`);
+});

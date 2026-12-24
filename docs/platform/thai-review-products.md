@@ -3488,3 +3488,67 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The names of the
 | `Customers.delete.papers.stay` | Tax papers already issued keep the name, address and tax ID, because the law asks for it. | เอกสารภาษีที่ออกแล้วยังมีชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษี เพราะกฎหมายกำหนดไว้ |
 
 New help articles in Thai (`docs/help/th/`, drafts for Korn): `orders/papers.md`, `orders/see-all-papers.md`, `shop-settings/papers.md`; new rows in `team/what-each-role-can-do.md`; two sentences in `customers/delete-a-customer.md`.
+
+### Paper to, and Make the paper again (prepared, opens with papers part 1.3)
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.to.title` | Paper to | ออกเอกสารในนาม |
+| `Papers.to.intro` | Who the papers of order #{number} are made out to. | เอกสารของออเดอร์ #{number} ออกในนามใคร |
+| `Papers.to.back` | Order #{number} | ออเดอร์ #{number} |
+| `Papers.to.notThere` | This isn't open yet. It comes with the next system update. | ยังไม่เปิดใช้งาน จะมาพร้อมการอัปเดตระบบครั้งถัดไป |
+| `Papers.to.failed` | This can't be read right now. Try again in a moment. | ตอนนี้อ่านข้อมูลไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.to.next` | The next paper is made out to: | เอกสารใบต่อไปออกในนาม: |
+| `Papers.to.walkIn` | Walk-in customer | ลูกค้าทั่วไป |
+| `Papers.to.form.title` | Name and tax details | ชื่อและข้อมูลภาษี |
+| `Papers.to.form.intro` | Only for a customer who wants a company's name or a tax ID on the paper. | ใช้เมื่อลูกค้าต้องการชื่อบริษัทหรือเลขประจำตัวผู้เสียภาษีบนเอกสารเท่านั้น |
+| `Papers.to.form.name` | Name | ชื่อ |
+| `Papers.to.form.nameHelp` | In Thai or English letters. | ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Papers.to.form.address` | Address | ที่อยู่ |
+| `Papers.to.form.taxId` | Tax ID | เลขประจำตัวผู้เสียภาษี |
+| `Papers.to.form.taxIdHelp` | A foreign number with its country first, like US 12-3456789. | เลขของต่างประเทศให้ใส่ประเทศนำหน้า เช่น US 12-3456789 |
+| `Papers.to.form.withholds` | This customer withholds tax | ลูกค้ารายนี้หักภาษี ณ ที่จ่าย |
+| `Papers.to.form.withholdsHelp` | Then this order gets no papers. It can only be set before the first paper. | ออเดอร์นี้จะไม่มีเอกสาร ตั้งได้ก่อนออกเอกสารใบแรกเท่านั้น |
+| `Papers.to.form.save` | Save | บันทึก |
+| `Papers.to.errors.notAllowed` | This order isn't in your shop, or your role can't change this. | ไม่พบออเดอร์นี้ในร้านของคุณ หรือตำแหน่งของคุณแก้ไขไม่ได้ |
+| `Papers.to.errors.customerChanged` | The order has another customer now. Nothing was saved: reload this page. | ออเดอร์นี้เปลี่ยนลูกค้าแล้ว ยังไม่ได้บันทึก โหลดหน้านี้ใหม่ |
+| `Papers.to.errors.customerDeleted` | This customer was deleted, so no new details can be saved. | ลูกค้ารายนี้ถูกลบแล้ว จึงบันทึกข้อมูลใหม่ไม่ได้ |
+| `Papers.to.errors.unprintable` | This has letters that can't be printed. Use Thai or English letters. | มีตัวอักษรที่พิมพ์ไม่ได้ ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Papers.to.errors.nameMissing` | An address, tax ID or branch needs a name too. | ถ้าใส่ที่อยู่ เลขประจำตัวผู้เสียภาษี หรือสาขา ต้องใส่ชื่อด้วย |
+| `Papers.to.errors.taxId` | This doesn't look like a tax ID. A Thai one has 13 digits. | รูปแบบเลขประจำตัวผู้เสียภาษีไม่ถูกต้อง เลขของไทยมี 13 หลัก |
+| `Papers.to.errors.branch` | Type the five digits, like 00001. | ใส่ตัวเลขห้าหลัก เช่น 00001 |
+| `Papers.to.errors.hasPapers` | This order has a paper already, so this can't be set any more. | ออเดอร์นี้มีเอกสารแล้ว จึงตั้งค่านี้ไม่ได้อีก |
+| `Papers.to.errors.moneyTaken` | Money was taken already, so this can't be taken away any more. | รับเงินไปแล้ว จึงยกเลิกค่านี้ไม่ได้อีก |
+| `Papers.to.errors.tooLong` | This is too long. | ข้อความนี้ยาวเกินไป |
+| `Papers.to.errors.tryAgain` | Someone else was working on this order. Nothing was saved: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้บันทึก ลองอีกครั้ง |
+| `Papers.to.errors.notThere` | This isn't open yet. Nothing was saved. | ยังไม่เปิดใช้งาน ยังไม่ได้บันทึก |
+| `Papers.to.errors.failed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `Papers.to.errors.noAnswer` | No answer came back. It may have been saved: reload this page and look. | ไม่ได้รับคำตอบกลับ อาจบันทึกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `Papers.again.title` | Papers already made | เอกสารที่ออกแล้ว |
+| `Papers.again.help` | They don't change by themselves. A paper made again gets the next number, and the old one is canceled. | เอกสารเหล่านี้ไม่เปลี่ยนตาม เอกสารที่ออกใหม่จะได้เลขที่ถัดไป และใบเดิมจะถูกยกเลิก |
+| `Papers.again.button` | Make the paper again | ออกเอกสารใหม่แทนใบเดิม |
+| `Papers.again.askTitle` | Make {code} again? | ออกเอกสารใหม่แทน {code} ใช่ไหม |
+| `Papers.again.ask` | The new paper will be made out to: | เอกสารใหม่จะออกในนาม: |
+| `Papers.again.amounts` | Its date and amounts stay the same. {code} keeps its number and is canceled. | วันที่และยอดเงินคงเดิม {code} ยังมีเลขที่เดิมแต่ถูกยกเลิก |
+| `Papers.again.reason` | Why (only for your shop, never on the paper) | สาเหตุ (ดูได้เฉพาะในร้าน ไม่พิมพ์บนเอกสาร) |
+| `Papers.again.yes` | Yes, make it again | ใช่ ออกใหม่ |
+| `Papers.again.no` | Not now | ยังไม่ออก |
+| `Papers.again.working` | Making… | กำลังออกเอกสาร… |
+| `Papers.again.done` | Made: {code}, in place of {replaces} | ออกแล้ว: {code} แทน {replaces} |
+| `Papers.again.original` | Print the original again | พิมพ์ต้นฉบับอีกครั้ง |
+| `Papers.again.refused.not_allowed` | Only owners and managers can make a paper again. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ออกเอกสารใหม่ได้ |
+| `Papers.again.refused.not_found` | This paper isn't in this shop. | ไม่พบเอกสารนี้ในร้านนี้ |
+| `Papers.again.refused.replaced` | Someone made it again already: the new one is {code}. | มีคนออกใหม่ให้แล้ว ใบใหม่คือ {code} |
+| `Papers.again.refused.canceled` | This paper is canceled. | เอกสารนี้ถูกยกเลิกแล้ว |
+| `Papers.again.refused.follows_paper` | Make {code} again instead. This paper follows it. | ให้ออก {code} ใหม่แทน เอกสารนี้จะเปลี่ยนตาม |
+| `Papers.again.refused.wrong_kind` | This kind of paper is never made again. | เอกสารประเภทนี้ออกใหม่ไม่ได้ |
+| `Papers.again.refused.month_over` | The month of this paper is over. Ask your accountant. | พ้นเดือนของเอกสารนี้แล้ว โปรดถามนักบัญชี |
+| `Papers.again.refused.customer_anonymised` | The customer was deleted, so the paper stays as it is. | ลูกค้าถูกลบแล้ว เอกสารจึงคงเดิม |
+| `Papers.again.refused.buyer_missing` | There is no name to make it out to. Save one above first. | ยังไม่มีชื่อที่จะออกเอกสารให้ บันทึกชื่อด้านบนก่อน |
+| `Papers.again.refused.buyer_changed` | The details changed in the meantime. Nothing was made: look at them again. | ข้อมูลเปลี่ยนไปในระหว่างนั้น ยังไม่ได้ออกเอกสาร ตรวจดูอีกครั้ง |
+| `Papers.again.refused.same_buyer` | It is made out to exactly this already. | เอกสารนี้ออกในนามนี้อยู่แล้ว |
+| `Papers.again.refused.unprintable` | The name has letters that can't be printed. Save it in Thai or English letters above. | ชื่อมีตัวอักษรที่พิมพ์ไม่ได้ บันทึกเป็นตัวอักษรไทยหรืออังกฤษด้านบน |
+| `Papers.again.refused.try_again` | Someone else was working on this order. No paper was made: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ออกเอกสาร ลองอีกครั้ง |
+| `Papers.again.refused.not_there` | This isn't open yet. No paper was made. | ยังไม่เปิดใช้งาน ยังไม่ได้ออกเอกสาร |
+| `Papers.again.refused.failed` | The paper could not be made again. The old one still counts. Try again. | ออกเอกสารใหม่ไม่ได้ ใบเดิมยังใช้ได้ ลองอีกครั้ง |
+| `Papers.again.refused.no_answer` | No answer came back. The paper may have been made: reload this page and look. | ไม่ได้รับคำตอบกลับ เอกสารอาจออกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
