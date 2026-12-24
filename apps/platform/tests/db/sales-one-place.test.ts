@@ -153,6 +153,11 @@ const REVIEWED: Record<string, string> = {
   "platform.order_documents": "Shows an order's rows and their papers. No sum.",
   "platform.papers_list":
     "Shows a shop's papers, and the rows to look at. No sum of the ledger.",
+  // Papers 1.3 (20270101003230).
+  "platform_private.order_took_money":
+    "Whether an order has any payment or deposit row: yes or no, no sum.",
+  "platform.reissue_document":
+    "Locks the papers' payments; the figures are the old paper's own. No sum.",
 
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",

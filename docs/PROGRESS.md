@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: papers 1.3, the buyer, a paper made again, original and copy (branch `platform/papers-buyer`, not merged)
+
+Migration `20270101003230`. Database only: no screen calls it yet, and papers are still switched off for every shop.
+
+- `order_buyer()` and `save_order_buyer()` (owner, manager, staff): who an order's papers are made out to, and "withholds tax". A tax ID is checked for its form only (13 digits in Thailand), never looked up.
+- `reissue_document()` (owner, manager): a tax invoice or receipt made again for the right buyer, its credit notes and refund receipts with it. The old papers keep their numbers and are canceled. Refused once the paper's month is over.
+- `mark_printed()`: the first print is the original, every later one a copy; "Print the original again" for owner and manager, in the history.
+- Another customer on the order, or its first, clears the buyer; a merge doesn't. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
+- **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
+- **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
+
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
 - An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).

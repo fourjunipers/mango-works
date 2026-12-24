@@ -2090,6 +2090,9 @@ isOneToOne: false
 "mark_footer_measured":
 { Args: { "p_footer": string,"p_tenant_id": string }; Returns: Json
                            },
+"mark_printed":
+{ Args: { "p_document_id": string,"p_original_again": boolean,"p_tenant_id": string }; Returns: Json
+                           },
 "merge_customers":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -2109,6 +2112,9 @@ isOneToOne: false
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
 "order_deposits":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"order_buyer":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "order_documents":
@@ -2202,6 +2208,9 @@ isOneToOne: false
 "record_reversal":
 { Args: { "p_reversal": Json,"p_tenant_id": string }; Returns: Json
                            },
+"reissue_document":
+{ Args: { "p_document_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "release_expired_holds":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
@@ -2276,6 +2285,9 @@ isOneToOne: false
                            },
 "save_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"save_order_buyer":
+{ Args: { "p_buyer": Json,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "save_order_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json

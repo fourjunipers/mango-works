@@ -189,9 +189,16 @@ const REVIEWED: Record<string, string> = {
   // ---- end of Customers
   // ---- Papers 1.2 (20270101003220)
   "platform_private.papers_make":
-    "Called with the order's row held (the trigger at the end of a payment's transaction, or make_missing_paper()). The shop's row and the payments' rows `for key share` (what the papers' keys take anyway), then EVERY counter row it needs, in the order of the kinds' letters and then the year, each once; a counter's row is the last lock of all (root CLAUDE.md, lock order 3.11). It has no lock timeout of its own: 2 seconds in the trigger, 6 in make_missing_paper().",
+    "Called with the order's row held (the trigger at the end of a payment's transaction, or make_missing_paper()). The shop's row and the payments' rows `for key share` (what the papers' keys take anyway), and before them, for a deposit's slip only, the customer's row `for key share`, so that a slip and a delete of the customer take turns; then EVERY counter row it needs, through papers_take_numbers(), in the order of the kinds' letters and then the year, each once; a counter's row is the last lock of all (root CLAUDE.md, lock order 3.11). It has no lock timeout of its own: 2 seconds in the trigger, 6 in make_missing_paper().",
   "platform.make_missing_paper":
     "The order's row `for no key update`, first, then as papers_make() (root CLAUDE.md, lock order 3.11).",
+  // ---- Papers 1.3 (20270101003230)
+  "platform.save_order_buyer":
+    "The order's row `for no key update`, first; then its customer's `for key share` (read again: a delete may have been waited for); then the order's one order_buyers row (root CLAUDE.md, the Papers line).",
+  "platform.reissue_document":
+    "The order's row `for no key update`, first; its customer's `for key share`; the shop's and the payments' `for key share`; the papers' rows `for no key update` in id order; then every counter through papers_take_numbers(); then the new papers (root CLAUDE.md, lock order 3.11).",
+  "platform_private.customers_erase_papers":
+    "The trigger of the customer's delete, which holds the customer's row `for update`: the buyers' rows in order-id order, then the papers' rows in id order. Never an order's row, and nothing that holds a buyer's or a paper's row waits for a customer's (root CLAUDE.md, the Papers line).",
   "platform.save_document_settings":
     "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
   "platform.save_location_hours":
