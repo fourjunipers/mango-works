@@ -412,7 +412,7 @@ describe("which rows are judged at all", () => {
     // place is judged inside the first, the days between the two, and the
     // rule (named) reads what comes out of the second.
     const days = /\bdays as \(([\s\S]*?)\n {2}\),/.exec(SALES_MOVES);
-    const [first, second, rest] = days![1].split(/\boffset 0\n/);
+    const [first, second, rest] = days![1].split(/\boffset 0\b\s*/);
     expect(first).toMatch(/w\.location_id = p_location_id/);
     expect(first).not.toMatch(/sales_unknown/);
     expect(second.trim()).toMatch(
