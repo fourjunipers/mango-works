@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPretendDrive } from "@mango/db/testing/pretend-drive";
 import { deleteFileByHand } from "@/lib/files/delete";
+import { openFile } from "@/lib/files/open";
 import { checkNow } from "@/lib/files/storage-page";
 import { sendFile } from "@/lib/files/upload";
 import { runDriveChecks, runFileWork } from "@/lib/files/work";
@@ -193,5 +194,55 @@ describe("point 10: an answer without 'trashed' is no answer", () => {
     expect(await send(s)).toEqual({ ok: false, reason: "no_answer", fileId: first });
     expect(filesOf(a, customer)).toHaveLength(1);
     expect(fileRow(first).problem).toBeNull();
+  });
+});
+
+describe("one deadline for a whole send", () => {
+  it("Drive takes the photo and says nothing: 'being checked' when the time is up, and the file work finishes it", async () => {
+    // Drive has the photo; its answer never comes. Only the send's own limit ends the waiting.
+    const silent: typeof fetch = async (input, init) => {
+      const answer = await pretend.fetch(input, init);
+      if (!String(input).includes("/upload/")) return answer;
+      return new Promise<Response>((_done, fail) => init!.signal!.addEventListener("abort", () => fail(init!.signal!.reason), { once: true }));
+    };
+    const s = shot();
+    const from = Date.now();
+    const done = await sendFile(
+      appConfig, silent, member(a.members.owner), server(),
+      { tenantId: a.id, recordKind: "customer", recordId: customer, fileType: "passport", bytes: s.bytes, fingerprint: s.print },
+      { until: from + 3_000 },
+    );
+    expect(Date.now() - from).toBeLessThan(6_000);
+    expect(done).toMatchObject({ ok: false, reason: "no_answer", checking: true });
+    const id = (done as { fileId: string }).fileId;
+    expect(fileRow(id)).toMatchObject({ state: "uploading", problem: null });
+    expect(await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id })).toMatchObject({ finished: 1 });
+    expect(fileRow(id).state).toBe("ready");
+  }, 40_000);
+});
+
+describe("a file that turns out to be gone when somebody opens it", () => {
+  const open = (id: string) => openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: id });
+
+  it("deleted in Drive: nothing comes out, and the row says so from then on", async () => {
+    const id = await sent();
+    pretend.loseFile(fileRow(id).drive_file_id!);
+    expect(await open(id)).toEqual({ ok: false, reason: "not_in_drive" });
+    expect(fileRow(id)).toMatchObject({ state: "ready", problem: "not_in_drive", original_fingerprint: null });
+  });
+
+  it("another content than we sent: the same", async () => {
+    const id = await sent();
+    pretend.change((state) => void (state.files[fileRow(id).drive_file_id!].bytes = Buffer.from("another picture").toString("base64")));
+    expect(await open(id)).toEqual({ ok: false, reason: "not_in_drive" });
+    expect(fileRow(id).problem).toBe("not_in_drive");
+  });
+
+  it("404 for the top folder too (access removed and given again): nothing is said about the file", async () => {
+    const id = await sent();
+    pretend.loseFile(fileRow(id).drive_file_id!);
+    pretend.loseFile(folders().root);
+    expect(await open(id)).toEqual({ ok: false, reason: "not_in_drive" });
+    expect(fileRow(id).problem).toBeNull();
   });
 });

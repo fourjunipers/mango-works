@@ -58,7 +58,7 @@ async function sent(record: string, bytes = photo(), print = fingerprint()) {
 }
 /** The timer's run over the whole shop. */
 const work = () => runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id, limit: 20 });
-const open = (fileId: string) => openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId });
+const open = (fileId: string) => openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId });
 const listed = async (id: string) => {
   const list = await filesStillToDelete(member(a.members.owner), a.id);
   return list.ok && list.files.some((f: { id: string }) => f.id === id);

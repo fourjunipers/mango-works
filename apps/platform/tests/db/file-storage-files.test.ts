@@ -701,6 +701,7 @@ describe("open_file()", () => {
         record_kind: "customer",
         size: file.size,
         sha256: file.sha,
+        root_folder_id: sqlValue(`select root_folder_id from platform.files where id = '${file.id}';`),
       });
     }
     expect(logOf(file.id)).toEqual([a.members.owner, a.members.manager, a.members.staff].map((u) => ({ user: u.id, action: "opened" })));

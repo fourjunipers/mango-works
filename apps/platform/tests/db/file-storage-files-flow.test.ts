@@ -420,7 +420,7 @@ describe("opening", () => {
   it("the owner gets the very bytes that were sent, with our own type and name; one log line", async () => {
     const bytes = photo(40_000);
     const id = await sent(bytes);
-    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id });
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: id });
     if (!opened.ok) throw new Error(opened.reason);
     expect(Buffer.from(opened.bytes).equals(Buffer.from(bytes))).toBe(true);
     expect(opened).toMatchObject({ mime: "image/jpeg", name: "passport.jpg" });
@@ -429,7 +429,7 @@ describe("opening", () => {
 
   it("identity documents are always sent no-store, never sniffed and never run", async () => {
     const id = await sent();
-    const opened = await openFile(appConfig, pretend.fetch, member(a.members.staff), { tenantId: a.id, fileId: id });
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.staff), server(), { tenantId: a.id, fileId: id });
     if (!opened.ok) throw new Error(opened.reason);
     const headers = fileHeaders(opened);
     expect(headers["cache-control"]).toBe("no-store");
@@ -441,7 +441,7 @@ describe("opening", () => {
   it("a mechanic gets nothing and Google is not asked; no line is written", async () => {
     const id = await sent();
     pretend.clearCalls();
-    expect(await openFile(appConfig, pretend.fetch, member(a.members.mechanic), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_allowed" });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.mechanic), server(), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_allowed" });
     expect(pretend.calls()).toEqual([]);
     expect(logLines(id)).toEqual([]);
   });
@@ -452,14 +452,14 @@ describe("opening", () => {
     pretend.change((s: { files: Record<string, { bytes: string }> }) => {
       s.files[driveId].bytes = Buffer.from("<html>not what we sent</html>").toString("base64");
     });
-    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_in_drive" });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_in_drive" });
   });
 
   it("a file that is marked can't be opened from that moment", async () => {
     const id = await sent();
     await deleteFileByHand(member(a.members.owner), a.id, id);
     pretend.clearCalls();
-    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_found" });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: id })).toEqual({ ok: false, reason: "not_found" });
     expect(pretend.calls()).toEqual([]);
   });
 });
@@ -468,7 +468,7 @@ describe("where a photo's bytes are afterwards", () => {
   it("in no table of ours: not in files, the log, the audit or the connection", async () => {
     const bytes = photo(5_000);
     const id = await sent(bytes);
-    await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: id });
+    await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: id });
     await deleteFileByHand(member(a.members.owner), a.id, id);
     // A run of the photo's own bytes, as hex and as base64, in any column of any row of this shop.
     const hex = Buffer.from(bytes.subarray(100, 132)).toString("hex");
@@ -561,7 +561,7 @@ describe("a photo deleted while it is still being sent", () => {
     drive.letIn();
     expect(await send).toEqual({ ok: false, reason: "deleted", fileId: row.id });
     expect(pretend.file(driveId)).toBeNull();
-    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: row.id })).toEqual({ ok: false, reason: "not_found" });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: row.id })).toEqual({ ok: false, reason: "not_found" });
     // Still listed: it is closed by the timer, 5 minutes after the last send.
     expect(fileRow(row.id).state).toBe("to_delete");
     expect(await listed(row.id)).toBe(true);
@@ -697,7 +697,7 @@ describe("the same photo sent once as JPEG and once as PNG", () => {
     expect(await asJpeg).toEqual(asPng);
     const rows = filesOf(a, record);
     expect(rows.map((r) => [r.state, r.mime])).toEqual([["ready", "image/png"]]);
-    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId: rows[0].id });
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId: rows[0].id });
     if (!opened.ok) throw new Error(opened.reason);
     expect(opened.mime).toBe("image/png");
     expect(Buffer.from(opened.bytes).equals(Buffer.from(pngBytes))).toBe(true);

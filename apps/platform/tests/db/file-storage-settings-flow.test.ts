@@ -76,7 +76,7 @@ describe("a customer's document, through the app", () => {
     const listed = await recordFiles(member(a.members.staff), a.id, "customer", customer);
     expect(listed.ok && Object.keys(listed).sort()).toEqual(["files", "ok"]);
     expect(listed.ok && listed.files.map((f) => [f.id, f.state])).toEqual([[id, "ready"]]);
-    const opened = await openFile(appConfig, pretend.fetch, member(a.members.staff), { tenantId: a.id, fileId: id });
+    const opened = await openFile(appConfig, pretend.fetch, member(a.members.staff), server(), { tenantId: a.id, fileId: id });
     expect(opened.ok && Buffer.from(opened.bytes).equals(Buffer.from(bytes))).toBe(true);
   });
 
@@ -89,7 +89,7 @@ describe("a customer's document, through the app", () => {
     for (const who of [a.members.mechanic, a.members.driver]) {
       expect(await send(who, customer)).toEqual(refused);
       expect(await recordFiles(member(who), a.id, "customer", customer)).toEqual(refused);
-      expect(await openFile(appConfig, pretend.fetch, member(who), { tenantId: a.id, fileId: id })).toEqual(refused);
+      expect(await openFile(appConfig, pretend.fetch, member(who), server(), { tenantId: a.id, fileId: id })).toEqual(refused);
       expect(await deleteFileByHand(member(who), a.id, id)).toEqual(refused);
     }
     expect(pretend.calls().length).toBe(calls);
@@ -153,7 +153,7 @@ describe("'Still to delete', in Settings", () => {
     }
     for (const who of [a.members.staff, a.members.mechanic, a.members.driver, stranger, b.members.owner])
       expect(await filesStillToDelete(member(who), a.id)).toEqual({ ok: false, reason: "not_allowed" });
-    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), { tenantId: a.id, fileId })).toEqual({ ok: false, reason: "not_found" });
+    expect(await openFile(appConfig, pretend.fetch, member(a.members.owner), server(), { tenantId: a.id, fileId })).toEqual({ ok: false, reason: "not_found" });
     expect(inDrive(fileId)).toBe(true);
     sqlValue(`update platform.files set last_send_at = last_send_at - interval '10 minutes' where id = '${fileId}';`);
     expect(await checkNow(appConfig, pretend.fetch, member(a.members.owner), server(), a.id)).toMatchObject({ ok: true, deleted: 1, stillToDelete: 0 });

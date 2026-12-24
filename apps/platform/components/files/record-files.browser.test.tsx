@@ -207,4 +207,33 @@ describe("a record's files, in the browser", () => {
     await show([row()], { connected: false });
     await page.getByText("Google Drive is not connected. Ask the owner.").waitFor();
   });
+
+  it("the time was up while a photo was sent: one sentence says it is being checked, and nothing says it didn't arrive", async () => {
+    answers["/api/files"] = { status: 503, body: { ok: false, reason: "no_answer", fileId: FILE, checking: true } };
+    for (const [locale, words] of [["en", "1 photo is still being checked."], ["th", "ยังตรวจรูปอยู่ 1 รูป"]]) {
+      await show([], {}, locale);
+      await choose();
+      await page.getByRole("status").getByText(words).waitFor();
+      await expect.poll(refreshed).toBe(1);
+      expect(await page.getByRole("alert").count()).toBe(0);
+      expect(await page.getByRole("status").count()).toBe(1);
+    }
+  });
+
+  // Last: from here on the page's clock is Playwright's.
+  it("a photo that is still being checked is asked about again every minute, not once per loading", async () => {
+    answers["/api/files/settle"] = { status: 200, body: { ok: true, finished: 0, failed: 0 } };
+    await page.clock.install();
+    await show([row({ state: "uploading" })]);
+    await expect.poll(refreshed).toBe(1);
+    await page.clock.runFor(61_000);
+    await expect.poll(refreshed).toBe(2);
+    await page.clock.runFor(60_000);
+    await expect.poll(refreshed).toBe(3);
+    expect(asked.map((a) => a.path)).toEqual(Array(3).fill("/api/files/settle"));
+    // Nothing is waiting any more: nobody is asked.
+    await show([row()]);
+    await page.clock.runFor(120_000);
+    expect(asked).toHaveLength(3);
+  });
 });

@@ -21,6 +21,7 @@ vi.mock("@/lib/files/requests", () => ({
   isUuid: () => true,
   isSlug: () => true,
   memberDb: async () => ({}),
+  serverDb: () => ({}),
   memberOf: async () => {
     opening.members += 1;
     return { tenantId: "t" };

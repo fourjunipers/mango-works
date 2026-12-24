@@ -112,8 +112,16 @@ describe("'Google Drive is connected.' (point 6)", () => {
   it("the return that wants a fresh sign-in is said in words (point 5)", async () => {
     said.status = disconnected;
     expect(await shown("sign_in_again")).toContain(
-      "Google Drive was not connected: for this you must have signed in a short while ago. Sign out, sign in again, and connect again.",
+      "Google Drive was not connected. Your sign-in has ended. Sign in again.",
     );
+  });
+});
+
+describe("a sign-in that is wanted again", () => {
+  it("the words promise no more than is checked, in both languages", () => {
+    expect(en.Files.problem.sign_in_again).toBe("Your sign-in has ended. Sign in again.");
+    expect(th.Files.problem.sign_in_again).toBe("การลงชื่อเข้าใช้ของคุณสิ้นสุดแล้ว กรุณาลงชื่อเข้าใช้อีกครั้ง");
+    for (const words of [en, th]) expect(words.Files.returned.sign_in_again).toContain(words.Files.problem.sign_in_again);
   });
 });
 
