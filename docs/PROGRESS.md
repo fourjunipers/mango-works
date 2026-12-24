@@ -32,6 +32,20 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: online booking, parts 1 and 2 (branch `platform/booking-rules`, not merged)
+
+What the booking page needs from prices and calendar, before the page itself (`online-booking.md`, chapters 4, 6 and 7). Migrations `20270101003400` and `3410` (numbers for now).
+
+- **Damage cover** is a service with a tick, "This is damage cover", and may use price lists as a vehicle does. No price of today changes (`packages/core/src/cover-prices.test.ts`). Quick entry draws straight lines, so a stepped list is typed by hand.
+- **Time between online bookings**: one field, for the shop and for each model; "before" is gone from the screens, and a stored "before" was added to it once. 24 hours are filled in on the screen where nothing is stored, as is the notice, and count only once saved.
+  - Online it is kept on both sides, by one rule in the database (`platform_private.online_window()`), which `availability()` and `reserve_core()` both ask. The bikes owed to orders saved short are counted over the same wider time.
+  - Staff are bound by neither. They read "Next pickup of this bike: Tuesday 09:00." on New order, Extend and Change dates (`platform.next_pickups()`).
+  - A new booking stores its own time only. **A booking made before keeps the longer time it stored until it ends**, for staff too.
+- **A booking of the shop's own page**: while it is held, staff can only cancel it (`online_hold`, refused in the database); once confirmed they change it like any other. Moto Mangos' and the api's orders are as before.
+- `docs/platform/time-between-diff.md`: the real difference of the five functions created again.
+- **Known limits:** a pickup is refused before the booking's start; a shop with a "before" time could hand over that much earlier, and now can't. Change dates, when its own bike is taken, still picks the other bike without looking at the distance. `record_payment()` still takes a payment on a held online order (the screen no longer offers it). `unreserve_order()` and `restore_order()` stay closed for online orders.
+- `docs/INTEGRATION.md` §4 and Moto Mangos' own old fields (`buffer_before_h`, `buffer_after_h`) still speak of two buffers: for the coordinator.
+
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
 - An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).

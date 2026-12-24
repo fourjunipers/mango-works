@@ -795,8 +795,9 @@ describe("holds", () => {
     expect(outcome(await confirm(service, shop, counter.booking_id))).toBe(
       "not_allowed",
     );
+    // A held booking of the shop's own page: the team can only cancel it.
     expect(outcome(await confirm(db("owner"), shop, online.booking_id))).toBe(
-      "not_allowed",
+      "online_hold",
     );
     expect(await held(bike.id)).toBe("held,held | hold,hold");
     expect(outcome(await confirm(db("owner"), shop, counter.booking_id))).toBe(

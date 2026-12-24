@@ -3351,3 +3351,32 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## Online booking, parts 1 and 2: damage cover, the time between (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, drafts for Korn. The two "time free" fields of the booking rules and the two "buffer" fields of a vehicle product are gone; one field takes their place.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.bookingRules.intro` | How far ahead bookings must be made, how short a rental can be, the time between online bookings, and how long a booking is held while someone pays. | ต้องจองล่วงหน้านานแค่ไหน เช่าสั้นที่สุดได้กี่วัน เวลาเว้นระหว่างการจองออนไลน์ และกันรถไว้นานแค่ไหนระหว่างที่ลูกค้าชำระเงิน |
+| `Settings.bookingRules.shop.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Settings.bookingRules.shop.timeBetweenHelp` | A customer can book a vehicle online only this long after its return, and must bring it back this long before its next pickup. 0 is none; up to 168 hours. Your team is not bound by it. A vehicle product can have its own. | ลูกค้าจองรถออนไลน์ได้เมื่อรถคืนมาแล้วครบเวลานี้ และต้องคืนรถก่อนการรับรถครั้งถัดไปอย่างน้อยเท่านี้ 0 คือไม่มี สูงสุด 168 ชั่วโมง ทีมงานไม่ต้องทำตามเวลานี้ รถแต่ละรุ่นตั้งเวลาของตัวเองได้ |
+| `Settings.bookingRules.location.noticeHelp` | How long before pickup an online booking must be made: 0 to 720 hours. 0 is none. | ต้องจองออนไลน์ก่อนรับรถนานแค่ไหน 0 ถึง 720 ชั่วโมง 0 คือไม่ต้องแจ้งล่วงหน้า |
+| `Settings.bookingRules.filledIn` | Filled in for you. It counts once you press Save. | ใส่ไว้ให้แล้ว จะมีผลเมื่อกดบันทึก |
+| `Fleet.model.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Fleet.model.timeBetweenHelp` | Blank uses the shop's time. 0 is none. Your team is not bound by it. Decimals are fine: 0.5 is half an hour. | เว้นว่างเพื่อใช้เวลาของร้าน 0 คือไม่มี ทีมงานไม่ต้องทำตามเวลานี้ ใส่ทศนิยมได้ เช่น 0.5 คือครึ่งชั่วโมง |
+| `FormErrors.bookingRulesNotice` | Enter whole hours from 0 to 720. 0 is no notice. | ใส่จำนวนชั่วโมงเต็ม 0 ถึง 720 โดย 0 คือไม่ต้องแจ้งล่วงหน้า |
+| `FormErrors.bookingRulesTimeBetween` | Enter the hours, or 0 for no time between. | ใส่จำนวนชั่วโมง หรือ 0 ถ้าไม่ต้องการเว้นเวลา |
+| `NextPickup.line` | Next pickup of this bike: {when}. | รับรถคันนี้ครั้งถัดไป: {when} |
+| `OrderActions.refusal.online_hold` | The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed. | ลูกค้ายังจองออนไลน์รายการนี้ไม่เสร็จ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน ยังไม่มีการเปลี่ยนแปลง |
+| `Products.general.damageCover` | This is damage cover | รายการนี้คือความคุ้มครองความเสียหาย |
+| `Products.general.damageCoverHelp` | Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service. | เลือกหากเป็นความคุ้มครองความเสียหายของรถ เพื่อให้ระบบแยกจากการส่งรถหรือบริการอื่นได้ |
+| `Products.history.field.damage_cover` | Damage cover | ความคุ้มครองความเสียหาย |
+
+The weekday and time in `NextPickup.line` come from the browser: "วันอังคาร 09:00".
+
+Help, one line each in `docs/help/th/orders/extend-a-rental.md` and `change-rental-dates.md`: แอปอาจบอกว่า "รับรถคันนี้ครั้งถัดไป: วันอังคาร 09:00" แปลว่ารถคันนี้มีคนรับต่อไม่นานหลังเวลาคืนใหม่ เป็นเพียงข้อมูลให้ทราบ ทำรายการต่อได้
+
+In `docs/help/th/orders/create-an-order.md`: รายการอาจบอกว่า "รับรถคันนี้ครั้งถัดไป: วันอังคาร 09:00" แปลว่ารถคันนี้มีคนรับต่อไม่นานหลังเวลาคืน ทำรายการต่อได้
+
+In `docs/help/th/orders/cancel-a-rental-or-order.md`: การจองที่ลูกค้ากำลังทำในหน้าจองของร้านจะอยู่ในสถานะ **กันไว้ชั่วคราว** จนกว่าจะชำระเงินหรือได้รับการยืนยัน ระหว่างนั้นคุณทำได้เพียง **ยกเลิกออเดอร์** เมื่อยืนยันแล้วจึงแก้ไขได้เหมือนออเดอร์อื่น
