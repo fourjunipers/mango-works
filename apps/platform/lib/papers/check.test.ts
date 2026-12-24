@@ -147,6 +147,7 @@ describe("the VAT is the rate's", () => {
         order_total: gross,
         paid: 0,
         due: gross,
+        credit: 0,
         due_on: null,
         papers: [],
       };
@@ -373,8 +374,9 @@ describe("length limits", () => {
     [
       "number",
       "11-deposit-return-slip",
-      "content.deposit_slip_number",
-      (p, v) => (p.content.deposit_slip_number = v),
+      "content.deposit_slip_numbers.0.number",
+      (p, v) =>
+        (p.content.deposit_slip_numbers = [{ number: v, amount: null }]),
     ],
     [
       "number",
@@ -508,6 +510,198 @@ describe("the deposit return slip says where the deposit went", () => {
         ),
       ),
     ).toEqual([only]);
+  });
+});
+
+describe("a deposit return slip's own fields", () => {
+  const RETURN = "11-deposit-return-slip";
+  it("what was kept for a charge that is gone needs no charge, and then no title", () => {
+    const kept = (title: string | null) =>
+      problems(
+        change(
+          RETURN,
+          (p) =>
+            (p.content.deposit_return!.kept = [
+              { charge: null, title, amount: 120000 },
+            ]),
+        ),
+      );
+    expect(kept(null)).toEqual([]);
+    expect(kept("left mirror")).toEqual([
+      "content.deposit_return.kept: a title without its charge",
+    ]);
+  });
+  const slips = (value: Paper["content"]["deposit_slip_numbers"]) =>
+    problems(change(RETURN, (p) => (p.content.deposit_slip_numbers = value)));
+  const wrong = "content.deposit_slip_numbers: don't add up to what was taken";
+  it("one slip: with its amount or without", () => {
+    expect(slips([{ number: "DP-1", amount: null }])).toEqual([]);
+    expect(slips([{ number: "DP-1", amount: 300000 }])).toEqual([]);
+    expect(slips([{ number: "DP-1", amount: 200000 }])).toEqual([wrong]);
+  });
+  it("several: each with its amount, and they add up to what was taken", () => {
+    const two = (one: number | null, other: number | null, number = "DP-2") =>
+      slips([
+        { number: "DP-1", amount: one },
+        { number, amount: other },
+      ]);
+    expect(two(200000, 100000)).toEqual([]);
+    expect(two(200000, 100001)).toEqual([wrong]);
+    expect(two(300000, null)).toEqual([wrong]);
+    expect(two(200000, 100000, "DP-1")).toEqual([
+      "content.deposit_slip_numbers: a slip stands there twice",
+    ]);
+  });
+  it("needed there, and null on every other kind", () => {
+    const only =
+      "content.deposit_slip_numbers: on a deposit return slip, and only there";
+    expect(slips(null)).toEqual([only]);
+    expect(slips([])).toEqual([only]);
+    for (const { name } of samples.filter(
+      (s) => s.paper.kind !== "deposit_return_slip",
+    ))
+      expect(
+        problems(
+          change(
+            name,
+            (p) =>
+              (p.content.deposit_slip_numbers = [
+                { number: "DP-1", amount: null },
+              ]),
+          ),
+        ),
+        name,
+      ).toEqual([only]);
+  });
+});
+
+describe("an order with a credit line, and an overpaid one", () => {
+  /** Rental 1,500.00, brought back early: 500.00 less. */
+  const early = (name: string) =>
+    change(name, (p) => {
+      p.currency = "THB";
+      p.currency_exponent = 2;
+      const line = sample(TAX).paper.content.lines[0]!;
+      p.content.lines = [line, { ...line, title: "Early", amount: -50000 }];
+      p.content.rate_groups = [
+        { rate_bp: 700, gross: 100000, net: 93458, vat: 6542 },
+      ];
+      p.content.bill = {
+        order_total: 100000,
+        paid: 40000,
+        due: 60000,
+        credit: 0,
+        due_on: null,
+        papers: [],
+      };
+      p.total = p.kind === "invoice" ? 60000 : 100000;
+    });
+  it.each(["13-invoice", "14-order-summary-yen"])(
+    "%s: a line may be below 0",
+    async (name) => {
+      expect(problems(early(name))).toEqual([]);
+      await drawPaper(early(name), { test: true, copy: false });
+    },
+  );
+  it("a rate group below 0, as text too, has the VAT of its size", () => {
+    const paper = (vat: string, net: string) => {
+      const p = early("14-order-summary-yen");
+      p.content.lines[1]!.rates = [1000];
+      p.content.rate_groups = [
+        { rate_bp: 700, gross: 150000, net: 140187, vat: 9813 },
+        { rate_bp: 1000, gross: "-50000", net, vat },
+      ] as unknown as RateGroup[];
+      return p;
+    };
+    expect(problems(paper("-4545", "-45455"))).toEqual([]);
+    expect(problems(paper("4545", "-54545"))).toEqual([
+      "content.rate_groups: not the VAT of the rate",
+    ]);
+    expect(problems(paper("-4549", "-45451"))).toEqual([
+      "content.rate_groups: not the VAT of the rate",
+    ]);
+  });
+  it("lines that cancel out leave their rate there with 0", () => {
+    const p = early("14-order-summary-yen");
+    p.content.lines[1]!.amount = -150000;
+    p.content.rate_groups = [{ rate_bp: 700, gross: 0, net: 0, vat: 0 }];
+    p.content.bill = {
+      ...p.content.bill!,
+      order_total: 0,
+      paid: 0,
+      due: 0,
+    };
+    p.total = 0;
+    expect(problems(p)).toEqual([]);
+  });
+  it("made-up orders with credits, VAT inside and on top", () => {
+    let state = 11;
+    const next = (n: number) => (state = (state * 48271) % 2147483647) % n;
+    for (let round = 0; round < 300; round++) {
+      const charges = Array.from({ length: 2 + next(40) }, (_, i) => {
+        const made = vatFor(BigInt(1 + next(90000)), 700, round % 2 === 0);
+        // Every third one is a credit: rounded on its size, then turned.
+        const sign = i % 3 === 2 ? -1 : 1;
+        return {
+          gross: sign * Number(made.gross),
+          vat: sign * Number(made.vat),
+        };
+      });
+      const gross = charges.reduce((sum, c) => sum + c.gross, 0);
+      if (gross < 0) continue;
+      const vat = charges.reduce((sum, c) => sum + c.vat, 0);
+      const p = early("14-order-summary-yen");
+      const [line] = p.content.lines;
+      p.content.lines = charges.map((c) => ({ ...line!, amount: c.gross }));
+      p.content.rate_groups = [{ rate_bp: 700, gross, net: gross - vat, vat }];
+      p.content.bill = {
+        ...p.content.bill!,
+        order_total: gross,
+        paid: 0,
+        due: gross,
+      };
+      p.total = gross;
+      expect(problems(p), `round ${round}`).toEqual([]);
+    }
+  });
+  it("a payment's paper has no line below 0", () => {
+    const found = problems(
+      change(TAX, (p) => {
+        const line = p.content.lines[0]!;
+        p.content.lines = [
+          { ...line, amount: 200000 },
+          { ...line, amount: -50000 },
+        ];
+      }),
+    );
+    expect(found).toEqual(["content.lines.1.amount: below 0"]);
+  });
+  it("overpaid: total less paid is due less credit, and one of them is 0", () => {
+    const bill = (paid: number, due: number, credit: number) =>
+      problems(
+        change("14-order-summary-yen", (p) => {
+          Object.assign(p.content.bill!, { paid, due, credit });
+        }),
+      );
+    expect(bill(3300, 0, 0)).toEqual([]);
+    expect(bill(4000, 0, 700)).toEqual([]);
+    expect(bill(3000, 300, 0)).toEqual([]);
+    expect(bill(4000, 0, 600)).toEqual([
+      "content.bill: total less paid is not due less credit",
+    ]);
+    expect(bill(4000, 100, 800)).toEqual([
+      "content.bill: due and credit at once",
+    ]);
+  });
+  it("an invoice with nothing due is refused", () => {
+    expect(
+      problems(
+        change("13-invoice", (p) => {
+          Object.assign(p.content.bill!, { paid: 150000, due: 0 });
+          p.total = 0;
+        }),
+      ),
+    ).toEqual(["content.bill.due: an invoice asks for money"]);
   });
 });
 
