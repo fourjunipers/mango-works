@@ -1173,6 +1173,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     `);
     expect(rows).toEqual([
       "customers customers_audit platform_private.customers_audit",
+      // Papers 1.3 (20270101003230): a deleted customer's details on deposit
+      // slips and buyers go with the customer.
+      "customers customers_erase_papers platform_private.customers_erase_papers",
       // Customer profiles (20270101001600): a merged or anonymised row is
       // never changed again.
       "customers customers_guard platform_private.customers_guard",
@@ -1196,6 +1199,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // rules, and they never change after.
       "orders orders_charge_rules platform_private.orders_charge_rules",
       "orders orders_charge_rules_fixed platform_private.orders_charge_rules_fixed",
+      // Papers 1.3 (20270101003230): the buyer's details are one customer's.
+      "orders orders_clear_buyer platform_private.orders_clear_buyer",
       // Customer merge (20270101002700): a merged or deleted customer is
       // named by no new, moved, held or booked order, and gets no new rental.
       "orders orders_customer_guard platform_private.orders_customer_guard",
