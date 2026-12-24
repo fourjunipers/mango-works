@@ -31,6 +31,7 @@ test.afterAll(close);
 
 /** A paste into the terms as a browser makes it: the page's HTML and its plain text. */
 async function paste(html: string, text: string) {
+  await expect(terms()).toBeEditable();
   await terms().evaluate(
     (box, [h, t]) => {
       (box as HTMLTextAreaElement).focus();
@@ -94,7 +95,7 @@ for (const [what, html] of crossed)
     // A later paste beside it doesn't make the message go; one in place of everything does.
     await paste("<p>more</p>", " more");
     await expect(struck()).toBeVisible();
-    await terms().press("ControlOrMeta+a");
+    await terms().selectText();
     await paste("<p>new</p>", "new");
     await expect(struck()).toHaveCount(0);
   });
@@ -128,7 +129,8 @@ test("tags stay letters: typed, pasted, in the finished look and after a save", 
 
 test("a long agreement: headings, three levels, numbers as typed; nothing is wider than a phone", async () => {
   await page.goto(address);
-  await terms().press("ControlOrMeta+a");
+  await expect(terms()).toBeEditable();
+  await terms().selectText();
   await paste("", inventedText);
   await expect(look().getByRole("heading", { name: "Article 4: Bringing it back" })).toBeAttached();
   await expect(look().getByRole("heading")).toHaveCount(11);
@@ -193,7 +195,7 @@ test("a colleague saved meanwhile: the second is told, nothing is overwritten, t
     await terms().fill("My own text");
     for (let i = 0; i < 2; i++) {
       await save();
-      await expect(page.getByRole("alert")).toContainText("a colleague saved version 4");
+      await expect(page.locator("form").getByRole("alert")).toContainText("a colleague saved version 4");
       await expect(terms()).toHaveValue("My own text");
     }
   } finally {
@@ -222,7 +224,7 @@ test("an answer that never comes: the text stays, and Save again doesn't make tw
     return route.abort();
   });
   await save();
-  await expect(page.getByRole("alert")).toContainText("it may have been saved");
+  await expect(page.locator("form").getByRole("alert")).toContainText("it may have been saved");
   await expect(terms()).toHaveValue("Saved, but the answer is lost");
   await page.unroute(`**${address}`);
   await save();

@@ -6,6 +6,7 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
 } from "react";
 import { Panel } from "@/components/action-form";
@@ -99,6 +100,13 @@ export function AgreementForm({
   /** The boxes a paste with struck-through words went into, until a Save. */
   const [struck, setStruck] = useState<readonly string[]>([]);
   const turn = useRef(oneAtATime());
+  // Closed until the page is awake: a paste before that would go in as the
+  // browser likes it, with no word about struck-through text.
+  const awake = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   const boxes = draft[language];
   const problems =
@@ -177,7 +185,7 @@ export function AgreementForm({
       id: boxId(part),
       value,
       lang: language,
-      readOnly: saving,
+      readOnly: saving || !awake,
       autoComplete: "off",
       "aria-invalid": error ? true : undefined,
       onChange: (event: { target: { value: string } }) => set(event.target.value),
@@ -226,26 +234,26 @@ export function AgreementForm({
   /** A long text with its finished look beside it, below it on a phone. */
   const long = (part: "terms" | "notice", rows: number) => (
     <div className="grid gap-5 lg:grid-cols-2">
-        <div className="min-w-0 space-y-2">
-          <Field
-            id={boxId(part)}
-            label={t(`${part}.box`)}
-            help={t("signs")}
-            error={errorAt(part)}
-          >
-            <textarea
-              {...box(part, boxes[part], (text) => change({ [part]: text }))}
-              rows={rows}
-              placeholder={t(`${part}.placeholder`)}
-              aria-describedby={describedBy(boxId(part), {
-                help: true,
-                error: errorAt(part),
-              })}
-              className={cn(inputClass, "h-auto py-2 leading-relaxed")}
-            />
-          </Field>
-          {struckAt(part)}
-        </div>
+      <div className="min-w-0 space-y-2">
+        <Field
+          id={boxId(part)}
+          label={t(`${part}.box`)}
+          help={t("signs")}
+          error={errorAt(part)}
+        >
+          <textarea
+            {...box(part, boxes[part], (text) => change({ [part]: text }))}
+            rows={rows}
+            placeholder={t(`${part}.placeholder`)}
+            aria-describedby={describedBy(boxId(part), {
+              help: true,
+              error: errorAt(part),
+            })}
+            className={cn(inputClass, "h-auto py-2 leading-relaxed")}
+          />
+        </Field>
+        {struckAt(part)}
+      </div>
       <Look
         id={`${boxId(part)}-look`}
         language={language}
@@ -344,7 +352,7 @@ export function AgreementForm({
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">{t("saveHelp")}</p>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" className="h-11 px-6" disabled={saving}>
+          <Button type="submit" className="h-11 px-6" disabled={saving || !awake}>
             {saving ? tCommon("saving") : tCommon("save")}
           </Button>
           {answer?.ok ? (
