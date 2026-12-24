@@ -17,6 +17,8 @@
 --     column money_after_hold_at is set. platform.order_view() gives it.
 -- 5. platform.close_cash(): an opening float below what the last close left
 --     needs a note (note_needed, with what was left).
+-- 6. platform.canceled_orders_holding(): the canceled orders that still have
+--     a deposit held or credit left. Owners and managers.
 --
 -- Every re-created function starts from its newest body, which the guard below
 -- compares. docs/platform/money-fixes-functions.md lists what changed in each.
@@ -2568,7 +2570,133 @@ begin
 end;
 $function$;
 
--- 6. The end check --------------------------------------------------------------------------------
+-- 6. Canceled orders that still hold money --------------------------------------------------------
+
+-- For the Dashboard: the canceled orders with a deposit still held or credit
+-- left, all of them added up and the newest 20 by number. Owners and managers,
+-- as money_owed(), whose figures these are (order_money_core()'s, worked out
+-- for many orders at once): canceled-orders-holding.test.ts holds the two
+-- together.
+create function platform.canceled_orders_holding(p_tenant_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_currency text;
+  v_answer jsonb;
+begin
+  if p_tenant_id is null then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if not platform_private.has_role(p_tenant_id, platform_private.report_roles()) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+
+  with canceled as materialized (
+    select o.id, o.number, o.customer_id
+    from platform.orders o
+    where o.tenant_id = p_tenant_id and o.status = 'canceled'
+      and exists (
+        select 1 from platform.payments p
+        where p.tenant_id = p_tenant_id and p.order_id = o.id)
+  ),
+  -- Every row of those orders' ledger, in the family of the payment or the
+  -- deposit it belongs to.
+  payment_rows as materialized (
+    select p.order_id, p.id, p.kind, p.amount, p.reverses_payment_id,
+      case
+        when p.kind in ('payment', 'withholding', 'deposit_in') then p.id
+        when p.kind in ('refund', 'credit_write_off') then p.refunds_payment_id
+        when p.kind = 'chargeback' then p.reverses_payment_id
+        else p.deposit_source_id
+      end as family
+    from canceled o
+    join platform.payments p on p.tenant_id = p_tenant_id and p.order_id = o.id
+  ),
+  reversals as (
+    select r.reverses_payment_id as id from payment_rows r where r.kind = 'reversal'
+  ),
+  placed as materialized (
+    select a.payment_id, a.charge_id, a.amount
+    from canceled o
+    join platform.payment_allocations a on a.tenant_id = p_tenant_id and a.order_id = o.id
+  ),
+  placed_by_payment as (
+    select a.payment_id, sum(a.amount) as amount from placed a group by a.payment_id
+  ),
+  placed_on_charge as (
+    select a.charge_id, sum(a.amount) as amount from placed a group by a.charge_id
+  ),
+  families as (
+    select r.order_id,
+      min(r.kind) filter (where r.id = r.family) as kind,
+      bool_or(v.id is not null) filter (where r.id = r.family) as reversed,
+      sum(case when r.id = r.family then r.amount when v.id is not null then 0
+        else -r.amount end) as kept,
+      sum(coalesce(a.amount, 0)) as placed
+    from payment_rows r
+    left join reversals v on v.id = r.id
+    left join placed_by_payment a on a.payment_id = r.id
+    where r.family is not null
+    group by r.order_id, r.family
+  ),
+  parts (order_id, credit, deposits_held) as (
+    select c.order_id, coalesce(a.amount, 0) - c.total, 0::numeric
+    from canceled o
+    join platform.order_charges c on c.tenant_id = p_tenant_id and c.order_id = o.id
+    left join placed_on_charge a on a.charge_id = c.id
+    where c.status <> 'void' and c.total < 0 and c.total < coalesce(a.amount, 0)
+    union all
+    select f.order_id, greatest(f.kept - f.placed, 0), 0
+    from families f
+    where f.kind in ('payment', 'withholding')
+    union all
+    select f.order_id, 0, f.kept
+    from families f
+    where f.kind = 'deposit_in' and not f.reversed
+  ),
+  holding as materialized (
+    select p.order_id, sum(p.credit) as credit, sum(p.deposits_held) as deposits_held
+    from parts p
+    group by p.order_id
+    having sum(p.credit) <> 0 or sum(p.deposits_held) <> 0
+  ),
+  newest as (
+    select h.*, o.number, o.customer_id
+    from holding h
+    join canceled o on o.id = h.order_id
+    order by o.number desc
+    limit 20
+  )
+  select jsonb_build_object(
+    'ok', true,
+    'currency', v_currency,
+    'as_of', now(),
+    'count', count(*),
+    'totals', jsonb_build_object(
+      'credit', coalesce(sum(h.credit), 0),
+      'deposits_held', coalesce(sum(h.deposits_held), 0)),
+    'rows', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'order_id', n.order_id, 'order_number', n.number, 'customer_name', c.full_name,
+          'credit', n.credit, 'deposits_held', n.deposits_held)
+          order by n.number desc), '[]')
+      from newest n
+      left join platform.customers c on c.tenant_id = p_tenant_id and c.id = n.customer_id))
+    into v_answer
+  from holding h;
+  return v_answer;
+end;
+$function$;
+revoke all on function platform.canceled_orders_holding(uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function platform.canceled_orders_holding(uuid) to authenticated;
+
+-- 7. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -2592,6 +2720,15 @@ begin
         and not exists (select 1 from aclexplode(p.proacl) a where a.grantee <> p.proowner))
   then
     raise exception 'money-fixes: replace_charges() is not one volatile definer, pinned, its owner''s alone';
+  end if;
+  if not exists (
+    select 1 from pg_proc p
+    where p.oid = to_regprocedure('platform.canceled_orders_holding(uuid)')
+      and p.prosecdef and p.provolatile = 's' and p.proconfig = array['search_path=""']
+      and array(select a.grantee::regrole::text from aclexplode(p.proacl) a
+        where a.grantee <> p.proowner) = array['authenticated'])
+  then
+    raise exception 'money-fixes: canceled_orders_holding() is not a stable definer, pinned, the members'' alone';
   end if;
 end;
 $check$;

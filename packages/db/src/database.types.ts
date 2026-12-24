@@ -1974,6 +1974,9 @@ isOneToOne: false
 "cancel_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
                            },
+"canceled_orders_holding":
+{ Args: { "p_tenant_id": string }; Returns: Json
+                           },
 "cash_close_preview":
 { Args: { "p_location_id": string,"p_tenant_id": string }; Returns: Json
                            },

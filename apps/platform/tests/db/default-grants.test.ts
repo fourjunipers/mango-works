@@ -2287,7 +2287,7 @@ describe("extra charges typed by staff (20270101002950)", () => {
 });
 
 describe("sales reports 1: the roles, the rows and the summary (20270101003000), the list and the cash check (…3010), money owed and cash paid out (…3020)", () => {
-  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed() and cash_out_by_kind() are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed(), cash_out_by_kind() and canceled_orders_holding() (…3300) are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2300,13 +2300,14 @@ describe("sales reports 1: the roles, the rows and the summary (20270101003000),
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('platform', 'platform_private')
           and (p.proname like 'sales%'
-            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind'))
+            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind', 'canceled_orders_holding'))
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       'platform.cash_out_by_kind false true false false | true s search_path=""',
       'platform.money_owed false true false false | true s search_path=""',
+      'platform.canceled_orders_holding false true false false | true s search_path=""',
       'platform.sales_cash_check false true false false | true s search_path=""',
       'platform.sales_rows false true false false | true s search_path=""',
       'platform.sales_summary false true false false | true s search_path=""',

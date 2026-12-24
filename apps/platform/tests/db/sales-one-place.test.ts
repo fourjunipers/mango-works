@@ -62,6 +62,8 @@ const REVIEWED: Record<string, string> = {
     "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
   "platform.money_owed":
     "Its own sum of open, credit and deposits held: order_money_core()'s rules for a whole shop. money-owed.test.ts, sales-parity.test.ts.",
+  "platform.canceled_orders_holding":
+    "money_owed()'s credit and deposits held, for canceled orders alone: canceled-orders-holding.test.ts holds the two together.",
   "platform_private.sales_moves":
     "The one place a sign is decided for a report. sales-parity.test.ts.",
   "platform_private.sales_unknown":

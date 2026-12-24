@@ -3939,6 +3939,11 @@
     "card": {
       "failed": "This figure could not be read."
     },
+    "holding": {
+      "title": "Canceled orders that still hold money",
+      "deposit": "{amount} deposit",
+      "credit": "{amount} credit"
+    },
     "menu": "Reports",
     "tabs": {
       "sales": "Sales",
