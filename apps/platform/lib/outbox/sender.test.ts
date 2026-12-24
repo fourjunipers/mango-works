@@ -94,6 +94,7 @@ function memoryStore(
     },
     async finish(id, attempt, outcome) {
       finished.push({ id, attempt, outcome });
+      return true;
     },
   };
   return { store, finished, kept, started, limits, claims: () => claims };
@@ -206,6 +207,76 @@ describe("sending", () => {
     expect(memory.finished[1]!.outcome).toEqual({
       outcome: "failed",
       error: "fake transport: provider unavailable",
+    });
+  });
+
+  it("the provider knows the key with other words: failed at once with its own reason, on the first try too", async () => {
+    const memory = memoryStore([message({ id: 1 }), message({ id: 2 })]);
+    const fake = new FakeTransport();
+    await fake.send(
+      {
+        from: ON.from,
+        to: ["renter@example.test"],
+        subject: "other",
+        text: "other",
+        html: "other",
+        idempotencyKey: "outbox-test-1",
+      },
+      { timeoutMs: 1_000 },
+    );
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({ sent: 1, failed: 1, retried: 0 });
+    expect(memory.finished.map((f) => f.outcome)).toEqual([
+      { outcome: "failed", error: "key_used_with_other_words" },
+      { outcome: "sent" },
+    ]);
+  });
+
+  it("a message that can't be worded reached nobody, so no try counts it: its claims do, and it ends", async () => {
+    const bad = { try: 1, kind: "unknown" as never };
+    const memory = memoryStore([
+      message({ id: 1, attempt: 3, ...bad }),
+      message({ id: 2, attempt: MAX_ATTEMPTS, ...bad }),
+    ]);
+    // Not a kind the wording knows.
+    const fake = new FakeTransport();
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: fake,
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({ sent: 0, retried: 1, failed: 1 });
+    expect(memory.finished[0]!.outcome).toMatchObject({
+      outcome: "retry",
+      retryAt: new Date(NOW.getTime() + 30 * 60_000),
+    });
+    expect(memory.finished[1]!.outcome).toMatchObject({ outcome: "failed" });
+    expect(fake.attempts).toBe(0);
+  });
+
+  it("another run took the message over and recorded it: this run doesn't count it too", async () => {
+    const memory = memoryStore([message({ id: 1 }), message({ id: 2 })]);
+    const finish = memory.store.finish;
+    memory.store.finish = async (id, ...rest) =>
+      id === 1 ? false : finish(id, ...rest);
+    const report = await sendDueMessages({
+      config: ON,
+      store: memory.store,
+      transport: new FakeTransport(),
+      now: () => NOW,
+    });
+    expect(report).toMatchObject({
+      sent: 1,
+      retried: 0,
+      failed: 0,
+      left: 0,
+      unrecorded: 0,
     });
   });
 

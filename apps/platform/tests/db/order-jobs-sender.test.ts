@@ -492,7 +492,8 @@ describe("sending on (against the fake transport)", () => {
     // run's send of the one it was sending was answered as a repeat.
     expect(provider.repeats).toBeGreaterThanOrEqual(1);
     expect(second?.sent).toBeGreaterThanOrEqual(1);
-    expect(first.sent + (second?.sent ?? 0)).toBeGreaterThanOrEqual(3);
+    // Each email is counted once, though two runs handed one of them over.
+    expect(first.sent + (second?.sent ?? 0)).toBe(3);
     for (const o of orders) expect(rowOf(o.orderId).status).toBe("sent");
   });
 

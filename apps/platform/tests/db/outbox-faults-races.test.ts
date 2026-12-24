@@ -135,8 +135,65 @@ describe("two senders, one email", () => {
     expect(second).toMatchObject({ sent: 1 });
     expect(provider.sent).toHaveLength(1);
     expect([provider.repeats, provider.conflicts]).toEqual([1, 0]);
-    expect(first).toMatchObject({ failed: 0, retried: 0 });
+    // One email, counted once: by the run that recorded it.
+    expect(first).toMatchObject({ sent: 0, failed: 0, retried: 0 });
     expect(row(m.id).status).toBe("sent");
+  });
+
+  it.each(["claimed", "started", "sending"] as const)(
+    "two senders whose clocks differ by more than the lease, the one that is ahead comes when the other has %s the message: the provider takes one email, one run counts it",
+    async (moment) => {
+      const m = await message();
+      const provider = new FakeTransport();
+      const inner = databaseOutboxStore();
+      const send = (now: Date, store: OutboxStore = inner) =>
+        sendDueMessages({
+          config: {
+            enabled: true,
+            from: "Mango Works <sender@example.test>",
+            environment: "test",
+          },
+          store,
+          transport: provider,
+          now: () => now,
+          tenantId: shop.id,
+        });
+      // The same moment; the second server's clock is 3 minutes ahead.
+      let ahead: Awaited<ReturnType<typeof send>> | undefined;
+      const now = async (at: typeof moment) => {
+        if (at === moment && !ahead) {
+          ahead = {} as never;
+          ahead = await send(plus(due, 3 * MINUTE));
+        }
+      };
+      provider.beforeSend = () => now("sending");
+      const behind = await send(due, {
+        claim: async (...args) => {
+          const answer = await inner.claim(...args);
+          await now("claimed");
+          return answer;
+        },
+        start: async (...args) => {
+          const answer = await inner.start(...args);
+          await now("started");
+          return answer;
+        },
+        keep: (...args) => inner.keep(...args),
+        finish: (...args) => inner.finish(...args),
+      });
+      expect(provider.sent).toHaveLength(1);
+      expect(provider.conflicts).toBe(0);
+      expect(behind.sent + ahead!.sent).toBe(1);
+      expect(row(m.id).status).toBe("sent");
+    },
+  );
+
+  it("a pin: the one whose clock is behind comes second: the message isn't free for it, and nothing is written", async () => {
+    const m = await message();
+    claim(plus(due, 3 * MINUTE));
+    const before = row(m.id);
+    expect(claim(due)).toEqual([]);
+    expect(row(m.id)).toEqual(before);
   });
 
   it("a claim beside a start: the message is passed over, without waiting", async () => {

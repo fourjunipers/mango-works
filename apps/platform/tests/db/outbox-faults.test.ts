@@ -20,6 +20,7 @@ import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeTransport } from "@/lib/outbox/transport";
 import type { OutboxStore } from "@/lib/outbox/types";
+import { deleteCustomer } from "./customer-delete";
 import { mergeInto, person } from "./customer-merge";
 import {
   addModel,
@@ -42,6 +43,7 @@ import {
   archiveSettled,
   closeHolds,
   listed,
+  markReturned,
   outbox,
   outOrder,
   outUntil,
@@ -343,6 +345,31 @@ describe("the booked end moved", () => {
   });
 });
 
+describe("a return undone", () => {
+  it("a pin: undone after its message expired: the message stays expired, the job writes no second one, nothing is sent", async () => {
+    const end = at("2035-08-07");
+    const out = await outUntil(
+      shop,
+      end,
+      await person(shop, { email: "undone@example.test" }),
+    );
+    await queueDue(shop, plus(end, MINUTE));
+    markReturned(out.rentalIds[0]);
+    const fake = new FakeTransport();
+    expect(await send(fake, plus(end, 2 * MINUTE))).toMatchObject({
+      sent: 0,
+      expired: 1,
+    });
+    asOwner(
+      `update platform.reservations set state = 'out' where rental_id = '${out.rentalIds[0]}';`,
+    );
+    await queueDue(shop, plus(end, 3 * MINUTE));
+    expect(await send(fake, plus(end, 4 * MINUTE))).toMatchObject({ sent: 0 });
+    expect(ends(rows(out.orderId, "end_of_rental"))).toEqual(["expired -"]);
+    expect(fake.attempts).toBe(0);
+  });
+});
+
 describe("a vehicle sold, retired or lost, or a renewal renewed", () => {
   const today = at("2035-09-10");
   const run = async (now: Date) => {
@@ -423,6 +450,87 @@ describe("a vehicle sold, retired or lost, or a renewal renewed", () => {
       canceled: 2,
     });
     expect(fake.attempts).toBe(0);
+  });
+
+  it.each([
+    ["renewal_reminder", "2035-09-20"],
+    ["renewal_expired", "2035-09-08"],
+  ])(
+    "%s: the plate is corrected between two tries and the renewal job queues the message again: the first try's email, with the old plate, never goes; corrected back, it does",
+    async (kind, expires_at) => {
+      const plate = (unit: string, to: string) =>
+        asOwner(
+          `update platform.units set plate = '${to}' where id = '${unit}';`,
+        );
+      const r = await renewal(expires_at);
+      const [wrong, right] = [`ABC-${kind}`, `ABD-${kind}`];
+      plate(r.unit, wrong);
+      await run(today);
+      const fake = new FakeTransport();
+      fake.failures = 1;
+      expect(await send(fake, today)).toMatchObject({ retried: 1 });
+      expect(of(r.id)[0]!.kind).toBe(kind);
+
+      plate(r.unit, right);
+      expect(await send(fake, plus(today, 5 * MINUTE))).toMatchObject({
+        sent: 0,
+        canceled: 1,
+      });
+      expect(ends(of(r.id))).toEqual(["cancelled facts_changed"]);
+
+      for (const hour of [1, 2]) {
+        await run(plus(today, hour * HOUR));
+        expect(ends(of(r.id))).toEqual(["queued -"]);
+        // The job wrote today's facts over the first try's.
+        expect(of(r.id)[0]!.payload.plate).toBe(right);
+        expect(
+          await send(fake, plus(today, hour * HOUR + 5 * MINUTE)),
+        ).toMatchObject({ sent: 0, canceled: 1 });
+        expect(ends(of(r.id))).toEqual(["cancelled facts_changed"]);
+      }
+      expect(fake.attempts).toBe(1);
+
+      plate(r.unit, wrong);
+      await run(plus(today, 3 * HOUR));
+      expect(
+        await send(fake, plus(today, 3 * HOUR + 5 * MINUTE)),
+      ).toMatchObject({ sent: 1 });
+      expect(fake.sent[0]!.text).toContain(wrong);
+    },
+  );
+
+  it("the month's list with one vehicle fewer between two tries: canceled, and not made again", async () => {
+    setShop(shop, "renewal_reminder_days = '{}', renewal_digest_day = 5");
+    asOwner(
+      `delete from platform.notification_outbox where tenant_id = '${shop.id}' and kind = 'renewal_digest';`,
+    );
+    try {
+      const sold = await renewal("2035-09-22");
+      await renewal("2035-09-25");
+      await run(today);
+      const fake = new FakeTransport();
+      fake.failures = 1;
+      expect(await send(fake, today)).toMatchObject({ retried: 1 });
+      setUnit(sold.unit, "sold");
+      expect(await send(fake, plus(today, 5 * MINUTE))).toMatchObject({
+        sent: 0,
+        canceled: 1,
+      });
+      await run(plus(today, HOUR));
+      await send(fake, plus(today, HOUR + MINUTE));
+      expect(ends(outbox(shop, "renewal_digest"))).toEqual([
+        "cancelled facts_changed",
+      ]);
+      expect(fake.attempts).toBe(1);
+    } finally {
+      asOwner(
+        `delete from platform.notification_outbox where tenant_id = '${shop.id}' and kind = 'renewal_digest';`,
+      );
+      setShop(
+        shop,
+        "renewal_reminder_days = '{45,30,14,7}', renewal_digest_day = null",
+      );
+    }
   });
 
   it("the month's list is made again when it is sent: without the one sold, with the one recorded since; and canceled when nothing is left", async () => {
@@ -608,6 +716,90 @@ describe("the right person", () => {
     }
   });
 
+  it("a shop without an address for its place: an owner leaves between two tries of an email to the owners and managers: canceled, sent to nobody", async () => {
+    setShop(shop, "overdue_alert_days = '{1}'");
+    const leaving = shop.members.manager.id;
+    asOwner(`update platform.locations set email = null where id = '${shop.locationId}';
+      update platform.memberships set role = 'owner' where tenant_id = '${shop.id}' and user_id = '${leaving}';`);
+    try {
+      const out = await outUntil(shop, end, null);
+      const late = plus(end, DAY + 61 * MINUTE);
+      await queueDue(shop, late);
+      const fake = new FakeTransport();
+      const to: string[][] = [];
+      fake.beforeSend = async (email) => {
+        to.push(email.to);
+        throw new Error("fake transport: provider unavailable");
+      };
+      expect(await send(fake, late)).toMatchObject({ retried: 1 });
+      expect(to).toHaveLength(1);
+      expect(to[0]!.length).toBeGreaterThanOrEqual(2);
+      asOwner(
+        `delete from platform.memberships where tenant_id = '${shop.id}' and user_id = '${leaving}';`,
+      );
+      expect(await send(fake, plus(late, 2 * MINUTE))).toMatchObject({
+        sent: 0,
+        canceled: 1,
+      });
+      expect(to).toHaveLength(1);
+      expect(ends(rows(out.orderId, "overdue_staff"))).toEqual([
+        "cancelled address_changed",
+      ]);
+    } finally {
+      asOwner(`insert into platform.memberships (tenant_id, user_id, role) values ('${shop.id}', '${leaving}', 'manager')
+          on conflict (tenant_id, user_id) do update set role = 'manager';
+        update platform.locations set email = 'shop@example.test' where id = '${shop.locationId}';`);
+    }
+  });
+
+  it.each([
+    ["before the first try: failed, no_address", false],
+    ["between two tries: canceled, address_changed", true],
+  ])(
+    "the customer is deleted %s; their address is nowhere in the row",
+    async (_, tried) => {
+      const address = `deleted-${tried}@example.test`;
+      const { orderId, customer } = await ready({ email: address });
+      const fake = new FakeTransport();
+      if (tried) {
+        fake.failures = 1;
+        expect(await send(fake, due)).toMatchObject({ retried: 1 });
+      }
+      // Only a customer with nothing out can be deleted; the return is undone after.
+      const rental = sqlValue(
+        `select id from platform.rentals where order_id = '${orderId}';`,
+      );
+      markReturned(rental);
+      expect(
+        await deleteCustomer(shop, customer, { acknowledge_money: true }),
+      ).toMatchObject({ ok: true });
+      asOwner(
+        `update platform.reservations set state = 'out' where rental_id = '${rental}';`,
+      );
+      expect(await send(fake, plus(due, 5 * MINUTE))).toMatchObject(
+        tried ? { sent: 0, canceled: 1 } : { sent: 0, failed: 1 },
+      );
+      expect(fake.attempts).toBe(tried ? 1 : 0);
+      expect(only(orderId)).toMatchObject(
+        tried
+          ? { status: "cancelled", last_error: "address_changed" }
+          : { status: "failed", last_error: "no_address" },
+      );
+      const whole = sqlValue(
+        `select to_jsonb(x) from platform.notification_outbox x where id = ${only(orderId).id};`,
+      );
+      expect(whole).not.toContain(address);
+      // What stays until part 1.3 erases it: the email's words, a fingerprint, the facts.
+      const kept = JSON.parse(whole) as Record<string, unknown>;
+      expect([kept.words !== null, kept.first_tried_at !== null]).toEqual([
+        tried,
+        tried,
+      ]);
+      expect(kept.tried_address).toMatch(/^[0-9a-f]{64}$/);
+      expect(kept.tried_payload).toMatchObject({ order_id: orderId });
+    },
+  );
+
   it("a pin: the renewal job queues a canceled reminder again, but its retry stays what it was: never to the new address, and after 23 hours never again", async () => {
     asOwner(
       `delete from platform.unit_renewals where tenant_id = '${shop.id}';`,
@@ -719,6 +911,41 @@ describe("the right person", () => {
     expect(fake.sent).toHaveLength(1);
   });
 
+  it.each([
+    ["the address the same: the same email again", "twice@example.test", true],
+    ["another address: canceled", "third@example.test", false],
+  ])(
+    "merged twice between two tries, %s",
+    async (_, lastEmail, goes) => {
+      const { orderId, customer } = await ready({
+        email: "twice@example.test",
+      });
+      const fake = new FakeTransport();
+      fake.failures = 1;
+      expect(await send(fake, due)).toMatchObject({ retried: 1 });
+      const middle = await person(shop, {});
+      const last = await person(shop, { email: lastEmail });
+      for (const [keep, from] of [
+        [middle, customer],
+        [last, middle],
+      ] as const)
+        expect(
+          (await mergeInto(shop, keep, from, { accept_lost: true })).ok,
+        ).toBe(true);
+      expect(await send(fake, plus(due, 2 * MINUTE))).toMatchObject(
+        goes ? { sent: 1, canceled: 0 } : { sent: 0, canceled: 1 },
+      );
+      expect(fake.sent.map((e) => e.to)).toEqual(
+        goes ? [["twice@example.test"]] : [],
+      );
+      expect(only(orderId)).toMatchObject(
+        goes
+          ? { status: "sent", customer_id: last }
+          : { status: "cancelled", last_error: "address_changed" },
+      );
+    },
+  );
+
   it("a retry sends exactly the first try's words, whatever changed since: the language, the shop's name, its address for replies", async () => {
     const { customer } = await ready({
       email: "words@example.test",
@@ -767,7 +994,7 @@ describe("one email, never two", () => {
       sqlValue(
         `select platform.start_outbox_send(${id}, ${attempt}, ${ts(now)});`,
       ),
-    ) as { ok: boolean; reason?: string };
+    ) as { ok: boolean; reason?: string; message?: { try: number } };
   const claim = (now: Date) =>
     JSON.parse(
       sqlValue(
@@ -861,6 +1088,83 @@ describe("one email, never two", () => {
     const again = rows(String(row.payload.order_id), "end_of_rental")[0]!;
     expect(again).toMatchObject({ status: "queued", attempts: 7 });
     expect(new Date(again.next_attempt_at!)).toEqual(plus(due, 31 * MINUTE));
+  });
+
+  it("four times a yes, then the time ran out before the words were kept: all five real tries are left, and each start names the try that is about to happen", async () => {
+    const row = await ready();
+    const numbers: number[] = [];
+    const store = databaseOutboxStore();
+    const noting: OutboxStore = {
+      claim: (o) => store.claim(o),
+      start: async (...args) => {
+        const answered = await store.start(...args);
+        if (answered.ok) numbers.push(answered.message.try);
+        return answered;
+      },
+      keep: (...args) => store.keep(...args),
+      finish: (...args) => store.finish(...args),
+    };
+    for (let i = 0; i < 4; i++) {
+      const now = plus(due, i * 3 * MINUTE);
+      const [mine] = claim(now).messages;
+      expect(start(row.id, mine!.attempt, now).message!.try).toBe(1);
+    }
+    const fake = new FakeTransport();
+    fake.failures = 5;
+    const became: string[] = [];
+    let now = plus(due, 15 * MINUTE);
+    for (const wait of [2, 6, 31, 121, 0]) {
+      const report = await send(fake, now, noting);
+      became.push(
+        report.retried ? "retried" : report.failed ? "failed" : "nothing",
+      );
+      now = plus(now, wait * MINUTE);
+    }
+    expect(became).toEqual([
+      "retried",
+      "retried",
+      "retried",
+      "retried",
+      "failed",
+    ]);
+    expect(numbers).toEqual([1, 2, 3, 4, 5]);
+    expect(fake.attempts).toBe(5);
+  });
+
+  it("the provider knows our key with other words: nobody knows what was sent, so it ends as failed with that reason, never as sent, and isn't tried again", async () => {
+    const row = await ready();
+    const fake = new FakeTransport();
+    await fake.send(
+      {
+        from: CONFIG.from,
+        to: ["somebody@example.test"],
+        subject: "Other words",
+        text: "Other words",
+        html: "<p>Other words</p>",
+        idempotencyKey: `outbox-test-${row.id}`,
+      },
+      { timeoutMs: 8_000 },
+    );
+    expect(await send(fake, due)).toMatchObject({
+      sent: 0,
+      failed: 1,
+      retried: 0,
+    });
+    expect(ends(rows(String(row.payload.order_id), "end_of_rental"))).toEqual([
+      "failed key_used_with_other_words",
+    ]);
+    await send(fake, plus(due, HOUR));
+    expect([fake.sent.length, fake.attempts]).toEqual([1, 2]);
+  });
+
+  it("the database keeps no words without the facts they were made from", async () => {
+    const row = await ready();
+    await send(new FakeTransport(), due);
+    expect(
+      sql(
+        `update platform.notification_outbox set tried_payload = null where id = ${row.id};`,
+      ).failed,
+    ).toContain("notification_outbox_words_check");
   });
 
   it("the new calls are the server's only", () => {
