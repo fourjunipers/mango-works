@@ -138,6 +138,57 @@ export async function requireFreshSession(): Promise<CheckedSession> {
     : new FreshSessionRequired();
 }
 
+/** Thrown by requireRecentSignIn() when the sign-in is older than asked. */
+export class RecentSignInRequired extends Error {
+  constructor() {
+    super("A recent sign-in is required");
+    this.name = "RecentSignInRequired";
+  }
+}
+
+/**
+ * A fresh session whose sign-in is at most `minutes` old, or refuse: what
+ * requireFreshSession() throws, and RecentSignInRequired when the person
+ * signed in longer ago or no time can be read. The time is when the person
+ * signed in, never when the session or its token was renewed. Better Auth:
+ * the session's createdAt, read from the database. Supabase: the sign-in's
+ * time in the checked token (`amr`).
+ */
+export async function requireRecentSignIn(minutes: number): Promise<CheckedSession> {
+  const user = await requireFreshSession();
+  const at = onBetterAuth()
+    ? await (await betterAuth()).sessionBegan(user.id)
+    : await supabaseSignInTime(user.id);
+  const age = at === null ? NaN : Date.now() - at;
+  // A little ahead is two clocks; more is no time to go by.
+  if (age >= -CLOCKS_APART && age <= minutes * 60_000) return user;
+  throw new RecentSignInRequired();
+}
+
+const CLOCKS_APART = 60_000;
+
+/**
+ * When this session's user last signed in, in ms, from the token's list of
+ * sign-ins (`amr`: a method and its time in seconds each), or null. A
+ * renewal is no sign-in.
+ */
+async function supabaseSignInTime(userId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (claims?.sub !== userId || !Array.isArray(claims.amr)) return null;
+  const times = (claims.amr as unknown[]).flatMap((entry) => {
+    const { method, timestamp } = (entry ?? {}) as { method?: unknown; timestamp?: unknown };
+    return typeof method === "string" &&
+      method !== "token_refresh" &&
+      typeof timestamp === "number" &&
+      Number.isFinite(timestamp)
+      ? [timestamp * 1000]
+      : [];
+  });
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
 export async function completeProviderSignIn(
   params: URLSearchParams,

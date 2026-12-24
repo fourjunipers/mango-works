@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/form";
 import { extraParams, type OAuthProvider } from "@/lib/auth/providers";
+import { returnPath } from "@/lib/auth/redirect";
 import {
   sendSignInLink,
   signInWithPassword,
@@ -34,6 +35,7 @@ export function LoginForm({
   next,
   error,
   chooseAccount = false,
+  again = false,
   onSignedIn,
 }: {
   providers: OAuthProvider[];
@@ -41,6 +43,8 @@ export function LoginForm({
   error: keyof typeof errorMessages | null;
   /** After "Use another account" (lib/auth/providers.ts, extraParams). */
   chooseAccount?: boolean;
+  /** Signing in again while signed in (/login?again=1): kept through a try that fails. */
+  again?: boolean;
   /** Called after a password sign-in, for a page that stays open (/join). */
   onSignedIn?: () => void;
 }) {
@@ -64,7 +68,7 @@ export function LoginForm({
   async function signInWith(provider: OAuthProvider) {
     const queryParams = extraParams(provider, chooseAccount);
     await signInWithProvider(provider, {
-      redirectTo: `${location.origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      redirectTo: location.origin + returnPath("/auth/callback", next, again),
       ...(queryParams && { queryParams }),
     });
   }
@@ -84,7 +88,7 @@ export function LoginForm({
 
     const { ok } = await sendSignInLink({
       email,
-      redirectTo: `${location.origin}/auth/confirm?next=${encodeURIComponent(next)}`,
+      redirectTo: location.origin + returnPath("/auth/confirm", next, again),
     });
     setStatus(ok ? "sent" : "sendFailed");
   }

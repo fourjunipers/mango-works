@@ -35,6 +35,13 @@ describe("GET /auth/confirm", () => {
     expect(res.headers.get("location")).toBe("http://localhost/account");
   });
 
+  it("a link asked for with again=1 that fails: the login page keeps it", async () => {
+    const res = await open("type=email&again=1&next=/bsr/team");
+    expect(res.headers.get("location")).toBe(
+      "http://localhost/login?error=link&next=%2Fbsr%2Fteam&again=1",
+    );
+  });
+
   it.each([
     "recovery",
     "invite",

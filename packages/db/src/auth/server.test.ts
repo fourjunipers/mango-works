@@ -4,7 +4,7 @@
  * calls exactly, and that the session check stays local (getClaims, never
  * getUser: no call to Auth per request with asymmetric keys).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
   getClaims: vi.fn(),
@@ -163,6 +163,76 @@ describe("requireFreshSession", () => {
     });
     // The other reader of a fresh session is as it was.
     await expect(server.getFreshSessionUser()).resolves.toBeNull();
+  });
+});
+
+describe("requireRecentSignIn", () => {
+  const now = new Date("2026-12-25T10:00:00Z");
+  const ago = (minutes: number) => now.getTime() / 1000 - minutes * 60;
+  /** The checked token: signed in at `amr`, itself made a minute ago. */
+  const token = (amr: unknown, sub = "u1") =>
+    auth.getClaims.mockResolvedValue({
+      data: { claims: { sub, email: "a@b.test", iat: ago(1), amr } },
+      error: null,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    auth.getUser.mockResolvedValue({ data: { user: supabaseUser }, error: null });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("signed in 9 minutes ago: the user", async () => {
+    token([{ method: "password", timestamp: ago(9) }]);
+    await expect(server.requireRecentSignIn(10)).resolves.toEqual({
+      id: "u1",
+      email: "a@b.test",
+    });
+  });
+
+  it("signed in twice in one session: the later one counts", async () => {
+    token([
+      { method: "password", timestamp: ago(600) },
+      { method: "otp", timestamp: ago(2) },
+    ]);
+    await expect(server.requireRecentSignIn(10)).resolves.toMatchObject({ id: "u1" });
+  });
+
+  it.each([
+    ["11 minutes ago", [{ method: "password", timestamp: ago(11) }]],
+    [
+      "yesterday, and the token renewed a minute ago",
+      [
+        { method: "oauth", timestamp: ago(1440) },
+        { method: "token_refresh", timestamp: ago(1) },
+      ],
+    ],
+    ["with no time in the token", undefined],
+    ["with an empty list", []],
+    ["with a time that is no number", [{ method: "password", timestamp: "now" }]],
+    ["with a list of names only", ["password"]],
+    ["with a time that lies ahead", [{ method: "password", timestamp: ago(-5) }]],
+  ])("signed in %s: not recent", async (_, amr) => {
+    token(amr);
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+  });
+
+  it("the token names another user than Supabase Auth does, or can't be read: not recent", async () => {
+    token([{ method: "password", timestamp: ago(1) }], "u2");
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+    auth.getClaims.mockResolvedValue({ data: null, error: new Error("x") });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+  });
+
+  it("no session, and Auth down, are what requireFreshSession() says", async () => {
+    token([{ method: "password", timestamp: ago(1) }]);
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.FreshSessionRequired);
+    auth.getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthRetryableFetchError("fetch failed", 0),
+    });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.SignInUnavailable);
   });
 });
 

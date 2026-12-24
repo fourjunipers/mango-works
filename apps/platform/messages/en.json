@@ -324,6 +324,8 @@
     "errorLastOwner": "A shop needs at least one owner. Make someone else an owner first.",
     "errorNotAllowed": "You can't make that change.",
     "errorSignInAgain": "Please sign in again.",
+    "errorRecentSignIn": "To change a role, sign in again first (your sign-in is older than 10 minutes).",
+    "signInAgain": "Sign in again",
     "errorGeneric": "That didn't work. Please try again."
   },
   "Settings": {

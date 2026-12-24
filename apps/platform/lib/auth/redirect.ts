@@ -51,3 +51,16 @@ export function safeNextPath(
     return fallback;
   }
 }
+
+/**
+ * Where a sign-in begun on the login page comes back to. `again` (signing in
+ * again while signed in) goes along: when the try fails, the login page then
+ * shows its form and the reason instead of sending the person on.
+ */
+export function returnPath(
+  to: "/auth/callback" | "/auth/confirm",
+  next: string,
+  again: boolean,
+): string {
+  return `${to}?next=${encodeURIComponent(next)}${again ? "&again=1" : ""}`;
+}
