@@ -108,6 +108,41 @@ test("text dropped with the mouse goes the way of a paste, to where it is let go
   await expect(terms()).toHaveValue("One\n- Dropped\nTwo");
 });
 
+test("a real drag: words from the page come in as plain text, words moved inside the box are moved, not copied", async () => {
+  await page.goto(address);
+  await terms().fill("**Apple**\n\n\nPear");
+  await terms().scrollIntoViewIfNeeded();
+  const line = async (n: number) => {
+    const box = (await terms().boundingBox())!;
+    const [top, left, height] = await terms().evaluate((b) => {
+      const style = getComputedStyle(b);
+      return [style.paddingTop, style.paddingLeft, style.lineHeight].map(parseFloat);
+    });
+    return { x: box.x + left! + 8, y: box.y + top! + height! * (n + 0.5) };
+  };
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 8, from.y + 4, { steps: 4 });
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await page.setViewportSize({ width: 375, height: 1800 });
+  try {
+    // Selected from its start to its end, so that no space comes along.
+    await terms().evaluate((b) => (b as HTMLTextAreaElement).setSelectionRange(12, 15));
+    await drag(await line(3), await line(1));
+    await expect(terms()).toHaveValue("**Apple**\nPea\n\nr");
+    const word = look().locator("strong");
+    await word.selectText();
+    const at = (await word.boundingBox())!;
+    await drag({ x: at.x + at.width / 2, y: at.y + at.height / 2 }, await line(2));
+    await expect(terms()).toHaveValue("**Apple**\nPea\nApple\nr");
+  } finally {
+    await page.setViewportSize({ width: 375, height: 812 });
+  }
+});
+
 test("the help stands above the box and is read with it", async () => {
   await page.goto(address);
   const help = page.locator("#agreement-terms-help");
