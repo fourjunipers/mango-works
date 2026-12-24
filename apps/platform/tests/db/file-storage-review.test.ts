@@ -113,12 +113,14 @@ afterAll(async () => {
 }, 120_000);
 
 describe("the folders noted on a file's row", () => {
-  it("start_upload() notes the top folder and the folder, and answers those of the row after the shop's folders were replaced", async () => {
+  it("start_upload() notes the top folder and the folder, and answers those of the row after the shop's folder of the kind was replaced", async () => {
     const file = await uploading();
     expect(file.answer).toMatchObject({ root_folder_id: ROOT, folder_id: DOCS });
     expect(noted(file.id)).toEqual({ root: ROOT, folder: DOCS });
 
-    giveFolders(a, "root-noted-2", "docs-noted-2");
+    // Another folder under the same top folder. (Another TOP folder makes a
+    // new row: file-storage-cures.test.ts.)
+    giveFolders(a, ROOT, "docs-noted-2");
     try {
       // The same photo again: the row, and where it was sent, stand.
       const again = answerOf(await start(a, customer, { sha: file.sha, print: file.print }));
@@ -126,8 +128,8 @@ describe("the folders noted on a file's row", () => {
       expect(noted(file.id)).toEqual({ root: ROOT, folder: DOCS });
       // A new photo goes where the shop's folders are today.
       const fresh = answerOf(await start(a, customer));
-      expect(fresh).toMatchObject({ ok: true, existing: false, root_folder_id: "root-noted-2", folder_id: "docs-noted-2" });
-      expect(noted(fresh.file_id as string)).toEqual({ root: "root-noted-2", folder: "docs-noted-2" });
+      expect(fresh).toMatchObject({ ok: true, existing: false, root_folder_id: ROOT, folder_id: "docs-noted-2" });
+      expect(noted(fresh.file_id as string)).toEqual({ root: ROOT, folder: "docs-noted-2" });
     } finally {
       giveFolders(a);
     }

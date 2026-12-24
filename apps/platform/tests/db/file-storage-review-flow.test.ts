@@ -125,35 +125,9 @@ describe("access removed and given again: Drive answers 404 for the old files, a
     expect(pretend.file(driveFile)).not.toBeNull();
   });
 
-  it("a ready file opened by a second send of the same photo: 404 under the old top folder gives it no problem", async () => {
-    const shop = await createTenant("files-revflow-c");
-    const who = googleAccount("review-c");
-    try {
-      await connectShop(pretend, shop, who);
-      const person = await createCustomer(shop.id);
-      const bytes = photo();
-      const print = fingerprint();
-      const again = () =>
-        sendFile(appConfig, pretend.fetch, member(shop.members.owner), server(), {
-          tenantId: shop.id,
-          recordKind: "customer",
-          recordId: person,
-          fileType: "passport",
-          bytes,
-          fingerprint: print,
-        });
-      const first = await again();
-      if (!first.ok) throw new Error(first.reason);
-      await removedAndGivenAgain(shop, who);
-      const second = await again();
-      expect(second).toMatchObject({ ok: false, reason: "no_answer", fileId: first.fileId });
-      const row = fileRow(first.fileId);
-      expect([row.state, row.problem]).toEqual(["ready", null]);
-    } finally {
-      dropFiles(shop);
-      await deleteTenant(shop);
-    }
-  });
+  // The same photo sent again after the access came back: it gets a new row
+  // in the new folders, and the row of before is asked nothing
+  // (file-storage-cures-flow.test.ts).
 });
 
 describe("Drive leaves the checksum out of its answer", () => {

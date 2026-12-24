@@ -75,6 +75,12 @@ export const emptyState = () => ({
     forgetOnReconnect: false,
     /** The next n answers about a file (an upload's own, or a question) leave out its checksum. */
     noChecksum: 0,
+    /** The next n answers about a file leave out the folders it lies in. */
+    noParents: 0,
+    /** The next n answers about a file leave out its type. */
+    noType: 0,
+    /** A removal is refused (403), and not done. */
+    refuseRemoval: false,
     /**
      * A send under an id whose file was deleted is taken (the worst case;
      * whether the real Drive does is a question for the sitting). Without
@@ -269,6 +275,17 @@ export function createPretendDrive(store) {
         state.faults.noChecksum -= 1;
         delete answer.sha256Checksum;
       }
+      // Folders have none of these faults: only a file with bytes.
+      if (file.mimeType !== FOLDER) {
+        if ("parents" in answer && state.faults.noParents > 0) {
+          state.faults.noParents -= 1;
+          delete answer.parents;
+        }
+        if ("mimeType" in answer && state.faults.noType > 0) {
+          state.faults.noType -= 1;
+          delete answer.mimeType;
+        }
+      }
       return answer;
     };
     const fields = u.searchParams.get("fields");
@@ -370,6 +387,7 @@ export function createPretendDrive(store) {
           save(state);
           throw new TypeError("fetch failed");
         }
+        if (state.faults.refuseRemoval) return done(driveError(403, "forbidden", "Pretend refusal."));
         if (!file) return done(driveError(404, "notFound", `File not found: ${id}.`));
         delete state.files[id];
         if (state.faults.acceptDeletedIds) state.reserved[id] = file.owner;

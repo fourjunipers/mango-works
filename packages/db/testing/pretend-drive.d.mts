@@ -21,6 +21,9 @@ export type PretendFaults = {
   acceptDeletedIds: boolean;
   forgetOnReconnect: boolean;
   noChecksum: number;
+  noParents: number;
+  noType: number;
+  refuseRemoval: boolean;
   answerAs: { sub: string; email: string } | null;
   rotateRefresh: number;
 };
