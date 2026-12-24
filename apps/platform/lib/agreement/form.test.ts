@@ -66,17 +66,37 @@ describe("checkDraft()", () => {
       { language: "en", part: "tick0", problem: "too_long", most: 300 },
       { language: "en", part: "notice", problem: "too_long", most: 5000 },
     ]);
-    expect(problems(draft({ terms: `ok\nก${"\u0E48".repeat(5)}` }))).toEqual([
+    const marked = `ก${"\u0E48".repeat(5)}`;
+    expect(
+      problems(
+        draft({ terms: `ok\n${marked}`, ticks: ["ok", marked, "", "", ""], ask: marked, yes: marked, no: marked, notice: `\n\n${marked}` }),
+      ),
+    ).toEqual([
       { language: "en", part: "terms", problem: "marks", line: 2 },
+      { language: "en", part: "tick1", problem: "marks", line: 1 },
+      { language: "en", part: "ask", problem: "marks", line: 1 },
+      { language: "en", part: "yes", problem: "marks", line: 1 },
+      { language: "en", part: "no", problem: "marks", line: 1 },
+      { language: "en", part: "notice", problem: "marks", line: 3 },
     ]);
   });
 
-  it("two languages ask the same: as many tick boxes, and both or neither the question", () => {
+  it("two languages ask the same: tick box by tick box, and both or neither the question", () => {
     const question = { ask: "a?", yes: "b", no: "c" };
     expect(problems(draft({ terms: "a", ticks: ["x", "", "", "", ""], ...question }, { terms: "ข" }))).toEqual([
-      { language: "th", part: "ticks", problem: "other_language" },
+      { language: "th", part: "tick0", problem: "other_language" },
       { language: "th", part: "ask", problem: "other_language" },
     ]);
+    // As many in each, but not the same ones: the second sentence would stand for the third.
+    expect(
+      problems(draft({ terms: "a", ticks: ["x", "y", "", "", ""] }, { terms: "ข", ticks: ["ก", " ", "ค", "", ""] })),
+    ).toEqual([
+      { language: "th", part: "tick1", problem: "other_language" },
+      { language: "en", part: "tick2", problem: "other_language" },
+    ]);
+    expect(
+      checkDraft(draft({ terms: "a", ticks: ["x", "", "y", "", ""] }, { terms: "ข", ticks: ["ก", "", "ค", "", ""] })),
+    ).toMatchObject({ ok: true, texts: { en: { ticks: ["x", "y"] }, th: { ticks: ["ก", "ค"] } } });
   });
 
   it("what is stored comes back into the boxes", () => {

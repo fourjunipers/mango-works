@@ -10,7 +10,7 @@ const short = (blocks: Block[]) =>
     b.kind === "heading"
       ? `h ${text(b.words)}`
       : b.kind === "item"
-        ? `i${b.level} ${b.mark ?? "•"} ${text(b.words)}`
+        ? `i${b.level} ${b.mark ?? "•"} ${b.lines.map(text).join(" / ")}`
         : `p${b.level} ${b.lines.map(text).join(" / ")}`,
   );
 
@@ -77,17 +77,76 @@ describe("readTerms()", () => {
     expect(short(readTerms(tags))).toEqual([`p0 ${tags}`]);
   });
 
-  it("no word is lost: the invented agreement of about 1,500 words comes back whole", () => {
-    const words = (s: string) => s.replace(/\*\*|^ *(#|-) /gm, "").split(/\s+/).filter(Boolean);
+  it("a plain line directly under a point belongs to it, however far it is moved in, until an empty line", () => {
+    expect(
+      short(readTerms("1. The renter\npays.\n    In cash.\n\nNew.\n  - b\nmore\n# H\nunder it\n\n  a) c\n\n  after")),
+    ).toEqual([
+      "i0 1. The renter / pays. / In cash.",
+      "p0 New.",
+      "i1 • b / more",
+      "h H",
+      "p0 under it",
+      "i1 a) c",
+      "p1 after",
+    ]);
+  });
+
+  it("a paragraph has its own level: a line at another level begins a new one", () => {
+    expect(short(readTerms("a\n  b\n  c\n    d\n\n      e"))).toEqual(["p0 a", "p1 b / c", "p2 d", "p2 e"]);
+  });
+
+  it("capital letters are numbers too", () => {
+    expect(short(readTerms("A. one\nB) two\nIV. four\nXII) twelve"))).toEqual([
+      "i0 A. one",
+      "i0 B) two",
+      "i0 IV. four",
+      "i0 XII) twelve",
+    ]);
+  });
+
+  it("stars that mark a footnote stay: behind a number, or with no word after them", () => {
+    for (const line of [
+      "Mirror 500 (**), lever 300 (**)",
+      "500**/900**",
+      "500**a**",
+      "๕๐๐**ก**",
+      "(**) without tax, (**) again",
+      "**, or **",
+      "**- a**",
+    ])
+      expect(readTerms(line), line).toEqual([
+        { kind: "paragraph", level: 0, lines: [[{ text: line, bold: false }]] },
+      ]);
+  });
+
+  it("bold begins with a letter, a digit, a currency's sign, a quote or an opening bracket", () => {
+    for (const word of ["word", "คำ", "เงิน", "500", "๕๐๐", "฿500", "$5", '"so"', "“so”", "'so'", "«so»", "(so)", "[so]"])
+      expect(readTerms(`(**${word}**)`), word).toEqual([
+        {
+          kind: "paragraph",
+          level: 0,
+          lines: [[{ text: "(", bold: false }, { text: word, bold: true }, { text: ")", bold: false }]],
+        },
+      ]);
+    expect(readTerms("500**, **b**")).toEqual([
+      { kind: "paragraph", level: 0, lines: [[{ text: "500**, ", bold: false }, { text: "b", bold: true }]] },
+    ]);
+  });
+
+  it("no word and no sign is lost: the invented agreement of about 1,500 words comes back whole, stars too", () => {
+    const words = (s: string) => s.split(/\s+/).filter(Boolean);
+    const typed = (inline: { text: string; bold: boolean }[]) =>
+      inline.map((i) => (i.bold ? `**${i.text}**` : i.text)).join("");
     const blocks = readTerms(inventedText);
     const back = blocks
       .map((b) =>
-        b.kind === "paragraph"
-          ? b.lines.map(text).join(" ")
-          : `${b.kind === "item" ? (b.mark ?? "") : ""} ${text(b.words)}`,
+        b.kind === "heading"
+          ? `# ${typed(b.words)}`
+          : `${b.kind === "item" ? (b.mark ?? "-") : ""} ${b.lines.map(typed).join("\n")}`,
       )
-      .join(" ");
+      .join("\n");
     expect(words(back)).toEqual(words(inventedText));
+    expect(inventedText).toContain("(**)");
     expect(words(inventedText).length).toBeGreaterThan(1300);
     expect(words(inventedText).length).toBeLessThan(1900);
     expect(blocks.filter((b) => b.kind === "heading")).toHaveLength(11);

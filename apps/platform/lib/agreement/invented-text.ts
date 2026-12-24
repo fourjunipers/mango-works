@@ -40,11 +40,13 @@ The names, the dates and the price stand elsewhere on the page. This text only c
   ...titles.map((title, i) => article(title, i + 1)),
   `# Price list
 
-- Mirror: ฿111
-- Brake lever: ฿222
+- Mirror: ฿111 (**)
+- Brake lever: ฿222 (**)
 - Key: ฿333
   - with a new lock: ฿444
 - Scratch, longer than a hand: ฿555
+
+(**) An invented footnote: both prices of the story are for one piece.
 
 End of the invented text.`,
 ].join("\n\n");

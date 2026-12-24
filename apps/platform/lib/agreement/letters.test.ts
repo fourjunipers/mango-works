@@ -45,6 +45,16 @@ describe("the letters that can be printed", () => {
   });
 });
 
+/** Made-up strings of the letters cleanText() touches, the same at every run. */
+function mixtures(): string[] {
+  const pieces = [..."ก\u0E31\u0E34\u0E38\u0E3A\u0E47\u0E48\u0E49\u0E4C\u0E4D\u0E32\u0E33 e\u0301\u0323\u200B\u00AD\u202E\u2011-\u000B\u0085\r\n\t\u00A0\u2000"];
+  let seed = 7;
+  const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  return Array.from({ length: 20_000 }, () =>
+    Array.from({ length: 2 + next(7) }, () => pieces[next(pieces.length)]).join(""),
+  );
+}
+
 describe("cleanText()", () => {
   it("takes out what is invisible, the signs that turn the writing direction among them", () => {
     expect(cleanText("฿\u202E001\u202C a\u200Bb\u00ADc\uFEFF\u2066d\u2069\u0000\u0007\uFE0F")).toBe(
@@ -54,6 +64,25 @@ describe("cleanText()", () => {
   it("one kind of line end, one kind of space, letters and accents together", () => {
     expect(cleanText("a\r\nb\rc\u2028d\u00A0e\tf\u3000g")).toBe("a\nb\nc\nd e f g");
     expect(cleanText("e\u0301")).toBe("é");
+  });
+  it("the rare line ends (Word's own among them) are line ends: no two words grow together", () => {
+    expect(cleanText("a\u000Bb\u000Cc\u0085d\u2029e")).toBe("a\nb\nc\nd\ne");
+  });
+  it("several spaces are one, except at a line's start", () => {
+    expect(cleanText("  a   b \u00A0 c\n    d  \u200B  e\t\tf")).toBe("  a b c\n    d e f");
+  });
+  it("the hyphen that never breaks is an ordinary one", () => {
+    expect(cleanText("081\u2011234")).toBe("081-234");
+  });
+  it("Thai marks stand where they are drawn: a tone mark after its vowel, ำ in one piece with its tone before it", () => {
+    expect(cleanText("ท\u0E48\u0E35 ส\u0E4C\u0E34 ก\u0E48\u0E47")).toBe("ท\u0E35\u0E48 ส\u0E34\u0E4C ก\u0E47\u0E48");
+    expect(cleanText("น\u0E4D\u0E49\u0E32 ท\u0E4D\u0E32 น\u0E33\u0E49")).toBe("น\u0E49\u0E33 ท\u0E33 น\u0E49\u0E33");
+  });
+  it("an accent joins its letter when what stood between them is gone", () => {
+    expect(cleanText("e\u200B\u0301")).toBe("é");
+  });
+  it("cleaning twice changes nothing, whatever is mixed", () => {
+    for (const text of mixtures()) expect(cleanText(cleanText(text)), JSON.stringify(text)).toBe(cleanText(text));
   });
   it("leaves every ordinary letter and the spaces in front of a line", () => {
     const text = `  - **a** <script>alert("1")</script> &amp; 'x' \\n # 4.2 ก่อน`;
@@ -72,6 +101,24 @@ describe("pastedText(): words, paragraphs and typed numbers stay", () => {
     for (const bullet of ["•\t", "· ", "▪\t", "● ", "\uF0B7\t", "o\t", "§\t"])
       expect(pastedText(`${bullet}Helmet`), bullet).toBe("- Helmet");
     expect(pastedText("\t•\tDeeper")).toBe("  - Deeper");
+  });
+  it("two tabs in front are two levels", () => {
+    expect(pastedText("a\n\tb\n\t\tc\n\t\t•\td")).toBe("a\n  b\n    c\n    - d");
+  });
+  it("a tick, a cross or an empty box is no bullet, Word's symbol font too: it stays, and Save names it", () => {
+    for (const sign of ["✓", "✔", "✗", "✘", "☑", "□", "☐", "\uF0FC", "\uF0FB", "\uF0A8", "\uF071"]) {
+      expect(pastedText(`${sign}\tHelmet`), sign).toBe(`${sign} Helmet`);
+      expect(unprintable(pastedText(`${sign} Helmet`)), sign).toEqual([{ line: 1, letters: [sign] }]);
+    }
+  });
+  it("a table's row, two tabs or more after its number, keeps its cells apart", () => {
+    expect(pastedText("Part\tNew\tUsed\n1.\tMirror\t500\t300\n•\tLever\t\t90\n2\tKey\t5")).toBe(
+      "Part | New | Used\n1. Mirror | 500 | 300\n- Lever | | 90\n2 | Key | 5",
+    );
+    expect(pastedText("1.\tMirror\t500\nLever\t90\n\t\tDeep\tword")).toBe("1. Mirror 500\nLever 90\n    Deep word");
+  });
+  it("Word's line break inside a paragraph is a line end", () => {
+    expect(pastedText("one\u000Btwo\u000B•\tthree")).toBe("one\ntwo\n- three");
   });
   it("a word that only looks like one stays", () => {
     for (const text of ["o sole mio", "3 · 4", "-5 degrees", "§ 5 of the law"])
