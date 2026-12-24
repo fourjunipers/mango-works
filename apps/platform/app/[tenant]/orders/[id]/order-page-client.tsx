@@ -58,7 +58,7 @@ import {
 import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
-import { refundOwedAgain, refundStep } from "@/lib/refund-limit";
+import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type { ChargeBike } from "@/lib/staff-charges";
@@ -181,6 +181,9 @@ export function OrderPageClient({
   const [failed, setFailed] = useState<Failed[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [change, setChange] = useState<ChangeOpen | null>(null);
+  // Papers 1.R: the payment a refused refund's credit belongs to, offered
+  // in the refund dialog (refund_other_payment).
+  const [refundOffer, setRefundOffer] = useState<string | null>(null);
   const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
   const base = { slug, orderId: order.id };
   const timeStep = read.settings.time_step_minutes;
@@ -283,11 +286,20 @@ export function OrderPageClient({
       () => sentAs(base, sent),
       () => {
         closeAgain();
+        setRefundOffer(null);
         setWaiting((all) => settled(all, key));
       },
       undefined,
-      ({ reason }) => {
-        const stays = stillInDoubt(reason, lostBefore);
+      (refusal) => {
+        const { reason } = refusal;
+        // The dialog stays open and asks: "Refund that one?" Closed
+        // meanwhile, the page says the refusal instead.
+        const offer =
+          sent.kind === "refund" && openNow.current === from
+            ? offeredPayment(refusal, payments)
+            : null;
+        setRefundOffer(offer);
+        const stays = offer !== null || stillInDoubt(reason, lostBefore);
         setWaiting((all) => refusedWith(all, key, reason));
         if (!stays) closeAgain();
         else if (opens && changeNow.current === null) setDialog((now) => now ?? from);
@@ -522,8 +534,12 @@ export function OrderPageClient({
         }
         payments={dialog?.kind === "refund" ? payments : []}
         lost={lostAnswer || undefined}
+        offered={dialog?.kind === "refund" ? refundOffer : null}
         pending={pending}
-        onClose={() => setDialog(null)}
+        onClose={() => {
+          setRefundOffer(null);
+          setDialog(null);
+        }}
         onConfirm={(money) =>
           sendMoney({
             kind:
@@ -769,6 +785,8 @@ function MoneyDialog({
   order: OrderView;
   suggested: number;
   payments: { id: string; amount: number; receivedAt: string }[];
+  /** The payment a refused refund's credit belongs to (papers 1.R). */
+  offered: string | null;
   pending: boolean;
   onClose: () => void;
   onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
@@ -792,6 +810,7 @@ function MoneyForm({
   order,
   suggested,
   payments,
+  offered,
   pending,
   onClose,
   onConfirm,
@@ -800,6 +819,8 @@ function MoneyForm({
   order: OrderView;
   suggested: number;
   payments: { id: string; amount: number; receivedAt: string }[];
+  /** The payment a refused refund's credit belongs to (papers 1.R). */
+  offered: string | null;
   pending: boolean;
   onClose: () => void;
   onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
@@ -824,6 +845,12 @@ function MoneyForm({
   const [askedOwed, setAskedOwed] = useState<number | null>(null);
   const step = refundStep(owed, askedOwed);
   const confirming = step === "confirm";
+  // The credit belongs to another payment than the one chosen: asked until
+  // staff choose it.
+  const other =
+    kind === "refund" && offered !== paymentId
+      ? (payments.find((p) => p.id === offered) ?? null)
+      : null;
   return (
     <form
       onSubmit={(e) => {
@@ -887,6 +914,26 @@ function MoneyForm({
               </option>
             ))}
           </select>
+        </div>
+      )}
+      {other && (
+        <div
+          role="alert"
+          data-testid="refund-other-payment"
+          className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+        >
+          <p>
+            {t("refundOtherPayment", {
+              payment: `${f.money(other.amount)} · ${f.short(other.receivedAt)}`,
+            })}
+          </p>
+          <button
+            type="button"
+            className="mt-2 font-medium underline"
+            onClick={() => setPaymentId(other.id)}
+          >
+            {t("refundOtherYes")}
+          </button>
         </div>
       )}
       <div className="mt-3">

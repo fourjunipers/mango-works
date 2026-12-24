@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { refundOwedAgain, refundStep } from "./refund-limit";
+import en from "../messages/en.json";
+import th from "../messages/th.json";
+import { isKnownRefusal } from "./order-refusals";
+import { offeredPayment, refundOwedAgain, refundStep } from "./refund-limit";
 
 /**
  * Issue 130 (Mark, 15 Dec 2026: warn and allow). A refund above the
@@ -57,5 +60,57 @@ describe("refundStep", () => {
 
   it("another figure since it asked (the amount or the credit changed): warn again", () => {
     expect(refundStep(15000, 10000)).toBe("warn");
+  });
+});
+
+describe("papers 1.R: a credit that belongs to another payment (refund_other_payment)", () => {
+  const payments = [{ id: "monday" }, { id: "tuesday" }];
+
+  it("the payment the database offers is offered in the dialog when it is one of the order's payments", () => {
+    expect(
+      offeredPayment(
+        { ok: false, reason: "refund_other_payment", payment_id: "monday" },
+        payments,
+      ),
+    ).toBe("monday");
+  });
+
+  it("nothing is offered for another refusal, for a payment the dialog does not list, or with no payment in the answer", () => {
+    expect(
+      offeredPayment(
+        { ok: false, reason: "refund_credit_first", payment_id: "monday" },
+        payments,
+      ),
+    ).toBeNull();
+    expect(
+      offeredPayment(
+        { ok: false, reason: "refund_other_payment", payment_id: "other" },
+        payments,
+      ),
+    ).toBeNull();
+    expect(
+      offeredPayment({ ok: false, reason: "refund_other_payment" }, payments),
+    ).toBeNull();
+  });
+
+  it("the refusal is known, and the question and its words are there in English and Thai, with no em dash", () => {
+    expect(isKnownRefusal("refund_other_payment")).toBe(true);
+    const words = (m: typeof en) => [
+      (m.OrderActions.refusal as Record<string, string>).refund_other_payment,
+      (m.OrderActions.money as Record<string, string>).refundOtherPayment,
+      (m.OrderActions.money as Record<string, string>).refundOtherYes,
+    ];
+    expect(words(en)).toEqual([
+      "This credit belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with credit left\".",
+      "This credit belongs to the payment of {payment}. Refund that one?",
+      "Refund that payment",
+    ]);
+    expect(words(th as typeof en)).toEqual([
+      "เครดิตนี้เป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้ง แล้วเลือกการชำระรายการนั้น หรือ \"การชำระใดก็ได้ที่ยังมีเครดิตเหลือ\"",
+      "เครดิตนี้เป็นของการชำระเงิน {payment} คืนเงินจากรายการนั้นหรือไม่",
+      "คืนเงินจากการชำระรายการนั้น",
+    ]);
+    for (const text of [...words(en), ...words(th as typeof en)])
+      expect(text).not.toContain("\u2014");
   });
 });

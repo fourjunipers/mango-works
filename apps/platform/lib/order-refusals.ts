@@ -122,6 +122,9 @@ export const refusalReasons = [
   // of: the credit went down since the page was read (issue 130,
   // 20261231000100)
   "credit_changed",
+  // Staff named a payment the credit does not belong to; the answer
+  // carries the one it does (papers 1.R, 20270101003210)
+  "refund_other_payment",
   // An error the database raised, and an answer lost on the way
   "server_error",
   "no_answer",
