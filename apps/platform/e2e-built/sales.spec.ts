@@ -7,7 +7,7 @@ import { localeCookie } from "../i18n/config";
 import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, type People, type Role } from "./cash-shop";
-import { failing, SalesShop } from "./sales-shop";
+import { aroundMidnight, failing, SalesShop } from "./sales-shop";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const t = en.Reports;
@@ -46,7 +46,43 @@ async function fits(page: Page) {
     "44 px targets",
   ).toEqual([]);
 }
-const go = (page: Page, path = "sales") => page.goto(`/${shop.slug}/reports/${path}`);
+/**
+ * Opens a report and waits until it is seen. Its parts stream into a hidden
+ * box first, where a test id is found and `main` has nothing yet: "not on
+ * the page" would hold for that moment whatever the page says.
+ */
+async function go(page: Page, path = "sales") {
+  await page.goto(`/${shop.slug}/reports/${path}`);
+  await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+/** The two date boxes hold what the page shows. */
+async function boxes(page: Page, from: string, to: string) {
+  await expect(page.getByLabel(t.period.from)).toHaveValue(from);
+  await expect(page.getByLabel(t.period.to)).toHaveValue(to);
+}
+const inWords = (day: string) =>
+  new Intl.DateTimeFormat("en", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${day}T00:00:00Z`));
+
+/** Every request of the list's next rows waits for the answer given here. */
+async function held(page: Page) {
+  let waiting: ((what: "go" | "lose") => void)[] = [];
+  let holding = true;
+  await page.route("**/reports/sales**", async (route) => {
+    if (!holding || route.request().method() !== "POST") return route.continue();
+    const what = await new Promise<"go" | "lose">((done) => waiting.push(done));
+    // The page may have given the request up meanwhile.
+    await (what === "go" ? route.continue() : route.abort()).catch(() => {});
+  });
+  return {
+    waits: () => expect.poll(() => waiting.length).toBeGreaterThan(0),
+    end(what: "go" | "lose") {
+      holding = false;
+      for (const done of waiting) done(what);
+      waiting = [];
+    },
+  };
+}
 
 for (const width of [375, 1280])
   test.describe(`${width} px`, () => {
@@ -102,6 +138,221 @@ for (const width of [375, 1280])
       // A row opens its order.
       await page.getByTestId("sales-row").first().getByRole("link").click();
       await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+      expect(errors).toEqual([]);
+    });
+
+    test("the date boxes hold the dates shown: by a link, by Back, and typed but not sent", async ({ browser }) => {
+      await shop.today();
+      await shop.expense("fuel", 240);
+      await shop.expense("other", 99.5, 1);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      const [now, before] = [shop.day(), shop.day(1)];
+      for (const [report, days] of [["sales", main(page).getByTestId("sales-days")], ["cash-out", page.getByRole("region", { name: t.cashOut.byDay })]] as const) {
+        await go(page, `${report}?period=own&from=${before}&to=${now}`);
+        await boxes(page, before, now);
+        await days.getByRole("link").last().click();
+        await expect(page).toHaveURL(new RegExp(`from=${before}&to=${before}`));
+        await boxes(page, before, before);
+        await page.goBack();
+        await expect(page).toHaveURL(new RegExp(`from=${before}&to=${now}`));
+        await boxes(page, before, now);
+        // Typed and not sent, then another range by a link, and Back.
+        await page.getByLabel(t.period.from).fill(now);
+        await days.getByRole("link").last().click();
+        await boxes(page, before, before);
+        await page.getByLabel(t.period.from).fill(shop.day(5));
+        await page.goBack();
+        await boxes(page, before, now);
+        // Typed and sent: the browser itself keeps what was typed for Back.
+        await page.getByLabel(t.period.from).fill(now);
+        await button(page, t.period.show).click();
+        await expect(page).toHaveURL(new RegExp(`from=${now}&to=${now}`));
+        await boxes(page, now, now);
+        await page.goBack();
+        await expect(page).toHaveURL(new RegExp(`from=${before}&to=${now}`));
+        await boxes(page, before, now);
+        // A phone may bring back the whole page as it was left.
+        await page.getByLabel(t.period.from).fill(now);
+        await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+        await boxes(page, before, now);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    test("cash only, on a day a deposit was kept: what is not known has no 0.00, and the file is the page's", async ({ browser }) => {
+      const { somchai } = await shop.today();
+      const { page, errors } = await shop.open(browser, "owner", width);
+      await go(page, "sales?method=cash");
+      await expect(page.getByTestId("sales-total-amount")).toHaveText("฿749.00");
+      const all = main(page);
+      await expect(page.getByTestId("report-filtered")).toContainText("deposits the shop kept");
+      for (const gone of [t.deposits.kept, t.byMethod.bank, t.byMethod.fromDeposits, t.list.credit])
+        await expect(all).not.toContainText(gone);
+      await expect(page.getByTestId("sales-sums")).toContainText(/Deposits\s*฿3,000\.00\s*Without deposits the shop kept/);
+      await fits(page);
+      const [file] = await Promise.all([page.waitForEvent("download"), button(page, t.csv.button).click()]);
+      expect(file.suggestedFilename()).toBe(`sales-${shop.day()}-to-${shop.day()}-filtered.csv`);
+      const lines = readFileSync(await file.path(), "utf8").trimEnd().split("\r\n").slice(1).map((l) => l.split(","));
+      expect(lines.map((l) => [l[6], l[7], l[8]]).sort()).toEqual([
+        ["Cash", "-321.00", "0.00"],
+        ["Cash", "0.00", "3000.00"],
+        ["Cash", "1070.00", "0.00"],
+      ]);
+      expect(lines.some((l) => l[4] === String(somchai.number))).toBe(true);
+      expect(errors).toEqual([]);
+    });
+
+    test("the next rows: failing, pressed twice, overtaken by a new period", async ({ browser }) => {
+      await shop.many(120);
+      const { page } = await shop.open(browser, "owner", width);
+      await go(page);
+      const rows = page.getByTestId("sales-row");
+      const alert = main(page).getByRole("alert");
+      await expect(rows).toHaveCount(50);
+      await failing("platform.sales_rows(uuid, jsonb, jsonb, integer)", async (mend) => {
+        for (let press = 0; press < 2; press++) {
+          await button(page, t.list.more).click();
+          await expect(alert).toHaveText(t.list.moreFailed);
+          await expect(alert).toBeFocused();
+          await expect(rows).toHaveCount(50);
+          await button(page, t.list.more).focus();
+        }
+        await mend();
+      });
+      await button(page, t.list.more).dblclick();
+      await expect(alert).toHaveCount(0);
+      await expect(rows.nth(50).getByRole("link")).toBeFocused();
+      expect([100, 120]).toContain(await rows.count());
+      const numbers = await rows.locator("a").count();
+      expect(numbers).toBe(await rows.count());
+
+      // Asked for, then another period; the old list's request is lost.
+      for (const end of ["lose", "go"] as const) {
+        await go(page);
+        await expect(rows).toHaveCount(50);
+        const wait = await held(page);
+        await button(page, t.list.more).click();
+        await wait.waits();
+        await page.getByRole("link", { name: t.period.week, exact: true }).click();
+        await expect(page).toHaveURL(/period=week/);
+        await expect(page.getByTestId("report-period")).not.toContainText(/^\w{3}, /);
+        // The new list was asked for nothing yet.
+        if (end === "go") await expect(button(page, t.list.more)).toBeEnabled();
+        wait.end(end);
+        await page.waitForTimeout(700);
+        await expect(alert).toHaveCount(0);
+        await expect(rows).toHaveCount(50);
+        await button(page, t.list.more).click();
+        await expect(rows).toHaveCount(100);
+        await page.unrouteAll({ behavior: "ignoreErrors" });
+      }
+    });
+
+    test("no answer in time is said, for the next rows and for the CSV", async ({ browser }) => {
+      await shop.many(60);
+      const { page } = await shop.open(browser, "owner", width);
+      await page.clock.install();
+      await go(page);
+      await expect(page.getByTestId("sales-row")).toHaveCount(50);
+      const wait = await held(page);
+      await button(page, t.list.more).click();
+      await wait.waits();
+      await page.clock.fastForward(31_000);
+      const alert = main(page).getByRole("alert");
+      await expect(alert).toHaveText(t.list.noAnswer);
+      await expect(alert).toBeFocused();
+      wait.end("lose");
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await go(page);
+      let asked = false;
+      await page.route("**/sales/export**", () => {
+        asked = true;
+      });
+      await button(page, t.csv.button).click();
+      await expect.poll(() => asked).toBe(true);
+      await page.clock.fastForward(61_000);
+      await expect(alert).toHaveText(t.csv.noAnswer);
+      await expect(alert).toBeFocused();
+      await expect(button(page, t.csv.button)).toBeEnabled();
+      await fits(page);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("open over midnight: 50 more and the CSV are still of the day on the screen", async ({ browser }) => {
+      const { before, after } = aroundMidnight();
+      await shop.zone(shop.cash.place, before.zone);
+      await shop.many(120, 3);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      await go(page);
+      await expect(page.getByTestId("report-period")).toContainText(inWords(before.day));
+      await expect(page.getByTestId("sales-row")).toHaveCount(50);
+      await shop.zone(shop.cash.place, after.zone);
+      await button(page, t.list.more).click();
+      await expect(page.getByTestId("sales-row")).toHaveCount(100);
+      const [file] = await Promise.all([page.waitForEvent("download"), button(page, t.csv.button).click()]);
+      expect(file.suggestedFilename()).toBe(`sales-${before.day}-to-${before.day}.csv`);
+      expect(readFileSync(await file.path(), "utf8").trimEnd().split("\r\n")).toHaveLength(121);
+      // Opened anew it is the new day, which has nothing yet.
+      await go(page);
+      await expect(page.getByTestId("report-period")).toContainText(inWords(after.day));
+      await expect(page.getByTestId("sales-row")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+
+    test("today is the chosen location's own, and a day is over when it is over at all of them", async ({ browser }) => {
+      const { before, after } = aroundMidnight();
+      await shop.cash.secondPlace("Kata");
+      const { rows } = await shop.run("select id from platform.locations where tenant_id = $1 and name = 'Kata'", [shop.id]);
+      const kata = rows[0].id as string;
+      await shop.zone(shop.cash.place, after.zone);
+      await shop.zone(kata, before.zone);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      const line = page.getByTestId("report-period");
+      const over = `?period=own&from=${before.day}&to=${before.day}`;
+      await go(page);
+      await expect(line).toContainText(inWords(after.day));
+      await expect(line).toContainText(t.period.unfinished.today);
+      await expect(page.getByTestId("sales-compare")).toContainText(t.compare.note.elsewhere);
+      for (const report of ["sales", "cash-out"]) {
+        await go(page, `${report}?place=${kata}`);
+        await expect(line).toContainText(inWords(before.day));
+        await expect(line).toContainText(t.period.unfinished.today);
+        // Yesterday here, still today at Kata.
+        await go(page, report + over);
+        await expect(line).toContainText(t.period.unfinished.elsewhere);
+        await fits(page);
+        await go(page, `${report}${over}&place=${shop.cash.place}`);
+        await expect(line).toContainText(inWords(before.day));
+        await expect(line).not.toContainText("not finished");
+      }
+      expect(errors).toEqual([]);
+    });
+
+    test("long names without a space wrap", async ({ browser }) => {
+      const long = "Grand".repeat(14);
+      await shop.cash.secondPlace(long);
+      const { rows } = await shop.run("select id from platform.locations where tenant_id = $1 and name = $2", [shop.id, long]);
+      const place = rows[0].id as string;
+      const { id } = await shop.order(`${"long.address.".repeat(6)}@example.com`);
+      await shop.rentedAt(id, place);
+      await shop.row({ order: id, kind: "payment", method: "cash", baht: 1070, vat: 70 });
+      await shop.charge(id, 5500, -1);
+      await shop.expense("fuel", 240);
+      const { page, errors } = await shop.open(browser, "owner", width);
+      for (const path of ["sales", `sales?place=${place}`, "owed", `owed?place=${place}`, "cash-out", `cash-out?place=${place}`]) {
+        await go(page, path);
+        await expect(main(page)).toContainText(long);
+        await fits(page);
+        // Nor is anything cut off inside its own box.
+        expect(
+          await main(page).evaluate((el) =>
+            [...el.querySelectorAll<HTMLElement>("*")]
+              .filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > window.innerWidth + 0.5)
+              .map((e) => e.textContent?.slice(0, 30)),
+          ),
+          path,
+        ).toEqual([]);
+      }
       expect(errors).toEqual([]);
     });
 
@@ -218,6 +469,15 @@ for (const width of [375, 1280])
       await go(page, `sales?place=${shop.id}`);
       await expect(main(page)).toContainText(t.problem.not_found);
       await expect(main(page)).not.toContainText("฿");
+      await go(page, `sales?drawer=${shop.id}`);
+      const box = page.getByRole("region", { name: t.cash.title });
+      await expect(box).toContainText(t.problem.not_found);
+      await expect(box).not.toContainText("฿");
+      await box.getByRole("link", { name: "Kata" }).click();
+      await expect(side).toContainText(/This report\s*฿749\.00/);
+      await go(page, "owed?place=x");
+      await main(page).getByRole("link", { name: t.problem.clearOwed, exact: true }).click();
+      await expect(page).toHaveURL(/\/reports\/owed$/);
       await go(page, "sales?method=gold");
       await expect(main(page)).toContainText(t.problem.filter);
       await expect(main(page)).not.toContainText("฿");
@@ -315,6 +575,32 @@ for (const width of [375, 1280])
       }
     });
   });
+
+test("another shop's place and person in the CSV's address bring nothing of that shop", async ({ browser }) => {
+  await shop.today();
+  const other = await SalesShop.make(people!);
+  try {
+    const { id } = await other.order("Secret Customer");
+    await other.row({ order: id, kind: "payment", method: "cash", baht: 9999, vat: 0, by: "mechanic" });
+    // Only the other shop's from here on.
+    await shop.run("delete from platform.memberships where tenant_id = $1 and role = 'mechanic'", [shop.id]);
+    const { page } = await shop.open(browser, "owner", 1280);
+    const csv = (more: string) =>
+      page.request.get(`/${shop.slug}/reports/sales/export?period=own&from=${shop.day()}&to=${shop.day()}&${more}`);
+    const place = await csv(`place=${other.cash.place}`);
+    expect(place.status()).toBe(404);
+    expect(await place.json()).toEqual({ reason: "not_found" });
+    const person = await csv(`who=${people!.mechanic.id}`);
+    expect(person.headers()["x-report-rows"]).toBe("0");
+    const text = await person.text();
+    expect(text.trimEnd().split("\r\n")).toHaveLength(1);
+    expect(text).not.toContain("9999");
+    const twice = await csv("method=cash&method=card");
+    expect(twice.status()).toBe(400);
+  } finally {
+    await other.remove();
+  }
+});
 
 test("signed out: the CSV's address gives the sign-in page and no file", async ({ page }) => {
   const answer = await page.request.get(

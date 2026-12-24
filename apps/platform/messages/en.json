@@ -3496,7 +3496,8 @@
       "not_found": "That location is not one of this shop's.",
       "remainder": "The comparison with the cash close could not be made for this day, so no figure is shown.",
       "filter": "The address of this page has a filter that can't be read, so nothing is shown.",
-      "clear": "Show all of today"
+      "clear": "Show all of today",
+      "clearOwed": "Show the whole shop"
     },
     "period": {
       "label": "Period",
@@ -3508,6 +3509,7 @@
       "range": "{from} to {to}",
       "unfinished": {
         "today": "not finished: today is still running",
+        "elsewhere": "not finished: the last day is still running at one of the locations",
         "ahead": "not finished: it ends after today"
       },
       "withNote": "{range}, {note}",
@@ -3527,6 +3529,7 @@
         "wholeDay": "with the whole of {day}",
         "wholeDays": "with all of its days",
         "today": "not finished: today is still running",
+        "elsewhere": "not finished: the last day is still running at one of the locations",
         "ahead": "not finished: it ends after today"
       },
       "change": "Change",
@@ -3549,7 +3552,7 @@
       "onOwed": "Filtered: {filters}. This is not the whole shop.",
       "recordedBy": "recorded by {who}",
       "someone": "someone who is not in the team list",
-      "methodNote": "Rows without a method are left out: money taken back or returned by the bank, and credit written off."
+      "methodNote": "Rows without a method are left out: deposits the shop kept, money taken back or returned by the bank, and credit written off."
     },
     "method": {
       "cash": "Cash",
@@ -3640,12 +3643,14 @@
       "more": "Show 50 more",
       "loading": "Loading…",
       "moreFailed": "The next rows could not be read. The rows above are still right.",
+      "noAnswer": "No answer came in time. The rows above are still right. Try again.",
       "changed": "The figures changed while this list was read. Refresh the page.",
       "sums": "All {count, plural, one {# row} other {# rows}} of this period",
       "sumsHelp": "Four separate sums. Only Sales is the total at the top.",
       "noSums": "The sums could not be read.",
       "sales": "Sales",
       "deposits": "Deposits",
+      "depositsWithout": "Without deposits the shop kept or the bank returned.",
       "credit": "Credit kept",
       "tax": "Tax withheld"
     },
@@ -3670,7 +3675,8 @@
       "working": "Making the file…",
       "done": "The file is complete: {count, plural, one {# row} other {# rows}}.",
       "changed": "The figures changed. Try again.",
-      "failed": "The file could not be made. Nothing was downloaded. Try again.",
+      "failed": "The file could not be made. Nothing was downloaded. Try again. Choose a shorter period if it fails again.",
+      "noAnswer": "No answer came in time. Nothing was downloaded. Try again. Choose a shorter period if it happens again.",
       "not_allowed": "Only owners and managers of this shop can download this. Nothing was downloaded.",
       "signIn": "Please sign in again. Nothing was downloaded.",
       "columns": {

@@ -116,7 +116,9 @@ export function resolvePeriod(
   choice: PeriodChoice,
   today: string,
   own: { from?: string; to?: string } = {},
+  earliest = today,
 ): SalesPeriod | { problem: PeriodProblem } {
+  void earliest;
   let dates;
   if (choice === "own") {
     const { from, to } = own;

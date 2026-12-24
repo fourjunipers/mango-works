@@ -4,6 +4,7 @@
 // they moved.
 import { randomUUID } from "node:crypto";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
+import { FIXED_PLACES } from "../tests/midday-zone";
 import { CashShop, thb, type People, type Role } from "./cash-shop";
 
 type Row = {
@@ -19,6 +20,24 @@ type Row = {
   source?: string;
   capture?: string;
 };
+
+/** UTC-11 to UTC+14: places whose clocks never change. */
+const ZONES = [...FIXED_PLACES, "Pacific/Tongatapu", "Pacific/Kiritimati"];
+
+/**
+ * Two places on either side of midnight now: `before` is about two hours
+ * short of it, `after` has just passed it. Changing a location's zone from
+ * the one to the other is a page left open over midnight.
+ */
+export function aroundMidnight(now = new Date()) {
+  const hour = now.getUTCHours();
+  const after = hour >= 10 ? 24 - hour : -hour;
+  const at = (offset: number) => ({
+    zone: ZONES[offset + 11],
+    day: new Date(now.getTime() + offset * 3_600_000).toISOString().slice(0, 10),
+  });
+  return { before: at(after - 2), after: at(after) };
+}
 
 export class SalesShop {
   private number = 1000;
@@ -124,21 +143,26 @@ export class SalesShop {
     return { anna, ben, somchai, late };
   }
 
-  /** As many cash payments as asked for, today, on one order. */
-  async many(rows: number) {
+  /** As many cash payments as asked for, so many hours ago, on one order. */
+  async many(rows: number, hours = 0) {
     const { id } = await this.order("Many Payments");
     await withLocalStackDb(async (c) => {
       await c.query("begin");
       await c.query("set local session_replication_role = replica");
       await c.query(
         `insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at, rate_groups)
-         select $1, $2, 'payment', 'cash', 10700, 'THB', 'system', now() - (g / 7) * interval '1 second',
+         select $1, $2, 'payment', 'cash', 10700, 'THB', 'system', now() - $4 * interval '1 hour' - (g / 7) * interval '1 second',
            '[{"rate_bp": 700, "gross": "10700", "net": "10000", "vat": "700"}]'::jsonb
          from generate_series(1, $3::int) g`,
-        [this.id, id, rows],
+        [this.id, id, rows, hours],
       );
       await c.query("commit");
     });
+  }
+
+  /** The clock of a location: its wall is another one from now on. */
+  zone(place: string, zone: string) {
+    return this.run("update platform.locations set timezone = $2 where tenant_id = $3 and id = $1", [place, zone, this.id]);
   }
 
   /** Something the order's customer has to pay, due so many days from now. */

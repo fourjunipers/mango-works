@@ -1,6 +1,6 @@
 import type { ReportQuery } from "./report-query";
 import type { CashCheck, CashSentence, SalesFilters } from "./sales-data";
-import type { SalesPeriod } from "./sales-period";
+import { dayAt, type SalesPeriod } from "./sales-period";
 
 /** What the reports' screens show where, decided without a screen. */
 export type ReportPlace = { id: string; name: string; timezone: string };
@@ -79,4 +79,14 @@ export function chosenPlace(
   return query.place === null
     ? null
     : places.find((p) => p.id === query.place);
+}
+
+export function todayAt(
+  place: ReportPlace | null,
+  places: ReportPlace[],
+  timezone: string,
+  now: Date,
+): [today: string, earliest: string] {
+  const today = dayAt(now, place?.timezone ?? timezone);
+  return [today, today];
 }
