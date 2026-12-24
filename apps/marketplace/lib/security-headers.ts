@@ -110,7 +110,7 @@ export function securityHeaders(options: Options): Header[] {
  * The page an emailed sign-in link opens (app/auth/confirm): the link is in
  * its address, so the address goes to no other site, no search engine and no
  * store. Not `no-referrer`: the browser would then send the button's request
- * with no origin, and Next.js refuses that one.
+ * with no origin, and an older browser's is then refused (fromOwnPage()).
  */
 export const EMAIL_LINK_HEADERS: Header[] = [
   { key: "Referrer-Policy", value: "same-origin" },

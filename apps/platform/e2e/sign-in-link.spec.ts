@@ -5,8 +5,10 @@
  * (packages/db/src/auth/browser.test.ts). Needs local Supabase and its
  * Mailpit inbox, with the demo seed.
  */
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { demo } from "./helpers";
+import { authServer } from "./shop-settings";
 
 test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "needs local Supabase");
 
@@ -77,9 +79,12 @@ test("an email link signs in and lands on next; used again, it is refused", asyn
   // Opened three times, nothing happens; then the button.
   for (let i = 0; i < 3; i++) await page.goto(link);
   await expect(page.getByText("Press the button to finish signing in.")).toBeVisible();
-  expect(await page.context().cookies()).not.toContainEqual(
-    expect.objectContaining({ name: expect.stringContaining("auth-token") }),
-  );
+  // No session yet: only what asking for the link left (…-code-verifier).
+  expect(
+    (await page.context().cookies())
+      .map((cookie) => cookie.name)
+      .filter((name) => /-auth-token(\.\d+)?$/.test(name)),
+  ).toEqual([]);
   await pressSignIn(page);
   await expect(page).toHaveURL(/\/bsr\/me$/);
 
@@ -107,6 +112,39 @@ test("an email link signs in with scripts switched off", async ({
     await context.close();
   }
 });
+
+for (const confirmed of [false, true])
+  test(
+    confirmed
+      ? "an address confirmed long ago keeps its password through a link"
+      : "an address's first confirmation ends the password it had, and the session goes on",
+    async ({ page }) => {
+      const email = `first-${randomUUID().slice(0, 8)}@demo.test`;
+      const password = `local-${randomUUID()}`;
+      const made = await authServer("admin/users", {
+        email,
+        password,
+        email_confirm: confirmed,
+      });
+      expect(made.status).toBe(200);
+      const { id } = (await made.json()) as { id: string };
+      const passwordWorks = async () =>
+        (await authServer("token?grant_type=password", { email, password })).ok;
+      try {
+        // "Long ago": more than the ten seconds that make one moment.
+        if (confirmed) await page.waitForTimeout(11_000);
+        await page.goto(await askForLink(page, email, "/"));
+        await pressSignIn(page);
+        await expect(page).not.toHaveURL(/\/(login|auth)/);
+
+        expect(await passwordWorks()).toBe(confirmed);
+        await page.goto("/");
+        await expect(page).not.toHaveURL(/\/login/);
+      } finally {
+        await authServer(`admin/users/${id}`, undefined, "DELETE");
+      }
+    },
+  );
 
 test("signing out ends the session", async ({ page }, info) => {
   const email = emailFor("signOut", info.project.name);

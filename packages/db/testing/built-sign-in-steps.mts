@@ -96,12 +96,14 @@ export function steps(app: () => RunningApp) {
     if (page.status !== 200) throw new Error(`the link's page: ${page.status} ${page.location}`);
     if (jar.header() !== before) throw new Error("opening the link set a cookie");
     const text = (s: string) => s.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
-    const form = new FormData();
+    const action = /<form[^>]* action="([^"]+)"[^>]* method="post"/.exec(page.html)?.[1];
+    if (!action) throw new Error("the link's page has no ordinary form");
+    const form = new URLSearchParams();
     for (const [input] of page.html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) {
       const attribute = (name: string) => text(new RegExp(` ${name}="([^"]*)"`).exec(input)?.[1] ?? "");
       form.append(attribute("name"), attribute("value"));
     }
-    const answer = await fetch(url, {
+    const answer = await fetch(new URL(action, url), {
       method: "POST",
       redirect: "manual",
       headers: { origin: origin(), "x-nf-client-connection-ip": jar.address, cookie: jar.header() },

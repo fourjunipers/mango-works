@@ -215,3 +215,17 @@ export function serviceDb() {
   if (!key || process.env.PLAYWRIGHT_BASE_URL) return null;
   return untypedPlatformClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key);
 }
+
+/** Local Supabase's sign-in server, asked directly with the service key. */
+export const authServer = (path: string, body?: object, method = "POST") => {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  return fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/${path}`, {
+    method,
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: body && JSON.stringify(body),
+  });
+};

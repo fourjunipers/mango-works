@@ -4,7 +4,7 @@ import { emailLinkFields } from "@mango/db/auth/email-link";
 import { Button } from "@/components/ui/button";
 import { splitLocalePath } from "@/i18n/config";
 import { safeNextPath } from "@/lib/auth/redirect";
-import { finishEmailLink } from "./actions";
+import { ConfirmForm } from "./confirm-form";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -35,14 +35,14 @@ export default async function ConfirmPage({
         <h1 className="text-2xl font-semibold">{t("confirmTitle")}</h1>
         <p className="text-muted-foreground">{t("confirmIntro")}</p>
       </div>
-      <form action={finishEmailLink}>
+      <ConfirmForm>
         {emailLinkFields(query, ["next"]).map(([name, value]) => (
           <input key={name} type="hidden" name={name} value={value} />
         ))}
         <Button type="submit" className="h-11 w-full">
           {t("confirmButton")}
         </Button>
-      </form>
+      </ConfirmForm>
     </main>
   );
 }
