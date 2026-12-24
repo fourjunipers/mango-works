@@ -556,6 +556,47 @@ describe("every paper the trigger writes can be read and drawn", () => {
     });
   }, 120_000);
 
+  it("a deposit whose slip is still missing: giving it back is saved, its return slip waits for the slip and never names another deposit's slip instead", async () => {
+    const wait = await shop("drawn-slip-first", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    const order = await makeOrder(wait);
+    // 2,000.00 taken, with its slip.
+    await deposit(wait, order, "deposit_in", 200000, { received_at: T1 });
+    // 1,000.00 more while the order's name can't be printed: no slip.
+    sqlValue(`
+      insert into platform.order_buyers (tenant_id, order_id, name)
+      values ('${wait.id}', '${order}', 'Иван');`);
+    const second = await deposit(wait, order, "deposit_in", 100000);
+    sqlValue(`update platform.order_buyers set name = 'Ivan' where order_id = '${order}';`);
+    // The 1,000.00 go back. Saved; no return slip yet.
+    const back = await deposit(wait, order, "deposit_out", 100000, {
+      deposit_source_id: second.payment_id,
+      received_at: T3,
+    });
+    expect((await papers(order)).map((p) => p.kind)).toEqual(["DP"]);
+    // The button makes the slip first, then the return slip, which names both.
+    taken(await makeMissing(wait.members.staff.db, wait, back.payment_id));
+    const all = await Promise.all((await papers(order)).map((p) => drawn(wait, p.id)));
+    expect(all.map((p) => p.kind)).toEqual([
+      "deposit_slip",
+      "deposit_slip",
+      "deposit_return_slip",
+    ]);
+    expect(all[2].content).toMatchObject({
+      deposit_slip_numbers: [
+        { number: all[0].number, amount: 200000 },
+        { number: all[1].number, amount: 100000 },
+      ],
+      deposit_held_after: 200000,
+      deposit_return: { taken: 300000, kept: [], returned_earlier: 0 },
+    });
+    expect(brokenChecks(wait)).toEqual([]);
+  }, 120_000);
+
   it("the ledger's kinds with no sort of their own are 'other' with a title in our words, Thai on a Thai paper", async () => {
     const titles = async (locale: string) => {
       const tenant = await shop(`drawn-sorts-${locale.slice(0, 2)}`, {
@@ -656,6 +697,62 @@ describe("the database's checks of a paper are the drawing's", () => {
       ).toBe(drawingSays(text, limits.name));
     }
   });
+
+  it("VAT: what the ledger's own sum says for a rate and an amount is what the drawing takes, and one unit beside it is refused", async () => {
+    const sums = await shop("drawn-vat", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    const order = await makeOrder(sums);
+    await addCharge(sums, order, { total: 10700, groups: [[700, 10700]] });
+    await pay(sums, order, 10700);
+    const [row] = await papers(order);
+    const paper = (await readPaper(sums, row.id)) as DrawnPaper;
+    // Amounts around every rounding edge, and some at random, at four rates.
+    const pairs: [number, number][] = [];
+    let seed = 20350305;
+    const next = (most: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * most) + 1;
+    };
+    for (const rate of [700, 1000, 1, 2500]) {
+      for (let gross = 1; gross <= 220; gross++) pairs.push([gross, rate]);
+      for (let i = 0; i < 80; i++) pairs.push([next(99_999_999_999), rate]);
+    }
+    const out = sqlValue(`
+      select string_agg(
+        (platform_private.payment_vat(jsonb_build_array(jsonb_build_object(
+          'rate_bp', p.rate, 'gross', p.gross))) -> 0 ->> 'vat'), ',' order by p.n)
+      from unnest(array[${pairs.map((p) => p[0]).join(",")}]::bigint[],
+        array[${pairs.map((p) => p[1]).join(",")}]::integer[]) with ordinality p(gross, rate, n);`);
+    const vats = out.split(",").map(Number);
+    expect(vats.length).toBe(pairs.length);
+    const withVat = (gross: number, rate: number, vat: number) => ({
+      ...paper,
+      total: gross,
+      content: {
+        ...paper.content,
+        lines: [{ ...paper.content.lines[0], amount: gross, rates: [rate] }],
+        rate_groups: [{ rate_bp: rate, gross, net: gross - vat, vat }],
+      },
+    });
+    const taken = (value: unknown) => {
+      try {
+        parsePaper(value);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const [i, [gross, rate]] of pairs.entries()) {
+      expect(taken(withVat(gross, rate, vats[i])), `${gross} at ${rate}`).toBe(true);
+      expect(taken(withVat(gross, rate, vats[i] + 1)), `${gross} at ${rate}, +1`).toBe(false);
+      if (vats[i] > 0)
+        expect(taken(withVat(gross, rate, vats[i] - 1)), `${gross} at ${rate}, -1`).toBe(false);
+    }
+  }, 120_000);
 
   it("a currency's decimals are the platform's own, in the database, in the drawing and in the core", () => {
     const codes = [

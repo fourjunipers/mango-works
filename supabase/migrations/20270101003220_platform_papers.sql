@@ -1234,12 +1234,6 @@ begin
       count(distinct coalesce(g.rate_bp, -1)) as rates_count,
       coalesce(bool_and(g.gross > 0 and g.net >= 0 and g.vat >= 0
         and g.net + g.vat = g.gross), false) as adds_up,
-      -- The ledger's own sum (payment_vat()): the VAT inside a gross amount,
-      -- half up.
-      coalesce(bool_and(g.vat = case
-        when g.rate_bp is null then 0
-        else (2 * g.gross * g.rate_bp + 10000 + g.rate_bp) / (2 * (10000 + g.rate_bp))
-      end), false) as by_formula,
       coalesce(bool_or(g.rate_bp > 0), false) as taxed
     into v_sums
     from (
@@ -1259,7 +1253,17 @@ begin
     if v_sums.taxed and (p_kind in ('RC', 'RF') or not v_set.vat_registered) then
       raise exception 'paper_vat_unregistered' using errcode = 'P0001';
     end if;
-    if not v_sums.by_formula then
+    -- Each group's VAT is the ledger's own sum for its rate and gross, asked
+    -- of the ledger's own function (payment_vat()): the drawing checks the
+    -- same, to the unit (papers-drawn.test.ts holds the two together).
+    if v_groups is distinct from (
+      select coalesce(jsonb_agg(
+        jsonb_build_object(
+          'rate_bp', f.value -> 'rate_bp', 'gross', (f.value ->> 'gross')::bigint,
+          'net', (f.value ->> 'net')::bigint, 'vat', (f.value ->> 'vat')::bigint)
+        order by (f.value ->> 'rate_bp')::integer nulls last), '[]'::jsonb)
+      from jsonb_array_elements(platform_private.payment_vat(v_groups)) f(value)
+    ) then
       raise exception 'paper_vat_not_formula' using errcode = 'P0001';
     end if;
   end if;
