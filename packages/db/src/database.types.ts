@@ -2196,7 +2196,7 @@ isOneToOne: false
                            },
 "staff_charges_with_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
-                            },
+                           },
 "start_outbox_send":
 { Args: { "p_attempt": number,"p_id": number,"p_now"?: string }; Returns: Json
                            },
