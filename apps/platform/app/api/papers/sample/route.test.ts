@@ -8,16 +8,18 @@ const ask = (query = "") =>
 describe("/api/papers/sample", () => {
   beforeEach(() => {
     vi.stubEnv("PAPERS_SAMPLE_ROUTE", "on");
-    vi.stubEnv("PAPERS_ENVIRONMENT", "");
+    vi.stubEnv("PAPERS_ENVIRONMENT", "test");
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("is not there unless it is switched on, and never on live", async () => {
+  it("is not there unless it is switched on where the environment says it is not live", async () => {
     vi.stubEnv("PAPERS_SAMPLE_ROUTE", "");
     expect((await ask()).status).toBe(404);
     vi.stubEnv("PAPERS_SAMPLE_ROUTE", "on");
-    vi.stubEnv("PAPERS_ENVIRONMENT", "live");
-    expect((await ask()).status).toBe(404);
+    for (const name of ["live", "", "production"]) {
+      vi.stubEnv("PAPERS_ENVIRONMENT", name);
+      expect((await ask()).status, name).toBe(404);
+    }
   });
 
   it("sends one sample as a PDF nobody stores", async () => {
@@ -30,7 +32,7 @@ describe("/api/papers/sample", () => {
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
   });
 
-  it("knows its fourteen names and no other", async () => {
+  it("knows its samples' names and no other", async () => {
     expect((await ask("?name=12-agreement")).status).toBe(200);
     expect((await ask("?name=../../etc/passwd")).status).toBe(404);
   });

@@ -77,6 +77,28 @@ describe("line breaks", () => {
   });
 });
 
+describe("a piece wider than its line", () => {
+  it.each([
+    ["dots", ".".repeat(40)],
+    ["!!!!", `ab${"!".repeat(40)}`],
+    ["closing marks", `ab${")]}".repeat(12)}`],
+    ["opening marks", `${"([".repeat(20)}ab`],
+    ["ๆ and ฯ", `ก${"ๆฯ".repeat(20)}`],
+    ["leading vowels", "เแโ".repeat(12)],
+  ])("%s: parted, nothing lost", (_, text) => {
+    for (const width of [1, 7, 10, 39]) {
+      const lines = wrap(text, width);
+      for (const line of lines)
+        expect(measure(line)).toBeLessThanOrEqual(width);
+      expect(lines.join("")).toBe(text);
+    }
+  });
+  it("a letter still keeps its marks", () => {
+    for (const line of wrap("น้ำๆๆๆๆๆๆๆๆๆๆที่".repeat(3), 4))
+      expect(line).not.toMatch(/^[\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/);
+  });
+});
+
 describe("break points for long Thai text", () => {
   it("stand between words, inside no cluster, and change no letter", () => {
     const text = "ผู้เช่าต้องแจ้งร้านก่อนเวลาคืนรถ 125 cc";
@@ -104,6 +126,17 @@ describe("text as it is drawn", () => {
     expect(clean("น\u0E4D\u0E49า")).toBe("น้ำ");
     expect(clean("น\u0E49\u0E4Dา")).toBe("น้ำ");
     expect(clean("ก\u0E4Dา")).toBe("กำ");
+  });
+  it.each([..."ัิีึืุู"].flatMap((v) => [..."่้๊๋"].map((t) => [v, t])))(
+    "puts a tone mark typed before its vowel after it: %s %s",
+    (vowel, tone) => {
+      expect(clean(`ท${tone}${vowel}`)).toBe(`ท${vowel}${tone}`);
+      expect(clean(`ท${vowel}${tone}`)).toBe(`ท${vowel}${tone}`);
+    },
+  );
+  it("the silencing mark the same way: ธ + ์ + ิ is ธิ์", () => {
+    expect(clean("สิทธ์ิ")).toBe("สิทธิ์");
+    expect(clean("พันธ์ุ")).toBe("พันธุ์");
   });
   it("drops what is invisible and turns odd spaces into plain ones", () => {
     expect(clean("a\u00A0b\tc\uFEFF\u200Dd\r\ne")).toBe("a b cd\ne");
