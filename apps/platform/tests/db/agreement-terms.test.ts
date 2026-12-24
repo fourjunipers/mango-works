@@ -250,7 +250,7 @@ describe("a version is never changed or deleted", () => {
     expect(await versionsOf(shop)).toEqual(before);
   });
   it("truncate is refused", () => {
-    expect(sql("truncate platform.agreement_versions;").failed).toContain("append_only");
+    expect(sql("truncate platform.agreement_versions cascade;").failed).toContain("append_only");
   });
   it("it goes with its shop", async () => {
     const gone = await createTenant("agree-gone");

@@ -70,7 +70,7 @@ describe("the guard", () => {
     for (const [first, set] of attempts)
       expect(sql(`begin; ${first} update platform.agreements set ${set} where id = '${id}'; commit;`).failed, set).toContain("append_only");
     expect(sql(`delete from platform.agreements where id = '${id}';`).failed).toContain("append_only");
-    expect(sql("truncate platform.agreements cascade;").failed).not.toBe("");
+    expect(sql("truncate platform.agreements cascade;").failed).toContain("append_only");
     expect(stored(id)).toEqual(before);
     expect(sql(`begin; ${as(who)} update platform.agreements set ${erase} where id = '${id}'; rollback;`).failed).toBe("");
   });
