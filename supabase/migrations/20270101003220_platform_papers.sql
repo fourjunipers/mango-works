@@ -29,6 +29,16 @@
 -- (make_missing_paper()) makes it later with the payment's date and the next
 -- number.
 --
+-- A LATE PAPER (made with the button, after others) has the same amounts,
+-- VAT, lines' amounts and date as one made in time: they are the payment's
+-- row and the allocations written with it. It may say differently:
+--   - on a credit note, "original", "right" and the earlier notes: they
+--     follow the order the notes are made in, not the refunds';
+--   - the buyer, the seller, and a line's title and plate: as they are when
+--     the paper is made;
+--   - the reason of a refund that was on no price change or early return:
+--     "booking canceled" once the order is canceled, else "other".
+--
 -- WHILE A SHOP HAS NOT SWITCHED PAPERS ON NOTHING CHANGES. The trigger reads
 -- the shop's one settings row by its key, finds none (or no on_since) and
 -- returns: no row, no lock, no paper. Switching on is refused on every shop
@@ -1416,8 +1426,11 @@ begin
   if p_kind in ('CN', 'RF') then
     -- A second note on one invoice starts from what the first one left
     -- (until Korn 17 is answered), and names the earlier notes. The note of
-    -- a refund that the server had reversed by the time of this one does
-    -- not count: that money never left, and the ledger counts it back too.
+    -- a refund that the server has reversed never counts, whenever it was
+    -- reversed: that money never left, and the ledger counts it back too. A
+    -- note made late (header, A LATE PAPER) can stand behind a reversal and
+    -- a note that both came after its own refund; counting the reversed one
+    -- there would leave it missing for ever.
     select coalesce(sum(platform_private.paper_net(e.content)), 0),
       coalesce(jsonb_agg(e.code order by e.year, e.number), '[]'::jsonb)
     into v_earlier_net, v_earlier
@@ -1427,8 +1440,7 @@ begin
       and not exists (
         select 1 from platform.payments v
         where v.tenant_id = p_tenant_id and v.kind = 'reversal'
-          and v.reverses_payment_id = e.payment_id
-          and v.created_at <= v_row.created_at);
+          and v.reverses_payment_id = e.payment_id);
     if jsonb_array_length(v_earlier) > 200
       or platform_private.paper_net(v_of.content) - v_earlier_net
         < v_row.amount - platform_private.paper_vat(jsonb_build_object('rate_groups', v_groups))
@@ -1454,9 +1466,12 @@ begin
             'vat', (l.value ->> 'vat')::bigint)
           order by (l.value ->> 'rate_bp')::integer nulls last), '[]'::jsonb)
         from jsonb_array_elements(v_row.invoice_left) l(value)) end);
-    -- Why, in words of ours: by what the money was given back on.
+    -- Why, in words of ours: by what the money was given back on, and only
+    -- then by the order's status, which is today's: a note made late may
+    -- come after a cancel that had nothing to do with it. A refund because
+    -- of a cancel is on no such charge: the cancel voids every charge, and
+    -- no refund takes from a void one.
     v_reason := case
-      when v_order.status = 'canceled' then 'booking_canceled'
       when exists (
         select 1 from jsonb_array_elements(v_alloc) a(value)
         join platform.order_charges c
@@ -1467,6 +1482,7 @@ begin
         join platform.order_charges c
           on c.tenant_id = p_tenant_id and c.id = (a.value ->> 'charge_id')::uuid
         where c.kind = 'difference') then 'price_changed'
+      when v_order.status = 'canceled' then 'booking_canceled'
       else 'other'
     end;
   end if;
