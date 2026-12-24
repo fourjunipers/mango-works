@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -28,11 +28,21 @@ import {
   MethodField,
   type Money,
 } from "@/components/order/dialog-bits";
+import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
 import { PickUpForm } from "@/components/order/pickup-form";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { OrderSheet } from "@/components/order/sheet";
 import type { Renewal } from "@/lib/renewals";
 import { asksAboutReadings, type HandoverLine, type SentCheck } from "@/lib/handover-checks";
+import {
+  isLost,
+  refusedWith,
+  sending,
+  settled,
+  shownIn,
+  stillInDoubt,
+  type Unanswered,
+} from "@/lib/lost-answer";
 import type { ActionResult } from "@/lib/order-calls";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import {
@@ -189,6 +199,15 @@ export function OrderPageClient({
   useEffect(() => {
     openNow.current = dialog;
   });
+  // Money sent and not surely answered (lib/lost-answer.ts).
+  const [waiting, setWaiting] = useState<Unanswered<MoneySent, Dialog>[]>([]);
+  const waitingShown = shownIn(waiting, dialog);
+  const changeNow = useRef(change);
+  const shownNow = useRef(waitingShown);
+  useEffect(() => {
+    changeNow.current = change;
+    shownNow.current = waitingShown;
+  });
   // Once a charge is removed its button goes, and its line takes the focus:
   // here, after the sheet has given it back to that button.
   const focusNext = useRef<string | null>(null);
@@ -241,6 +260,55 @@ export function OrderPageClient({
     return true;
   };
 
+  /**
+   * A payment, a refund or a deposit. Until a sure answer comes the page
+   * keeps it: its dialog then shows it in place of the form, and the next
+   * press sends the very same. `opens`: its dialog isn't open (the deposit
+   * taken after a pickup), and opens when the answer is lost.
+   */
+  const sendMoney = (
+    sent: MoneySent,
+    { from = dialog, opens = false }: { from?: Dialog | null; opens?: boolean } = {},
+  ) => {
+    if (!from) return;
+    const key = sent.money.idempotencyKey;
+    const lostBefore = isLost(waiting, key);
+    // Closed and opened again meanwhile, a dialog that shows this very one goes too.
+    const closeAgain = () => {
+      const here = openNow.current;
+      if (shownNow.current?.sent.money.idempotencyKey === key)
+        setDialog((now) => (now === here ? null : now));
+    };
+    const went = send(
+      () => sentAs(base, sent),
+      () => {
+        closeAgain();
+        setWaiting((all) => settled(all, key));
+      },
+      undefined,
+      ({ reason }) => {
+        const stays = stillInDoubt(reason, lostBefore);
+        setWaiting((all) => refusedWith(all, key, reason));
+        if (!stays) closeAgain();
+        else if (opens && changeNow.current === null) setDialog((now) => now ?? from);
+        return { stays };
+      },
+      from,
+    );
+    if (went) setWaiting((all) => sending(all, sent, from));
+  };
+  const lostAnswer = waitingShown && (waitingShown.lost || waitingShown.reopened) && (
+    <LostAnswer
+      waiting={waitingShown}
+      payments={payments}
+      currency={order.currency}
+      timeZone={order.timeZone}
+      pending={pending}
+      onClose={() => setDialog(null)}
+      onAgain={() => sendMoney(waitingShown.sent)}
+      onNew={() => setWaiting((all) => settled(all, waitingShown.sent.money.idempotencyKey))}
+    />
+  );
 
   return (
     <>
@@ -268,6 +336,17 @@ export function OrderPageClient({
                 {f.depositNotRecorded === depositsTaken(order.deposits) && <DepositNotRecorded />}
               </div>
             ))}
+            {waiting
+              .filter((w) => w.lost && w.sent !== waitingShown?.sent)
+              .map(({ sent }) => (
+                <LostNotice
+                  key={sent.money.idempotencyKey}
+                  sent={sent}
+                  currency={order.currency}
+                  timeZone={order.timeZone}
+                  onOpen={() => setDialog(dialogOf(sent))}
+                />
+              ))}
             {ranOut && (
               <p
                 role="status"
@@ -401,18 +480,16 @@ export function OrderPageClient({
         now={now}
         pending={pending}
         loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
-        onClose={() => setDialog(null)}
+        // The browser says "closed" a moment later: the deposit's dialog may be open by then.
+        onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
         onConfirm={(rentalIds, deposit, checks, kept) =>
           send(
             () => pickUp(base, rentalIds, checks),
             deposit
               ? () =>
-                  send(
-                    () => recordDeposit(base, { ...deposit, kind: "deposit_in" }),
-                    undefined,
-                    undefined,
-                    undefined,
-                    { kind: "deposit_in", rentalId: "" },
+                  sendMoney(
+                    { kind: "deposit_in", money: deposit },
+                    { from: { kind: "deposit_in", rentalId: "" }, opens: true },
                   )
               : undefined,
             undefined,
@@ -455,16 +532,15 @@ export function OrderPageClient({
               : order.payments.dueNow || order.payments.dueLater
         }
         payments={dialog?.kind === "refund" ? payments : []}
+        lost={lostAnswer || undefined}
         pending={pending}
         onClose={() => setDialog(null)}
         onConfirm={(money) =>
-          send(() =>
-            dialog?.kind === "refund"
-              ? refundCredit(base, money)
-              : dialog?.kind === "deposit_in"
-                ? recordDeposit(base, { ...money, kind: "deposit_in" })
-                : takePayment(base, money),
-          )
+          sendMoney({
+            kind:
+              dialog?.kind === "refund" || dialog?.kind === "deposit_in" ? dialog.kind : "payment",
+            money,
+          })
         }
       />
       <AddChargeDialog
@@ -506,9 +582,10 @@ export function OrderPageClient({
         currency={order.currency}
         timeZone={order.timeZone}
         sources={depositSources}
+        lost={lostAnswer || undefined}
         pending={pending}
         onClose={() => setDialog(null)}
-        onConfirm={(money) => send(() => recordDeposit(base, money))}
+        onConfirm={(money) => sendMoney({ kind: "deposit_settle", money })}
       />
       <RevertDialog
         open={dialog?.kind === "revert"}
@@ -570,6 +647,24 @@ export function OrderPageClient({
     </>
   );
 }
+
+/** The action that takes this money. */
+function sentAs(base: { slug: string; orderId: string }, sent: MoneySent) {
+  switch (sent.kind) {
+    case "payment":
+      return takePayment(base, sent.money);
+    case "refund":
+      return refundCredit(base, sent.money);
+    case "deposit_in":
+      return recordDeposit(base, { ...sent.money, kind: "deposit_in" });
+    case "deposit_settle":
+      return recordDeposit(base, sent.money);
+  }
+}
+
+/** The dialog of this money, opened again. */
+const dialogOf = ({ kind }: MoneySent): Dialog =>
+  kind === "deposit_in" || kind === "deposit_settle" ? { kind, rentalId: "" } : { kind };
 
 // ------------------------------------------------------------ dialogs
 
@@ -675,9 +770,12 @@ type MoneyKind = "payment" | "refund" | "deposit_in";
 
 function MoneyDialog({
   open,
+  lost,
   ...rest
 }: {
   open: MoneyKind | null;
+  /** One sent and not surely answered: shown in place of the form. */
+  lost?: ReactNode;
   order: OrderView;
   suggested: number;
   payments: { id: string; amount: number; receivedAt: string }[];
@@ -694,7 +792,7 @@ function MoneyDialog({
         : t("paymentTitle");
   return (
     <OrderSheet open={open !== null} onClose={rest.onClose} title={title}>
-      {open && <MoneyForm kind={open} {...rest} />}
+      {open && (lost ?? <MoneyForm kind={open} {...rest} />)}
     </OrderSheet>
   );
 }

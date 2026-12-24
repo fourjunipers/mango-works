@@ -2871,6 +2871,7 @@
       "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
       "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
       "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+      "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet."
@@ -2903,6 +2904,16 @@
       "refundOwedConfirm": "Refund and make {amount} owed again",
       "dueNow": "Due now {now} · due later {later}. The deposit is never part of this.",
       "depositApart": "The deposit is kept apart: never part of the total or what is due."
+    },
+    "lost": {
+      "sending": "This was sent, and no answer has come yet.",
+      "look": "Look at the order first: is this there? Sending it again is always safe. Start a new one only for other money.",
+      "what": "What",
+      "note": "Note",
+      "again": "Send it again",
+      "startNew": "Start a new one",
+      "notice": "{what}, {amount}: no answer came back. It may have been saved already.",
+      "open": "Open it again"
     },
     "pickUp": {
       "title": "Pick up",

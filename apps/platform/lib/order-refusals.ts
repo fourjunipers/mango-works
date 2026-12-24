@@ -264,7 +264,9 @@ export type RefusalContext = {
     // Extra charges: on the order page, taken off there, and by the vehicle alone
     | "add_charge"
     | "void_charge"
-    | "unit_charge";
+    | "unit_charge"
+    // A payment, a refund or a deposit, in its own dialog (lib/lost-answer.ts)
+    | "money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
   /** The order's status: only a draft or a held order can take its coupon off. */
@@ -311,6 +313,7 @@ export function refusalMessageKey(
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
     if (action === "unit_charge") return "no_answer_unit_charge";
+    if (action === "money") return "no_answer_money";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.
