@@ -8,6 +8,8 @@ export type PretendFile = {
   /** base64 */
   bytes: string;
   appProperties: Record<string, string>;
+  /** Still in the Drive, and the app gets 404 for it. */
+  forgotten?: boolean;
 };
 
 export type PretendFaults = {
@@ -17,6 +19,8 @@ export type PretendFaults = {
   silentRemoval: boolean;
   loseRemovalAnswer: boolean;
   acceptDeletedIds: boolean;
+  forgetOnReconnect: boolean;
+  noChecksum: number;
   answerAs: { sub: string; email: string } | null;
   rotateRefresh: number;
 };
@@ -42,6 +46,7 @@ export type PretendDrive = {
   clearCalls(): void;
   setFault<K extends keyof PretendFaults>(name: K, value: PretendFaults[K]): void;
   revoke(sub: string): void;
+  forget(sub: string): void;
   block(sub: string, on?: boolean): void;
   fill(sub: string, on?: boolean): void;
   loseFile(id: string): void;

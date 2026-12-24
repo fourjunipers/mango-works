@@ -53,7 +53,7 @@ export const emptyState = () => ({
   refreshTokens: {},
   /** access token → sub */
   accessTokens: {},
-  /** id → { owner, name, mimeType, parents, trashed, bytes (base64), appProperties } */
+  /** id → { owner, name, mimeType, parents, trashed, bytes (base64), appProperties, forgotten? } */
   files: {},
   /** ids handed out by generateIds, not yet used: id → sub */
   reserved: {},
@@ -68,6 +68,13 @@ export const emptyState = () => ({
     silentRemoval: false,
     /** A removal is done, and its answer is lost. */
     loseRemovalAnswer: false,
+    /**
+     * Access removed and given again: from then on Drive answers 404 for
+     * everything the app made before, although it is all still there.
+     */
+    forgetOnReconnect: false,
+    /** The next n answers about a file (an upload's own, or a question) leave out its checksum. */
+    noChecksum: 0,
     /**
      * A send under an id whose file was deleted is taken (the worst case;
      * whether the real Drive does is a question for the sitting). Without
@@ -195,6 +202,8 @@ export function createPretendDrive(store) {
           return done(json(400, { error: "invalid_grant", error_description: "Bad Request" }));
         const who = state.faults.answerAs ?? { sub: claims.sub, email: claims.email };
         state.accounts[who.sub] ??= { email: who.email, revoked: false, blocked: false, full: false };
+        if (state.accounts[who.sub].revoked && state.faults.forgetOnReconnect)
+          for (const old of Object.values(state.files)) if (old.owner === who.sub) old.forgotten = true;
         state.accounts[who.sub].revoked = false;
         const n = ++state.counter;
         const refresh = `1//pretend-refresh-${who.sub}-${n}-${randomBytes(12).toString("base64url")}`;
@@ -251,7 +260,16 @@ export function createPretendDrive(store) {
       return done(driveError(401, "authError", "Invalid Credentials"));
     const mine = (id) => {
       const file = state.files[id];
-      return file && file.owner === sub ? file : null;
+      return file && file.owner === sub && !file.forgotten ? file : null;
+    };
+    /** What Drive says about a file; its checksum is left out while the fault says so. */
+    const about = (id, file) => {
+      const answer = shown(id, file, fields);
+      if ("sha256Checksum" in answer && state.faults.noChecksum > 0) {
+        state.faults.noChecksum -= 1;
+        delete answer.sha256Checksum;
+      }
+      return answer;
     };
     const fields = u.searchParams.get("fields");
 
@@ -309,7 +327,7 @@ export function createPretendDrive(store) {
         save(state);
         throw new TypeError("fetch failed");
       }
-      return done(json(200, shown(id, state.files[id], fields)));
+      return done(json(200, about(id, state.files[id])));
     }
 
     // A new folder.
@@ -345,7 +363,7 @@ export function createPretendDrive(store) {
               headers: { "content-type": file.mimeType, "content-disposition": `inline; filename="${file.name}"` },
             }),
           );
-        return done(json(200, { ...shown(id, file, fields), ...(fields?.includes("trashed") ? { trashed: inBin(state, id) } : {}) }));
+        return done(json(200, { ...about(id, file), ...(fields?.includes("trashed") ? { trashed: inBin(state, id) } : {}) }));
       }
       if (method === "DELETE") {
         if (state.faults.silentRemoval) {
@@ -390,6 +408,11 @@ export function createPretendDrive(store) {
     setFault: (name, value) => change((s) => void (s.faults[name] = value)),
     /** The owner removed our access in their Google account. */
     revoke: (sub) => change((s) => void (s.accounts[sub].revoked = true)),
+    /** Google forgets, for the app, everything it made in this account so far (it is all still there). */
+    forget: (sub) =>
+      change((s) => {
+        for (const old of Object.values(s.files)) if (old.owner === sub) old.forgotten = true;
+      }),
     /** A Workspace admin blocked the app. */
     block: (sub, on = true) => change((s) => void (s.accounts[sub].blocked = on)),
     fill: (sub, on = true) => change((s) => void (s.accounts[sub].full = on)),
