@@ -261,8 +261,12 @@ for (const width of [375, 1280])
       const alert = main(page).getByRole("alert");
       await expect(alert).toHaveText(t.list.noAnswer);
       await expect(alert).toBeFocused();
-      wait.end("lose");
+      // Pressed again while the first request still hangs.
       await page.unrouteAll({ behavior: "ignoreErrors" });
+      await button(page, t.list.more).click();
+      await expect(page.getByTestId("sales-row")).toHaveCount(60);
+      await expect(alert).toHaveCount(0);
+      wait.end("lose");
       await go(page);
       let asked = false;
       await page.route("**/sales/export**", () => {
@@ -342,16 +346,16 @@ for (const width of [375, 1280])
       for (const path of ["sales", `sales?place=${place}`, "owed", `owed?place=${place}`, "cash-out", `cash-out?place=${place}`]) {
         await go(page, path);
         await expect(main(page)).toContainText(long);
-        await fits(page);
-        // Nor is anything cut off inside its own box.
+        // By name first: which part it is.
         expect(
           await main(page).evaluate((el) =>
             [...el.querySelectorAll<HTMLElement>("*")]
               .filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > window.innerWidth + 0.5)
-              .map((e) => e.textContent?.slice(0, 30)),
+              .map((e) => `${e.tagName} ${e.textContent?.slice(0, 40)}`),
           ),
           path,
         ).toEqual([]);
+        await fits(page);
       }
       expect(errors).toEqual([]);
     });

@@ -126,7 +126,7 @@ export function PlaceLinks({
       )}
       {places.map((p) => (
         <ChoiceLink key={p.id} href={href(p.id)} current={p.id === current}>
-          <span className="break-words">{p.name}</span>
+          {p.name}
         </ChoiceLink>
       ))}
     </nav>
