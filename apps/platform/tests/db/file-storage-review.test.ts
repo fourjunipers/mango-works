@@ -72,7 +72,7 @@ const there = (file: { id: string; sha: string; size: number }, more: object = {
     p_outcome: "there",
     p_size: file.size,
     p_sha256: file.sha,
-    p_parents: [DOCS],
+    p_parents: [DOCS, "docs-b"],
     p_mime: "image/jpeg",
     p_trashed: false,
     ...more,
@@ -155,7 +155,7 @@ describe("the folders noted on a file's row", () => {
          raise exception 'written';
        exception when not_null_violation then raise notice 'refused'; end $$; select 'done';`,
     );
-    expect(refused).toBe("done");
+    expect(refused.split("\n").pop()).toBe("done");
   });
 });
 

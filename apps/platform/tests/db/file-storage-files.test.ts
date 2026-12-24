@@ -80,7 +80,7 @@ const there = (file: { id: string; sha: string; size: number }, more: object = {
     p_outcome: "there",
     p_size: file.size,
     p_sha256: file.sha,
-    p_in_folder: true,
+    p_parents: [...Object.values(FOLDERS), "folder-docs-b", "folder-receipts-b", "folder-photos-b"],
     p_mime: "image/jpeg",
     p_trashed: false,
     ...more,
@@ -345,7 +345,7 @@ describe("start_upload()", () => {
     answerOf(await server("set_drive_id", { p_file_id: second.file_id, p_drive_file_id: driveId() }));
     const row = fileRow(second.file_id as string);
     answerOf(await there({ id: row.id, sha: row.sends[0].sha256, size: row.sends[0].size }));
-    answerOf(await server("finish_upload", { p_file_id: row.id, p_outcome: "not_there", p_root_readable: true }));
+    answerOf(await server("finish_upload", { p_file_id: row.id, p_outcome: "not_there", p_readable_root: `root-${a.slug}` }));
     expect(fileRow(row.id)).toMatchObject({ state: "ready", problem: "not_in_drive", original_fingerprint: null });
     const third = answerOf(await start(a.members.owner, a, { print }));
     expect(third).toMatchObject({ ok: true, existing: false });
@@ -423,7 +423,7 @@ describe("finish_upload()", () => {
       // 'Not there' reopens nothing.
       age(file.id, 6);
       answerOf(await server("finish_delete", { p_file_id: file.id, p_outcome: "gone" }));
-      expect(answerOf(await server("finish_upload", { p_file_id: file.id, p_outcome: "not_there", p_root_readable: true }))).toMatchObject({ state: "deleted", changed: false, remove: false });
+      expect(answerOf(await server("finish_upload", { p_file_id: file.id, p_outcome: "not_there", p_readable_root: `root-${a.slug}` }))).toMatchObject({ state: "deleted", changed: false, remove: false });
     }
   });
 
@@ -460,10 +460,9 @@ describe("finish_upload()", () => {
   it.each([
     ["another size", { p_size: 999 }],
     ["another checksum", { p_sha256: "0".repeat(64) }],
-    ["another folder", { p_in_folder: false }],
+    ["another folder", { p_parents: ["another-folder"] }],
     ["another type", { p_mime: "text/html" }],
     ["in the bin", { p_trashed: true }],
-    ["no size said", { p_size: null }],
   ])("%s: 'to delete' with the reason, never 'failed', and the server is told to remove it", async (_what, more) => {
     const file = await sentTo();
     expect(answerOf(await there(file, more))).toEqual({ ok: true, state: "to_delete", changed: true, remove: true, delete_reason: "checks_failed" });
@@ -472,7 +471,7 @@ describe("finish_upload()", () => {
 
   it("'not there' is believed only 5 minutes after the last send, and only with the top folder readable", async () => {
     const file = await sentTo();
-    const notThere = (readable: boolean) => server("finish_upload", { p_file_id: file.id, p_outcome: "not_there", p_root_readable: readable });
+    const notThere = (readable: boolean) => server("finish_upload", { p_file_id: file.id, p_outcome: "not_there", p_readable_root: readable ? `root-${a.slug}` : "another-root" });
     expect(answerOf(await notThere(true))).toMatchObject({ ok: true, state: "uploading", changed: false });
     age(file.id, 6);
     expect(answerOf(await notThere(false))).toMatchObject({ ok: true, state: "uploading", changed: false });
@@ -482,8 +481,8 @@ describe("finish_upload()", () => {
 
   it("a ready file that is gone from Drive or in its bin gets a problem, and stays listed", async () => {
     const gone = await ready();
-    expect(answerOf(await server("finish_upload", { p_file_id: gone.id, p_outcome: "not_there", p_root_readable: false }))).toMatchObject({ changed: false });
-    expect(answerOf(await server("finish_upload", { p_file_id: gone.id, p_outcome: "not_there", p_root_readable: true }))).toMatchObject({ state: "ready", changed: true });
+    expect(answerOf(await server("finish_upload", { p_file_id: gone.id, p_outcome: "not_there", p_readable_root: "another-root" }))).toMatchObject({ changed: false });
+    expect(answerOf(await server("finish_upload", { p_file_id: gone.id, p_outcome: "not_there", p_readable_root: `root-${a.slug}` }))).toMatchObject({ state: "ready", changed: true });
     expect(fileRow(gone.id)).toMatchObject({ state: "ready", problem: "not_in_drive" });
     const binned = await ready();
     answerOf(await there(binned, { p_trashed: true }));
@@ -917,9 +916,9 @@ describe("definitions and grants (pins: these can't be red before the migration 
     const pin = 'lock_timeout=6s,search_path=""';
     expect(out.split("\n").sort()).toEqual(
       [
-        `finish_delete(text,uuid,text,text) true v ${pin} anon`,
-        `finish_upload(text,uuid,text,bigint,text,boolean,text,boolean,boolean) true v ${pin} anon`,
-        `next_file_work(text,uuid,text,uuid) true v ${pin} anon`,
+        `finish_delete(text,uuid,text,text,text) true v ${pin} anon`,
+        `finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) true v ${pin} anon`,
+        `next_file_work(text,uuid,text,uuid,uuid[]) true v ${pin} anon`,
         `set_drive_id(text,uuid,text) true v ${pin} anon`,
         `platform.delete_file(uuid,uuid) true v ${pin} authenticated`,
         `platform.files_to_delete(uuid) true s ${pin} authenticated`,

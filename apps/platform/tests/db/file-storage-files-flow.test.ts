@@ -83,7 +83,8 @@ describe("404 while the app can't read its own top folder", () => {
     expect(blind).toMatchObject({ tried: 1, deleted: 0, stillToDelete: 1 });
     const still = fileRow(id);
     expect(still.state).toBe("to_delete");
-    expect(still.delete_problem).toBe("folder_unreadable");
+    // The top folder it was sent under answers 404 itself: nothing can be said.
+    expect(still.delete_problem).toBe("top_folder_gone");
     expect(still.gone_at).toBeNull();
     const listed = await filesStillToDelete(member(a.members.owner), a.id);
     expect(listed.ok && listed.files.map((f: { id: string }) => f.id)).toEqual([id]);
@@ -93,8 +94,9 @@ describe("404 while the app can't read its own top folder", () => {
     expect(pretend.file(still.drive_file_id!)).not.toBeNull();
 
     // Now the shop deletes it in Drive itself: 404, and the top folder answers.
+    // (A file with that problem rests 6 hours after a try.)
     pretend.loseFile(still.drive_file_id!);
-    age(id, 6);
+    age(id, 361);
     const seeing = await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id });
     expect(seeing).toMatchObject({ tried: 1, deleted: 1, stillToDelete: 0 });
     const gone = fileRow(id);

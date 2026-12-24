@@ -62,7 +62,12 @@
 -- role is checked again on return." The session is the browser's: a random
 -- value in a cookie only our server reads, whose hash stands beside the
 -- state's. A state is used up by the first return that names it, whatever
--- that return is then answered.
+-- that return is then answered. It is NOT used up by a return that never
+-- gets as far as the state: one refused for the secret, one from a browser
+-- that is signed in as nobody (not_allowed), and one whose values have the
+-- wrong shape (bad_input: no shop, no state or binder of 43 characters, no
+-- account, no email, no token of our look). Those leave the row, which runs
+-- out by itself after 10 minutes and goes with the same person's next start.
 --
 -- WHEN FILES EXIST (the plan, section 4): "Files exist while any row isn't
 -- deleted, or failed with nothing left in Drive. This is checked in
@@ -256,6 +261,15 @@ create table platform.files (
   -- The id Google reserved for it, noted before the file is sent.
   drive_file_id text constraint files_drive_file_id_check check (
     drive_file_id ~ '^[A-Za-z0-9_-]{1,200}$'),
+  -- Where it is sent: the shop's top folder and the folder of its kind, as
+  -- they stood when the row was written. They never change. Drive's 404 for
+  -- this file is believed only with THIS top folder's answer, and the file
+  -- is judged against THIS folder: the shop's folders may be others by then
+  -- (access removed and given again, a folder deleted and made anew).
+  root_folder_id text not null constraint files_root_folder_id_check check (
+    root_folder_id ~ '^[A-Za-z0-9_-]{1,200}$'),
+  folder_id text not null constraint files_folder_id_check check (
+    folder_id ~ '^[A-Za-z0-9_-]{1,200}$'),
   -- Size and checksum of every send of this photo: [{"size": n, "sha256": hex}].
   sends jsonb not null default '[]'::jsonb constraint files_sends_check check (
     jsonb_typeof(sends) = 'array'),
@@ -281,9 +295,12 @@ create table platform.files (
     delete_reason in ('by_hand', 'checks_failed', 'record_gone', 'customer_deleted')),
   deleted_by uuid constraint files_deleted_by_fkey references platform.users (id),
   deleted_at timestamptz,
-  -- Why it is still to delete, after a try.
+  -- Why it is still to delete, after a try. top_folder_gone: Drive answers
+  -- 404 for the file AND for the top folder it was sent under, so nothing
+  -- can be said; only "I deleted it in Drive myself" closes such a row.
   delete_problem text constraint files_delete_problem_check check (
-    delete_problem in ('no_drive', 'no_answer', 'refused', 'folder_unreadable', 'just_sent')),
+    delete_problem in (
+      'no_drive', 'no_answer', 'refused', 'folder_unreadable', 'just_sent', 'top_folder_gone')),
   -- Gone from Drive: when, and who said so ("I deleted it in Drive myself").
   gone_at timestamptz,
   said_gone_by uuid constraint files_said_gone_by_fkey references platform.users (id),
@@ -364,8 +381,8 @@ create policy "No signed-in user reads the file access log" on platform.file_acc
 revoke all on table platform.file_access_log from public, anon, authenticated, service_role;
 grant select on table platform.file_access_log to service_role;
 
--- A file's row is never deleted and never changes its shop, its id or who
--- added it; it goes only with its shop ("The trigger must also let the
+-- A file's row is never deleted and never changes its shop, its id, who
+-- added it or the folders it was sent into; it goes only with its shop ("The trigger must also let the
 -- deletion of a whole shop through").
 create function platform_private.files_keep()
 returns trigger
@@ -378,6 +395,7 @@ begin
   if tg_op = 'UPDATE' then
     if new.id = old.id and new.tenant_id = old.tenant_id
       and new.created_by = old.created_by and new.created_at = old.created_at
+      and new.root_folder_id = old.root_folder_id and new.folder_id = old.folder_id
     then
       return new;
     end if;
@@ -387,7 +405,7 @@ begin
     end if;
   end if;
   raise exception 'files_are_kept' using errcode = '42501',
-    detail = 'a row of platform.files is never deleted, and keeps its id, its shop and who added it';
+    detail = 'a row of platform.files is never deleted, and keeps its id, its shop, who added it and its folders';
 end;
 $function$;
 
@@ -997,6 +1015,45 @@ begin
         v.name;
     end if;
   end loop;
+
+  -- The triggers that keep files and the log: each there, switched on, on
+  -- its table, running its own function.
+  for v in
+    select * from (values
+      ('platform.files', 'files_keep_rows', 'platform_private.files_keep()'),
+      ('platform.files', 'files_keep_all', 'platform_private.files_keep()'),
+      ('platform.file_access_log', 'file_access_log_keep_rows',
+        'platform_private.file_access_log_keep()'),
+      ('platform.file_access_log', 'file_access_log_keep_all',
+        'platform_private.file_access_log_keep()')
+    ) as t(tbl, name, fn)
+  loop
+    if not exists (
+      select from pg_trigger t
+      where t.tgrelid = v.tbl::regclass
+        and t.tgname = v.name
+        and not t.tgisinternal
+        and t.tgenabled = 'O'
+        and t.tgfoid = to_regprocedure(v.fn)
+    ) then
+      raise exception 'the trigger % on % is missing, switched off or runs another function',
+        v.name, v.tbl;
+    end if;
+  end loop;
+
+  -- "The same photo" ends on one row: the unique index, valid, with its
+  -- five columns and its condition.
+  if not exists (
+    select from pg_index i
+    where i.indexrelid = to_regclass('platform.files_same_photo')
+      and i.indrelid = 'platform.files'::regclass
+      and i.indisunique and i.indisvalid and i.indisready
+      and i.indpred is not null
+      and pg_get_indexdef(i.indexrelid) like
+        '%(tenant_id, record_kind, record_id, file_type, original_fingerprint) WHERE (original_fingerprint IS NOT NULL)'
+  ) then
+    raise exception 'the unique index files_same_photo is missing, not unique or not valid';
+  end if;
 
   -- anon enters neither schema.
   if has_schema_privilege('anon', 'platform', 'usage')

@@ -3,7 +3,7 @@ import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
 import type { Drive, DriveFile } from "./drive";
 import type { Fetch } from "./google";
-import { driveFor, topFolderReadable } from "./session";
+import { afterRemoval404, askTopFolder, driveFor } from "./session";
 import { MAX_FILE_BYTES, carriesCameraData, extensionOf, sniff, type FileMime } from "./sniff";
 import { runDriveChecks } from "./work";
 import { isOrderTryAgain } from "../try-again";
@@ -77,12 +77,16 @@ const fileName = (fileType: string, mime: FileMime, now = new Date()) =>
   // Date and type; no personal data.
   `${now.toISOString().slice(0, 10)} ${fileType.replaceAll("_", " ")}.${extensionOf(mime)}`;
 
-/** What Drive holds, as finish_upload() wants it. */
-export const seenInDrive = (file: DriveFile, folderId: string | null) => ({
+/**
+ * What Drive holds, as finish_upload() wants it. The database judges it
+ * against the folder noted on the file's row; an answer without a size or a
+ * checksum is "no answer yet" there, and changes nothing.
+ */
+export const seenInDrive = (file: DriveFile) => ({
   p_outcome: "there",
   p_size: file.size,
   p_sha256: file.sha256,
-  p_in_folder: folderId !== null && file.parents.includes(folderId),
+  p_parents: file.parents,
   p_mime: file.mimeType,
   p_trashed: file.trashed,
 });
@@ -103,23 +107,16 @@ export async function removeNow(
   rootFolderId?: string | null,
 ): Promise<boolean> {
   const removed = await api.remove(driveFileId);
-  let gone = removed.ok;
-  let problem = "no_answer";
-  if (!removed.ok) {
-    if (removed.reason === "not_found") {
-      gone = await topFolderReadable(api, rootFolderId);
-      problem = "folder_unreadable";
-    } else if (removed.reason !== "no_answer") problem = "refused";
-  }
-  const told = await serverDb.rpc("finish_delete", {
-    p_secret: config.dbSecret,
-    p_file_id: fileId,
-    p_outcome: gone ? "gone" : "still_there",
-    ...(gone ? {} : { p_problem: problem }),
-  });
+  const outcome = removed.ok
+    ? { p_outcome: "gone" }
+    : removed.reason === "not_found"
+      ? // 404: believed only with the answer of the top folder this file was sent under.
+        await afterRemoval404(api, rootFolderId)
+      : { p_outcome: "still_there", p_problem: removed.reason === "no_answer" ? "no_answer" : "refused" };
+  const told = await serverDb.rpc("finish_delete", { p_secret: config.dbSecret, p_file_id: fileId, ...outcome });
   // The database closes a row only 5 minutes after its last send: until
   // then it stays listed, whatever Drive said.
-  return gone && !told.error && ((told.data ?? {}) as Row).state === "deleted";
+  return !told.error && ((told.data ?? {}) as Row).state === "deleted";
 }
 
 export async function sendFile(
@@ -195,15 +192,16 @@ export async function sendFile(
       const known = text(row.drive_file_id);
       const held = known ? await api.get(known) : null;
       if (held?.ok) {
-        const told = await finish(seenInDrive(held.value, folderId));
+        const told = await finish(seenInDrive(held.value));
         if (told?.state === "ready" && !held.value.trashed) return { ok: true, fileId };
         continue; // In the bin: the row has a problem now; a new row.
       }
       if (held && held.reason === "not_found") {
-        // Believed only with the top folder readable; then a new row.
-        const readable = await topFolderReadable(api, rootFolderId);
-        if (!readable) return { ok: false, reason: "no_answer", fileId };
-        await finish({ p_outcome: "not_there", p_root_readable: true });
+        // Believed only with the answer of the top folder that file was
+        // sent under; then a new row.
+        if ((await askTopFolder(api, rootFolderId)) !== "readable") return { ok: false, reason: "no_answer", fileId };
+        const told = await finish({ p_outcome: "not_there", p_readable_root: rootFolderId });
+        if (!told || told.changed !== true) return { ok: false, reason: "no_answer", fileId };
         continue;
       }
       return { ok: false, reason: "no_answer", fileId };
@@ -243,8 +241,17 @@ export async function sendFile(
       held = there.value;
     }
 
-    const told = await finish(seenInDrive(held!, folderId));
-    if (!told) return { ok: false, reason: "no_answer", fileId };
+    // Drive's own answer to the upload may leave the size or the checksum
+    // out: it is asked once more. Still none: "no answer yet". The photo
+    // stays in Drive and "being checked"; the file work asks again.
+    if (held!.size === null || held!.sha256 === null) {
+      const asked = await api.get(driveFileId);
+      if (!asked.ok || asked.value.size === null || asked.value.sha256 === null)
+        return { ok: false, reason: "no_answer", fileId };
+      held = asked.value;
+    }
+    const told = await finish(seenInDrive(held!));
+    if (!told || told.unsure === true) return { ok: false, reason: "no_answer", fileId };
     if (told.state === "ready") return { ok: true, fileId };
     if (told.remove === true) {
       await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);

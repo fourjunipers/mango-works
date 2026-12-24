@@ -417,14 +417,14 @@ isOneToOne: false
                   ]
                 },"files": {
                   Row: {
-                    "created_at": string,"created_by": string,"delete_problem": string | null,"delete_reason": string | null,"deleted_at": string | null,"deleted_by": string | null,"drive_file_id": string | null,"file_type": string,"gone_at": string | null,"id": string,"last_send_at": string,"last_try_at": string | null,"mime": string,"original_fingerprint": string | null,"problem": string | null,"ready_at": string | null,"record_gone_at": string | null,"record_id": string,"record_kind": string,"said_gone_by": string | null,"sends": NonNullable<Json>,"sha256": string | null,"size": number | null,"state": string,"tenant_id": string
+                    "created_at": string,"created_by": string,"delete_problem": string | null,"delete_reason": string | null,"deleted_at": string | null,"deleted_by": string | null,"drive_file_id": string | null,"file_type": string,"folder_id": string,"gone_at": string | null,"id": string,"last_send_at": string,"last_try_at": string | null,"mime": string,"original_fingerprint": string | null,"problem": string | null,"ready_at": string | null,"record_gone_at": string | null,"record_id": string,"record_kind": string,"root_folder_id": string,"said_gone_by": string | null,"sends": NonNullable<Json>,"sha256": string | null,"size": number | null,"state": string,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at": string,"created_by": string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type": string,"gone_at"?: string | null,"id"?: string,"last_send_at": string,"last_try_at"?: string | null,"mime": string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id": string,"record_kind": string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id": string
+                    "created_at": string,"created_by": string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type": string,"folder_id": string,"gone_at"?: string | null,"id"?: string,"last_send_at": string,"last_try_at"?: string | null,"mime": string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id": string,"record_kind": string,"root_folder_id": string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id": string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type"?: string,"gone_at"?: string | null,"id"?: string,"last_send_at"?: string,"last_try_at"?: string | null,"mime"?: string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id"?: string,"record_kind"?: string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id"?: string
+                    "created_at"?: string,"created_by"?: string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type"?: string,"folder_id"?: string,"gone_at"?: string | null,"id"?: string,"last_send_at"?: string,"last_try_at"?: string | null,"mime"?: string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_gone_at"?: string | null,"record_id"?: string,"record_kind"?: string,"root_folder_id"?: string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id"?: string
                   }
                   Relationships: [
                     {
@@ -2829,10 +2829,10 @@ isOneToOne: true
 { Args: { "p_folder_ids"?: Json,"p_new_token"?: string,"p_outcome": string,"p_reason"?: string,"p_root_folder_id"?: string,"p_secret": string,"p_tenant_id": string,"p_token": string }; Returns: Json
                            },
 "finish_delete":
-{ Args: { "p_file_id": string,"p_outcome": string,"p_problem"?: string,"p_secret": string }; Returns: Json
+{ Args: { "p_file_id": string,"p_outcome": string,"p_problem"?: string,"p_readable_root"?: string,"p_secret": string }; Returns: Json
                            },
 "finish_upload":
-{ Args: { "p_file_id": string,"p_in_folder"?: boolean,"p_mime"?: string,"p_outcome": string,"p_root_readable"?: boolean,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
+{ Args: { "p_file_id": string,"p_mime"?: string,"p_outcome": string,"p_parents"?: Json,"p_readable_root"?: string,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -2870,7 +2870,7 @@ isOneToOne: true
 { Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
 "next_file_work":
-{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_tenant_id"?: string }; Returns: Json
+{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string

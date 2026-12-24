@@ -32,11 +32,33 @@ export async function driveFor(
 }
 
 /**
- * "The app can still read its own top folder on that connection": the 404
- * rule's other half. Only a plain yes counts.
+ * The 404 rule's other half. Drive said 404 for a file; that is believed
+ * only if the top folder THIS FILE was sent under (noted on its row) answers
+ * now, asked after the 404 and never remembered from earlier in the run. A
+ * shop whose owner removed the app's access and gave it again has a new top
+ * folder that answers, while Google may say 404 for every file of before:
+ * those are all still in the Drive.
+ *
+ * - readable: that folder answered. The 404 is true.
+ * - gone: that folder answers 404 too. Nothing can be said about the file.
+ * - unknown: silence or a refusal. Nothing can be said now.
  */
-export async function topFolderReadable(api: Drive, rootFolderId: string | null | undefined): Promise<boolean> {
-  if (!rootFolderId) return false;
+export type TopFolder = "readable" | "gone" | "unknown";
+
+export async function askTopFolder(api: Drive, rootFolderId: string | null | undefined): Promise<TopFolder> {
+  if (!rootFolderId) return "unknown";
   const root = await api.get(rootFolderId);
-  return root.ok;
+  if (root.ok) return "readable";
+  return root.reason === "not_found" ? "gone" : "unknown";
+}
+
+/**
+ * What finish_delete() is told after Drive answered 404 to a removal. The
+ * database compares the folder named here with the row's own, so a folder of
+ * today never stands in for the one the file was sent under.
+ */
+export async function afterRemoval404(api: Drive, rootFolderId: string | null | undefined) {
+  const top = await askTopFolder(api, rootFolderId);
+  if (top === "readable") return { p_outcome: "not_found", p_readable_root: rootFolderId } as const;
+  return { p_outcome: "still_there", p_problem: top === "gone" ? "top_folder_gone" : "folder_unreadable" } as const;
 }

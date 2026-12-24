@@ -3,7 +3,7 @@ import type { FilesDb } from "./connect";
 import type { Drive } from "./drive";
 import { checkConnection, FOLDER_KINDS, type DueConnection } from "./drive-check";
 import type { Fetch } from "./google";
-import { driveFor, topFolderReadable } from "./session";
+import { afterRemoval404, askTopFolder, driveFor } from "./session";
 import { removeNow, seenInDrive } from "./upload";
 
 /**
@@ -127,9 +127,12 @@ export async function runDriveChecks(
  * What Drive says decides, and only what it says:
  * - It has the file: the upload is finished (or, if a check fails, the file
  *   is removed again).
- * - 404: believed only if, in the same run, the app can still read its own
- *   top folder on that connection. Otherwise nothing changes: the upload is
- *   not "failed", and a file to delete stays under "Still to delete".
+ * - 404: believed only if the top folder that file was sent under (noted
+ *   on its row) answers, asked after the 404 and never remembered from
+ *   earlier in the run. Otherwise nothing changes: the upload is not
+ *   "failed", and a file to delete stays under "Still to delete". The
+ *   database checks the folder named against the row's own.
+ * - It has the file and does not say its size or checksum: no answer yet.
  * - Silence, a refusal, a token that does not work: nothing is marked failed
  *   or deleted.
  *
@@ -167,8 +170,6 @@ export async function runFileWork(
   const until = Date.now() + budgetMs;
   /** One sign-in at Google per shop and run. */
   const sessions = new Map<string, Awaited<ReturnType<typeof driveFor>>>();
-  /** "In the same run": asked once per shop. */
-  const readable = new Map<string, boolean>();
 
   for (let round = 0; round < limit && Date.now() < until; round += 1) {
     const next = await db.rpc("next_file_work", {
@@ -191,21 +192,12 @@ export async function runFileWork(
     report.tried += 1;
     const shop = file.tenant_id;
     const rootFolderId = typeof answer.root_folder_id === "string" ? answer.root_folder_id : null;
-    const folderId = typeof answer.folder_id === "string" ? answer.folder_id : null;
 
     let session = sessions.get(shop);
     if (!session) {
       session = await driveFor(config, fetcher, shop, answer.token);
       sessions.set(shop, session);
     }
-    const topReadable = async (api: Drive) => {
-      let known = readable.get(shop);
-      if (known === undefined) {
-        known = await topFolderReadable(api, rootFolderId);
-        readable.set(shop, known);
-      }
-      return known;
-    };
     const call = async (fn: string, args: Record<string, unknown>) => {
       const done = await db.rpc(fn, { p_secret: config.dbSecret, p_file_id: file.id, ...args });
       return done.error ? null : ((done.data ?? {}) as Record<string, unknown>);
@@ -222,18 +214,15 @@ export async function runFileWork(
         continue;
       }
       const removed = await session.api.remove(file.drive_file_id);
-      let gone = removed.ok;
-      let problem = "refused";
-      if (!removed.ok) {
-        if (removed.reason === "not_found") {
-          gone = await topReadable(session.api);
-          problem = "folder_unreadable";
-        } else if (removed.reason === "no_answer") problem = "no_answer";
-      }
-      const told = await call("finish_delete", gone ? { p_outcome: "gone" } : { p_outcome: "still_there", p_problem: problem });
+      const outcome = removed.ok
+        ? { p_outcome: "gone" }
+        : removed.reason === "not_found"
+          ? await afterRemoval404(session.api, rootFolderId)
+          : { p_outcome: "still_there", p_problem: removed.reason === "no_answer" ? "no_answer" : "refused" };
+      const told = await call("finish_delete", outcome);
       if (!told) return { ...report, stopped: true };
       // "Gone" closes a row only 5 minutes after its last send (the database's rule).
-      if (gone && told.state === "deleted") report.deleted += 1;
+      if (told.state === "deleted") report.deleted += 1;
       else report.stillToDelete += 1;
       continue;
     }
@@ -245,7 +234,7 @@ export async function runFileWork(
     }
     const held = await session.api.get(file.drive_file_id);
     if (held.ok) {
-      const told = await call("finish_upload", seenInDrive(held.value, folderId));
+      const told = await call("finish_upload", seenInDrive(held.value));
       if (!told) return { ...report, stopped: true };
       if (told.state === "ready") report.finished += 1;
       else if (told.remove === true) {
@@ -255,8 +244,8 @@ export async function runFileWork(
       } else report.leftAlone += 1;
       continue;
     }
-    if (held.reason === "not_found" && (await topReadable(session.api))) {
-      const told = await call("finish_upload", { p_outcome: "not_there", p_root_readable: true });
+    if (held.reason === "not_found" && (await askTopFolder(session.api, rootFolderId)) === "readable") {
+      const told = await call("finish_upload", { p_outcome: "not_there", p_readable_root: rootFolderId });
       if (!told) return { ...report, stopped: true };
       if (told.state === "failed") report.failed += 1;
       else report.leftAlone += 1;

@@ -104,7 +104,7 @@ const there = (file: { id: string; sha: string }) =>
     p_outcome: "there",
     p_size: 1000,
     p_sha256: file.sha,
-    p_in_folder: true,
+    p_parents: ["docs"],
     p_mime: "image/jpeg",
     p_trashed: false,
   });
@@ -589,8 +589,8 @@ describe("anonymise_customer(), the number and the photos", () => {
 
 describe("no file is added to a merged or deleted customer", () => {
   const insert = (customer: string) =>
-    sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at)
-         values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now());`).failed;
+    sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at, root_folder_id, folder_id)
+         values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now(), 'root', 'folder');`).failed;
 
   it("not by the send's own function, and not by a row written straight into the table", async () => {
     const [keep, merged, deleted] = [await person(a), await person(a), await person(a)];
@@ -626,8 +626,8 @@ describe("no file is added to a merged or deleted customer", () => {
   it("a receipt's row is not asked about any customer", async () => {
     const job = randomUUID();
     expect(
-      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at)
-           values ('${a.id}', 'maintenance_job', '${job}', 'receipt', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now());`).failed,
+      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at, root_folder_id, folder_id)
+           values ('${a.id}', 'maintenance_job', '${job}', 'receipt', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now(), 'root', 'folder');`).failed,
     ).toBe("");
   });
 });

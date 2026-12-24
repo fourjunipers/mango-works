@@ -75,10 +75,10 @@ describe("access removed and given again: Drive answers 404 for the old files, a
     const id = await sent();
     const before = fileRow(id);
     expect(before.state).toBe("ready");
-    const oldRoot = connectionOf(a).root_folder_id!;
+    const oldRoot = connectionOf(a)!.root_folder_id!;
 
     await removedAndGivenAgain(a, whoA);
-    const newRoot = connectionOf(a).root_folder_id!;
+    const newRoot = connectionOf(a)!.root_folder_id!;
     expect(newRoot).not.toBe(oldRoot);
     // Sending goes on, into the new folders.
     const later = await sent();
@@ -204,7 +204,7 @@ describe("the shop's folder was replaced while an upload's answer was lost", () 
     const driveFile = fileRow(id).drive_file_id!;
 
     // The shop's documents folder is another one now (the old one is still there).
-    const conn = connectionOf(a);
+    const conn = connectionOf(a)!;
     sqlValue(
       `update platform_private.storage_connections
        set folder_ids = jsonb_set(folder_ids, '{customer_documents}', to_jsonb('${conn.folder_ids.rental_photos}'::text))

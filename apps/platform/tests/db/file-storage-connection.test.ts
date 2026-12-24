@@ -783,9 +783,9 @@ describe("the tables", () => {
   it("a row keeps to its shape: a kind and a type that belong together, one live row per photo", () => {
     const record = crypto.randomUUID();
     const insert = (more: string, values: string) =>
-      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at${more})
+      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at, root_folder_id, folder_id${more})
            values ('${a.id}', 'customer', '${record}', ${values});`).failed;
-    const who = `'${a.members.owner.id}', now()`;
+    const who = `'${a.members.owner.id}', now(), 'root', 'folder'`;
     expect(insert("", `'receipt', 'image/jpeg', 'uploading', now(), ${who}`)).toMatch(/files_type_check/);
     expect(insert("", `'passport', 'text/html', 'uploading', now(), ${who}`)).toMatch(/files_mime_check/);
     const print = "ab".repeat(32);
