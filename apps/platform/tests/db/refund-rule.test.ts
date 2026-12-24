@@ -454,6 +454,74 @@ describe("two payments that would send staff to each other: a named payment is j
     });
   });
 
+  it("two other payments fit: the one that paid the credited charge is offered, not the latest", async () => {
+    const order = await makeOrder(bangkok);
+    const rental = await addCharge(bangkok, order, {
+      total: thb(1000),
+      groups: [[VAT_7, thb(1000)]],
+    });
+    const paidRental = await serverPays(bangkok, order, thb(1000), {
+      received_at: MONDAY,
+    });
+    await addCharge(bangkok, order, { kind: "addition", total: thb(1000) });
+    const noVat = await serverPays(bangkok, order, thb(1000), {
+      received_at: TUESDAY,
+    });
+    await addCharge(bangkok, order, {
+      kind: "extension",
+      total: thb(1000),
+      groups: [[VAT_7, thb(1000)]],
+    });
+    const latest = await serverPays(bangkok, order, thb(1000), {
+      received_at: WEDNESDAY,
+    });
+    await addCharge(bangkok, order, {
+      kind: "difference",
+      total: -thb(300),
+      groups: [[VAT_7, -thb(300)]],
+      snapshot: { difference_of: [rental] },
+    });
+    // Both 7% payments fit; Wednesday's is the latest, Monday's paid the rental.
+    const refused = await ownerRefunds(bangkok, order, thb(300), {
+      payment_id: noVat.payment_id,
+    });
+    expect(refused.data).toEqual({
+      ok: false,
+      reason: "refund_other_payment",
+      payment_id: paidRental.payment_id,
+    });
+    expect(latest.payment_id).not.toBe(paidRental.payment_id);
+  });
+
+  it("a payment that has the credit's rate but not the whole amount left is not offered: ฿600.00 named on A, ฿500.00 of it a 7% credit that only B's ฿500.00 invoice has, is recorded on A", async () => {
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, {
+      total: thb(500),
+      groups: [[VAT_7, thb(500)]],
+    });
+    const b = await serverPays(bangkok, order, thb(500), { received_at: MONDAY });
+    await addCharge(bangkok, order, { kind: "addition", total: thb(1000) });
+    const a = await serverPays(bangkok, order, thb(1000), {
+      received_at: TUESDAY,
+    });
+    await addCharge(bangkok, order, {
+      kind: "difference",
+      total: -thb(500),
+      groups: [[VAT_7, -thb(500)]],
+    });
+    // ฿500.00 of credit and ฿100.00 off what A paid for. B has the rate for
+    // the credit, but only ฿500.00 left: naming B could never take ฿600.00.
+    const called = await ownerRefunds(bangkok, order, thb(600), {
+      payment_id: a.payment_id,
+      owed_again: thb(100),
+    });
+    expect(called.error).toBeNull();
+    expect(called.data).toMatchObject({ ok: true, amount: thb(600) });
+    expect(await refunded(order)).toEqual({ [a.payment_id]: thb(600) });
+    expect((await refundRows(order))[0].vat_from_invoice).toBe(true);
+    expect(b.payment_id).not.toBe(a.payment_id);
+  });
+
   it("over random orders with credits of two rates and payments of every mix: whatever payment is offered, naming it is never refused with refund_other_payment", async () => {
     let state = 20270102;
     const random = () => {
