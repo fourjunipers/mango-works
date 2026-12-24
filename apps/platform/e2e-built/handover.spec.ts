@@ -826,8 +826,8 @@ test("Cancel rental waits while a pickup is on its way, and closes only when it 
 
   await page.getByRole("button", { name: "Cancel rental", exact: true }).last().click();
   const cancel = dialog.getByTestId("cancel-rental-confirm");
-  // Its figures are there, and it waits all the same.
-  await expect(dialog.getByTestId("cancel-total")).toBeVisible();
+  // Its figures are asked for once the pickup is answered.
+  await expect(dialog.getByRole("status")).toHaveText("Working out the new total…");
   await expect(cancel).toBeDisabled();
   // A press all the same: nothing is sent, and the dialog says so by staying.
   await cancel.evaluate((b: HTMLButtonElement) => b.click());

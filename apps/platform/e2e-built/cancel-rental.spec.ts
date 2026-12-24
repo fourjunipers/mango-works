@@ -345,9 +345,9 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
   await expect(confirm(page)).toBeDisabled();
   await page.unroute("**/orders/**");
   // An answer: the bike that stays has no price.
-  await rows(
-    `update platform.product_pricing x set price_amount = null from platform.products p
-      where p.id = x.product_id and p.name = $1`,
+  const [{ price }] = await rows<{ price: object }>(
+    `delete from platform.product_pricing x using platform.products p
+      where p.id = x.product_id and p.name = $1 returning to_jsonb(x) price`,
     [CLICK],
   );
   try {
@@ -355,7 +355,10 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
     await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "cant_be_priced");
     await expect(confirm(page)).toBeDisabled();
   } finally {
-    await setPrice(300);
+    await rows(
+      "insert into platform.product_pricing select * from jsonb_populate_record(null::platform.product_pricing, $1::jsonb)",
+      [JSON.stringify(price)],
+    );
   }
   await again.click();
   await expect(sheet(page).getByTestId("cancel-total")).toContainText("900.00");
