@@ -292,10 +292,11 @@ export function OrderPageClient({
       undefined,
       (refusal) => {
         const { reason } = refusal;
-        // The dialog stays open and asks: "Refund that one?" Closed
-        // meanwhile, the page says the refusal instead.
+        // The form stays open and asks: "Refund that one?" Closed meanwhile,
+        // or sent again after a lost answer (no form with the amount typed
+        // is there any more), the page says the refusal instead.
         const offer =
-          sent.kind === "refund" && openNow.current === from
+          sent.kind === "refund" && !lostBefore && openNow.current === from
             ? offeredPayment(refusal, payments)
             : null;
         setRefundOffer(offer);

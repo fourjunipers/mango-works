@@ -39,6 +39,44 @@ async function owing(baht: number) {
   );
   return order;
 }
+/** ฿1,000 paid the rental, ฿500 an added item; the rental then costs ฿400 less: the credit is the first payment's. */
+async function creditOfTheFirst() {
+  const { order, payment } = await shop.paid(1000);
+  const charge = async (kind: string, baht: number, snapshot = "{}") =>
+    (
+      await rows<{ id: string }>(
+        `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, snapshot)
+         values ($1, $2, $3, 'THB', now(), now(), $4, 0, $5) returning id`,
+        [shop.id, order, kind, thb(baht), snapshot],
+      )
+    )[0].id;
+  const rental = await charge("booking", 1000);
+  await charge("addition", 500);
+  const [{ answer }] = await rows<{ answer: { payment_id: string } }>(
+    "select platform_private.record_payment($1, $2, false) answer",
+    [
+      shop.id,
+      { order_id: order, kind: "payment", amount: thb(500), method: "cash", source: "system", received_at: new Date().toISOString() },
+    ],
+  );
+  await charge("difference", -400, JSON.stringify({ difference_of: [rental] }));
+  return { order, first: payment, second: answer.payment_id };
+}
+const refundOf = (order: string) =>
+  rows<{ amount: number; of: string }>(
+    "select amount::int amount, refunds_payment_id of from platform.payments where order_id = $1 and kind = 'refund'",
+    [order],
+  );
+/** ฿300 back, of the payment that did not pay for it. */
+async function refundTheOther(page: Page, second: string) {
+  await button(page, "Refund").first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Amount").fill("300");
+  await dialog.locator("#refund-payment").selectOption(second);
+  await button(dialog, "Record refund").click();
+  return dialog;
+}
+
 /** The order's ledger rows since the ฿100 it was made with. */
 const booked = (order: string) =>
   rows<{ kind: string; amount: number; key: string }>(
@@ -176,6 +214,43 @@ for (const width of [375, 1280])
       await expect(page.getByRole("dialog")).toBeHidden();
       expect(sent[1]).toBe(sent[0]);
       expect(await amounts(order)).toEqual([["refund", thb(400)]]);
+    });
+
+    test("a refund of another payment's credit: the dialog asks, keeps what was typed, and that payment is refunded once", async ({
+      browser,
+    }) => {
+      const { order, first, second } = await creditOfTheFirst();
+      const { page } = await shop.open(browser, "manager", width);
+      await openOrder(page, order);
+      const sent = await onMoney(page, (r) => r.continue(), answerLost);
+      const dialog = await refundTheOther(page, second);
+      await expect(dialog.getByTestId("refund-other-payment")).toBeVisible();
+      await expect(dialog.getByLabel("Amount")).toHaveValue("300");
+      expect(await refundOf(order)).toEqual([]);
+      await button(dialog, "Refund that payment").click();
+      await expect(dialog.getByTestId("refund-other-payment")).toHaveCount(0);
+      // The answer to the right one is lost: the same rules as ever.
+      await button(dialog, "Record refund").click();
+      await button(await lostIn(page), "Send it again").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      expect(sent).toHaveLength(3);
+      expect(sent[2]).toBe(sent[1]);
+      expect(await refundOf(order)).toEqual([{ amount: thb(300), of: first }]);
+    });
+
+    test("that refund never sent, then refused on the second press: the page says why, and nothing was refunded", async ({
+      browser,
+    }) => {
+      const { order, second } = await creditOfTheFirst();
+      const { page } = await shop.open(browser, "manager", width);
+      await openOrder(page, order);
+      await onMoney(page, neverSent);
+      await refundTheOther(page, second);
+      await button(await lostIn(page), "Send it again").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByText("This credit belongs to another payment.")).toBeVisible();
+      await expect(page.getByTestId("lost-notice")).toHaveCount(0);
+      expect(await refundOf(order)).toEqual([]);
     });
 
     test("cash paid out: an amount typed over a lost one is refused, and the first is there once", async ({
