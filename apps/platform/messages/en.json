@@ -798,8 +798,11 @@
         "title": "Switch papers on",
         "once": "This can't be undone. From then on every payment, refund and deposit gets a paper with its own number, and no number may be left out.",
         "first": "Save the legal name and the address first.",
+        "firstTaxId": "Save the tax ID first.",
         "look": "1. Look at a sample with the details you saved.",
         "sample": "Show the sample",
+        "drawing": "Making the sample…",
+        "notDrawn": "The sample could not be made, so papers can't be switched on yet. Try again in a moment.",
         "then": "2. If everything on it is right, switch papers on.",
         "button": "Switch papers on",
         "askTitle": "Switch papers on for good?",
@@ -4442,7 +4445,9 @@
     "pdf": {
       "notFound": "This paper isn't in your shop, or your role can't open it.",
       "failed": "This paper can't be shown right now. Try again in a moment.",
-      "detailsMissing": "Save the shop's legal name and address first, in Settings › Papers."
+      "detailsMissing": "Save the shop's legal name and address first, in Settings › Papers.",
+      "taxIdMissing": "Save the tax ID first.",
+      "changed": "The shop's details changed. Reload the settings page and open the sample again."
     }
   }
 }

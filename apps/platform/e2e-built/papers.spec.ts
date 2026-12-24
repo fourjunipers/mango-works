@@ -317,6 +317,8 @@ test("Settings › Papers: the owner saves the details, sees the sample, is aske
   await page.getByLabel(s.details.legalName).fill(SELLER.legal_name);
   await page.getByLabel(s.details.address).fill(SELLER.address);
   await page.getByLabel(s.details.vat).check();
+  await button(page, s.save).click();
+  await expect(page.getByTestId("switch-papers")).toContainText(s.switch.firstTaxId);
   await page.getByLabel(s.details.taxId).fill(SELLER.tax_id);
   await page.getByLabel(s.details.branch).selectOption("branch");
   await page.getByLabel(s.details.branchNumber).fill("00001");
@@ -332,6 +334,12 @@ test("Settings › Papers: the owner saves the details, sees the sample, is aske
   const pdf = await page.request.get((await sample.getAttribute("href"))!);
   expect([pdf.status(), pdf.headers()["content-type"]]).toEqual([200, "application/pdf"]);
   await sample.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  // A press alone opens nothing: the sample has to come back drawn.
+  await page.route("**/papers/sample/pdf?**", (r) => r.fulfill({ status: 503, contentType: "text/plain", body: "Not now." }));
+  await sample.click();
+  await expect(page.getByTestId("switch-papers").getByRole("alert")).toHaveText("Not now.");
+  await expect(button(page, s.switch.button)).toBeDisabled();
+  await page.unroute("**/papers/sample/pdf?**");
   await sample.click();
   await button(page, s.switch.button).click();
   const ask = page.getByRole("dialog");

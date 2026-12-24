@@ -64,7 +64,9 @@ export async function GET(
             originalAgain,
           });
   } else if (canPapers(role, "settings"))
-    answer = await samplePdf(await createClient(), tenant.id);
+    answer = await samplePdf(await createClient(), tenant.id, {
+      version: new URL(request.url).searchParams.get("version") ?? undefined,
+    });
   else answer = { kind: "not_found" };
 
   if (answer.kind === "ready")
@@ -79,6 +81,8 @@ export async function GET(
   const [status, words] = {
     not_found: [404, t("notFound")] as const,
     details_missing: [409, t("detailsMissing")] as const,
+    tax_id_missing: [409, t("taxIdMissing")] as const,
+    changed: [409, t("changed")] as const,
     failed: [503, t("failed")] as const,
   }[answer.kind];
   return new Response(words, {

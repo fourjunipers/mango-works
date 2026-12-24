@@ -9,42 +9,59 @@ import { OrderSheet } from "@/components/order/sheet";
 import { paperHref } from "@/components/papers/paper-links";
 import { Button } from "@/components/ui/button";
 import { answered } from "@/lib/no-answer";
+import { sampleDrawn, type SampleLook } from "@/lib/papers-sample";
 import type { PaperSettings, SwitchAnswer } from "@/lib/papers-settings";
 import { switchPapersOnAction } from "./actions";
 
 /**
  * The switch nobody can undo: it says so first, shows one sample with the
- * shop's own saved details, and asks once more. The button waits until the
- * sample was opened.
+ * shop's own saved details, and asks once more. The button waits until that
+ * sample really came back drawn (lib/papers-sample.ts): a press isn't enough.
  */
 export function SwitchPapers({ slug, settings }: { slug: string; settings: PaperSettings }) {
   const t = useTranslations("Settings.papers.switch");
   const router = useRouter();
-  const [seen, setSeen] = useState(false);
+  const [look, setLook] = useState<SampleLook | "drawing" | null>(null);
+  const seen = look !== null && look !== "drawing" && look.ok;
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<SwitchAnswer | null>(null);
   const [pending, setPending] = useState(false);
-  const ready = settings.legalName !== "" && settings.address !== "";
+  const first =
+    settings.legalName === "" || settings.address === ""
+      ? "first"
+      : settings.vatRegistered && settings.taxId === ""
+        ? "firstTaxId"
+        : null;
+  const sample = `${paperHref(slug, "sample")}?version=${encodeURIComponent(settings.version ?? "")}`;
   return (
     <Panel title={t("title")}>
       <div className="space-y-3 text-sm" data-testid="switch-papers">
         <p className="rounded-md border border-highlight-border bg-highlight p-3 font-medium text-highlight-foreground">
           {t("once")}
         </p>
-        {!ready ? (
-          <p>{t("first")}</p>
+        {first ? (
+          <p>{t(first)}</p>
         ) : (
           <>
             <p>{t("look")}</p>
             <a
-              href={paperHref(slug, "sample")}
+              href={sample}
               target="_blank"
               rel="noopener"
-              onClick={() => setSeen(true)}
+              onClick={async () => {
+                setLook("drawing");
+                setLook(await sampleDrawn(sample));
+              }}
               className="inline-flex h-11 items-center rounded-lg border bg-background px-4 font-medium hover:bg-muted"
             >
               {t("sample")}
             </a>
+            {look === "drawing" && <p role="status">{t("drawing")}</p>}
+            {look !== null && look !== "drawing" && !look.ok && (
+              <FocusedAlert answer={look} className="text-destructive">
+                {look.why ?? t("notDrawn")}
+              </FocusedAlert>
+            )}
             <p>{t("then")}</p>
             <Button
               type="button"

@@ -125,7 +125,15 @@ describe("/[tenant]/papers/[id]/pdf", () => {
     expect(state.asked).toEqual([]);
     state.role = "owner";
     expect((await ask("sample")).status).toBe(200);
-    expect(state.asked).toEqual([["sample", "db", "t1"]]);
+    expect(state.asked).toEqual([["sample", "db", "t1", { version: undefined }]]);
+    // "Switch papers on" asks for exactly the saved details it stands under.
+    await ask("sample", "mine", "?version=v%2B1");
+    expect(state.asked[1]).toEqual(["sample", "db", "t1", { version: "v+1" }]);
+    for (const [kind, words] of [["tax_id_missing", "taxIdMissing"], ["changed", "changed"]] as const) {
+      answer = { kind };
+      const no = await ask("sample");
+      expect([no.status, await no.text()]).toEqual([409, `Papers.pdf.${words}`]);
+    }
     answer = { kind: "details_missing" };
     const sent = await ask("sample");
     expect([sent.status, await sent.text()]).toEqual([409, "Papers.pdf.detailsMissing"]);

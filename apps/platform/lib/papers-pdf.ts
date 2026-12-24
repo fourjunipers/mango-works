@@ -9,11 +9,13 @@ import { currencyExponent } from "@mango/core/currency";
 import { vatOfGross } from "@mango/core/payment-vat";
 import type { createClient } from "@mango/db/platform-server";
 import { parsePaper } from "./papers/check";
-import type { Paper } from "./papers/content";
+import { limits, type Paper } from "./papers/content";
 import { drawPaper } from "./papers/draw";
 import { PaperContentError } from "./papers/errors";
+import { unprintable } from "./papers/fonts";
 import { papersAreLive } from "./papers/live";
 import { LATEST_TEMPLATE } from "./papers/templates/index";
+import { textProblem } from "./papers/thai";
 import { isPaperId } from "./papers-kinds";
 import { markPrinted } from "./papers-print";
 
@@ -25,6 +27,10 @@ export type PdfAnswer =
   | { kind: "not_found" }
   /** The sample only: the shop's name or address isn't saved yet. */
   | { kind: "details_missing" }
+  /** The sample only: registered for VAT, and no tax ID saved. */
+  | { kind: "tax_id_missing" }
+  /** The sample only: the saved details aren't the ones asked for. */
+  | { kind: "changed" }
   | { kind: "failed" };
 
 type Options = {
@@ -122,16 +128,20 @@ async function readPaper(db: Client, tenantId: string, id: string): Promise<Read
   return answer.paper ? { paper: answer.paper } : failed("read", "answer");
 }
 
+/** The shop's own names as paper_text() keeps them: one that can't be printed is left out. */
+const printableName = (name: string | undefined): string | null =>
+  !name || textProblem(name, limits.name) || unprintable(name).length > 0 ? null : name;
+
 /**
  * One paper with the shop's own saved details, for the owner to look at
  * before papers are switched on. An invented customer and rental; TEST
  * always stands across it, on a live site too; no paper is made and no
- * number is taken.
+ * number is taken. `version`: the saved copy it has to be drawn from.
  */
 export async function samplePdf(
   db: Client,
   tenantId: string,
-  { compress, now = new Date() }: Options & { now?: Date } = {},
+  { compress, version, now = new Date() }: Options & { version?: string; now?: Date } = {},
 ): Promise<PdfAnswer> {
   const [saved, shop, pricing, taxes, places] = await Promise.all([
     db.from("document_settings").select("*").eq("tenant_id", tenantId),
@@ -157,8 +167,11 @@ export async function samplePdf(
   const tenant = shop.data?.[0];
   const settings = saved.data?.[0];
   if (!tenant) return { kind: "not_found" };
+  if (version !== undefined && (settings?.updated_at ?? "") !== version)
+    return { kind: "changed" };
   if (!settings?.legal_name || !settings.address)
     return { kind: "details_missing" };
+  if (settings.vat_registered && !settings.tax_id) return { kind: "tax_id_missing" };
 
   const thai = tenant.locale.startsWith("th");
   const usual = pricing.data?.[0];
@@ -198,7 +211,7 @@ export async function samplePdf(
       language: thai ? "th" : "en",
       seller: {
         legal_name: settings.legal_name,
-        trade_name: tenant.name === settings.legal_name ? null : tenant.name,
+        trade_name: tenant.name === settings.legal_name ? null : printableName(tenant.name),
         address: settings.address,
         tax_id: settings.tax_id,
         branch:
@@ -220,7 +233,7 @@ export async function samplePdf(
         nationality: null,
         passport_encrypted: null,
       },
-      order: { number: 1, place: places.data?.[0]?.name ?? null },
+      order: { number: 1, place: printableName(places.data?.[0]?.name) },
       lines: [
         {
           kind: "charge",
