@@ -797,13 +797,16 @@ describe("the cores' refusals, as the cores give them today", () => {
     for (const [parts, told] of cases) {
       const id = await make();
       const want = expected(told);
+      const before = (await rowsOf(id)).length;
       const { data } = await take(staff, shop, {
         order_id: id,
         method: "cash",
         ...parts,
       });
       expect(data).toMatchObject(want);
-      expect(await rowsOf(id)).toHaveLength(want.ok ? told.length : 0);
+      expect(await rowsOf(id)).toHaveLength(
+        before + (want.ok ? told.length : 0),
+      );
     }
     return { rental, deposit };
   }
