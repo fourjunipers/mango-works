@@ -510,12 +510,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       total: c.total,
       status: chargeStatus,
       ...(c.kind === "staff_charge"
-        ? {
-            money: {
-              paid: m !== undefined && m.allocated > m.from_credit,
-              older: olderOpen(c.id),
-            },
-          }
+        ? { olderOpen: olderOpen(c.id) }
         : {}),
     };
   });

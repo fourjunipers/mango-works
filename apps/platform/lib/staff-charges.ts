@@ -36,6 +36,8 @@ export const STAFF_TEXT_MAX = 500;
 /** A vehicle that is out or came back on this order: what a charge can be about. */
 export type ChargeBike = {
   unitId: string;
+  /** Which hand-over of it: the reservation, as unit_handover() names it. */
+  handoverId: string;
   plate: string | null;
   name: string | null;
   from: string | null;
@@ -46,6 +48,7 @@ export type ChargeBike = {
 };
 
 type HandedOver = {
+  id: string;
   rental_id: string;
   state: string;
   swapped_at: string | null;
@@ -57,14 +60,16 @@ type HandedOver = {
  * The order's vehicles, each once, by when it went out. After a swap both:
  * the first until the swap, the second from it. A vehicle on two rentals of
  * the order is the one that is out, else the one that went out last, as the
- * database finds it (unit_handover()): by its start, which no correction
- * moves, never by the time it came back.
+ * database finds it (unit_handover()): by when it went out, the pickup or the
+ * swap, never by its booked start (a customer may come late, or in the time
+ * kept free before it) and never by the time it came back. The same instant:
+ * the lower id.
  */
 export function chargeBikes(
   reservations: readonly HandedOver[],
-  rentals: readonly Pick<RentalView, "id" | "pickupAt" | "pickedUpAt" | "returnedAt">[],
+  rentals: readonly Pick<RentalView, "id" | "pickedUpAt" | "returnedAt">[],
 ): ChargeBike[] {
-  const byUnit = new Map<string, { bike: ChargeBike; start: number }>();
+  const byUnit = new Map<string, { bike: ChargeBike; went: bigint }>();
   for (const [at, rental] of rentals.entries()) {
     const own = reservations
       .filter((r) => r.rental_id === rental.id)
@@ -80,18 +85,25 @@ export function chargeBikes(
       const plate = r.unit.plate ?? r.unit.label;
       const bike: ChargeBike = {
         unitId: r.unit.id,
+        handoverId: r.id,
         plate,
         name: r.name,
         from: own[i - 1]?.swapped_at ?? rental.pickedUpAt,
         to: r.state === "out" ? null : (r.swapped_at ?? rental.returnedAt),
         ...(plate === null ? { line: at + 1 } : {}),
       };
-      const start = time(own[i - 1]?.swapped_at ?? rental.pickupAt);
+      const went = micros(bike.from);
       const known = byUnit.get(bike.unitId);
       const isOut = Number(bike.to === null);
       const wasOut = Number(known?.bike.to === null);
-      if (!known || isOut > wasOut || (isOut === wasOut && start > known.start))
-        byUnit.set(bike.unitId, { bike, start });
+      if (
+        !known ||
+        isOut > wasOut ||
+        (isOut === wasOut &&
+          (went > known.went ||
+            (went === known.went && bike.handoverId < known.bike.handoverId)))
+      )
+        byUnit.set(bike.unitId, { bike, went });
     });
   }
   return [...byUnit.values()]
@@ -105,6 +117,11 @@ export const stillListed = (bikes: readonly ChargeBike[], picked: string | null)
 
 const time = (iso: string | null) => (iso === null ? 0 : Date.parse(iso));
 
+/** The database's own precision: a Date drops everything below a millisecond. */
+const micros = (iso: string | null) =>
+  BigInt(time(iso)) * BigInt(1000) +
+  BigInt((/\.\d{3}(\d{1,3})/.exec(iso ?? "")?.[1] ?? "").padEnd(3, "0"));
+
 /** What was typed beside a charge (platform.staff_charges), with the vehicle's plate. */
 export type StaffChargeRow = {
   charge_id: string;
@@ -114,6 +131,8 @@ export type StaffChargeRow = {
   voided_at: string | null;
   void_reason: string | null;
   plate: string | null;
+  /** staff_charges_with_money(): the void would answer has_payments. */
+  has_money: boolean;
 };
 
 /**
@@ -142,6 +161,7 @@ export function withStaffCharges(
         plate: row.plate,
         by: who("add_staff_charge", c.id),
         at: row.created_at,
+        hasMoney: row.has_money,
         removed:
           c.status.kind === "void" && row.voided_at !== null
             ? {

@@ -233,9 +233,9 @@ function StaffCharge({
   const t = useTranslations("StaffCharges");
   const personName = usePersonName();
   const due = c.status.kind === "due" ? c.status : null;
-  // A payment on it, all or part: removing it waits until that is given
-  // back. What the order's own credit paid is freed by the removal.
-  const hasMoney = c.money?.paid ?? false;
+  // Money on it, all or part: removing it waits until that is given back.
+  // What the order's own credit paid is freed by the removal.
+  const { hasMoney } = staff;
   const mayRemove = onRemove && c.status.kind !== "void" && !hasMoney;
   return (
     <div className="mt-1.5 flex flex-col items-start gap-1 text-xs text-muted-foreground">

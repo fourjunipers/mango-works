@@ -53,6 +53,7 @@ const staff: StaffChargeView = {
   plate: "1กข 4821",
   by: "Ploy",
   at: AT,
+  hasMoney: false,
   removed: null,
 };
 const due = { kind: "due", dueAt: AT, when: "today", left: null } as const;
@@ -106,9 +107,8 @@ describe("Charges: an extra charge", () => {
   });
 
   it("the order's own credit paid it, wholly or partly: it can be removed, and nobody is sent to a refund", () => {
-    const money = { paid: false, older: false };
-    const part = card(charge({ money, status: { ...due, left: 30_000 } }));
-    const full = card(charge({ money, status: { kind: "paid", at: null, fromCredit: true } }));
+    const part = card(charge({ status: { ...due, left: 30_000 } }));
+    const full = card(charge({ status: { kind: "paid", at: null, fromCredit: true } }));
     for (const t of [part, full]) {
       expect(t).toContain("Remove this charge");
       expect(t).not.toContain("gives the money back first");
@@ -117,10 +117,10 @@ describe("Charges: an extra charge", () => {
     expect(full).not.toContain("Keep it from the deposit");
   });
 
-  it("a payment on it, in part or in full, credit beside it or not: not to be removed, and why; only what is open can be kept from the deposit", () => {
-    const money = { paid: true, older: false };
-    const part = card(charge({ money, status: { ...due, left: 30_000 } }));
-    const full = card(charge({ money, status: { kind: "paid", at: null, fromCredit: false } }));
+  it("money on it, in part or in full, an overpayment that paid it by itself too: not to be removed, and why; only what is open can be kept from the deposit", () => {
+    const paidOn = { ...staff, hasMoney: true };
+    const part = card(charge({ staff: paidOn, status: { ...due, left: 30_000 } }));
+    const full = card(charge({ staff: paidOn, status: { kind: "paid", at: null, fromCredit: true } }));
     for (const t of [part, full]) {
       expect(t).toContain("an owner or a manager gives the money back first");
       expect(t).not.toContain("Remove this charge");
@@ -181,6 +181,7 @@ describe("Charges: an extra charge", () => {
 describe("the sheets", () => {
   const bike = (n: number, to: string | null) => ({
     unitId: `u${n}`,
+    handoverId: "h" + n,
     plate: `P-${n}`,
     name: "Honda Click",
     from: AT,

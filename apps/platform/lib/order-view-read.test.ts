@@ -1817,7 +1817,7 @@ describe("issue 333: the deposit's taken-once note", () => {
   });
 });
 
-describe("an extra charge: is a payment on it, and is an older charge still open", () => {
+describe("an extra charge: is an older charge still open", () => {
   const T = "2026-11-25T04:00:00Z";
   const money = (allocated: number, from_credit: number, rentOpen: number) =>
     orderViewFrom(
@@ -1847,16 +1847,14 @@ describe("an extra charge: is a payment on it, and is an older charge still open
     ).charges;
 
   it.each([
-    ["nothing on it, the rent open", 0, 0, 90000, { paid: false, older: true }],
-    ["the rent paid", 0, 0, 0, { paid: false, older: false }],
-    ["credit alone, in part", 30000, 30000, 0, { paid: false, older: false }],
-    ["credit alone, in full", 80000, 80000, 0, { paid: false, older: false }],
-    ["a payment", 80000, 0, 0, { paid: true, older: false }],
-    ["credit and a payment", 80000, 30000, 0, { paid: true, older: false }],
+    ["nothing on it, the rent open", 0, 0, 90000, true],
+    ["the rent paid", 0, 0, 0, false],
+    ["credit alone, in part", 30000, 30000, 0, false],
+    ["a payment", 80000, 0, 0, false],
   ])("%s", (_, allocated, credit, rentOpen, expected) => {
     const [rent, extra] = money(allocated, credit, rentOpen);
-    expect(extra.money).toEqual(expected);
-    // No other kind can be removed by hand: nothing is said of it.
-    expect(rent).not.toHaveProperty("money");
+    expect(extra.olderOpen).toBe(expected);
+    // Only an extra charge is kept from the deposit by itself: nothing is said of another.
+    expect(rent).not.toHaveProperty("olderOpen");
   });
 });

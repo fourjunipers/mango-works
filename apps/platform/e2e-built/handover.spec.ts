@@ -2061,7 +2061,8 @@ test("a mechanic's sheet when the vehicle went to another rental meanwhile: noth
     await setFuel(back, 8);
     await back.getByTestId("return-confirm").click();
     await expect(staff.getByTestId("order-status")).toHaveText("Returned");
-    const second = await reserve(staff, 1, 60, 25 * 60);
+    // This one comes long after its own time: the last to go out all the same.
+    const second = await reserve(staff, 1, -26 * 60, -120);
     const [{ rental_id: rentalId }] = await vehicles(second);
     await db(async (c) => {
       await c.query("begin");

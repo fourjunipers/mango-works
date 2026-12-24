@@ -20,9 +20,13 @@
 --                                       bike is out or came back, since when,
 --                                       and the id of that hand-over. A read.
 --   platform.void_staff_charge(tenant, request)  owner, manager, staff.
+--   platform.staff_charges_with_money(tenant, order)  who reads the order:
+--                                       which of its staff charges the void
+--                                       would refuse for the money on them.
+--                                       A read.
 --   platform_private: staff_charge_roles(), staff_charge_limit(),
 --     staff_charge_vat(), unit_handover(), add_staff_charge_core(),
---     staff_charges_guard(), staff_charges_audit()
+--     staff_charge_has_money(), staff_charges_guard(), staff_charges_audit()
 -- and re-creates two functions, each behind a guard on the body its latest
 -- migration left:
 --   platform_private.replace_charges()  a request that names a staff charge
@@ -59,7 +63,8 @@
 -- (a reservation never changes its order), and asks under that order's row
 -- whether it is still the bike's hand-over (handover_changed when it is not:
 -- the next customer is never charged unseen). 6-second lock timeout.
--- unit_charge_target() is a read: stable, no lock.
+-- unit_charge_target() and staff_charges_with_money() are reads: stable, no
+-- lock.
 --
 -- This migration's own locks: SHARE ROW EXCLUSIVE on the tables the new keys
 -- point at, then ACCESS EXCLUSIVE on order_charges for its kind check, under
@@ -321,10 +326,16 @@ for each row execute function platform_private.staff_charges_audit();
 
 -- 4. The hand-over of a bike ----------------------------------------------------------------------
 -- The bike's hand-over that is out now, else the last that went out; on one
--- order when it is named. The last by the start of its block, never by the
--- time it came back: staff can change that one (revert_return(),
--- edit_return_time()), and nothing moves the start of a block once its rental
--- was picked up. Blocks of one bike never overlap, so no two start together.
+-- order when it is named. The last by when it went out: the rental's pickup,
+-- or the start of its block when that is later (a bike swapped in went out at
+-- the swap). Never by its booked start alone, which a customer who comes late
+-- leaves long behind. Never by the time it came back either: staff can change
+-- that one (revert_return(), edit_return_time()). Only pick_up() writes
+-- picked_up_at, with the time of the press, and only revert_pickup() clears
+-- it, together with the hand-over itself; nothing moves the start of a block
+-- once its rental was picked up. Two rentals of one order picked up in one
+-- press have one instant: then the lower id, as on the order page
+-- (chargeBikes(), lib/staff-charges.ts).
 -- No row: the bike never left (on that order). since: when it went out (at the swap,
 -- for a bike that was swapped in), or came back. A read: no lock.
 create function platform_private.unit_handover(
@@ -355,7 +366,7 @@ as $function$
   where b.tenant_id = p_tenant_id and b.unit_id = p_unit_id
     and r.product_type = 'vehicle' and r.state in ('out', 'returned')
     and (p_order_id is null or r.booking_id = p_order_id)
-  order by (r.state = 'out') desc, lower(b.period) desc, r.id
+  order by (r.state = 'out') desc, greatest(lower(b.period), n.picked_up_at) desc, r.id
   limit 1;
 $function$;
 
@@ -694,6 +705,53 @@ end;
 $function$;
 
 -- 6. Voiding one -----------------------------------------------------------------------------------
+-- Money on it: a payment's (one that was free on the order and paid it by
+-- itself too), a kept deposit's. Not what a credit charge of the order paid
+-- by itself (revert_return()'s rule): the void frees that. The one place that
+-- says so, for the void and for the order page's Remove.
+create function platform_private.staff_charge_has_money(p_charge_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $function$
+  select coalesce((
+    select sum(a.amount)
+    from platform.payment_allocations a
+    join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied'
+    where a.charge_id = p_charge_id
+  ), 0) <> 0;
+$function$;
+
+revoke all on function platform_private.staff_charge_has_money(uuid)
+  from public, anon, authenticated, service_role;
+
+-- The order page offers Remove for the others. The void asks again under the
+-- order's row.
+create function platform.staff_charges_with_money(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+begin
+  if not platform_private.reads_orders(platform_private.read_role(p_tenant_id)) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if not exists (
+    select 1 from platform.orders o where o.id = p_order_id and o.tenant_id = p_tenant_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  return jsonb_build_object('ok', true, 'charge_ids', coalesce((
+    select jsonb_agg(s.charge_id order by s.charge_id)
+    from platform.staff_charges s
+    where s.tenant_id = p_tenant_id and s.order_id = p_order_id
+      and platform_private.staff_charge_has_money(s.charge_id)), '[]'::jsonb));
+end;
+$function$;
+
 create function platform.void_staff_charge(p_tenant_id uuid, p_request jsonb)
 returns jsonb
 language plpgsql
@@ -765,14 +823,7 @@ begin
   if v_status = 'canceled' or v_charge.status = 'void' then
     return jsonb_build_object('ok', false, 'reason', 'order_canceled');
   end if;
-  -- Money on it: a payment's, a kept deposit's. Not what a credit charge of
-  -- the order paid by itself (revert_return()'s rule): the void frees that.
-  if coalesce((
-    select sum(a.amount)
-    from platform.payment_allocations a
-    join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied'
-    where a.charge_id = v_charge_id
-  ), 0) <> 0 then
+  if platform_private.staff_charge_has_money(v_charge_id) then
     return jsonb_build_object('ok', false, 'reason', 'has_payments');
   end if;
 
@@ -802,14 +853,16 @@ revoke all on function
   platform.add_staff_charge(uuid, jsonb),
   platform.add_unit_charge(uuid, jsonb),
   platform.unit_charge_target(uuid, uuid),
-  platform.void_staff_charge(uuid, jsonb)
+  platform.void_staff_charge(uuid, jsonb),
+  platform.staff_charges_with_money(uuid, uuid)
 from public, anon, authenticated, service_role;
 -- Members' only: a charge typed by a person has that person's name.
 grant execute on function
   platform.add_staff_charge(uuid, jsonb),
   platform.add_unit_charge(uuid, jsonb),
   platform.unit_charge_target(uuid, uuid),
-  platform.void_staff_charge(uuid, jsonb)
+  platform.void_staff_charge(uuid, jsonb),
+  platform.staff_charges_with_money(uuid, uuid)
 to authenticated;
 
 -- 7. No edit of the order replaces one --------------------------------------------------------------
@@ -1079,6 +1132,10 @@ begin
         array['authenticated']),
       ('platform.void_staff_charge(uuid,jsonb)', true,
         array['lock_timeout=6s', 'search_path=""'], 'v', array['authenticated']),
+      ('platform_private.staff_charge_has_money(uuid)', false, array['search_path=""'], 's',
+        array[]::text[]),
+      ('platform.staff_charges_with_money(uuid,uuid)', true, array['search_path=""'], 's',
+        array['authenticated']),
       ('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)', true,
         array['search_path=""'], 'v', array[]::text[]),
       ('platform.order_history(uuid,uuid)', true,

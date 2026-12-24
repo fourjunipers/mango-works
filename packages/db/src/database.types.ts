@@ -2176,6 +2176,9 @@ isOneToOne: false
 "set_stock_quantity":
 { Args: { "p_location_id": string,"p_product_id": string,"p_quantity": number }; Returns: Json
                            },
+"staff_charges_with_money":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "submit_product_to_catalog":
 { Args: { "p_cc"?: number,"p_make"?: string,"p_model"?: string,"p_note"?: string,"p_product_id": string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type": Database["public"]['Enums']["bike_type"],"p_year"?: number }; Returns: string
                            },

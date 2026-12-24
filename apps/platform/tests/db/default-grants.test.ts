@@ -2263,16 +2263,19 @@ describe("extra charges typed by staff (20270101002950)", () => {
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where p.proname in ('add_staff_charge', 'add_unit_charge', 'void_staff_charge', 'unit_charge_target',
           'add_staff_charge_core', 'staff_charge_roles', 'staff_charge_limit', 'staff_charge_vat',
-          'unit_handover', 'staff_charges_guard', 'staff_charges_audit')
+          'unit_handover', 'staff_charges_guard', 'staff_charges_audit',
+          'staff_charge_has_money', 'staff_charges_with_money')
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       `platform.add_staff_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
       `platform.add_unit_charge false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      'platform.staff_charges_with_money false true false false | true s search_path=""',
       'platform.unit_charge_target false true false false | true s search_path=""',
       'platform.void_staff_charge false true false false | true v search_path="",lock_timeout=6s',
       'platform_private.add_staff_charge_core false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.staff_charge_has_money false false false false | false s search_path=""',
       'platform_private.staff_charge_limit false false false false | false i search_path=""',
       'platform_private.staff_charge_roles false true false false | false i search_path=""',
       'platform_private.staff_charge_vat false false false false | false s search_path=""',

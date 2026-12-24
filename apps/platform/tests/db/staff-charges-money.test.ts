@@ -9,9 +9,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { changeContext, repriceBooking, type Repriced } from "@/lib/order-changes";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
-import { createTenant, deleteTenant, GATE_TIMEOUTS, sqlValue, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, GATE_TIMEOUTS, sqlValue, type Db, type TestTenant } from "./helpers";
 import { addCharge, asStaff, serverPays, taken } from "./ledger";
 import { addToOrder, asSeen, cancelRental, changeDates, chargesOf, plainCharge, restoreOrder, swapCoupon } from "./order-edits";
+import { orderViewFrom } from "@/lib/order-view-read";
+import { readOrderView } from "@/lib/order-data";
+import { withStaffCharges } from "@/lib/staff-charges";
+import { readStaffCharges } from "@/lib/staff-charges-data";
 import { archiveSettled } from "./order-jobs";
 import {
   answer,
@@ -47,6 +51,10 @@ import {
 } from "./staff-charges";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
+
+// The order page's reads, as the shop's staff member.
+const signedIn = vi.hoisted(() => ({ client: null as unknown }));
+vi.mock("@mango/db/platform-server", () => ({ createClient: async () => signedIn.client as Db }));
 
 const thb = (baht: number) => baht * 100;
 let shop: TestTenant;
@@ -325,6 +333,104 @@ describe("void_staff_charge(), with figures", () => {
     expect(made).toMatchObject({ open: thb(300) });
     done(await voidStaffCharge(staff(), shop, String(made.charge_id)));
     expect(await sums(shop, o.orderId)).toMatchObject({ open: 0, credit: thb(500) });
+  });
+});
+
+describe("Remove on the page is offered exactly when the database would not answer has_payments", () => {
+  /** What the page is told of the charge; then the press itself. */
+  const page = async (orderId: string, chargeId: string) => {
+    signedIn.client = staff();
+    const read = await readOrderView(shop.id, orderId);
+    if (!read.ok) throw new Error(read.reason);
+    const view = orderViewFrom(read, new Date());
+    const { rows } = await readStaffCharges(shop.id, view);
+    return withStaffCharges(view, rows, []).charges.find((c) => c.id === chargeId)!.staff!.hasMoney;
+  };
+  const credit = (orderId: string, baht: number) =>
+    addCharge(shop, orderId, { kind: "difference", total: -thb(baht) });
+  type Order = Awaited<ReturnType<typeof paidWithDeposit>>;
+  const nothing = async () => {};
+
+  it.each<[string, (o: Order) => Promise<unknown>, (o: Order) => Promise<unknown>, boolean, number]>([
+    ["nothing on it", nothing, nothing, false, 800],
+    ["the order's credit pays all of it", (o) => credit(o.orderId, 1000), nothing, false, 0],
+    ["the order's credit pays part of it", (o) => credit(o.orderId, 300), nothing, false, 500],
+    ["an overpayment pays all of it", (o) => serverPays(shop, o.orderId, thb(1000)), nothing, true, 0],
+    ["an overpayment pays part of it", (o) => serverPays(shop, o.orderId, thb(300)), nothing, true, 500],
+    [
+      "both pay it",
+      async (o) => {
+        await credit(o.orderId, 300);
+        await serverPays(shop, o.orderId, thb(300));
+      },
+      nothing,
+      true,
+      200,
+    ],
+    [
+      "kept from the deposit, part of it",
+      nothing,
+      async (o) => taken(await keepDeposit(shop, o.orderId, o.depositId!, thb(300))),
+      true,
+      500,
+    ],
+    [
+      "credit and the deposit",
+      (o) => credit(o.orderId, 300),
+      async (o) => taken(await keepDeposit(shop, o.orderId, o.depositId!, thb(500))),
+      true,
+      0,
+    ],
+    ["paid in cash", nothing, (o) => pay(shop, o.orderId, thb(800)), true, 0],
+  ])("%s", async (_, before, after, hasMoney, open) => {
+    const o = await paidWithDeposit();
+    await before(o);
+    const id = String((await damage(o, thb(800))).charge_id);
+    await after(o);
+    expect((await sums(shop, o.orderId)).open).toBe(thb(open));
+    expect(await page(o.orderId, id)).toBe(hasMoney);
+    const { data } = await voidStaffCharge(staff(), shop, id);
+    expect(data).toMatchObject(hasMoney ? { ok: false, reason: "has_payments" } : { ok: true });
+  });
+
+  it("money that was on it and was given back: offered again, and taken", async () => {
+    const o = await paidWithDeposit();
+    const id = String((await damage(o, thb(800))).charge_id);
+    const kept = taken(await keepDeposit(shop, o.orderId, o.depositId!, thb(800)));
+    expect(await page(o.orderId, id)).toBe(true);
+    taken(
+      await asStaff(shop.members.owner.db, "record_refund", shop, {
+        order_id: o.orderId,
+        amount: thb(800),
+        method: "cash",
+        payment_id: kept.payment_id,
+        charge_id: id,
+      }),
+    );
+    expect(await page(o.orderId, id)).toBe(false);
+    done(await voidStaffCharge(staff(), shop, id));
+  });
+
+  it("who may read it: owner, manager and staff of this shop; nobody else learns anything", async () => {
+    const o = await paidWithDeposit();
+    const id = String((await damage(o, thb(800))).charge_id);
+    await pay(shop, o.orderId, thb(800));
+    const ask = async (client: Db, tenantId: string) =>
+      (
+        await client.rpc("staff_charges_with_money" as never, {
+          p_tenant_id: tenantId,
+          p_order_id: o.orderId,
+        } as never)
+      ).data;
+    for (const role of ["owner", "manager", "staff"] as const)
+      expect(await ask(shop.members[role].db, shop.id), role).toEqual({ ok: true, charge_ids: [id] });
+    for (const role of ["mechanic", "driver"] as const)
+      expect(await ask(shop.members[role].db, shop.id), role).toEqual({
+        ok: false,
+        reason: "not_allowed",
+      });
+    expect(await ask(tokyo.members.owner.db, shop.id)).toEqual({ ok: false, reason: "not_allowed" });
+    expect(await ask(tokyo.members.owner.db, tokyo.id)).toEqual({ ok: false, reason: "not_found" });
   });
 });
 

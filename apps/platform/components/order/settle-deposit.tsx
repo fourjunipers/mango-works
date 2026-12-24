@@ -113,7 +113,7 @@ export function SettleDepositForm({
         <>
           <p className="mt-2 text-xs text-muted-foreground">{t("keptBecomesPayment")}</p>
           {/* Not on the charge it was opened from, then: said before the press. */}
-          {keep?.money?.older && (
+          {keep?.olderOpen && (
             <p
               data-testid="deposit-oldest-first"
               className="mt-2 rounded-lg border border-highlight-border bg-highlight px-3 py-2.5 text-sm font-medium text-highlight-foreground"

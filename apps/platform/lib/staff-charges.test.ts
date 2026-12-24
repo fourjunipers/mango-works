@@ -20,7 +20,6 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
   const unit = (n: number) => ({ id: id(n), plate: `P-${n}`, label: null });
   const rental = (r: string, out: number, back: number | null) => ({
     id: r,
-    pickupAt: at(out),
     pickedUpAt: at(out),
     returnedAt: back === null ? null : at(back),
   });
@@ -29,14 +28,14 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
     expect(
       chargeBikes(
         [
-          { rental_id: "b", state: "returned", swapped_at: null, unit: unit(2), name: "Two" },
-          { rental_id: "a", state: "out", swapped_at: null, unit: unit(1), name: "One" },
+          { id: id(22), rental_id: "b", state: "returned", swapped_at: null, unit: unit(2), name: "Two" },
+          { id: id(11), rental_id: "a", state: "out", swapped_at: null, unit: unit(1), name: "One" },
         ],
         [rental("a", 9, null), rental("b", 8, 12)],
       ),
     ).toEqual([
-      { unitId: id(2), plate: "P-2", name: "Two", from: at(8), to: at(12) },
-      { unitId: id(1), plate: "P-1", name: "One", from: at(9), to: null },
+      { unitId: id(2), handoverId: id(22), plate: "P-2", name: "Two", from: at(8), to: at(12) },
+      { unitId: id(1), handoverId: id(11), plate: "P-1", name: "One", from: at(9), to: null },
     ]);
   });
 
@@ -44,9 +43,9 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
     expect(
       chargeBikes(
         [
-          { rental_id: "a", state: "out", swapped_at: null, unit: unit(3), name: "C" },
-          { rental_id: "a", state: "returned", swapped_at: at(12), unit: unit(2), name: "B" },
-          { rental_id: "a", state: "returned", swapped_at: at(10), unit: unit(1), name: "A" },
+          { id: id(13), rental_id: "a", state: "out", swapped_at: null, unit: unit(3), name: "C" },
+          { id: id(12), rental_id: "a", state: "returned", swapped_at: at(12), unit: unit(2), name: "B" },
+          { id: id(11), rental_id: "a", state: "returned", swapped_at: at(10), unit: unit(1), name: "A" },
         ],
         [rental("a", 8, null)],
       ).map((b) => [b.plate, b.from, b.to]),
@@ -59,8 +58,8 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
 
   it("one vehicle on two rentals is listed once: the one out, else the one that came back last", () => {
     const twice = (second: string) => [
-      { rental_id: "a", state: "returned", swapped_at: null, unit: unit(1), name: "A" },
-      { rental_id: "b", state: second, swapped_at: null, unit: unit(1), name: "A" },
+      { id: id(11), rental_id: "a", state: "returned", swapped_at: null, unit: unit(1), name: "A" },
+      { id: id(21), rental_id: "b", state: second, swapped_at: null, unit: unit(1), name: "A" },
     ];
     for (const rentals of [
       [rental("a", 8, 9), rental("b", 10, 11)],
@@ -76,8 +75,8 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
 
   it("one vehicle on two rentals, the first's return undone and made again: still the one that went out last, as the database has it", () => {
     const read = (first: string, second: string) => [
-      { rental_id: "a", state: first, swapped_at: null, unit: unit(1), name: "A" },
-      { rental_id: "b", state: second, swapped_at: null, unit: unit(1), name: "A" },
+      { id: id(11), rental_id: "a", state: first, swapped_at: null, unit: unit(1), name: "A" },
+      { id: id(21), rental_id: "b", state: second, swapped_at: null, unit: unit(1), name: "A" },
     ];
     for (const swap of [false, true]) {
       const order = <T,>(all: T[]) => (swap ? all.reverse() : all);
@@ -94,13 +93,32 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
     }
   });
 
+  it("one vehicle on two rentals, a microsecond apart: the later; the same instant: the lower id, whatever the order they were read in", () => {
+    const read = [
+      { id: id(12), rental_id: "a", state: "out", swapped_at: null, unit: unit(1), name: "A" },
+      { id: id(11), rental_id: "b", state: "out", swapped_at: null, unit: unit(1), name: "A" },
+    ];
+    const went = (a: string, b: string) => [
+      { id: "a", pickedUpAt: `2026-12-21T09:00:00${a}+00:00`, returnedAt: null },
+      { id: "b", pickedUpAt: `2026-12-21T09:00:00${b}+00:00`, returnedAt: null },
+    ];
+    for (const [a, b, wins] of [
+      [".123456", ".123455", 12],
+      [".12345", ".123451", 11],
+      [".123456", ".123456", 11],
+      ["", "", 11],
+    ] as const)
+      for (const rentals of [went(a, b), went(a, b).reverse()])
+        expect(chargeBikes(read, rentals).map((x) => x.handoverId), a + b).toEqual([id(wins)]);
+  });
+
   it("neither plate nor label: its place under Lines tells it from another of its model", () => {
     const bare = (n: number) => ({ id: id(n), plate: null, label: null });
     expect(
       chargeBikes(
         [
-          { rental_id: "a", state: "out", swapped_at: null, unit: bare(1), name: "A" },
-          { rental_id: "b", state: "out", swapped_at: null, unit: bare(2), name: "A" },
+          { id: id(11), rental_id: "a", state: "out", swapped_at: null, unit: bare(1), name: "A" },
+          { id: id(22), rental_id: "b", state: "out", swapped_at: null, unit: bare(2), name: "A" },
         ],
         [rental("a", 9, null), rental("b", 9, null)],
       ).map((b) => [b.unitId, b.plate, b.line]),
@@ -111,7 +129,7 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
   });
 
   it("the chosen vehicle left the list while the sheet was open: nothing is chosen any more", () => {
-    const listed = [{ unitId: id(1), plate: "P-1", name: "A", from: at(8), to: null }];
+    const listed = [{ unitId: id(1), handoverId: id(11), plate: "P-1", name: "A", from: at(8), to: null }];
     expect(stillListed(listed, id(1))).toBe(id(1));
     expect(stillListed(listed, id(2))).toBeNull();
     expect(stillListed([], id(1))).toBeNull();
@@ -122,8 +140,9 @@ describe("chargeBikes(): the vehicles a charge can be about", () => {
     expect(
       chargeBikes(
         [
-          { rental_id: "a", state: "out", swapped_at: null, unit: null, name: "A" },
+          { id: id(10), rental_id: "a", state: "out", swapped_at: null, unit: null, name: "A" },
           {
+            id: id(14),
             rental_id: "a",
             state: "out",
             swapped_at: null,
@@ -154,6 +173,7 @@ describe("withStaffCharges(): what was typed, beside each charge", () => {
     voided_at: null,
     void_reason: null,
     plate: "P-1",
+    has_money: false,
     ...more,
   });
   const event = (name: string, n: number, by: string | null): HistoryEntry => ({
@@ -171,7 +191,7 @@ describe("withStaffCharges(): what was typed, beside each charge", () => {
   it("the reason, plate, note and who added it (from History, by the charge); the rest of the order is as it was", () => {
     const got = withStaffCharges(
       order,
-      [row(1), row(2, { voided_at: "2026-12-21T10:00:00Z", void_reason: "Typed twice" })],
+      [row(1), row(2, { has_money: true, voided_at: "2026-12-21T10:00:00Z", void_reason: "Typed twice" })],
       [
         event("add_staff_charge", 2, "Ploy"),
         event("add_staff_charge", 1, "Korn"),
@@ -187,12 +207,14 @@ describe("withStaffCharges(): what was typed, beside each charge", () => {
         plate: "P-1",
         by: "Korn",
         at: "2026-12-21T09:00:00Z",
+        hasMoney: false,
         removed: null,
       },
     });
     // Somebody with no name: "", said as "No name yet".
     expect(got.charges.at(-1)?.staff).toMatchObject({
       by: "Ploy",
+      hasMoney: true,
       removed: { by: "", why: "Typed twice" },
     });
   });

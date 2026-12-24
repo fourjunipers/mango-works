@@ -15,7 +15,7 @@ const extra = (older: boolean, left: number | null = null): ChargeView => ({
   dueAt: AT,
   total: 80_000,
   status: { kind: "due", dueAt: AT, when: "today", left },
-  money: { paid: false, older },
+  olderOpen: older,
 });
 const source = (left: number) => ({ id: "d1", amount: 300_000, left, at: AT });
 const form = (keep: ChargeView | null, left = 300_000, locale: "en" | "th" = "en") =>

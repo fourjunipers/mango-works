@@ -161,11 +161,9 @@ export type ChargeView = {
   /** An extra charge typed by staff: what was typed beside it, and who. */
   staff?: StaffChargeView;
   /**
-   * An extra charge only. `paid`: money is on it that the order's own
-   * credit did not put there. `older`: another charge, still open, is paid
-   * before this one.
+   * An extra charge only: another charge, still open, is paid before it.
    */
-  money?: { paid: boolean; older: boolean };
+  olderOpen?: boolean;
 };
 
 export type StaffChargeView = {
@@ -175,6 +173,11 @@ export type StaffChargeView = {
   /** "" for a person with no name (personIn()). */
   by: string;
   at: string;
+  /**
+   * Money is on it that has to be given back first: void_staff_charge()
+   * would answer has_payments. The database's own answer.
+   */
+  hasMoney: boolean;
   /** Taken off again by a member; null when it counts, or went with a canceled order. */
   removed: { by: string; at: string; why: string } | null;
 };
