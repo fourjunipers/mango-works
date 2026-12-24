@@ -72,9 +72,9 @@ const rowsOf = (page: Awaited<ReturnType<typeof read>>[number]) => {
 };
 
 describe("every sample", () => {
-  it("there are sixteen, with names of their own, one of each kind at least", () => {
-    expect(samples).toHaveLength(16);
-    expect(new Set(samples.map((s) => s.name)).size).toBe(16);
+  it("there are seventeen, with names of their own, one of each kind at least", () => {
+    expect(samples).toHaveLength(17);
+    expect(new Set(samples.map((s) => s.name)).size).toBe(17);
     expect(new Set(samples.map((s) => s.paper.kind)).size).toBe(9);
   });
 
@@ -301,6 +301,39 @@ describe("several pages", () => {
   });
 });
 
+describe("how the money moved stands with the total", () => {
+  it.each([
+    ["01-tax-invoice-company", "Total", ["Paid by"]],
+    ["05-receipt-long-name", "Total", ["Paid by"]],
+    ["07-credit-note", "Total returned", ["Returned by"]],
+    ["09-refund-receipt", "Total returned", ["Returned by"]],
+    ["10-deposit-slip", "Total", ["Paid by", "Deposit still held"]],
+    [
+      "11-deposit-return-slip",
+      "Total returned",
+      ["Returned by", "Deposit still held"],
+    ],
+  ])(
+    "%s: buyer's addresses of 1 to 48 lines",
+    async (name, total, with_) => {
+      for (let lines = 1; lines <= 48; lines++) {
+        const pages = await read(
+          change(name, (p) => {
+            p.content.buyer.address = Array(lines).fill("a").join("\n");
+          }),
+        );
+        const on = (part: string) =>
+          pages.findLastIndex((p) =>
+            letters(pageText(p)).includes(letters(part)),
+          );
+        for (const part of with_)
+          expect(on(part), `${lines} lines: ${part}`).toBe(on(total));
+      }
+    },
+    30_000,
+  );
+});
+
 describe("the shop's last lines", () => {
   const footer = (text: string, name = "04-tax-invoice-40-lines") =>
     change(name, (p) => (p.content.seller.footer = text));
@@ -325,6 +358,12 @@ describe("the shop's last lines", () => {
       }
     },
   );
+  it("blank lines between are dropped, not counted", async () => {
+    const [page] = await read(footer("one\n\n \ntwo\n\u200B\nthree"));
+    const y = (text: string) => page!.runs.find((r) => r.text === text)!.y;
+    expect(y("two") - y("one")).toBeCloseTo(12);
+    expect(y("three") - y("two")).toBeCloseTo(12);
+  });
   it("one long line that wraps is printed whole", async () => {
     const text = "ขอบคุณที่ใช้บริการ Thank you for riding with us. "
       .repeat(5)
@@ -449,8 +488,9 @@ describe("the largest papers", () => {
       } else {
         const { lines } = p.content;
         const [line] = lines;
-        p.content.lines = Array.from({ length: limits.lines }, () => ({
+        p.content.lines = Array.from({ length: limits.lines }, (_, i) => ({
           ...line!,
+          plate: `LINE${1000 + i}`,
           title: "",
           amount: 1070,
         }));
@@ -483,6 +523,41 @@ describe("the largest papers", () => {
         `largest ${name}, ${what}: ${pages} pages, ${Math.round(pdf.byteLength / 1024)} KB, ${Math.round(took)} ms`,
       );
       expect(took).toBeLessThan(10_000);
+    },
+    60_000,
+  );
+  it.each([
+    ["words", long],
+    ["no space", solid],
+  ] as const)(
+    "a pin: every one of its 500 lines is there once, with its number, whole title and amount, %s",
+    async (_, words) => {
+      const paper = biggest("01-tax-invoice-company", words);
+      const { lines } = paper.content;
+      const runs = (await read(paper)).flatMap((p) => p.runs);
+      const plates = runs
+        .map((r) => /LINE\d{4}/.exec(r.text)?.[0])
+        .filter(Boolean);
+      expect(plates).toEqual(lines.map((l) => l.plate));
+      // The title's column alone, size 10; in it nothing but the titles.
+      const titles = runs.filter(
+        (r) =>
+          !r.turned &&
+          r.size === 10 &&
+          r.x >= 63 &&
+          r.x < 350 &&
+          r.font === "Sarabun-Regular",
+      );
+      const text = letters(titles.map((r) => r.text).join(""));
+      const one = letters(`ค่าเช่า / Rental: ${lines[0]!.title}`);
+      expect(text.split(one).length - 1).toBe(limits.lines);
+      expect(
+        runs.filter((r) => r.size === 10 && r.text.trim() === "10.70"),
+      ).toHaveLength(limits.lines);
+      const numbers = runs
+        .filter((r) => r.size === 9 && r.x === MARGIN && /^\d+$/.test(r.text))
+        .map((r) => Number(r.text));
+      expect(numbers).toEqual(lines.map((_l, i) => i + 1));
     },
     60_000,
   );
@@ -672,6 +747,57 @@ describe("what each paper says", () => {
     const more = await readSample("16-deposit-return-in-parts");
     has(paperText(more), "Returned earlier");
   });
+  it("two deposits, a charge that is gone: each slip with its amount, and no word of a damage", async () => {
+    const pages = await readSample("17-deposit-return-two-slips");
+    const text = paperText(pages);
+    for (const part of [
+      "DP-2026-00011",
+      "DP-2026-00014",
+      "ย้ายไปเป็นเครดิตของออเดอร์",
+      "Moved to the order's credit",
+    ])
+      has(text, part);
+    for (const part of ["Kept for", "Damage", "หักไว้สำหรับ"])
+      hasNot(text, part);
+    hasFigure(
+      pages,
+      "2,000.00",
+      "1,000.00",
+      "3,000.00",
+      "1,200.00",
+      "1,800.00",
+    );
+  });
+  it("an order with a credit line, overpaid: the line and its VAT below 0, and the credit", async () => {
+    const summary = (paid: number, credit: number) =>
+      read(
+        change("14-order-summary-yen", (p) => {
+          const line = p.content.lines[0]!;
+          p.content.lines = [line, { ...line, amount: -1100, rates: [null] }];
+          p.content.rate_groups.push({
+            rate_bp: null,
+            gross: -1100,
+            net: -1100,
+            vat: 0,
+          });
+          p.total = 2200;
+          p.content.bill = {
+            order_total: 2200,
+            paid,
+            due: 0,
+            credit,
+            due_on: null,
+            papers: [],
+          };
+        }),
+      );
+    const pages = await summary(3000, 800);
+    hasFigure(pages, "−1,100", "2,200", "3,000", "800");
+    expect(rowsOf(pages[0]!)).toContain("Credit800 JPY");
+    expect(rowsOf((await summary(2200, 0))[0]!).join("\n")).not.toContain(
+      "Credit",
+    );
+  });
   it("a buyer with a branch and no tax ID: the branch has a name of its own", async () => {
     const at = async (branch: Paper["content"]["buyer"]["branch"]) =>
       rowsOf(
@@ -702,6 +828,55 @@ describe("what each paper says", () => {
     for (const part of ["ใบแจ้งหนี้", "TI-2026-00046", "Not a receipt"])
       has(text, part);
     hasFigure(pages, "1,000.00", "500.00");
+  });
+  it("an invoice: how to pay in the shop's words, and the due date, under the amount due", async () => {
+    const { paper } = sample("13-invoice");
+    const [page] = await readSample("13-invoice");
+    const rows = rowsOf(page!).map(letters);
+    const at = (part: string) =>
+      rows.findIndex((r) => r.includes(letters(part)));
+    const due = at("Amount due");
+    expect(due).toBeGreaterThan(-1);
+    expect(at("ครบกำหนด / Due")).toBeGreaterThan(due);
+    expect(rows[at("ครบกำหนด / Due")]).toContain("27Dec2026");
+    expect(at("วิธีชำระเงิน / How to pay")).toBeGreaterThan(due);
+    for (const line of paper.content.seller.how_to_pay!.split("\n"))
+      expect(at(line), line).toBeGreaterThan(due);
+  });
+  it("an invoice without them prints neither label", async () => {
+    const text = paperText(
+      await read(
+        change("13-invoice", (p) => {
+          p.content.seller.how_to_pay = null;
+          p.content.bill!.due_on = null;
+        }),
+      ),
+    );
+    hasNot(text, "How to pay");
+    hasNot(text, "ครบกำหนด");
+  });
+  it("how to pay: three printed lines at most, a fourth is refused by name", async () => {
+    const at = (text: string) =>
+      read(change("13-invoice", (p) => (p.content.seller.how_to_pay = text)));
+    has(paperText(await at("one\ntwo\nthree")), "three");
+    for (const text of ["a\nb\nc\nd", "word ".repeat(60).trim()])
+      await expect(at(text)).rejects.toMatchObject({
+        name: "PaperContentError",
+        problems: ["content.seller.how_to_pay: more than three lines"],
+      });
+  });
+  it("how to pay never stands on another page than the amount due", async () => {
+    for (let lines = 1; lines <= 50; lines++) {
+      const pages = await read(
+        change("13-invoice", (p) => {
+          p.content.buyer.address = Array(lines).fill("a").join("\n");
+        }),
+      );
+      const on = (part: string) =>
+        pages.findIndex((p) => letters(pageText(p)).includes(letters(part)));
+      expect(on("How to pay"), `${lines} lines`).toBeGreaterThan(-1);
+      expect(on("How to pay"), `${lines} lines`).toBe(on("Amount due"));
+    }
   });
   it("yen without decimals", async () => {
     const pages = await readSample("14-order-summary-yen");

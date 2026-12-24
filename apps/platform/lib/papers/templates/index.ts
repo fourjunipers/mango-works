@@ -8,6 +8,7 @@ import type { Sheet } from "../sheet";
 import { readPaper } from "./v1/check";
 import { v1 } from "./v1/index";
 import { titles, words } from "./v1/labels";
+import { howToPayLines } from "./v1/parts";
 
 export type TemplateJob = {
   sheet: Sheet;
@@ -24,6 +25,8 @@ export type TemplateVersion = {
   /** The paper, checked. Throws PaperContentError if it can't be right. */
   read: (value: unknown) => Paper;
   draw: TemplateSet;
+  /** "How to pay" in the lines it is printed in, to measure it too. */
+  howToPayLines: (sheet: Sheet, text: string) => string[];
   /** The paper's name, for the window it is shown in. */
   title: (kind: PaperKind) => string;
   /** What stands across a canceled one. */
@@ -34,6 +37,7 @@ export const templates: Readonly<Record<number, TemplateVersion>> = {
   1: {
     read: readPaper,
     draw: v1,
+    howToPayLines,
     title: (kind) => titles[kind][1],
     canceled: (language) =>
       language === "th" ? words.canceled.join(" / ") : words.canceled[1],

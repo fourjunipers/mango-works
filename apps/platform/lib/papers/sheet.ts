@@ -19,7 +19,9 @@ import { clean, wrapText } from "./thai";
 export const MARGIN = 40;
 const PAGE = { width: 595.28, height: 841.89 };
 export const WIDTH = PAGE.width - 2 * MARGIN;
-const FOOT = { size: 8, width: WIDTH - 60, most: 3 };
+const FOOT = { size: 8, width: WIDTH - 60 };
+/** Printed lines the shop's own short texts may take. */
+export const FEW_LINES = 3;
 /** A paper longer than this is refused: it is a mistake, not a paper. */
 const PAGES = 100;
 /** Line height: Thai marks stand above and below the letters. */
@@ -75,13 +77,15 @@ export class Sheet {
     });
     for (const weight of ["regular", "bold"] satisfies Weight[])
       this.doc.registerFont(weight, fontData(weight));
-    this.footer = this.lines(options.footer?.trim() ?? "", FOOT.width, FOOT);
-    if (this.footer.length > FOOT.most)
+    this.footer = this.footerLines(options.footer ?? "");
+    if (this.footer.length > FEW_LINES)
       throw new PaperContentError([
         "content.seller.footer: more than three lines",
       ]);
     this.foot =
-      PAGE.height - 50 - (this.footer.length - 1) * FOOT.size * LEADING;
+      PAGE.height -
+      50 -
+      Math.max(this.footer.length - 1, 0) * FOOT.size * LEADING;
   }
 
   /** Above this the text ends; the foot stands below. */
@@ -117,6 +121,15 @@ export class Sheet {
   lines(text: string, width: number, style: Style = {}): string[] {
     this.use(style);
     return wrapText(clean(text), width, (t) => this.doc.widthOfString(t));
+  }
+
+  /** The same without the blank ones: for the shop's own short texts. */
+  filledLines(text: string, width: number, style: Style = {}): string[] {
+    return this.lines(text, width, style).filter((line) => line.trim() !== "");
+  }
+
+  footerLines(text: string): string[] {
+    return this.filledLines(text, FOOT.width, FOOT);
   }
 
   /**

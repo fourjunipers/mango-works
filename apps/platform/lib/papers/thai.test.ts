@@ -135,6 +135,12 @@ describe("text as it is drawn", () => {
       expect(clean(`ท${vowel}${tone}`)).toBe(`ท${vowel}${tone}`);
     },
   );
+  it("a pin: ็ stands in the vowel's place, so a tone mark typed before it goes after it", () => {
+    for (const tone of "่้๊๋") {
+      expect(clean(`ก${tone}็`)).toBe(`ก็${tone}`);
+      expect(clean(`ก็${tone}`)).toBe(`ก็${tone}`);
+    }
+  });
   it("the silencing mark the same way: ธ + ์ + ิ is ธิ์", () => {
     expect(clean("สิทธ์ิ")).toBe("สิทธิ์");
     expect(clean("พันธ์ุ")).toBe("พันธุ์");

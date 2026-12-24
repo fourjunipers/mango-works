@@ -68,12 +68,17 @@ export function clean(text: string): string {
 }
 
 /** What is wrong with a text that is to be printed; null if nothing is. */
-export function textProblem(value: string, most: number): string | null {
-  if (value.length > most) return `longer than ${most}`;
+export function textProblem(
+  value: string,
+  most: number,
+): { code: "too_long" | "empty" | "marks"; message: string } | null {
+  if (value.length > most)
+    return { code: "too_long", message: `longer than ${most}` };
   const shown = clean(value);
-  if (shown.replace(/[\s\u200B\p{M}\p{Cc}]+/gu, "") === "") return "empty";
+  if (shown.replace(/[\s\u200B\p{M}\p{Cc}]+/gu, "") === "")
+    return { code: "empty", message: "empty" };
   if (new RegExp(`\\p{M}{${limits.marks + 1}}`, "u").test(shown))
-    return "too many marks on one letter";
+    return { code: "marks", message: "too many marks on one letter" };
   return null;
 }
 

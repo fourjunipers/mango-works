@@ -1,4 +1,4 @@
-page 1 14b383762a24c1091ad40e290d0cad1214336a8805425ff128db3d6d6245caa2
+page 1 70907bf8cc86e614c42f6d39237a2a40a2d9dc4d213b94e827eff3094b9e2aa6
 340.28 52.82 12 Sarabun-Bold  "ส"
 347.49 52.82 12 Sarabun-Bold  "ํ"
 347.48 52.82 12 Sarabun-Bold  "าเนา / COPY"
