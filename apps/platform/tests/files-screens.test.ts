@@ -71,8 +71,13 @@ describe("Settings, File storage", () => {
     for (const control of ["<ConnectDrive", "<DisconnectDrive"]) {
       const at = page.indexOf(control);
       expect(at, control).toBeGreaterThan(0);
-      // Each stands inside a branch that asks for the owner.
-      expect(page.slice(Math.max(0, at - 400), at), control).toMatch(/\bowner\b[^;]*$/);
+      // Each stands inside a branch that asks for the owner: the nearest
+      // condition before it names the owner, and is not closed before it.
+      const before = page.slice(0, at);
+      const asked = Math.max(before.lastIndexOf("{owner && "), before.lastIndexOf("(owner ? ("));
+      expect(asked, control).toBeGreaterThan(0);
+      const between = before.slice(asked);
+      expect(between, control).not.toMatch(/\n {8}\)\}|\) : \(/);
     }
   });
 

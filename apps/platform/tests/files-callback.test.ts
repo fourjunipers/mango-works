@@ -22,6 +22,9 @@ const session = vi.hoisted(() => ({
   finished: 0,
   checks: 0,
   jar: new Map<string, string>(),
+  /** What finishConnection() answers. */
+  outcome: { ok: true, tenantId: "t", slug: "shop" } as object,
+  memberships: [] as { role: string; tenant: { slug: string } }[],
 }));
 
 vi.mock("server-only", () => ({}));
@@ -42,11 +45,12 @@ vi.mock("@mango/db/auth/proxy", async () => {
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (name: string) => (session.jar.has(name) ? { name, value: session.jar.get(name)! } : undefined) }),
 }));
-vi.mock("@/lib/session", () => ({ getUser: async () => session.user, getMemberships: async () => [] }));
+vi.mock("@/lib/session", () => ({ getUser: async () => session.user, getMemberships: async () => session.memberships }));
 vi.mock("@/lib/files/requests", () => ({
   notHere: () => new Response(null, { status: 404 }),
   memberDb: async () => ({}),
   serverDb: () => ({}),
+  isSlug: (value: unknown) => typeof value === "string" && /^[a-z0-9-]{1,80}$/.test(value),
 }));
 vi.mock("@/lib/files/config", () => ({
   CALLBACK_PATH: "/api/storage/google/callback",
@@ -54,9 +58,10 @@ vi.mock("@/lib/files/config", () => ({
 }));
 vi.mock("@/lib/files/connect", () => ({
   CONNECT_COOKIE: "mw-files-connect",
+  CONNECT_SHOP_COOKIE: "mw-files-shop",
   finishConnection: async () => {
     session.finished += 1;
-    return { ok: true, tenantId: "t", slug: "shop" };
+    return session.outcome;
   },
 }));
 vi.mock("@/lib/files/work", () => ({
@@ -75,7 +80,8 @@ const BACK = `/api/storage/google/callback?state=${STATE}&code=${encodeURICompon
 const at = (path: string) => new NextRequest(new URL(path, "https://site.test"));
 
 beforeEach(() => {
-  Object.assign(session, { signedIn: false, refresh: false, user: null, finished: 0, checks: 0 });
+  Object.assign(session, { signedIn: false, refresh: false, user: null, finished: 0, checks: 0, memberships: [] });
+  session.outcome = { ok: true, tenantId: "t", slug: "shop" };
   session.jar = new Map([["mw-files-connect", "binder"]]);
 });
 
@@ -110,7 +116,10 @@ describe("the route, for a browser that is signed out", () => {
     expect(res.headers.get("location")).toBe("https://site.test/login");
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(res.headers.get("set-cookie")).toMatch(/^mw-files-connect=; Path=\/api\/storage\/google\/callback; Max-Age=0; HttpOnly; SameSite=Lax/);
+    expect(res.headers.getSetCookie()).toEqual([
+      "mw-files-connect=; Path=/api/storage/google/callback; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+      "mw-files-shop=; Path=/api/storage/google/callback; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+    ]);
     expect(session.finished).toBe(0);
     expect(session.checks).toBe(0);
     const all = [...res.headers.entries()].flat().join(" ") + (await res.text());
@@ -121,7 +130,41 @@ describe("the route, for a browser that is signed out", () => {
     session.user = { id: "u", email: "owner@shop.test" };
     const res = await GET(new Request(`https://site.test${BACK}`));
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("https://site.test/shop?files=connected");
+    expect(res.headers.get("location")).toBe("https://site.test/shop/settings/files?files=connected");
     expect(session.finished).toBe(1);
+  });
+});
+
+describe("the route, when the connection was not made (part 3)", () => {
+  const back = async () => {
+    session.user = { id: "u", email: "owner@shop.test" };
+    session.outcome = { ok: false, reason: "other_account", accountEmail: "first@drive.test" };
+    const res = await GET(new Request(`https://site.test${BACK}`));
+    expect(res.status).toBe(303);
+    expect(res.headers.getSetCookie().map((c) => c.split(";")[0])).toEqual(["mw-files-connect=", "mw-files-shop="]);
+    return res.headers.get("location");
+  };
+
+  it("the outcome is shown on the Settings page of the shop Connect was pressed in, as one word and nothing else", async () => {
+    session.jar.set("mw-files-shop", "shop");
+    session.memberships = [{ role: "owner", tenant: { slug: "shop" } }];
+    expect(await back()).toBe("https://site.test/shop/settings/files?files=other_account");
+  });
+
+  it("the shop's name in the cookie is believed only for a shop this person owns", async () => {
+    session.jar.set("mw-files-shop", "shop");
+    expect(await back()).toBe("https://site.test/?files=other_account");
+    session.memberships = [{ role: "manager", tenant: { slug: "shop" } }, { role: "owner", tenant: { slug: "mine" } }];
+    expect(await back()).toBe("https://site.test/?files=other_account");
+  });
+
+  it("a cookie that is no shop's name leads nowhere but our start page", async () => {
+    session.memberships = [{ role: "owner", tenant: { slug: "shop" } }];
+    for (const value of ["//evil.example", "shop/../../x", "https://evil.example", "", "SHOP", "shop?x=1"]) {
+      session.jar.set("mw-files-shop", value);
+      expect(await back(), value).toBe("https://site.test/?files=other_account");
+    }
+    session.jar.delete("mw-files-shop");
+    expect(await back()).toBe("https://site.test/?files=other_account");
   });
 });

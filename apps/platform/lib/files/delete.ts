@@ -117,24 +117,29 @@ export type RecordFile = {
   createdBy: string;
 };
 
-/** A record's files, for its page: owner, manager and staff. */
+/**
+ * A record's files, for its page. A customer's: owner, manager and staff. A
+ * job's receipts: the roles that see job costs. `canDelete`: whether the
+ * database would take this person's "Delete" for a file here.
+ */
 export async function recordFiles(
   db: FilesDb,
   tenantId: string,
   recordKind: string,
   recordId: string,
-): Promise<{ ok: true; files: RecordFile[] } | { ok: false; reason: "not_allowed" | "failed" }> {
+): Promise<{ ok: true; canDelete: boolean; files: RecordFile[] } | { ok: false; reason: "not_allowed" | "failed" }> {
   const { data, error } = await db.rpc("record_files", {
     p_tenant_id: tenantId,
     p_record_kind: recordKind,
     p_record_id: recordId,
   });
   if (error) return { ok: false, reason: "failed" };
-  const answer = (data ?? {}) as { ok?: unknown; reason?: unknown; files?: unknown };
+  const answer = (data ?? {}) as { ok?: unknown; reason?: unknown; files?: unknown; can_delete?: unknown };
   if (answer.ok !== true || !Array.isArray(answer.files))
     return { ok: false, reason: answer.reason === "not_allowed" ? "not_allowed" : "failed" };
   return {
     ok: true,
+    canDelete: answer.can_delete === true,
     files: (answer.files as Record<string, unknown>[]).map((f) => ({
       id: String(f.id),
       fileType: String(f.file_type),

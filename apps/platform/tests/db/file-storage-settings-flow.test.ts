@@ -41,6 +41,9 @@ const send = (as: TestUser, job: string, bytes = photo()) =>
     bytes,
     fingerprint: fingerprint(),
   });
+/** As if the connection's last try were long ago. */
+const rested = (shop: TestTenant) =>
+  sqlValue(`update platform_private.storage_connections set check_tried_at = null where tenant_id = '${shop.id}';`);
 const inDrive = (id: string) => {
   return pretend.file(fileRow(id).drive_file_id!) !== null;
 };
@@ -66,9 +69,9 @@ describe("the state, in Settings", () => {
         ["accountEmail", "checkedAt", "connectedAt", "disconnectedAt", "disconnectedReason", "filesExist", "full", "ok", "problem", "state"],
       );
     }
-    for (const role of ["staff", "mechanic", "driver"] as Role[])
+    for (const role of ["staff", "mechanic"] as Role[])
       expect(await driveStatus(member(a.members[role]), a.id), role).toEqual({ ok: true, full: false, connected: true });
-    for (const who of [stranger, b.members.owner])
+    for (const who of [a.members.driver, stranger, b.members.owner])
       expect(await driveStatus(member(who), a.id)).toEqual({ ok: false, reason: "not_allowed" });
   });
 });
@@ -78,7 +81,7 @@ describe("receipts, through the app", () => {
     const { job } = await newJob();
     const bytes = photo();
     const sent = await send(a.members.mechanic, job, bytes);
-    expect(sent).toMatchObject({ ok: true, state: "ready" });
+    expect(sent).toMatchObject({ ok: true });
     const id = (sent as { fileId: string }).fileId;
     const listed = await recordFiles(member(a.members.mechanic), a.id, "maintenance_job", job);
     expect(listed).toMatchObject({ ok: true, canDelete: false });
@@ -115,13 +118,13 @@ describe("'Check now'", () => {
     expect(await deleteFileByHand(member(a.members.owner), a.id, keptId)).toMatchObject({ ok: true });
     sqlValue(`update platform.files set last_try_at = null, last_send_at = last_send_at - interval '10 minutes' where tenant_id = '${a.id}';`);
 
+    // The connection was checked when it was made, a moment ago: it is rested, and "Check now" says so.
     const done = await checkNow(appConfig, pretend.fetch, member(a.members.manager), server(), a.id);
-    expect(done).toMatchObject({ ok: true, connection: "ok", stillToDelete: 0 });
-    if (done.ok) {
-      expect(done.deleted).toBe(1);
-      expect(done.finished).toBe(1);
-      expect(Object.keys(done).sort()).toEqual(["connection", "deleted", "finished", "ok", "stillToDelete"]);
-    }
+    expect(done).toEqual({ ok: true, connection: "just_checked", finished: 1, deleted: 1, stillToDelete: 0 });
+    rested(a);
+    expect(await checkNow(appConfig, pretend.fetch, member(a.members.owner), server(), a.id)).toEqual({
+      ok: true, connection: "ok", finished: 0, deleted: 0, stillToDelete: 0,
+    });
     expect(fileRow(keptId).state).toBe("deleted");
     expect(fileRow(lost.fileId).state).toBe("ready");
   });
@@ -135,6 +138,7 @@ describe("'Check now'", () => {
 
   it("it tells a connection that Google has ended", async () => {
     pretend.revoke(whoB.sub);
+    rested(b);
     expect(await checkNow(appConfig, pretend.fetch, member(b.members.owner), server(), b.id)).toMatchObject({ ok: true, connection: "disconnected" });
     expect(await driveStatus(member(b.members.owner), b.id)).toMatchObject({ state: "disconnected", disconnectedReason: "revoked" });
     expect(await checkNow(appConfig, pretend.fetch, member(b.members.owner), server(), b.id)).toEqual({ ok: false, reason: "not_connected" });

@@ -1,18 +1,20 @@
 import { cookies } from "next/headers";
 import { CALLBACK_PATH, filesConfig } from "@/lib/files/config";
-import { CONNECT_COOKIE, finishConnection } from "@/lib/files/connect";
-import { memberDb, notHere, serverDb } from "@/lib/files/requests";
+import { CONNECT_COOKIE, CONNECT_SHOP_COOKIE, finishConnection } from "@/lib/files/connect";
+import { isSlug, memberDb, notHere, serverDb } from "@/lib/files/requests";
 import { runDriveChecks } from "@/lib/files/work";
-import { getUser } from "@/lib/session";
+import { getMemberships, getUser } from "@/lib/session";
 
 /**
  * The return from Google (file storage part 1): exactly
  * /api/storage/google/callback, the address registered with Google. The
- * one-time cookie is deleted whatever happens. The browser is then sent to
- * our own site (the address from MW_SITE_URL, never one from the request)
- * with the outcome as one word: `?files=connected` on the shop's page, or
- * `?files=<reason>` on the start page. Neither Google's code nor anything
- * Google said is passed on.
+ * one-time cookies are deleted whatever happens. The browser is then sent
+ * to our own site (the address from MW_SITE_URL, never one from the request)
+ * with the outcome as one word: `?files=connected` on the shop's Settings ›
+ * File storage, or `?files=<reason>` on that page of the shop Connect was
+ * pressed in (its slug came back in a cookie, and is believed only for a
+ * shop the signed-in person owns), else on the start page. Neither Google's
+ * code nor anything Google said is passed on.
  *
  * A signed-out browser does get here: proxy.ts lets this path through,
  * because a redirect to sign in would carry Google's code and our state
@@ -27,16 +29,15 @@ export async function GET(request: Request) {
   const jar = await cookies();
   const cookie = jar.get(CONNECT_COOKIE)?.value;
   const secure = config.siteUrl.startsWith("https://") ? "; Secure" : "";
-  const leave = (to: URL) =>
-    new Response(null, {
+  const leave = (to: URL) => {
+    const response = new Response(null, {
       status: 303,
-      headers: {
-        location: to.href,
-        "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
-        "set-cookie": `${CONNECT_COOKIE}=; Path=${CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
-      },
+      headers: { location: to.href, "cache-control": "no-store", "referrer-policy": "no-referrer" },
     });
+    for (const name of [CONNECT_COOKIE, CONNECT_SHOP_COOKIE])
+      response.headers.append("set-cookie", `${name}=; Path=${CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+    return response;
+  };
 
   if (!(await getUser())) return leave(new URL("/login", config.siteUrl));
 
@@ -56,7 +57,13 @@ export async function GET(request: Request) {
     }
   }
 
-  const to = new URL(done.ok ? `/${done.slug}` : "/", config.siteUrl);
+  let slug = done.ok ? done.slug : null;
+  if (!slug) {
+    // Where Connect was pressed: only a shop this person owns.
+    const pressed = jar.get(CONNECT_SHOP_COOKIE)?.value;
+    if (isSlug(pressed) && (await getMemberships()).some((m) => m.tenant.slug === pressed && m.role === "owner")) slug = pressed;
+  }
+  const to = new URL(slug ? `/${slug}/settings/files` : "/", config.siteUrl);
   to.searchParams.set("files", done.ok ? "connected" : done.reason);
   return leave(to);
 }

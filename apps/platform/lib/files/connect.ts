@@ -36,6 +36,12 @@ export type FilesDb = {
 };
 
 export const CONNECT_COOKIE = "mw_drive_connect";
+/**
+ * Which shop's Settings page the return shows its outcome on (part 3): the
+ * shop's slug, nothing secret. The return believes it only for a shop the
+ * signed-in person owns.
+ */
+export const CONNECT_SHOP_COOKIE = "mw_drive_shop";
 /** Seconds: as long as the state lives in the database. */
 export const CONNECT_MAX_AGE = 600;
 
