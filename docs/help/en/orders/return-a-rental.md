@@ -28,7 +28,7 @@ Who can do this: owners, managers and staff. Choosing a return time other than n
    - **Change the late charge**, then type the **New late charge** and **Why it is changed**. Only owners, managers and staff with **Change a price** on see it. Where the shop adds tax on top, the amount is typed before VAT. 0 is a waiver and needs a reason. You can only lower the charge.
 6. Press **Return**.
 
-If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return** again: the return time and the late charge stay as shown.
+If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return** again: the return time and the late charge stay as shown.
 
 The order page then shows the reading, the fuel and the distance driven in the rental's **Check-out / Check-in** box. Without both readings, or when the vehicle came back with a lower one, it says **Can't be worked out**.
 

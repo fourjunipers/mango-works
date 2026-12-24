@@ -27,6 +27,7 @@ import {
   loadsAgain,
   staysOpen,
   totalDriven,
+  withYes,
 } from "./handover-checks";
 import { oneAtATime } from "./one-at-a-time";
 
@@ -132,6 +133,35 @@ describe("a lower reading is a question (point 4)", () => {
     }
   });
 
+  // 100.0 km shows as 62.1 mi, and 62.1 mi is 99.9 km.
+  it("in miles, a number that shows the same as the vehicle's is that reading: not asked, and the database's question is answered", async () => {
+    const miles = after(startChecks, {
+      type: "loaded",
+      setup: setup([vehicle(1, { currentKm: 100 }), vehicle(2, { currentKm: 100 })], "mi"),
+    });
+    const s = after(miles, type(1, "62.1"), type(2, "63"));
+    expect(lowerAsked(s, ID(1))).toBe(false);
+    expect(checksReady(s)).toBe(true);
+    const sent = checksToSend(s)!;
+    expect(sent.map((c) => c.confirmLower)).toEqual([false, false]);
+    const send = async (currents: number[]) => {
+      const seen: unknown[][] = [];
+      const answer = await withYes(sent, sent.map((c) => checkRequest(c, true)!), async (checks) => {
+        seen.push(checks.map((c) => c.confirm_lower ?? false));
+        const i = checks.findIndex((c, n) => !c.confirm_lower && (c.odometer_km as number) < currents[n]);
+        return i < 0
+          ? { ok: true }
+          : { ok: false, reason: "lower_reading", rental_id: ID(i + 1), current: currents[i] };
+      });
+      return { seen, answer };
+    };
+    expect(await send([100, 100])).toEqual({ seen: [[false, false], [true, false]], answer: { ok: true } });
+    // It shows 62.2 by now: a question.
+    expect(await send([100.1, 100])).toMatchObject({ seen: [[false, false]], answer: { ok: false, current: 100.1 } });
+    // So does a tenth of a mile less.
+    expect(lowerAsked(after(s, type(1, "62")), ID(1))).toBe(true);
+  });
+
   it("typing another reading takes the tick back", () => {
     const s = after(
       loaded(vehicle(1)),
@@ -172,6 +202,33 @@ describe("a lower reading is a question (point 4)", () => {
     expect(checksToSend(yes)?.map((c) => c.confirmLower)).toEqual([true, true]);
   });
 
+  it("each yes goes with the reading it was about, and only that one is confirmed", async () => {
+    const s = after(
+      loaded(vehicle(1), vehicle(2, { currentKm: 12_600 })),
+      type(1, "11900"),
+      type(2, "12050"),
+      edit(1, { confirmLower: true }),
+      edit(2, { confirmLower: true }),
+    );
+    const sent = checksToSend(s)!;
+    expect(sent.map((c) => c.confirmedKm)).toEqual([12_000, 12_600]);
+    const built = sent.map((c) => checkRequest(c, true)!);
+    const seen: unknown[][] = [];
+    const vehicles: Record<string, number> = { [ID(1)]: 12_000, [ID(2)]: 12_700 };
+    const answer = await withYes(sent, built, async (checks) => {
+      seen.push(checks.map((c) => c.confirm_lower ?? false));
+      const below = checks.find((c) => !c.confirm_lower)!;
+      return {
+        ok: false,
+        reason: "lower_reading",
+        rental_id: below.rental_id,
+        current: vehicles[below.rental_id as string],
+      };
+    });
+    expect(seen).toEqual([[false, false], [true, false]]);
+    expect(answer).toMatchObject({ rental_id: ID(2), current: 12_700 });
+  });
+
   it("without the vehicle or the figure it is asked in general words, and only a yes marks every entry", () => {
     const asked = after(
       loaded(vehicle(1), vehicle(2)),
@@ -185,6 +242,8 @@ describe("a lower reading is a question (point 4)", () => {
     const yes = after(asked, { type: "general", yes: true });
     expect(checksReady(yes)).toBe(true);
     expect(checksToSend(yes)?.map((c) => c.confirmLower)).toEqual([true, true]);
+    // It named no reading, so the yes is about none.
+    expect(checksToSend(yes)?.some((c) => "confirmedKm" in c)).toBe(false);
     // Another reading is another question.
     const changed = after(yes, type(2, "12200"));
     expect(checksToSend(changed)?.map((c) => c.confirmLower)).toEqual([false, false]);

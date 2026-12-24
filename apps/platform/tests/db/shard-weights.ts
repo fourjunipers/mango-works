@@ -73,6 +73,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/default-grants.test.ts": 7,
   "tests/db/deposit-follow-ups.test.ts": 2,
   "tests/db/disabled-user-guard.test.ts": 9,
+  // Fleet care 7: whole file timed locally on its own (13.0 s, 23 tests), rounded up by the scale of the fleet care files below.
+  "tests/db/due-screens.test.ts": 14,
   "tests/db/extend-add-shown-total.test.ts": 16,
   "tests/db/extras-screens.test.ts": 15,
   "tests/db/fleet-care-races.test.ts": 30,
@@ -86,6 +88,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/guards-ids-shops-zones.test.ts": 8,
   "tests/db/handover-checks.test.ts": 2,
   "tests/db/job-costs.test.ts": 10,
+  // Fleet care 6: timed locally beside fleet-care-saves in one sitting (20.2 s : 25.3 s, 21 tests), scaled to its 21.
+  "tests/db/job-screens.test.ts": 17,
   "tests/db/large-fleet.test.ts": 1,
   "tests/db/large-location.test.ts": 1,
   "tests/db/large-order-money.test.ts": 5,

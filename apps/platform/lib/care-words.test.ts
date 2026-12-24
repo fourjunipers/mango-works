@@ -125,6 +125,25 @@ it("what a task counts from", () => {
   expect(from("job")).toBe("Counted from the last job: Mar 1, 2035 at 10,000 km.");
 });
 
+it("what a task counts from once the odometer was changed: the day of the job or the start, the distance of the new odometer", () => {
+  const from = (translate: CareT, locale: string, kind: "job" | "last_done" | "start") =>
+    countedWords(
+      translate,
+      { on: "2035-03-01", km: 0, kind, odometer_changed: true },
+      "km",
+      locale,
+    );
+  const done =
+    "Last done Mar 1, 2035. Distance counts from 0 km since the odometer was changed.";
+  expect(from(t, "en", "job")).toBe(done);
+  expect(from(t, "en", "last_done")).toBe(done);
+  expect(from(t, "en", "start")).toBe(
+    "Schedule started Mar 1, 2035. Distance counts from 0 km since the odometer was changed.",
+  );
+  expect(from(tTh, "th", "job")).toMatch(/^ทำครั้งล่าสุด .+ นับระยะทางจาก 0 .+ ตั้งแต่เปลี่ยนเลขไมล์$/);
+  expect(from(tTh, "th", "start")).toMatch(/^เริ่มใช้รอบเช็กระยะ .+ นับระยะทางจาก 0 .+ ตั้งแต่เปลี่ยนเลขไมล์$/);
+});
+
 describe("the message block", () => {
   const keys = (value: object, path = ""): string[] =>
     Object.entries(value).flatMap(([key, inner]) =>

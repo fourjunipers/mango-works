@@ -29,6 +29,11 @@ export type FormState = {
   suggestions?: { label: string; href: string }[];
   /** Another way to get it done, offered with an error, e.g. "retire". */
   offer?: string;
+  /**
+   * Nothing was saved yet: the form asks its `askText`, and on a yes sends
+   * the same boxes again with these fields added.
+   */
+  ask?: Record<string, string>;
 };
 
 export type FormAction = (
@@ -39,7 +44,9 @@ export type FormAction = (
 const FormContext = createContext<{
   error: (field: string) => string | undefined;
   pending: boolean;
-}>({ error: () => undefined, pending: false });
+  /** Nothing in the boxes changes now: their save is on its way. */
+  locked: boolean;
+}>({ error: () => undefined, pending: false, locked: false });
 
 /** The error message for a field of the surrounding ActionForm, if any. */
 export function useFieldError(name: string): string | undefined {
@@ -58,6 +65,8 @@ export function ActionForm({
   pendingLabel,
   confirm,
   confirmIf,
+  askText,
+  steady = false,
   destructive,
   quiet,
   showSubmit = true,
@@ -77,6 +86,21 @@ export function ActionForm({
   confirm?: string;
   /** Ask only when this returns a question for what was typed. */
   confirmIf?: (data: FormData) => string | undefined;
+  /**
+   * The question when the action answers with an `ask`, from its values and
+   * the boxes as they were sent, which a yes sends again. Like confirmIf it
+   * may add a field: that goes only with a yes.
+   */
+  askText?: (
+    values: Record<string, string | number>,
+    sent: FormData,
+  ) => string;
+  /**
+   * For a form whose boxes are drawn anew after a save: nothing can be typed
+   * while a save is on its way, as it would be gone after it, and the box
+   * that had the focus has it again.
+   */
+  steady?: boolean;
   /** An outlined red button; "solid" fills it (deleting for good). */
   destructive?: boolean | "solid";
   /** An outlined button: for an action that isn't its card's main one. */
@@ -159,6 +183,54 @@ export function ActionForm({
     if (!field && !target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus();
   }, [state]);
+  // The action asks something the page could not know (the record moved on
+  // while it was open). Each answer is asked about once; a no sends nothing,
+  // and its message stays under the box with everything typed.
+  const sentRef = useRef<FormData>(null);
+  const askTextRef = useRef(askText);
+  const askedRef = useRef<FormState>(null);
+  useEffect(() => {
+    askTextRef.current = askText;
+  });
+  useEffect(() => {
+    const sent = sentRef.current;
+    if (!state.ask || !sent || !askTextRef.current) return;
+    if (askedRef.current === state) return;
+    askedRef.current = state;
+    if (!window.confirm(askTextRef.current(state.values ?? {}, sent))) return;
+    for (const [name, value] of Object.entries(state.ask))
+      sent.set(name, value);
+    startTransition(() => formAction(sent));
+  }, [state, formAction]);
+  // `steady`: the box somebody pressed Enter in is another element once the
+  // save has drawn it anew, and the focus is on nothing. It goes back there,
+  // whichever render draws it, unless the person has moved on: with a tap, or
+  // with the keyboard to another element. Once it is back, the box is
+  // forgotten, so a later save elsewhere never brings the focus here.
+  const boxRef = useRef<string>(null);
+  useEffect(() => {
+    if (!steady) return;
+    const movedOn = () => (boxRef.current = null);
+    const movedTo = ({ target }: FocusEvent) => {
+      if (target !== formRef.current?.elements.namedItem(boxRef.current ?? ""))
+        movedOn();
+    };
+    document.addEventListener("pointerdown", movedOn, true);
+    document.addEventListener("focusin", movedTo, true);
+    return () => {
+      document.removeEventListener("pointerdown", movedOn, true);
+      document.removeEventListener("focusin", movedTo, true);
+    };
+  }, [steady]);
+  useEffect(() => {
+    const name = boxRef.current;
+    if (!name || !state.ok || pending) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const box = formRef.current?.elements.namedItem(name);
+    if (!(box instanceof HTMLElement)) return;
+    box.focus();
+    boxRef.current = null;
+  });
   const error = (field: string) => {
     const key = state.errors?.[field];
     if (!key) return undefined;
@@ -170,7 +242,7 @@ export function ActionForm({
   };
 
   return (
-    <FormContext.Provider value={{ error, pending }}>
+    <FormContext.Provider value={{ error, pending, locked: steady && pending }}>
       <form
         ref={formRef}
         action={formAction}
@@ -181,12 +253,18 @@ export function ActionForm({
           // dropdown keeps the value just saved. (Without JavaScript the
           // plain form action above still works.)
           event.preventDefault();
+          // Enter in a box while the save before it is on its way.
+          if (steady && pending) return;
           const data = new FormData(
             event.currentTarget,
             (event.nativeEvent as SubmitEvent).submitter,
           );
           const question = confirm ?? confirmIf?.(data);
           if (question && !window.confirm(question)) return;
+          sentRef.current = data;
+          const box = document.activeElement;
+          boxRef.current =
+            steady && box instanceof HTMLInputElement ? box.name : null;
           startTransition(() => formAction(data));
         }}
       >
@@ -267,6 +345,7 @@ export function TextInput({
   ...props
 }: Labelled & Omit<ComponentProps<"input">, "name" | "id">) {
   const message = useFieldError(name);
+  const { locked } = useContext(FormContext);
   return (
     <Field id={name} label={label} help={help} error={message}>
       <input
@@ -277,6 +356,7 @@ export function TextInput({
         autoComplete="off"
         className={cn(inputClass, className)}
         {...props}
+        readOnly={locked || props.readOnly}
       />
     </Field>
   );
@@ -289,6 +369,7 @@ export function TextArea({
   ...props
 }: Labelled & Omit<ComponentProps<"textarea">, "name" | "id">) {
   const message = useFieldError(name);
+  const { locked } = useContext(FormContext);
   return (
     <Field id={name} label={label} help={help} error={message}>
       <textarea
@@ -299,6 +380,7 @@ export function TextArea({
         aria-describedby={describedBy(name, { help, error: message })}
         className={cn(inputClass, "h-auto py-2")}
         {...props}
+        readOnly={locked || props.readOnly}
       />
     </Field>
   );
@@ -314,6 +396,8 @@ export function SelectInput({
   options: { value: string; label: string }[];
 } & Omit<ComponentProps<"select">, "name" | "id">) {
   const message = useFieldError(name);
+  // A dropdown and a tick box can't be read-only. What was sent has theirs.
+  const { locked } = useContext(FormContext);
   return (
     <Field id={name} label={label} help={help} error={message}>
       <select
@@ -323,6 +407,7 @@ export function SelectInput({
         aria-describedby={describedBy(name, { help, error: message })}
         className={inputClass}
         {...props}
+        disabled={locked || props.disabled}
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -342,6 +427,7 @@ export function CheckboxInput({
   ...props
 }: Labelled & Omit<ComponentProps<"input">, "name" | "id" | "type">) {
   const message = useFieldError(name);
+  const { locked } = useContext(FormContext);
   return (
     <div className="space-y-1">
       <label
@@ -356,6 +442,7 @@ export function CheckboxInput({
           aria-describedby={describedBy(name, { help, error: message })}
           className="size-5 accent-primary"
           {...props}
+          disabled={locked || props.disabled}
         />
         {label}
       </label>

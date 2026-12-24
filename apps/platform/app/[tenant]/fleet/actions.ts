@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/action-form";
 import { CsvError, parseCsv } from "@/lib/csv";
-import { fromKm, parseDistance, toKm } from "@/lib/distance";
+import { fromKm, parseDistance, showsSame, toKm } from "@/lib/distance";
 import {
   bikeTypes,
   catalogSubmitSchema,
@@ -37,6 +37,11 @@ import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { moveUnit, type StaffDb } from "@/lib/staff-booking";
 import { fromLocalInput } from "@/lib/shop-time";
+import {
+  shownDetails,
+  UNIT_FORM_COLUMNS,
+  unitFormValues,
+} from "@/lib/unit-form-values";
 import { checkCategories } from "@/lib/vehicle-kinds";
 import { createClient } from "@mango/db/platform-server";
 import { atMostOne, exactlyOne } from "@mango/db/rows";
@@ -66,7 +71,7 @@ async function context(formData: FormData) {
 function refresh(slug: string) {
   revalidatePath(`/${slug}/fleet`, "layout");
   revalidatePath(`/${slug}/products`, "layout");
-  revalidatePath(`/${slug}/maintenance`);
+  revalidatePath(`/${slug}/maintenance`, "layout");
   revalidatePath(`/${slug}/dashboard`);
 }
 
@@ -229,13 +234,14 @@ export async function deleteModel(
         .eq("id", field(formData, "id")),
     );
     const refused = productDeleteRefusal(error, {
-      type: product?.type ?? (field(formData, "general") === "1" ? "gear" : "vehicle"),
+      type:
+        product?.type ??
+        (field(formData, "general") === "1" ? "gear" : "vehicle"),
       retired: Boolean(product?.retired_at),
     });
     if (refused) return refused;
   }
-  if (isProductHasStock(error))
-    return { errors: { form: "productHasStock" } };
+  if (isProductHasStock(error)) return { errors: { form: "productHasStock" } };
   if (error || data.length !== 1)
     return { errors: { form: dbErrorKey(error) } };
   refresh(slug);
@@ -329,7 +335,7 @@ export async function saveUnit(
   const { data: current } = await atMostOne(
     supabase
       .from("units")
-      .select("product_id, location_id")
+      .select("product_id, location_id, current_odometer_km")
       .eq("tenant_id", tenant.id)
       .eq("id", id),
   );
@@ -341,38 +347,65 @@ export async function saveUnit(
     current.location_id !== parsed.data.location_id;
   const warned = field(formData, "upcoming_bookings");
   const { location_id, ...details } = parsed.data;
-  // The odometer is sent only when its box was edited, and the
-  // confirmation only when the person was asked and said yes.
+  // The odometer is sent only when its box was edited and the number is
+  // another than the record shows (showsSame()), and the confirmation only
+  // when the person was asked and said yes.
   const edited = odometerEdited(
     field(formData, "odometer"),
     formData.has("odometer_shown") ? field(formData, "odometer_shown") : null,
   );
+  const another = (km: number) =>
+    edited && !showsSame(odometer ?? 0, km, tenant.distanceUnit);
   const confirmed = field(formData, "confirm_lower") === "1";
   // moveUnit() answers `try_again` when a lock could not be had in time
   // (a booking of this bike or its model being saved): nothing was saved,
   // "Couldn't save. Please try again." is right.
-  let answer: Awaited<ReturnType<typeof moveUnit>>;
-  try {
-    answer = await moveUnit(supabase as unknown as StaffDb, tenant.id, {
+  const send = (updatedAt: string, confirmedLower: boolean, reading: boolean) =>
+    moveUnit(supabase as unknown as StaffDb, tenant.id, {
       unitId: id,
       productId: modelId,
       locationId: location_id,
       expectedBookings:
         moving && /^\d+$/.test(warned) ? Number(warned) : undefined,
-      expectedUpdatedAt: field(formData, "updated_at"),
+      expectedUpdatedAt: updatedAt,
       details: {
         ...details,
-        ...(edited ? { current_odometer_km: odometer ?? 0 } : {}),
-        ...(edited && confirmed ? { confirm_lower_odometer: true } : {}),
+        ...(reading ? { current_odometer_km: odometer ?? 0 } : {}),
+        ...(reading && confirmedLower ? { confirm_lower_odometer: true } : {}),
       },
     });
+  let updatedAt = field(formData, "updated_at");
+  let answer: Awaited<ReturnType<typeof moveUnit>>;
+  try {
+    answer = await send(updatedAt, confirmed, another(current.current_odometer_km));
+    if (!answer.ok && answer.reason === "stale") {
+      // The page is older than the record. When all that changed of what it
+      // showed is the odometer, a save undoes nothing, so it goes on from the
+      // record of now. A number typed was typed beside the older reading, so
+      // it is always asked about first, lower or higher: a higher one would
+      // undo a new odometer. A yes given on the page was about the older
+      // reading and is left out. The very reading of now asks nothing, and
+      // isn't sent: it is there.
+      const now = await odometerMoved(supabase, tenant, id, formData);
+      if (now) {
+        updatedAt = now.updated_at;
+        const reading = another(now.km);
+        if (reading && (odometer ?? 0) > now.km)
+          return askAboutReading("odometerChanged", now.odometer, tenant.distanceUnit, {
+            updated_at: updatedAt,
+          });
+        answer = await send(updatedAt, false, reading);
+      }
+    }
   } catch (moveError) {
     return unitError(moveError as Parameters<typeof dbErrorKey>[0]);
   }
   if (!answer.ok) {
     if (answer.reason === "not_allowed") return notAllowed;
     if (answer.reason === "lower_reading")
-      return lowerReading(odometerAnswer(answer), tenant.distanceUnit);
+      return lowerReading(odometerAnswer(answer), tenant.distanceUnit, {
+        updated_at: updatedAt,
+      });
     const key =
       answer.reason === "stale"
         ? "staleUnit"
@@ -386,20 +419,59 @@ export async function saveUnit(
 }
 
 /**
+ * The vehicle as Details shows it now, when its odometer is another than the
+ * form showed and nothing else that the form showed has changed; else null.
+ */
+async function odometerMoved(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  tenant: { id: string; distanceUnit: "km" | "mi" },
+  id: string,
+  formData: FormData,
+): Promise<(ReturnType<typeof unitFormValues> & { km: number }) | null> {
+  const { data } = await atMostOne(
+    supabase
+      .from("units")
+      .select(UNIT_FORM_COLUMNS)
+      .eq("tenant_id", tenant.id)
+      .eq("id", id),
+  );
+  if (!data) return null;
+  const now = unitFormValues(data, tenant.distanceUnit);
+  return now.odometer !== field(formData, "odometer_shown") &&
+    shownDetails(now) === formData.get("details_shown")
+    ? { ...now, km: data.current_odometer_km }
+    : null;
+}
+
+/**
+ * Nothing was saved: the form asks, with the reading on record now, and a
+ * yes sends the same boxes again with `ask`. After a no, or without
+ * JavaScript, the same is said under the box.
+ */
+const askAboutReading = (
+  key: "odometerLower" | "odometerChanged",
+  current: string,
+  unit: "km" | "mi",
+  ask: Record<string, string>,
+): FormState => ({ errors: { odometer: key }, values: { current, unit }, ask });
+
+/**
  * The database found the reading lower than the one on record and nobody
  * confirmed it (the value on record rose while the form was open, or the
- * page asked nothing): said under the box, with the value on record now.
+ * page asked nothing): a yes sends the same again with `confirm_lower` and
+ * `also`.
  */
 function lowerReading(
   answer: ReturnType<typeof odometerAnswer>,
   unit: "km" | "mi",
+  also: Record<string, string> = {},
 ): FormState {
   if (answer.ok || answer.reason !== "lower_reading")
     return { errors: { form: "saveFailed" } };
-  return {
-    errors: { odometer: "odometerLower" },
-    values: { current: String(fromKm(answer.currentKm, unit)), unit },
-  };
+  return askAboutReading("odometerLower", String(fromKm(answer.currentKm, unit)), unit, {
+    ...also,
+    confirm_lower: "1",
+  });
 }
 
 /** Errors that belong under a field rather than at the foot of the form. */
@@ -421,9 +493,11 @@ function distance(
 /**
  * A typed odometer reading: owners, managers, staff and mechanics, through
  * platform.record_odometer(). Every reading is kept in the readings log. A
- * lower one is saved only after the form's question was answered yes, as a
- * correction; the audit trail records who changed the vehicle's value, from
- * what, to what.
+ * lower one, and any other than the reading of now when that is not what the
+ * page showed (`odometer_shown`), is saved only after the form's question was
+ * answered yes; the audit trail records who changed the vehicle's value, from
+ * what, to what. A number that shows the same as the record is the reading
+ * that is there (showsSame()): nothing is asked and nothing is sent.
  */
 export async function updateOdometer(
   _prev: FormState,
@@ -436,16 +510,60 @@ export async function updateOdometer(
   if (odometer === "invalid" || odometer === null)
     return { errors: { odometer: "invalidDistance" } };
 
-  const answer = await recordOdometer(
-    supabase as unknown as OdometerDb,
-    tenant.id,
-    {
+  // A yes is about the reading its question named (`confirm_about`).
+  const about = formData.has("confirm_about")
+    ? field(formData, "confirm_about")
+    : null;
+  const { data: unit, error } = await atMostOne(
+    supabase
+      .from("units")
+      .select("current_odometer_km")
+      .eq("tenant_id", tenant.id)
+      .eq("id", field(formData, "id")),
+  );
+  if (error) return { errors: { form: "saveFailed" } };
+  const isThere = (km: number) => showsSame(odometer, km, tenant.distanceUnit);
+  // No such vehicle here: the database says so below.
+  if (unit) {
+    if (isThere(unit.current_odometer_km)) {
+      refresh(slug);
+      return { ok: true };
+    }
+    // The number was typed beside an older reading: always asked about first,
+    // as in Details (saveUnit()). A higher one would undo a new odometer.
+    const now = String(fromKm(unit.current_odometer_km, tenant.distanceUnit));
+    if (
+      formData.has("odometer_shown") &&
+      now !== field(formData, "odometer_shown") &&
+      now !== about
+    )
+      return askAboutReading("odometerChanged", now, tenant.distanceUnit, {
+        confirm_lower: "1",
+      });
+  }
+
+  const record = (confirmLower: boolean) =>
+    recordOdometer(supabase as unknown as OdometerDb, tenant.id, {
       unitId: field(formData, "id"),
       km: odometer,
-      confirmLower: field(formData, "confirm_lower") === "1",
-    },
-  );
-  if (!answer.ok) {
+      confirmLower,
+    });
+  // The yes is passed on only when the database asks about the very reading
+  // it was about. The record may have moved on since, and then it asks again,
+  // with the reading of now.
+  const yes = field(formData, "confirm_lower") === "1";
+  let answer = await record(yes && about === null);
+  if (
+    yes &&
+    !answer.ok &&
+    answer.reason === "lower_reading" &&
+    String(fromKm(answer.currentKm, tenant.distanceUnit)) === about
+  )
+    answer = await record(true);
+  // It became the very number typed since the read above.
+  const there =
+    !answer.ok && answer.reason === "lower_reading" && isThere(answer.currentKm);
+  if (!answer.ok && !there) {
     if (answer.reason === "not_allowed") return notAllowed;
     return lowerReading(answer, tenant.distanceUnit);
   }
