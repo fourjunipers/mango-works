@@ -257,7 +257,7 @@ create table platform.files (
   mime text not null constraint files_mime_check check (
     mime in ('image/jpeg', 'image/png', 'image/webp', 'application/pdf')),
   state text not null default 'uploading' constraint files_state_check check (
-    state in ('uploading', 'ready', 'failed', 'to_delete', 'deleted')),
+    state in ('uploading', 'ready', 'failed', 'to_delete', 'deleted', 'left')),
   -- The id Google reserved for it, noted before the file is sent.
   drive_file_id text constraint files_drive_file_id_check check (
     drive_file_id ~ '^[A-Za-z0-9_-]{1,200}$'),
@@ -307,6 +307,10 @@ create table platform.files (
   -- Gone from Drive: when, and who said so ("I deleted it in Drive myself").
   gone_at timestamptz,
   said_gone_by uuid constraint files_said_gone_by_fkey references platform.users (id),
+  -- "Leave it in Drive": the record is gone, and an owner or manager chose
+  -- to keep the file in the shop's Drive. Our link is given up.
+  left_at timestamptz,
+  left_by uuid constraint files_left_by_fkey references platform.users (id),
   constraint files_tenant_id_id_key unique (tenant_id, id),
   constraint files_type_check check (
     (record_kind = 'customer'
@@ -330,13 +334,17 @@ create table platform.files (
     (state = 'deleted') = (gone_at is not null)
     and (said_gone_by is null or state = 'deleted')),
   constraint files_delete_problem_with_state check (
-    delete_problem is null or state = 'to_delete')
+    delete_problem is null or state = 'to_delete'),
+  constraint files_left_check check (
+    (state = 'left') = (left_at is not null)
+    and (state = 'left') = (left_by is not null)
+    and (state <> 'left' or record_gone_at is not null))
 );
 
 comment on table platform.files is
   'One row per file in a shop''s own Drive: what it hangs on, its type, the id Drive gave it, and its state. No byte of a file is stored here. Written only by the file functions (20270101003110); members have no direct read. A row is never deleted, except with its shop.';
 comment on column platform.files.state is
-  'uploading: being sent. ready: Drive has it and its checks passed. failed: Drive has confirmed that nothing is there (or it was never sent). to_delete: marked, not openable, still to remove from Drive. deleted: gone from Drive.';
+  'uploading: being sent. ready: Drive has it and its checks passed. failed: Drive has confirmed that nothing is there (or it was never sent). to_delete: marked, not openable, still to remove from Drive. deleted: gone from Drive. left: its record was deleted and an owner or manager chose to leave it in the shop''s Drive; not openable through the platform any more.';
 
 -- "Only a row of the same type that is uploading, or ready without a
 -- problem, counts as the same photo": two sends at one moment end on one row.
@@ -366,14 +374,14 @@ create table platform.file_access_log (
   file_id uuid not null,
   user_id uuid not null constraint file_access_log_user_id_fkey references platform.users (id),
   action text not null constraint file_access_log_action_check check (
-    action in ('opened', 'deleted')),
+    action in ('opened', 'deleted', 'left')),
   at timestamptz not null default clock_timestamp(),
   constraint file_access_log_file_fkey foreign key (tenant_id, file_id)
     references platform.files (tenant_id, id)
 );
 
 comment on table platform.file_access_log is
-  'Who opened or deleted which file through the platform, and when. Append-only; it goes only with its shop. Openings in Google Drive itself can''t be seen.';
+  'Who opened or deleted which file through the platform, or chose to leave it in Drive, and when. Append-only; it goes only with its shop. Openings in Google Drive itself can''t be seen.';
 
 create index file_access_log_file on platform.file_access_log (tenant_id, file_id, id);
 create index file_access_log_user on platform.file_access_log (user_id);
@@ -445,7 +453,9 @@ create trigger file_access_log_keep_all before truncate on platform.file_access_
   for each statement execute function platform_private.file_access_log_keep();
 
 -- "Files exist while any row isn't deleted, or failed with nothing left in
--- Drive." failed is only ever a row of which Drive has nothing.
+-- Drive." failed is only ever a row of which Drive has nothing. A row that
+-- was left in Drive on purpose (part 3) is closed too: nothing is ever
+-- judged about it again.
 create function platform_private.files_exist(p_tenant_id uuid)
 returns boolean
 language sql

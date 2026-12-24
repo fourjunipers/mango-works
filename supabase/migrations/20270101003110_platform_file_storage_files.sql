@@ -6,7 +6,7 @@
 -- Files are passports and driving licences. No byte of a file is stored
 -- here: a row is a link to a file in the shop's own Drive, with its state.
 --
--- This migration brings ten functions and no table.
+-- This migration brings ten functions, one helper and no table.
 --
 -- For a signed-in person, in schema platform:
 --   platform.start_upload(secret, tenant, kind, record, type, mime, size,
@@ -82,9 +82,17 @@
 -- so none can be called by an address (GET), and the secret can never be
 -- sent in one.
 --
--- NOT HERE, on purpose (CHOICES FOR MARK): receipts on jobs are for owner
--- and manager only until part 3 brings the "job costs" rule; the trigger
--- that notes a deleted job's or vehicle's files comes with the receipts.
+-- RECEIPTS ON JOBS (part 3; this file was changed in place, being on no
+-- shared database): "Receipts on jobs: owner and manager see, add, delete;
+-- staff the same, with 'job costs'; a mechanic sees and adds; a driver
+-- nothing" (section 8). platform_private.receipt_right() holds it, by the
+-- database's own rule of who sees what a job cost
+-- (platform_private.job_cost_tenant_ids(), 20270101002100): nobody while the
+-- shop does not track job costs. One thing is wider on purpose: an owner or
+-- manager can always DELETE a receipt, so that a shop that stopped tracking
+-- costs is never left with files it can't remove.
+-- The trigger that notes a deleted job's or vehicle's files is in
+-- 20270101003130.
 --
 -- Locks of this migration: it changes no table. SHARE ROW EXCLUSIVE on
 -- platform.files in the opening block, under the 3-second transaction-local
@@ -99,6 +107,29 @@ begin
   lock table platform.files in share row exclusive mode;
 end
 $$;
+
+-- 0. Receipts: who ----------------------------------------------------------------------------
+-- What the caller may do with the receipts of the shop's jobs: 'all' (see,
+-- add, delete), 'add' (see and add: a mechanic), or null (nothing). The
+-- roles that see job costs, and only while the shop tracks them.
+create function platform_private.receipt_right(p_tenant_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select case
+    when p_tenant_id is null
+      or not (p_tenant_id = any (platform_private.job_cost_tenant_ids())) then null
+    when platform_private.my_role(p_tenant_id) = 'mechanic' then 'add'
+    when platform_private.my_role(p_tenant_id) in ('owner', 'manager', 'staff') then 'all'
+  end;
+$function$;
+
+revoke all on function platform_private.receipt_right(uuid)
+  from public, anon, authenticated, service_role;
 
 -- 1. Sending: the start -----------------------------------------------------------------------
 -- The person, through our server, with the secret. Checks the role and that
@@ -153,7 +184,7 @@ begin
   if v_me is null or v_role is null
     or p_record_kind is null or p_record_kind not in ('customer', 'maintenance_job')
     or (p_record_kind = 'customer' and v_role not in ('owner', 'manager', 'staff'))
-    or (p_record_kind = 'maintenance_job' and v_role not in ('owner', 'manager'))
+    or (p_record_kind = 'maintenance_job' and platform_private.receipt_right(p_tenant_id) is null)
   then
     -- A kind we don't know is "bad input" only for somebody who may send.
     if v_me is not null and v_role in ('owner', 'manager', 'staff')
@@ -448,7 +479,8 @@ begin
       'ok', true, 'state', 'to_delete', 'changed', false, 'remove', true,
       'delete_reason', v_file.delete_reason);
   end if;
-  if v_file.drive_file_id is null then
+  -- Left in Drive on purpose (part 3): nothing is judged about it again.
+  if v_file.drive_file_id is null or v_file.state = 'left' then
     return jsonb_build_object(
       'ok', true, 'state', v_file.state, 'changed', false, 'remove', false);
   end if;
@@ -776,7 +808,9 @@ grant execute on function public.finish_delete(text, uuid, text, text, text) to 
 -- The person, through our server, with the secret: "Checks role, writes the
 -- log, gives Drive id and encrypted token." The log line is written before
 -- our server asks Drive; if it can't be written, the call fails and no file
--- comes out. Only a ready file of a connected shop opens. It takes no lock:
+-- comes out. Only a ready file of a connected shop opens. A customer's
+-- document: owner, manager and staff. A job's receipt: whoever
+-- receipt_right() names, a mechanic among them. It takes no lock:
 -- "open_file() reads the state; one already on its way finishes."
 -- {ok, drive_file_id, token, mime, file_type, record_kind, size, sha256}, or
 -- {ok: false, reason}: not_allowed, not_found, not_connected.
@@ -793,6 +827,7 @@ declare
   v_role platform.platform_role;
   v_file platform.files%rowtype;
   v_conn platform_private.storage_connections%rowtype;
+  v_receipts text;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
@@ -801,7 +836,11 @@ begin
 
   v_me := (select platform_private.app_uid());
   v_role := platform_private.my_role(p_tenant_id);
-  if v_me is null or v_role is null or v_role not in ('owner', 'manager', 'staff') then
+  v_receipts := platform_private.receipt_right(p_tenant_id);
+  -- Somebody who may open no kind of file at all learns nothing about an id.
+  if v_me is null or v_role is null
+    or (v_role not in ('owner', 'manager', 'staff') and v_receipts is null)
+  then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
 
@@ -811,7 +850,9 @@ begin
   if not found or v_file.state <> 'ready' then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  if v_file.record_kind = 'maintenance_job' and v_role not in ('owner', 'manager') then
+  if (v_file.record_kind = 'customer' and v_role not in ('owner', 'manager', 'staff'))
+    or (v_file.record_kind = 'maintenance_job' and v_receipts is null)
+  then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
 
@@ -842,7 +883,8 @@ revoke all on function platform.open_file(text, uuid, uuid)
 grant execute on function platform.open_file(text, uuid, uuid) to authenticated;
 
 -- 7. Deleting by hand ---------------------------------------------------------------------------
--- Owner, manager and staff (a receipt: owner and manager). "The file is
+-- Owner, manager and staff (a receipt: owner and manager, and staff with
+-- "job costs"). "The file is
 -- marked, can't be opened from that moment, and is then deleted in Drive for
 -- good." It is listed under "Still to delete" from this moment. A file that
 -- never got a Drive id was never sent: it is "deleted" at once, and
@@ -877,10 +919,14 @@ begin
   from platform.files f
   where f.tenant_id = p_tenant_id and f.id = p_file_id
   for no key update;
-  if not found or v_file.state = 'failed' then
+  if not found or v_file.state in ('failed', 'left') then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  if v_file.record_kind = 'maintenance_job' and v_role not in ('owner', 'manager') then
+  -- A receipt: owner and manager always; staff with "job costs". Never a
+  -- mechanic (the first check).
+  if v_file.record_kind = 'maintenance_job' and v_role not in ('owner', 'manager')
+    and platform_private.receipt_right(p_tenant_id) is distinct from 'all'
+  then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   if v_file.state in ('to_delete', 'deleted') then
@@ -893,7 +939,8 @@ begin
   v_state := case when v_file.drive_file_id is null then 'deleted' else 'to_delete' end;
   update platform.files f
   set state = v_state,
-      delete_reason = 'by_hand',
+      -- "Delete" in Settings, for a file whose record is gone, says so.
+      delete_reason = case when v_file.record_gone_at is null then 'by_hand' else 'record_gone' end,
       deleted_by = v_me,
       deleted_at = v_now,
       gone_at = case when v_state = 'deleted' then v_now end,
@@ -971,9 +1018,10 @@ grant execute on function platform.say_file_gone(uuid, uuid) to authenticated;
 -- 8. The reads ----------------------------------------------------------------------------------
 -- A record's files, for the page: those being sent, ready, and failed in the
 -- last day ("This photo didn't arrive"). Owner, manager and staff (a job's
--- receipts: owner and manager). Never a Drive id, a token, a size or a
--- checksum. A read: stable, no lock. {ok, files: [{id, file_type, mime,
--- state, problem, created_at, created_by}]}.
+-- receipts: whoever receipt_right() names). Never a Drive id, a token, a
+-- size or a checksum. A read: stable, no lock. {ok, can_delete, files: [{id,
+-- file_type, mime, state, problem, created_at, created_by}]}; can_delete:
+-- whether delete_file() would take this caller's word for a file here.
 create function platform.record_files(p_tenant_id uuid, p_record_kind text, p_record_id uuid)
 returns jsonb
 language plpgsql
@@ -984,16 +1032,19 @@ set lock_timeout = '6s'
 as $function$
 declare
   v_role platform.platform_role := platform_private.my_role(p_tenant_id);
+  v_receipts text := platform_private.receipt_right(p_tenant_id);
 begin
   if v_role is null
     or p_record_kind is null or p_record_kind not in ('customer', 'maintenance_job')
     or (p_record_kind = 'customer' and v_role not in ('owner', 'manager', 'staff'))
-    or (p_record_kind = 'maintenance_job' and v_role not in ('owner', 'manager'))
+    or (p_record_kind = 'maintenance_job' and v_receipts is null)
   then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
   return jsonb_build_object(
     'ok', true,
+    'can_delete', p_record_kind = 'customer' or v_role in ('owner', 'manager')
+      or v_receipts = 'all',
     'files', coalesce((
       select jsonb_agg(
         jsonb_build_object(
@@ -1069,6 +1120,7 @@ declare
 begin
   for v in
     select * from (values
+      ('platform_private.receipt_right(uuid)', 's', array[]::text[]),
       ('platform.start_upload(text,uuid,text,uuid,text,text,bigint,text,text)', 'v',
         array['authenticated']),
       ('platform.open_file(text,uuid,uuid)', 'v', array['authenticated']),
