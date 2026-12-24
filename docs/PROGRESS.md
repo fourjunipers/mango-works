@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
+
+Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.
+
+- **Each line says how many are free for its own dates**, the order's other lines taken off, in one call for all lines (`freeForLines()`, `lib/free-count.ts`, `lib/free-count-data.ts`; the numbers are `platform.availability()`'s). None free: which order has it until when, or that it is in repair. A help, not a promise: `create_order()` decides as before.
+- **Reserve and Hold** are grey when a line is short and the shop doesn't overbook, or when the plate chosen is taken; with overbooking on, "Reserve, 1 short".
+- **The order page**: a draft says it holds nothing and counts each line live; an order saved short keeps a red line, read from the database, until it has its vehicle (`lib/saved-counts-data.ts`). A draft refused at Reserve names the order in the way.
+- **Save as draft** sent the chosen plate, and `create_order()` refuses a draft that names one (`invalid_request`). It is left out now.
+- **The pencil** (`packages/core/src/line-price.ts`): the price typed is per day, hour, week or month, as the line shows it; the server works out the total. It replaces "Change price", its two fields and the optional reason. Only lower prices: higher ones come with part G.
+- **Known limits.** Where two lines of one model only partly overlap, or a shop has buffers, the count can say 1 too many; Reserve then refuses in words. A line held up only by the shop's own buffer names no order.
+
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
 App code and `@mango/core` only: no migration, no change to a database function.

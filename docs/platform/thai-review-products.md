@@ -3351,3 +3351,54 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## New order: the free count and the pencil (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbers stand without a counting word ("ว่าง 2", "ขาด 1") because the same line counts motorbikes and helmets.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.price_unit_changed` | This line's price is counted another way now. Type its new price again, or undo the change. | ราคาของรายการนี้คิดเป็นหน่วยอื่นแล้ว พิมพ์ราคาใหม่อีกครั้ง หรือยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.reserveShort` | Reserve, {count} short | จอง (ขาด {count}) |
+| `NewOrderForm.hold` | Hold until {time} | กันรถไว้ถึง {time} |
+| `NewOrderForm.draftPlate` | A draft holds no vehicle, so the vehicle you chose isn't kept. | แบบร่างไม่กันรถไว้ รถคันที่เลือกจึงไม่ถูกเก็บไว้ |
+| `NewOrderForm.price.label.hour` | Price an hour | ราคาต่อชั่วโมง |
+| `NewOrderForm.price.label.day` | Price a day | ราคาต่อวัน |
+| `NewOrderForm.price.label.week` | Price a week | ราคาต่อสัปดาห์ |
+| `NewOrderForm.price.label.month` | Price a month | ราคาต่อเดือน |
+| `NewOrderForm.price.label.rental` | Price | ราคา |
+| `NewOrderForm.price.each.hour` | {price} an hour | {price} ต่อชั่วโมง |
+| `NewOrderForm.price.each.day` | {price} a day | {price} ต่อวัน |
+| `NewOrderForm.price.each.week` | {price} a week | {price} ต่อสัปดาห์ |
+| `NewOrderForm.price.each.month` | {price} a month | {price} ต่อเดือน |
+| `NewOrderForm.price.each.rental` | {price} | {price} |
+| `NewOrderForm.price.count.hour` | {count, plural, one {# hour} other {# hours}} | {count} ชั่วโมง |
+| `NewOrderForm.price.count.day` | {count, plural, one {# day} other {# days}} | {count} วัน |
+| `NewOrderForm.price.count.week` | {count, plural, one {# week} other {# weeks}} | {count} สัปดาห์ |
+| `NewOrderForm.price.count.month` | {count, plural, one {# month} other {# months}} | {count} เดือน |
+| `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
+| `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
+| `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
+| `FreeCount.free` | {count} free | ว่าง {count} |
+| `FreeCount.none` | None free for these dates. | ไม่มีว่างในช่วงวันนี้ |
+| `FreeCount.only` | Only {count} free for these dates. | ว่างเพียง {count} ในช่วงวันนี้ |
+| `FreeCount.taken` | This vehicle isn't free for these dates. | รถคันนี้ไม่ว่างในช่วงวันนี้ |
+| `FreeCount.twice` | This vehicle is already on this order for these dates. | รถคันนี้อยู่ในคำสั่งซื้อนี้แล้วในช่วงวันเดียวกัน |
+| `FreeCount.ownLast` | The last one is on another line of this order. | ชิ้นสุดท้ายอยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.ownRest` | The rest is on other lines of this order. | ที่เหลืออยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.another` | Another order | คำสั่งซื้ออื่น |
+| `FreeCount.has` | {who} has it until {time}. | {who} ใช้อยู่ถึง {time} |
+| `FreeCount.first` | The first one is with {who} until {time}. | คันแรกที่จะว่างอยู่กับ {who} ถึง {time} |
+| `FreeCount.late` | {who} has it and is late: it was due back {time}. | {who} ยังไม่คืน เลยกำหนดคืน {time} |
+| `FreeCount.waiting` | {who} is still waiting for one. | {who} ยังรอรถอยู่ |
+| `FreeCount.one` | One | หนึ่งคัน |
+| `FreeCount.repair` | {who} is in repair. | {who} กำลังซ่อม |
+| `FreeCount.repairUntil` | {who} is in repair until {time}. | {who} กำลังซ่อมถึง {time} |
+| `FreeCount.repairMany` | {count} are in repair. | กำลังซ่อม {count} คัน |
+| `FreeCount.draft` | This draft holds no vehicle: others can still book it. Each line says how many are free now. | แบบร่างนี้ยังไม่กันรถไว้ คนอื่นยังจองได้ แต่ละรายการบอกจำนวนที่ว่างตอนนี้ |
+| `FreeCount.still` | Still {count} short. | ยังขาดอยู่ {count} |
+| `FreeCount.freeNow` | {count} free now. | ตอนนี้ว่าง {count} |
+| `FreeCount.freeNowSet` | {count} free now: set it with “Change bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “เปลี่ยนรถ” |
+
+Help, `docs/help/th/orders/create-an-order.md`: steps 3 and 6, the paragraph on changing a price, the section "เมื่อมีว่างไม่พอ", and the sentence on a draft.
