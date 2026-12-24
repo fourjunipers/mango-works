@@ -42,6 +42,7 @@ Migration `20270101003230`. Database only: no screen calls it yet, and papers ar
 - Another customer on the order, or its first, clears the buyer; a merge doesn't. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
 - **Fixed: the wrong plate.** After one of two bikes was canceled, the credit note and a late invoice named only the bike that stays. A paper now names every vehicle its charge was for, after a cancel, a swap or an early return, made at once or late. An invoice for two bikes names both plates (before: none).
 - **Known limit:** a bike canceled before this migration is not remembered: a paper for it made later has no plate.
+- **Standard check** after `20270101003230`: **496 functions, aggregate `55c1a8e22c4143beca69ccc0916e3566`**, the same on a local new stack and a local Supabase stack (before: 483, `d5dd6cdb6412eb66c105d92e4cbbfdd4`). 13 new; `paper_charge()`, `paper_roles()` and `papers_make()` re-created.
 - **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
 - **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
 
