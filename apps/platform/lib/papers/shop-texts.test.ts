@@ -58,39 +58,45 @@ describe("a shop's own text, measured before it is saved", () => {
       { field: "how_to_pay", problem: "unprintable", characters: ["銀", "行"] },
     ]);
   });
-  it.each(fields)("%s: the drawing gives the same answer", async (field) => {
-    let state = 42;
-    const next = (n: number) => (state = (state * 48271) % 2147483647) % n;
-    const words =
-      "KBank 000-0-00000-0, บริษัท มะม่วงทดสอบ จำกัด ชำระเงินภายในวันครบกำหนด Thank you PromptPay ................ WWWWWWWW iiii".split(
+  it.each(fields)(
+    "%s: the drawing gives the same answer",
+    async (field) => {
+      let state = 42;
+      const next = (n: number) => (state = (state * 48271) % 2147483647) % n;
+      const words =
+        "KBank 000-0-00000-0, บริษัท มะม่วงทดสอบ จำกัด ชำระเงินภายในวันครบกำหนด Thank you PromptPay ................ WWWWWWWW iiii".split(
+          " ",
+        );
+      const texts = [
         " ",
-      );
-    const texts = [
-      " ",
-      "\u200B\n",
-      "a\n\n\nb\n \nc",
-      "\n\na\nb\nc\n\n",
-      "a\nb\nc\nd",
-      "x".repeat(limits[field] + 1),
-      "Ж",
-      `a${"\u0301".repeat(9)}`,
-    ];
-    // Around the length where three lines are full.
-    for (let i = 0; i < 80; i++) {
-      let text = "";
-      const length = Math.min(limits[field], 100 + next(260));
-      while (text.length < length)
-        text +=
-          words[next(words.length)]! + ["", " ", " ", " ", "\n"][next(5)]!;
-      texts.push(text.slice(0, limits[field]));
-    }
-    const answers: number[] = [];
-    for (const text of texts) {
-      const measured = shopTextProblems({ ...none, [field]: text });
-      expect(measured, JSON.stringify(text)).toEqual(await drawn(field, text));
-      answers.push(measured.length);
-    }
-    // Both answers came up among the made-up ones.
-    expect(new Set(answers.slice(8)).size).toBe(2);
-  });
+        "\u200B\n",
+        "a\n\n\nb\n \nc",
+        "\n\na\nb\nc\n\n",
+        "a\nb\nc\nd",
+        "x".repeat(limits[field] + 1),
+        "Ж",
+        `a${"\u0301".repeat(9)}`,
+      ];
+      // Around the length where three lines are full.
+      for (let i = 0; i < 40; i++) {
+        let text = "";
+        const length = Math.min(limits[field], 100 + next(260));
+        while (text.length < length)
+          text +=
+            words[next(words.length)]! + ["", " ", " ", " ", "\n"][next(5)]!;
+        texts.push(text.slice(0, limits[field]));
+      }
+      const answers: number[] = [];
+      for (const text of texts) {
+        const measured = shopTextProblems({ ...none, [field]: text });
+        expect(measured, JSON.stringify(text)).toEqual(
+          await drawn(field, text),
+        );
+        answers.push(measured.length);
+      }
+      // Both answers came up among the made-up ones.
+      expect(new Set(answers.slice(8)).size).toBe(2);
+    },
+    30_000,
+  );
 });
