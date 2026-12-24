@@ -237,7 +237,7 @@ describe("every paper the trigger writes can be read and drawn", () => {
     expect(brokenChecks(bkk)).toEqual([]);
     const kinds = await drawnAll(bkk);
     expect(Object.keys(kinds).sort()).toEqual(EVERY_KIND);
-    expect(kinds).toMatchObject({ credit_note: 2, deposit_return_slip: 2 });
+    expect(kinds).toMatchObject({ credit_note: 3, deposit_return_slip: 2 });
 
     // What the figures say, to the satang, as the drawing reads them.
     const [invoice, note, second] = await Promise.all(

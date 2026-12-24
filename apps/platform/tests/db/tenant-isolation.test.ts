@@ -591,10 +591,11 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     values ('${tenant.id}', '${order.id}', '${customer.id}', 'Isolation Buyer');
     insert into platform.documents (
       tenant_id, order_id, customer_id, payment_id, kind, year, number, code, doc_date,
-      issued_at, currency, total, content, template_version)
+      issued_at, currency, currency_exponent, total, content, template_version)
     values (
       '${tenant.id}', '${order.id}', '${customer.id}', '${payment.payment_id}', 'TI', 2027, 1,
-      'TI-2027-00001', '2027-04-01', '2027-04-01T03:00:00Z', '${tenant.currency}', 500,
+      'TI-2027-00001', '2027-04-01', '2027-04-01T03:00:00Z', '${tenant.currency}',
+      platform_private.currency_exponent('${tenant.currency}'), 500,
       '{}'::jsonb, 1);`);
   // audit_events: written by the triggers on the rows above.
   return {

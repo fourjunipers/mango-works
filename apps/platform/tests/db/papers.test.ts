@@ -38,6 +38,7 @@ import {
   BANGKOK,
   brokenChecks,
   figures,
+  vatOf,
   makeMissing,
   nextNumber,
   openSwitch,
@@ -182,13 +183,19 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     expect(paper.currency).toBe("THB");
     expect(paper.code).toBe(`TI-2035-${String(paper.number).padStart(5, "0")}`);
     expect(paper.doc_date).toBe("2035-03-05");
-    expect(paper.content.rates).toEqual([
+    expect(paper.content.rate_groups).toEqual([
       { rate_bp: 700, gross: 150000, net: 140187, vat: 9813 },
     ]);
     expect(paper.content.lines).toEqual([
-      expect.objectContaining({ charge_id: charge, amount: 150000 }),
+      expect.objectContaining({ kind: "charge", charge: "rental", amount: 150000, rates: [700] }),
     ]);
-    expect(paper.content.seller).toMatchObject({ ...SELLER, vat_registered: true });
+    expect(charge).toBeTruthy();
+    expect(paper.content.seller).toMatchObject({
+      legal_name: SELLER.legal_name,
+      address: SELLER.address,
+      tax_id: SELLER.tax_id,
+      branch: { type: "head_office" },
+    });
     // The order page shows the same row and the same VAT.
     const row = (await payments(order))[0];
     expect(row.amount).toBe(paper.total);
@@ -216,7 +223,8 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     const held = await deposit(bkk, order, "deposit_in", thb(3000));
     const slip = await paperOf(held.payment_id);
     expect(figures(slip)).toEqual({ kind: "DP", total: 300000, before_vat: 300000, vat: 0 });
-    expect(slip.content.rates).toEqual([]);
+    expect(slip.content.rate_groups).toEqual([]);
+    expect(slip.content.deposit_held_after).toBe(300000);
     expect(slip.code).toMatch(/^DP-2035-\d{5}$/);
     const back = await deposit(bkk, order, "deposit_out", thb(3000), {
       deposit_source_id: held.payment_id,
@@ -229,7 +237,13 @@ describe("the figures: every row of section 3's table, to the satang", () => {
       vat: 0,
     });
     expect(returned.corrects_document_id).toBe(slip.id);
-    expect(returned.content.corrects).toMatchObject({ code: slip.code });
+    expect(returned.content.deposit_slip_number).toBe(slip.code);
+    expect(returned.content.deposit_held_after).toBe(0);
+    expect(returned.content.deposit_return).toEqual({
+      taken: 300000,
+      kept: [],
+      returned_earlier: 0,
+    });
     expect(await kinds(order)).toEqual(["TI", "DP", "DR"]);
     expect(await money(bkk, order)).toMatchObject({ paid: 150000, deposit_held: 0 });
   });
@@ -250,11 +264,9 @@ describe("the figures: every row of section 3's table, to the satang", () => {
       vat: 0,
     });
     expect(receipt.content.payment).toMatchObject({ method: "deposit" });
-    expect(receipt.content.from_deposit).toMatchObject({
-      code: (await paperOf(held.payment_id)).code,
-    });
+    expect(damage).toBeTruthy();
     expect(receipt.content.lines).toEqual([
-      expect.objectContaining({ charge_id: damage, amount: 120000 }),
+      expect.objectContaining({ kind: "charge", charge: "item", amount: 120000, rates: [null] }),
     ]);
     // The row that takes the kept deposit has no paper of its own.
     expect(await papersOf(kept.capture_id as string)).toEqual([]);
@@ -291,7 +303,7 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     });
     const both = await papers(order);
     expect(both[1].number).toBe(both[0].number + 1);
-    expect(both.reduce((sum, p) => sum + p.content.vat, 0)).toBe(9813);
+    expect(both.reduce((sum, p) => sum + vatOf(p), 0)).toBe(9813);
     expect((await money(bkk, order)).paid).toBe(150000);
   });
 
@@ -307,9 +319,9 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     const paper = await paperOf(second.payment_id);
     expect(figures(paper)).toEqual({ kind: "TI", total: 100000, before_vat: 93458, vat: 6542 });
     expect(paper.content.lines).toEqual([
-      expect.objectContaining({ charge_id: more, kind: "extension", amount: 100000 }),
+      expect.objectContaining({ kind: "charge", charge: "extension", amount: 100000 }),
     ]);
-    expect((await papers(order)).reduce((sum, p) => sum + p.content.vat, 0)).toBe(16355);
+    expect((await papers(order)).reduce((sum, p) => sum + vatOf(p), 0)).toBe(16355);
     expect((await money(bkk, order)).paid).toBe(250000);
   });
 
@@ -326,21 +338,19 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     const note = await paperOf(back.payment_id);
     expect(figures(note)).toEqual({ kind: "CN", total: 50000, before_vat: 46729, vat: 3271 });
     expect(note.corrects_document_id).toBe(invoice.id);
-    expect(note.content.corrects).toMatchObject({
-      code: invoice.code,
+    expect(note.content.corrects).toEqual({
+      number: invoice.code,
       date: "2035-03-05",
-      total: 150000,
-      original_value: 140187,
-      difference: 46729,
-      right_value: 93458,
-      vat: 3271,
+      figures: { original: 140187, difference: 46729, right: 93458 },
       earlier: [],
     });
+    expect(note.content.reason).toBe("shorter_rental");
+    expect(credit).toBeTruthy();
     expect(note.content.lines).toEqual([
-      expect.objectContaining({ charge_id: credit, kind: "early_return", amount: 50000 }),
+      expect.objectContaining({ kind: "charge", charge: "rental", amount: 50000, rates: [700] }),
     ]);
     expect((await money(bkk, order)).paid).toBe(100000);
-    expect(invoice.content.vat - note.content.vat).toBe(6542);
+    expect(vatOf(invoice) - vatOf(note)).toBe(6542);
   });
 
   it("H and H2. A discount of 10%: ฿1,350.00 makes 1,350.00 / 1,261.68 / 88.32; with VAT on top ฿1,350.00 + ฿94.50 makes 1,444.50 / 1,350.00 / 94.50", async () => {
@@ -393,9 +403,11 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     expect(figures(note)).toEqual({ kind: "CN", total: 100000, before_vat: 93458, vat: 6542 });
     // The refund has no allocations: without this line the note would have a
     // total and no lines.
-    expect(note.content.lines).toEqual([{ rest: "returned", amount: 100000 }]);
+    expect(note.content.lines).toEqual([
+      expect.objectContaining({ kind: "returned", charge: null, amount: 100000, rates: [700] }),
+    ]);
     expect(invoice.total - note.total).toBe(50000);
-    expect(invoice.content.vat - note.content.vat).toBe(3271);
+    expect(vatOf(invoice) - vatOf(note)).toBe(3271);
     expect((await money(bkk, order)).paid).toBe(0);
     expect(brokenChecks(bkk)).toEqual([]);
   });
@@ -410,21 +422,15 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     const paid = await pay(bkk, order, thb(2000));
     const paper = await paperOf(paid.payment_id);
     expect(figures(paper)).toEqual({ kind: "TI", total: 200000, before_vat: 190187, vat: 9813 });
-    expect(paper.content.rates).toEqual([
+    expect(paper.content.rate_groups).toEqual([
       { rate_bp: 700, gross: 150000, net: 140187, vat: 9813 },
       { rate_bp: null, gross: 50000, net: 50000, vat: 0 },
     ]);
-    const byCharge = Object.fromEntries(
-      paper.content.lines.map((l) => [l.charge_id, l]),
-    );
-    expect(byCharge[rental]).toMatchObject({
-      amount: 150000,
-      rates: [{ rate_bp: 700, gross: 150000 }],
-    });
-    expect(byCharge[helmet]).toMatchObject({
-      amount: 50000,
-      rates: [{ rate_bp: null, gross: 50000 }],
-    });
+    expect(rental && helmet).toBeTruthy();
+    expect(paper.content.lines).toEqual([
+      expect.objectContaining({ charge: "rental", amount: 150000, rates: [700] }),
+      expect.objectContaining({ charge: "item", amount: 50000, rates: [null] }),
+    ]);
     expect((await money(bkk, order)).paid).toBe(200000);
   });
 
@@ -447,12 +453,10 @@ describe("the figures: every row of section 3's table, to the satang", () => {
     const two = await paperOf(second.payment_id);
     expect(two.number).toBe(one.number + 1);
     expect(two.content.corrects).toMatchObject({
-      original_value: 112150,
-      right_value: 93458,
-      difference: 18692,
-      vat: 1308,
+      figures: { original: 112150, right: 93458, difference: 18692 },
       earlier: [one.code],
     });
+    expect(vatOf(two)).toBe(1308);
   });
 
   it("another currency: ¥3,300 with 10% inside prints ¥3,000 and ¥300, whole yen", async () => {
@@ -479,9 +483,11 @@ describe("the lines come only from the allocations written with the payment", ()
     const paper = await paperOf(paid.payment_id);
     expect(paper.total).toBe(140000);
     expect(paper.content.lines).toEqual([
-      expect.objectContaining({ charge_id: charge, amount: 100000 }),
-      { rest: "advance", amount: 40000 },
+      expect.objectContaining({ kind: "charge", amount: 100000, rates: [700] }),
+      // What is paid ahead has no rate yet: the ledger stores it without VAT.
+      expect.objectContaining({ kind: "advance", charge: null, amount: 40000, rates: [null] }),
     ]);
+    expect(charge).toBeTruthy();
   });
 
   it("a missing paper made the day after a cancel has the same lines as one made at once; a name the paper can't print leaves it missing and says why", async () => {
@@ -513,9 +519,9 @@ describe("the lines come only from the allocations written with the payment", ()
     taken(await makeMissing(bkk.members.manager.db, bkk, paidLater.payment_id));
     const made = await paperOf(paidLater.payment_id);
     const shape = (p: Paper) =>
-      p.content.lines.map((l) => ({ kind: l.kind, amount: l.amount, rates: l.rates, rest: l.rest }));
+      p.content.lines.map((l) => ({ kind: l.kind, charge: l.charge, amount: l.amount, rates: l.rates }));
     expect(shape(made)).toEqual(shape(atOnce));
-    expect(made.content.lines[0].charge_id).toBe(later.charge);
+    expect(shape(made)).toEqual([{ kind: "charge", charge: "rental", amount: 150000, rates: [700] }]);
     expect(made.content.buyer).toMatchObject({ name: "Ivan Petrov" });
     expect(figures(made)).toEqual(figures(atOnce));
   });
@@ -567,9 +573,18 @@ describe("a paper that would be wrong is not made", () => {
       reason: "paper_failed",
       why: "paper_sum_mismatch",
     });
-    // A receipt reference in letters a paper can't print.
+    // The seller's name in letters a paper can't print (it can't be saved
+    // so; put there behind the function's back).
     const other = await makeOrder(odd);
-    const unprintable = oddPayment(odd, other, ", receipt_ref", `, '\u0427\u0435\u043a 7'`);
+    sqlValue(`
+      update platform.document_settings set legal_name = 'Чек 7'
+      where tenant_id = '${odd.id}';`);
+    const unprintable = oddPayment(
+      odd,
+      other,
+      ", rate_groups",
+      `, '[{"rate_bp": null, "gross": "10000", "net": "10000", "vat": "0"}]'::jsonb`,
+    );
     expect(await papersOf(unprintable)).toEqual([]);
     expect(await why(odd, unprintable)).toEqual({
       ok: false,
@@ -836,11 +851,15 @@ describe("which paper a row gets", () => {
     const row = (await payments(order)).find((p) => p.id === back.payment_id)!;
     const note = await paperOf(back.payment_id);
     expect(note.kind).toBe("CN");
-    expect(note.content.vat).toBe(
+    expect(vatOf(note)).toBe(
       row.rate_groups!.reduce((sum, g) => sum + Number(g.vat), 0),
     );
     if (row.vat_from_invoice) {
-      expect(note.content.look).toBe(true);
+      expect(
+        (await orderDocuments(bkk.members.staff.db, bkk, order)).documents?.find(
+          (d) => d.document_id === note.id,
+        )?.look,
+      ).toBe(true);
       expect((await papersList(bkk.members.manager.db, bkk)).look).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ payment_id: back.payment_id }),
@@ -866,12 +885,16 @@ describe("the buyer", () => {
     const walkIn = await named(null);
     const one = await paperOf((await pay(bkk, walkIn, thb(1500))).payment_id);
     expect(one.customer_id).toBeNull();
-    expect(one.content.buyer).toEqual({ source: "walk_in", name: null });
+    expect(one.content.buyer).toEqual({ name: null, address: null, tax_id: null, branch: null, nationality: null, passport_encrypted: null });
+    expect((await orderDocuments(bkk.members.staff.db, bkk, walkIn)).buyer).toEqual({
+      source: "walk_in",
+      name: null,
+    });
     // The customer's name.
     const annas = await named(anna);
     const two = await paperOf((await pay(bkk, annas, thb(1500))).payment_id);
     expect(two.customer_id).toBe(anna);
-    expect(two.content.buyer).toEqual({ source: "customer", name: "Anna Schmidt" });
+    expect(two.content.buyer).toEqual({ ...{ name: null, address: null, tax_id: null, branch: null, nationality: null, passport_encrypted: null }, name: "Anna Schmidt" });
     // The order's own details.
     const company = await named(anna);
     setBuyer(bkk, company, {
@@ -883,11 +906,12 @@ describe("the buyer", () => {
     });
     const three = await paperOf((await pay(bkk, company, thb(1500))).payment_id);
     expect(three.content.buyer).toEqual({
-      source: "order",
       name: "Schmidt GmbH",
       address: "Hauptstrasse 1, 10115 Berlin",
       tax_id: "DE123456789",
-      branch: "00000",
+      branch: { type: "branch", number: "00000" },
+      nationality: null,
+      passport_encrypted: null,
     });
     expect(
       (await orderDocuments(bkk.members.staff.db, bkk, company)).buyer,
@@ -902,7 +926,7 @@ describe("the buyer", () => {
     });
     const four = await paperOf((await pay(bkk, bens, thb(1500))).payment_id);
     expect(four.customer_id).toBe(ben);
-    expect(four.content.buyer).toEqual({ source: "customer", name: "Ben Carter" });
+    expect(four.content.buyer).toEqual({ ...{ name: null, address: null, tax_id: null, branch: null, nationality: null, passport_encrypted: null }, name: "Ben Carter" });
   });
 });
 
@@ -976,9 +1000,9 @@ describe("numbers", () => {
       sql(`
         insert into platform.documents (
           tenant_id, order_id, payment_id, kind, year, number, code, doc_date, issued_at,
-          currency, total, content, template_version)
+          currency, currency_exponent, total, content, template_version)
         select tenant_id, order_id, payment_id, kind, year, number, code || 'X', doc_date,
-          issued_at, currency, total, content, template_version
+          issued_at, currency, currency_exponent, total, content, template_version
         from platform.documents where id = '${first.id}';
       `).failed,
     ).toContain("documents_number_key");
@@ -1396,7 +1420,7 @@ describe("who may do what", () => {
       (await orderDocuments(bkk.members.staff.db, bkk, both)).documents!.map((d) => d.kind),
     ).toEqual(["TI", "CN"]);
     expect(note.corrects_document_id).toBe(invoice.id);
-    expect(note.content.corrects).toMatchObject({ code: invoice.code });
+    expect(note.content.corrects).toMatchObject({ number: invoice.code });
   });
 
   it("nobody writes the tables directly, the server included; a paper passes its guard only to be canceled once or marked printed once, and is never deleted", async () => {

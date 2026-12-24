@@ -67,14 +67,19 @@ export type Rate = {
   vat: number;
 };
 
+/** A line of a paper, as lib/papers/content.ts says. */
 export type PaperLine = {
-  charge_id?: string;
-  kind?: string;
-  /** "advance": Paid in advance. "returned": Money returned. */
-  rest?: "advance" | "returned";
+  kind: "charge" | "advance" | "returned" | "deposit";
+  charge: string | null;
+  title: string | null;
+  plate: string | null;
+  starts: string | null;
+  ends: string | null;
+  quantity: number | null;
+  list_price: number | null;
+  discount: number | null;
   amount: number;
-  rates?: { rate_bp: number | null; gross: number }[];
-  items?: Record<string, unknown>[];
+  rates: (number | null)[];
 };
 
 export type Paper = {
@@ -88,26 +93,45 @@ export type Paper = {
   code: string;
   doc_date: string;
   currency: string;
+  currency_exponent: number;
   total: number;
   status: string;
   corrects_document_id: string | null;
   replaces_document_id: string | null;
   created_by: string | null;
+  /** The frozen content: PaperContent of lib/papers/content.ts. */
   content: {
+    language: string;
     seller: Record<string, unknown>;
     buyer: Record<string, unknown>;
     order: Record<string, unknown>;
     payment: Record<string, unknown>;
     lines: PaperLine[];
-    rates: Rate[];
-    total: number;
-    before_vat: number;
-    vat: number;
-    corrects?: Record<string, unknown>;
-    from_deposit?: Record<string, unknown>;
-    look?: boolean;
+    rate_groups: Rate[];
+    prices_include_vat: boolean;
+    corrects: {
+      number: string;
+      date: string;
+      figures: { original: number; right: number; difference: number } | null;
+      earlier: string[];
+    } | null;
+    reason: string | null;
+    reason_typed: string | null;
+    deposit_slip_number: string | null;
+    deposit_held_after: number | null;
+    deposit_return: {
+      taken: number;
+      kept: { charge: string; title: string | null; amount: number }[];
+      returned_earlier: number;
+    } | null;
+    bill: null;
+    agreement: null;
   };
 };
+
+/** The VAT on a paper: its rate groups'. */
+export const vatOf = (p: Paper) =>
+  p.content.rate_groups.reduce((sum, g) => sum + g.vat, 0);
 
 const read = async (column: string, value: string): Promise<Paper[]> => {
   const { data, error } = await serviceClient()
@@ -148,8 +172,8 @@ export const papersOf = (paymentId: string) => read("payment_id", paymentId);
 export const figures = (p: Paper) => ({
   kind: p.kind,
   total: p.total,
-  before_vat: p.content.before_vat,
-  vat: p.content.vat,
+  before_vat: p.total - vatOf(p),
+  vat: vatOf(p),
 });
 
 export type OrderDocuments = {
@@ -293,7 +317,7 @@ export function brokenChecks(tenant: TestTenant): string[] {
     select 'VAT is not the payment''s: ' || d.code
     from platform.documents d join platform.payments p on p.id = d.payment_id
     where d.tenant_id = ${t}
-      and (d.content ->> 'vat')::bigint <> coalesce((
+      and platform_private.paper_vat(d.content) <> coalesce((
         select sum((g.value ->> 'vat')::bigint)
         from jsonb_array_elements(coalesce(p.rate_groups, '[]'::jsonb)) g(value)), 0)
     union all

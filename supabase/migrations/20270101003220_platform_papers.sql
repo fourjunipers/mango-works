@@ -185,30 +185,215 @@ $function$;
 revoke all on function platform_private.document_letters_ok(jsonb)
   from public, anon, authenticated, service_role;
 
--- Text a paper can print: Latin letters (with accents) and Thai, digits,
--- spaces and common signs. Anything else (Cyrillic, Greek, Chinese, Arabic,
--- Japanese, Korean) would print as empty boxes, so the paper is not made.
--- By code point, with no regular expression.
-create function platform_private.paper_text_ok(p_text text)
+-- TEXT ON A PAPER, the database's half of the contract with the part that
+-- draws (apps/platform/lib/papers/content.ts; textProblem() in thai.ts and
+-- unprintable() in fonts.ts). apps/platform/tests/db/papers-drawn.test.ts
+-- holds the two equal, letter by letter.
+--
+-- Answers what is wrong with a text, or null:
+--   'too_long'     more than p_most letters
+--   'unprintable'  a letter the papers' font (Sarabun) has no shape for:
+--                  it would print as an empty box
+--   'marks'        more than four marks on one letter
+--   'empty'        nothing to see in it: blank, or only spaces, line ends,
+--                  marks and signs that are not printed
+-- The three lists are the font's own, read from it by fonts.ts: every code
+-- point it can print; of those, the marks; of those, the ones that show
+-- nothing by themselves. By code point, with no regular expression.
+create function platform_private.paper_text_problem(p_text text, p_most integer)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $function$
+declare
+  v_printable constant int4multirange := '{[9,11),[13,14),[32,127),[160,383),[399,400),[402,403),'
+    '[416,418),[431,433),[461,477),[486,488),[506,512),[536,540),'
+    '[567,568),[593,594),[601,602),[699,701),[702,704),[710,717),'
+    '[728,734),[768,773),[774,781),[795,796),[803,805),[806,809),'
+    '[814,815),[817,818),[832,834),[836,837),[894,895),[903,904),'
+    '[916,917),[937,938),[956,957),[960,961),[3585,3643),[3647,3676),'
+    '[7692,7696),[7712,7714),[7716,7718),[7722,7724),[7734,7740),[7746,7754),'
+    '[7770,7780),[7788,7792),[7808,7814),[7822,7824),[7826,7828),[7831,7832),'
+    '[7838,7839),[7840,7930),[8175,8176),[8189,8190),[8192,8209),[8210,8214),'
+    '[8216,8219),[8220,8223),[8224,8227),[8230,8231),[8232,8241),[8242,8244),'
+    '[8249,8251),[8260,8261),[8287,8289),[8294,8298),[8304,8305),[8308,8314),'
+    '[8317,8330),[8333,8335),[8353,8354),[8356,8357),[8358,8360),[8363,8365),'
+    '[8369,8371),[8373,8374),[8377,8379),[8381,8382),[8458,8459),[8467,8468),'
+    '[8471,8472),[8480,8481),[8482,8483),[8486,8487),[8490,8492),[8494,8495),'
+    '[8531,8533),[8539,8543),[8592,8596),[8706,8707),[8710,8711),[8719,8720),'
+    '[8721,8723),[8725,8726),[8729,8731),[8734,8735),[8747,8748),[8776,8777),'
+    '[8800,8801),[8804,8806),[9632,9633),[9650,9652),[9654,9656),[9660,9662),'
+    '[9664,9666),[9670,9671),[9674,9675),[12288,12289),[63743,63744),[64257,64259),'
+    '[65279,65280)}'::int4multirange;
+  v_marks constant int4multirange := '{[768,773),[774,781),[795,796),[803,805),[806,809),[814,815),'
+    '[817,818),[832,834),[836,837),[3633,3634),[3636,3643),[3655,3663)}'::int4multirange;
+  v_blank constant int4multirange := '{[9,11),[13,14),[32,33),[160,161),[173,174),[768,773),'
+    '[774,781),[795,796),[803,805),[806,809),[814,815),[817,818),'
+    '[832,834),[836,837),[3633,3634),[3636,3643),[3655,3663),[8192,8208),'
+    '[8232,8240),[8287,8289),[8294,8298),[12288,12289),[65279,65280)}'::int4multirange;
+  -- Signs the drawing takes out before it looks (soft hyphen, joiners,
+  -- direction marks): they neither part a run of marks nor count as text.
+  v_stripped constant int4multirange :=
+    '{[173,174),[8204,8208),[8234,8239),[8288,8289),[8294,8298),[65279,65280)}'::int4multirange;
+  v_letter text;
+  v_code integer;
+  v_run integer := 0;
+  v_seen boolean := false;
+begin
+  if p_text is null then
+    return null;
+  end if;
+  if char_length(p_text) > p_most then
+    return 'too_long';
+  end if;
+  foreach v_letter in array string_to_array(normalize(p_text, NFC), null) loop
+    v_code := ascii(v_letter);
+    if not v_code <@ v_printable then
+      return 'unprintable';
+    end if;
+    if v_code <@ v_stripped then
+      continue;
+    end if;
+    if v_code <@ v_marks then
+      v_run := v_run + 1;
+      if v_run > 4 then
+        return 'marks';
+      end if;
+    else
+      v_run := 0;
+    end if;
+    if not v_code <@ v_blank then
+      v_seen := true;
+    end if;
+  end loop;
+  if not v_seen then
+    return 'empty';
+  end if;
+  return null;
+end;
+$function$;
+
+revoke all on function platform_private.paper_text_problem(text, integer)
+  from public, anon, authenticated, service_role;
+
+-- A text as a paper holds it. WHAT IS STORED, and nothing is shortened:
+--   blank (see above)        null: "what isn't there is null"
+--   too long, or unprintable  the paper is NOT made: the error named in
+--                             p_error is raised, the payment stays, and the
+--                             paper is missing until the text is put right
+--   anything else             as it was typed, letter for letter
+-- With p_error null a text that can't be printed is left out (null) instead:
+-- for the shop's own catalogue (a product's name, a plate, a place's name),
+-- which the customer can't put right at the counter.
+create function platform_private.paper_text(p_text text, p_most integer, p_error text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $function$
+declare
+  v_problem text := platform_private.paper_text_problem(p_text, p_most);
+begin
+  if v_problem is null then
+    return p_text;
+  end if;
+  if v_problem = 'empty' or p_error is null then
+    return null;
+  end if;
+  raise exception '%', case v_problem
+    when 'too_long' then 'paper_text_too_long' else p_error end
+    using errcode = 'P0001';
+end;
+$function$;
+
+revoke all on function platform_private.paper_text(text, integer, text)
+  from public, anon, authenticated, service_role;
+
+-- How many decimals a currency's amounts have: THE PLATFORM'S OWN LIST
+-- (currencyExponent() in @mango/core/currency; apps/platform/lib/papers/
+-- decimals.ts writes it down for the papers). papers-drawn.test.ts holds
+-- this one equal to both.
+create function platform_private.currency_exponent(p_currency text)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $function$
+  select case
+    when p_currency = any (array[
+      'AFN', 'ALL', 'BIF', 'CLP', 'COP', 'DJF', 'GNF', 'HUF', 'IDR', 'IQD', 'IRR', 'ISK',
+      'JPY', 'KMF', 'KPW', 'KRW', 'LAK', 'LBP', 'MGA', 'MMK', 'PKR', 'PYG', 'RWF', 'SLL',
+      'SOS', 'SYP', 'UGX', 'VND', 'VUV', 'XAF', 'XOF', 'XPF', 'YER']) then 0
+    when p_currency = any (array['BHD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']) then 3
+    else 2
+  end;
+$function$;
+
+revoke all on function platform_private.currency_exponent(text)
+  from public, anon, authenticated, service_role;
+
+-- A branch as a paper holds it: head office, or the branch's number.
+create function platform_private.paper_branch(p_branch text, p_error text)
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $function$
+  select case
+    when platform_private.paper_text(p_branch, 60, p_error) is null then null
+    when lower(btrim(p_branch)) = 'head_office' then jsonb_build_object('type', 'head_office')
+    else jsonb_build_object('type', 'branch', 'number', btrim(p_branch))
+  end;
+$function$;
+
+revoke all on function platform_private.paper_branch(text, text)
+  from public, anon, authenticated, service_role;
+
+-- The shop's last lines on every paper: three lines at most when printed.
+-- The database can't measure letters, so it counts by the widest one: 41 of
+-- them fill the footer's line (455 points at 8 points, the widest letter
+-- 11.02). A typed line counts once for every 41 letters begun.
+create function platform_private.paper_footer_fits(p_footer text)
 returns boolean
 language sql
 immutable
 set search_path = ''
 as $function$
-  select not exists (
-    select 1
-    from string_to_table(coalesce(p_text, ''), null) c(ch)
-    where not (
-      ascii(c.ch) between 32 and 126        -- ASCII
-      or ascii(c.ch) in (9, 10, 13)         -- tab and line ends (an address)
-      or ascii(c.ch) between 160 and 591    -- Latin-1 and Latin Extended A, B
-      or ascii(c.ch) between 3584 and 3711  -- Thai
-      or ascii(c.ch) between 8192 and 8303  -- general punctuation
-      or ascii(c.ch) between 8352 and 8383  -- currency signs
-    ));
+  select coalesce((
+    select sum(greatest(1, (char_length(l.line) + 40) / 41))
+    from string_to_table(btrim(replace(p_footer, chr(13), ''), ' ' || chr(10)), chr(10))
+      l(line)), 0) <= 3;
 $function$;
 
-revoke all on function platform_private.paper_text_ok(text)
+revoke all on function platform_private.paper_footer_fits(text)
+  from public, anon, authenticated, service_role;
+
+-- The value before VAT of a paper: its rate groups' net.
+create function platform_private.paper_net(p_content jsonb)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $function$
+  select coalesce(sum((g.value ->> 'net')::bigint), 0)::bigint
+  from jsonb_array_elements(p_content -> 'rate_groups') g(value);
+$function$;
+
+revoke all on function platform_private.paper_net(jsonb)
+  from public, anon, authenticated, service_role;
+
+create function platform_private.paper_vat(p_content jsonb)
+returns bigint
+language sql
+immutable
+set search_path = ''
+as $function$
+  select coalesce(sum((g.value ->> 'vat')::bigint), 0)::bigint
+  from jsonb_array_elements(p_content -> 'rate_groups') g(value);
+$function$;
+
+revoke all on function platform_private.paper_vat(jsonb)
   from public, anon, authenticated, service_role;
 
 -- 4. The tables ---------------------------------------------------------------------------------
@@ -222,9 +407,10 @@ create table platform.document_settings (
     char_length(address) between 1 and 500),
   tax_id text constraint document_settings_tax_id_check check (
     char_length(tax_id) between 1 and 40),
-  -- Head office or a branch number. PRINTED ONLY: it picks no series.
+  -- 'head_office', or the five digits of the branch. PRINTED ONLY: it picks
+  -- no series.
   branch text constraint document_settings_branch_check check (
-    char_length(branch) between 1 and 60),
+    branch = 'head_office' or branch ~ '^[0-9]{5}$'),
   vat_registered boolean not null default false,
   letters jsonb not null default
     '{"TI": "TI", "RC": "RC", "CN": "CN", "RF": "RF", "DP": "DP", "DR": "DR", "INV": "INV"}'::jsonb
@@ -235,8 +421,9 @@ create table platform.document_settings (
   first_numbers jsonb not null default '{}'::jsonb
     constraint document_settings_first_numbers_check check (
       jsonb_typeof(first_numbers) = 'object'),
+  -- Three printed lines at most (paper_footer_fits()).
   footer text constraint document_settings_footer_check check (
-    char_length(footer) between 1 and 500),
+    char_length(footer) between 1 and 500 and platform_private.paper_footer_fits(footer)),
   -- Since when papers are on. Set once; never emptied or moved.
   on_since timestamptz,
   on_by uuid,
@@ -291,11 +478,15 @@ create table platform.documents (
   -- the payment's (payments_currency_fkey) and the order's hold it already,
   -- and apps/platform/lib/tenant-settings.ts lists those keys by name.
   currency text not null,
+  -- The currency's own decimals, by the platform's list, when it was issued.
+  currency_exponent integer not null constraint documents_currency_exponent_check check (
+    currency_exponent = platform_private.currency_exponent(currency)),
   -- Minor units: the payment row's amount.
   total bigint not null constraint documents_total_check check (total > 0),
-  -- Frozen: seller, buyer, lines, list prices, discounts, amounts, VAT per
-  -- rate, method, plates, dates, and the figures of the paper a credit note
-  -- names. Personal details are fields of their own in it.
+  -- Frozen, in the shape apps/platform/lib/papers/content.ts says
+  -- (PaperContent, template version 1): seller, buyer, lines, VAT per rate,
+  -- method, plates, dates, the figures of the paper a credit note names and
+  -- where a deposit went. Personal details are fields of their own in it.
   content jsonb not null constraint documents_content_check check (
     jsonb_typeof(content) = 'object'),
   template_version integer not null constraint documents_template_version_check check (
@@ -364,11 +555,15 @@ create table platform.order_buyers (
   -- The order's customer when the details were saved: a PLAIN id, no key.
   -- Details saved for another customer than the order's are never printed.
   customer_id uuid,
-  name text constraint order_buyers_name_check check (char_length(name) between 1 and 200),
+  -- Each text: not blank, and no longer than a paper may hold.
+  name text constraint order_buyers_name_check check (
+    char_length(name) between 1 and 200 and btrim(name) <> ''),
   address text constraint order_buyers_address_check check (
-    char_length(address) between 1 and 500),
-  tax_id text constraint order_buyers_tax_id_check check (char_length(tax_id) between 1 and 40),
-  branch text constraint order_buyers_branch_check check (char_length(branch) between 1 and 60),
+    char_length(address) between 1 and 500 and btrim(address) <> ''),
+  tax_id text constraint order_buyers_tax_id_check check (
+    char_length(tax_id) between 1 and 40 and btrim(tax_id) <> ''),
+  branch text constraint order_buyers_branch_check check (
+    char_length(branch) between 1 and 60 and btrim(branch) <> ''),
   -- "This customer withholds tax": the order gets no papers.
   withholds_tax boolean not null default false,
   updated_by uuid,
@@ -753,7 +948,9 @@ revoke all on function platform_private.paper_due(uuid, uuid)
 -- WHO A PAPER IS MADE OUT TO: the order's own details (order_buyers), else
 -- the customer's name, else nobody (a walk-in customer; the paper prints
 -- those words). Details saved for another customer than the order's are not
--- used, unless that customer was merged into the order's.
+-- used, unless that customer was merged into the order's. As typed: the
+-- paper checks each text itself (paper_content()). "source" says which of
+-- the three it is, for the order's screen; a paper does not hold it.
 create function platform_private.paper_buyer(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -786,35 +983,71 @@ begin
       v_hops := v_hops + 1;
     end loop;
   end if;
-  if v_own and coalesce(
-    nullif(btrim(v_buyer.name), ''), v_buyer.address, v_buyer.tax_id, v_buyer.branch)
+  if v_own and coalesce(v_buyer.name, v_buyer.address, v_buyer.tax_id, v_buyer.branch)
     is not null
   then
-    return jsonb_strip_nulls(jsonb_build_object(
+    return jsonb_build_object(
       'source', 'order',
-      'name', coalesce(nullif(btrim(v_buyer.name), ''), v_customer_name),
-      'address', v_buyer.address, 'tax_id', v_buyer.tax_id, 'branch', v_buyer.branch));
+      'name', coalesce(
+        case when platform_private.paper_text_problem(v_buyer.name, 300) = 'empty' then null
+          else v_buyer.name end,
+        v_customer_name),
+      'address', v_buyer.address, 'tax_id', v_buyer.tax_id, 'branch', v_buyer.branch);
   end if;
-  if v_customer_name is not null then
-    return jsonb_build_object('source', 'customer', 'name', v_customer_name);
-  end if;
-  return jsonb_build_object('source', 'walk_in', 'name', null);
+  return jsonb_build_object(
+    'source', case when v_customer_name is null then 'walk_in' else 'customer' end,
+    'name', v_customer_name, 'address', null, 'tax_id', null, 'branch', null);
 end;
 $function$;
 
 revoke all on function platform_private.paper_buyer(uuid, uuid)
   from public, anon, authenticated, service_role;
 
--- THE FROZEN CONTENT of the paper of one ledger row (MONEY). Reads only.
+-- The live paper a credit note, a refund receipt or a deposit return slip
+-- names: the tax invoice, receipt or deposit slip of the row it gives money
+-- back on. Null when there is none (yet).
+create function platform_private.paper_corrects(
+  p_tenant_id uuid,
+  p_payment_id uuid,
+  p_kind text
+)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select d.id
+  from platform.payments p
+  join platform.documents d
+    on d.tenant_id = p.tenant_id and d.status = 'issued'
+    and d.payment_id = coalesce(p.refunds_payment_id, p.deposit_source_id)
+    and d.kind = case p_kind when 'CN' then 'TI' when 'RF' then 'RC' when 'DR' then 'DP' end
+  where p.tenant_id = p_tenant_id and p.id = p_payment_id;
+$function$;
+
+revoke all on function platform_private.paper_corrects(uuid, uuid, text)
+  from public, anon, authenticated, service_role;
+
+-- THE FROZEN CONTENT of the paper of one ledger row (MONEY), in the shape
+-- apps/platform/lib/papers/content.ts says (PaperContent, version 1): every
+-- key is there, what does not apply is null, no text is blank. Reads only.
 -- Raises, and so leaves the paper missing, rather than freeze anything that
--- does not add up or can't be printed:
+-- does not add up or can't be drawn:
 --   paper_no_place          the order has no place, so the paper has no date
---   paper_sum_mismatch      the row's rate groups do not add up to its amount
---   paper_vat_unregistered  VAT on a paper of a shop that is not registered
+--   paper_sum_mismatch      the row's rate groups do not add up to its
+--                           amount, or a credit note takes more than its
+--                           invoice is worth
+--   paper_vat_not_formula   a group's VAT is not the ledger's own sum for
+--                           its rate (payment_vat()): the drawing refuses it
+--   paper_vat_unregistered  a VAT rate on a receipt, or from a shop that is
+--                           not registered
 --   paper_lines_mismatch    its allocations are more than its amount
 --   paper_invoice_missing   a credit note with no paper to name
 --   paper_name_unprintable  the buyer's details in letters a paper can't print
---   paper_text_unprintable  anything else in such letters
+--   paper_text_unprintable  the seller's details in such letters
+--   paper_text_too_long     a text longer than a paper may hold
+--   paper_too_long          more lines than a paper may hold
 --
 -- THE LINES, the second check's rule, word for word: "A payment's lines come
 -- only from the allocations written with it (reason receipt, or refund for a
@@ -822,7 +1055,13 @@ revoke all on function platform_private.paper_buyer(uuid, uuid)
 -- advance'." Only record_payment() writes a 'receipt' row and only
 -- record_refund() a 'refund' row, each with its payment. So a paper made at
 -- once and one made after a cancel have the same lines. Money on no charge
--- has a line of its own: rest 'advance', or on a refund 'returned'.
+-- has a line of its own: 'advance', or on a refund 'returned'. One line for
+-- each charge: money is put on a charge, never on one of its items.
+--
+-- A DEPOSIT SLIP says what the shop still holds after it, and a return slip
+-- where the whole deposit went, by the rows recorded up to its own: taken,
+-- less kept (one entry for each charge the kept money paid), less given back
+-- earlier, less this slip.
 create function platform_private.paper_content(
   p_tenant_id uuid,
   p_payment_id uuid,
@@ -838,224 +1077,378 @@ declare
   v_row platform.payments%rowtype;
   v_set platform.document_settings%rowtype;
   v_order record;
+  v_shop record;
   v_zone text;
+  v_place text;
+  v_slip boolean := p_kind in ('DP', 'DR');
+  v_out boolean;
   v_buyer jsonb;
-  v_rates jsonb;
-  v_vat bigint;
-  v_gross bigint;
+  v_groups jsonb;
+  v_sums record;
+  v_alloc jsonb;
   v_lines jsonb;
   v_placed bigint;
+  v_rest jsonb;
   v_of platform.documents%rowtype;
   v_earlier_net bigint;
   v_earlier jsonb;
   v_corrects jsonb;
-  v_from_deposit jsonb;
-  v_content jsonb;
+  v_reason text;
+  v_taken bigint;
+  v_kept jsonb;
+  v_kept_sum bigint;
+  v_back bigint;
+  v_held bigint;
 begin
   select * into strict v_row from platform.payments p
   where p.tenant_id = p_tenant_id and p.id = p_payment_id;
   select * into strict v_set from platform.document_settings s
   where s.tenant_id = p_tenant_id;
-  select o.id, o.code, o.number, o.channel into strict v_order from platform.orders o
+  select o.id, o.number, o.status into strict v_order from platform.orders o
   where o.tenant_id = p_tenant_id and o.id = v_row.order_id;
+  select t.name, t.locale,
+    coalesce((
+      select ps.tax_inclusive from platform.pricing_settings ps
+      where ps.tenant_id = t.id), true) as inclusive
+  into strict v_shop
+  from platform.tenants t where t.id = p_tenant_id;
+  v_out := v_row.kind in ('refund', 'deposit_out');
 
-  -- The paper's date: when the money was received, at the order's place
-  -- (the cash close's own place and day).
-  select l.timezone into v_zone from platform.locations l
+  -- The paper's date and times: when the money was received, at the order's
+  -- place (the cash close's own place and day), written with no zone.
+  select l.timezone, l.name into v_zone, v_place from platform.locations l
   where l.tenant_id = p_tenant_id
     and l.id = platform_private.cash_location(p_tenant_id, v_row.order_id);
   if v_zone is null then
     raise exception 'paper_no_place' using errcode = 'P0001';
   end if;
 
-  -- VAT per rate: the row's own stored groups, as whole numbers. A slip has none.
-  select coalesce(jsonb_agg(
-      jsonb_build_object(
-        'rate_bp', (g.value ->> 'rate_bp')::integer,
-        'gross', (g.value ->> 'gross')::bigint,
-        'net', (g.value ->> 'net')::bigint,
-        'vat', (g.value ->> 'vat')::bigint)
-      order by (g.value ->> 'rate_bp')::integer nulls last),
-      '[]'::jsonb),
-    coalesce(sum((g.value ->> 'vat')::bigint), 0),
-    coalesce(sum((g.value ->> 'gross')::bigint), 0)
-  into v_rates, v_vat, v_gross
-  from jsonb_array_elements(
-    case when p_kind in ('DP', 'DR') then '[]'::jsonb
-      else coalesce(v_row.rate_groups, '[]'::jsonb) end) g(value);
-  if jsonb_array_length(v_rates) > 0 and v_gross <> v_row.amount then
-    raise exception 'paper_sum_mismatch' using errcode = 'P0001';
-  end if;
-  if v_vat <> 0 and (p_kind in ('RC', 'RF') or not v_set.vat_registered) then
-    raise exception 'paper_vat_unregistered' using errcode = 'P0001';
+  -- VAT per rate: the row's own stored groups, "no VAT" last. A group of
+  -- nothing is left out. A slip has none.
+  if v_slip then
+    v_groups := '[]'::jsonb;
+  else
+    select coalesce(jsonb_agg(
+        jsonb_build_object('rate_bp', g.rate_bp, 'gross', g.gross, 'net', g.net, 'vat', g.vat)
+        order by g.rate_bp nulls last), '[]'::jsonb) as groups,
+      coalesce(sum(g.gross), 0) as gross,
+      count(*) as groups_count,
+      count(distinct coalesce(g.rate_bp, -1)) as rates_count,
+      coalesce(bool_and(g.gross > 0 and g.net >= 0 and g.vat >= 0
+        and g.net + g.vat = g.gross), false) as adds_up,
+      -- The ledger's own sum (payment_vat()): the VAT inside a gross amount,
+      -- half up.
+      coalesce(bool_and(g.vat = case
+        when g.rate_bp is null then 0
+        else (2 * g.gross * g.rate_bp + 10000 + g.rate_bp) / (2 * (10000 + g.rate_bp))
+      end), false) as by_formula,
+      coalesce(bool_or(g.rate_bp > 0), false) as taxed
+    into v_sums
+    from (
+      select (e.value ->> 'rate_bp')::integer as rate_bp,
+        (e.value ->> 'gross')::bigint as gross, (e.value ->> 'net')::bigint as net,
+        (e.value ->> 'vat')::bigint as vat
+      from jsonb_array_elements(coalesce(v_row.rate_groups, '[]'::jsonb)) e(value)
+      where (e.value ->> 'gross')::bigint <> 0
+    ) g;
+    v_groups := v_sums.groups;
+    if v_sums.groups_count = 0 or v_sums.groups_count > 20
+      or v_sums.rates_count <> v_sums.groups_count
+      or not v_sums.adds_up or v_sums.gross <> v_row.amount
+    then
+      raise exception 'paper_sum_mismatch' using errcode = 'P0001';
+    end if;
+    if v_sums.taxed and (p_kind in ('RC', 'RF') or not v_set.vat_registered) then
+      raise exception 'paper_vat_unregistered' using errcode = 'P0001';
+    end if;
+    if not v_sums.by_formula then
+      raise exception 'paper_vat_not_formula' using errcode = 'P0001';
+    end if;
   end if;
 
-  -- The lines: one per charge, with the amount it got; what stands under it
-  -- (the product, plates, dates, list price and discount) is copied now.
-  if p_kind in ('DP', 'DR') then
-    v_lines := '[]'::jsonb;
+  -- The lines.
+  if v_slip then
+    v_lines := jsonb_build_array(jsonb_build_object(
+      'kind', 'deposit', 'charge', null, 'title', null, 'plate', null, 'starts', null,
+      'ends', null, 'quantity', null, 'list_price', null, 'discount', null,
+      'amount', v_row.amount, 'rates', jsonb_build_array(null)));
   else
-    select coalesce(jsonb_agg(x.line order by x.seq, x.charge_id), '[]'::jsonb),
-      coalesce(sum(x.amount), 0)
-    into v_lines, v_placed
+    -- What this row put on each charge, and at which rates: the rates of the
+    -- allocation's own groups; what they leave of the amount carries none.
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'charge_id', w.charge_id, 'amount', w.amount, 'rates', (
+        select coalesce(jsonb_agg(jsonb_build_object('rate_bp', r.rate_bp, 'gross', r.gross)),
+          '[]'::jsonb)
+        from (
+          select t.rate_bp, sum(t.gross)::bigint as gross
+          from (
+            select (g.value ->> 'rate_bp')::integer as rate_bp,
+              abs((g.value ->> 'gross')::bigint) as gross
+            from platform.payment_allocations a2,
+              jsonb_array_elements(coalesce(a2.rate_groups, '[]'::jsonb)) g(value)
+            where a2.tenant_id = p_tenant_id and a2.payment_id = v_row.id
+              and a2.charge_id = w.charge_id and a2.reason = w.reason
+            union all
+            select null::integer, w.amount - coalesce((
+              select sum(abs((g.value ->> 'gross')::bigint))
+              from platform.payment_allocations a3,
+                jsonb_array_elements(coalesce(a3.rate_groups, '[]'::jsonb)) g(value)
+              where a3.tenant_id = p_tenant_id and a3.payment_id = v_row.id
+                and a3.charge_id = w.charge_id and a3.reason = w.reason), 0)
+          ) t
+          group by t.rate_bp
+          having sum(t.gross) > 0
+        ) r))), '[]'::jsonb),
+      coalesce(sum(w.amount), 0)
+    into v_alloc, v_placed
     from (
-      select c.seq, c.id as charge_id, w.amount,
-        jsonb_build_object(
-          'charge_id', c.id, 'kind', c.kind, 'amount', w.amount,
-          'rates', (
-            select coalesce(jsonb_agg(
-              jsonb_build_object('rate_bp', r.rate_bp, 'gross', r.gross)
-              order by r.rate_bp nulls last), '[]'::jsonb)
-            from (
-              select t.rate_bp, sum(t.gross)::bigint as gross
-              from (
-                select (g.value ->> 'rate_bp')::integer as rate_bp,
-                  abs((g.value ->> 'gross')::bigint) as gross
-                from platform.payment_allocations a2,
-                  jsonb_array_elements(a2.rate_groups) g(value)
-                where a2.tenant_id = p_tenant_id and a2.payment_id = v_row.id
-                  and a2.charge_id = c.id and a2.reason = w.reason
-                union all
-                -- What the groups leave of the amount carries no rate.
-                select null::integer, w.amount - coalesce((
-                  select sum(abs((g.value ->> 'gross')::bigint))
-                  from platform.payment_allocations a3,
-                    jsonb_array_elements(a3.rate_groups) g(value)
-                  where a3.tenant_id = p_tenant_id and a3.payment_id = v_row.id
-                    and a3.charge_id = c.id and a3.reason = w.reason), 0)
-              ) t
-              group by t.rate_bp
-              having sum(t.gross) <> 0
-            ) r),
-          'items', (
-            select coalesce(jsonb_agg(
-              jsonb_strip_nulls(jsonb_build_object(
-                'kind', l.kind, 'product_id', l.product_id, 'product_name', pr.name,
-                'product_type', l.product_type, 'rental_id', l.rental_id,
-                'plates', (
-                  select jsonb_agg(distinct coalesce(u.plate, u.label))
-                  from platform.reservations v
-                  join platform.unit_blocks k
-                    on k.tenant_id = p_tenant_id and k.reservation_id = v.id
-                  join platform.units u on u.tenant_id = p_tenant_id and u.id = k.unit_id
-                  where v.tenant_id = p_tenant_id and v.rental_id = l.rental_id
-                    and coalesce(u.plate, u.label) is not null),
-                'period_start', l.period_start, 'period_end', l.period_end,
-                'quantity', l.quantity, 'list_price', l.list_price,
-                'discount_total', l.discount_total, 'amount', l.amount,
-                'tax_rate_bp', l.tax_rate_bp, 'tax_inclusive', l.tax_inclusive,
-                'tax_amount', l.tax_amount))
-              order by l.position, l.id), '[]'::jsonb)
-            from platform.order_lines l
-            left join platform.products pr
-              on pr.tenant_id = p_tenant_id and pr.id = l.product_id
-            where l.tenant_id = p_tenant_id and l.charge_id = c.id)) as line
-      from (
-        select a.charge_id, a.reason,
-          (case when v_row.kind = 'refund' then -1 else 1 end * sum(a.amount))::bigint
-            as amount
-        from platform.payment_allocations a
-        where a.tenant_id = p_tenant_id and a.payment_id = v_row.id
-          and a.reason = case when v_row.kind = 'refund' then 'refund' else 'receipt' end
-        group by a.charge_id, a.reason
-      ) w
-      join platform.order_charges c on c.tenant_id = p_tenant_id and c.id = w.charge_id
-    ) x;
-    if v_placed > v_row.amount or exists (
-      select 1 from jsonb_array_elements(v_lines) l(value)
+      select a.charge_id, a.reason,
+        (case when v_out then -1 else 1 end * sum(a.amount))::bigint as amount
+      from platform.payment_allocations a
+      where a.tenant_id = p_tenant_id and a.payment_id = v_row.id
+        and a.reason = case when v_out then 'refund' else 'receipt' end
+      group by a.charge_id, a.reason
+    ) w;
+    if v_placed > v_row.amount or jsonb_array_length(v_alloc) > 499 or exists (
+      select 1 from jsonb_array_elements(v_alloc) l(value)
       where (l.value ->> 'amount')::bigint <= 0
     ) then
-      raise exception 'paper_lines_mismatch' using errcode = 'P0001';
+      raise exception '%', case when jsonb_array_length(v_alloc) > 499
+        then 'paper_too_long' else 'paper_lines_mismatch' end using errcode = 'P0001';
     end if;
+
+    -- One line for each charge; what stands under it is copied now. A
+    -- charge of several things has no one title, plate or time: they are
+    -- left out rather than guessed.
+    select coalesce(jsonb_agg(
+      jsonb_build_object(
+        'kind', 'charge',
+        'charge', case
+          when c.kind in ('booking', 'period', 'swap', 'early_return', 'late_return')
+            then 'rental'
+          when c.kind = 'extension' then 'extension'
+          when c.kind = 'addition' then 'item'
+          else 'other' end,
+        'title', platform_private.paper_text(i.title, 500, null),
+        'plate', platform_private.paper_text(i.plate, 60, null),
+        'starts', case when i.periods = 1
+          then to_char(i.period_start at time zone v_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+        'ends', case when i.periods = 1
+          then to_char(i.period_end at time zone v_zone, 'YYYY-MM-DD"T"HH24:MI') end,
+        'quantity', case when i.items = 1 and i.quantity >= 1 then i.quantity end,
+        -- Not printed yet: see CHOICES (whether list_price is the line's or
+        -- one unit's is not said where a paper could rely on it).
+        'list_price', null, 'discount', null,
+        'amount', (a.value ->> 'amount')::bigint,
+        'rates', coalesce((
+          select jsonb_agg(g.value -> 'rate_bp' order by (g.value ->> 'rate_bp')::integer nulls last)
+          from jsonb_array_elements(v_groups) g(value)
+          where exists (
+            select 1 from jsonb_array_elements(a.value -> 'rates') r(value)
+            where r.value -> 'rate_bp' = g.value -> 'rate_bp')), (
+          select jsonb_agg(g.value -> 'rate_bp' order by (g.value ->> 'rate_bp')::integer nulls last)
+          from jsonb_array_elements(v_groups) g(value))))
+      order by c.seq, c.id), '[]'::jsonb)
+    into v_lines
+    from jsonb_array_elements(v_alloc) a(value)
+    join platform.order_charges c
+      on c.tenant_id = p_tenant_id and c.id = (a.value ->> 'charge_id')::uuid
+    cross join lateral (
+      select count(*) as items,
+        case when count(distinct pr.name) between 1 and 8
+          then string_agg(distinct pr.name, ', ') end as title,
+        count(distinct (l.period_start, l.period_end))
+          filter (where l.period_start is not null and l.period_end is not null) as periods,
+        min(l.period_start) as period_start, max(l.period_end) as period_end,
+        min(l.quantity) as quantity,
+        (
+          select case when count(distinct coalesce(u.plate, u.label)) = 1
+            then min(coalesce(u.plate, u.label)) end
+          from platform.order_lines l2
+          join platform.reservations v
+            on v.tenant_id = p_tenant_id and v.rental_id = l2.rental_id
+          join platform.unit_blocks k on k.tenant_id = p_tenant_id and k.reservation_id = v.id
+          join platform.units u on u.tenant_id = p_tenant_id and u.id = k.unit_id
+          where l2.tenant_id = p_tenant_id and l2.charge_id = c.id
+        ) as plate
+      from platform.order_lines l
+      left join platform.products pr on pr.tenant_id = p_tenant_id and pr.id = l.product_id
+      where l.tenant_id = p_tenant_id and l.charge_id = c.id
+    ) i;
+
     if v_placed < v_row.amount then
+      -- Money on no charge: at the rates the charges' lines left over.
+      select jsonb_agg(g.value -> 'rate_bp' order by (g.value ->> 'rate_bp')::integer nulls last)
+      into v_rest
+      from jsonb_array_elements(v_groups) g(value)
+      where (g.value ->> 'gross')::bigint > coalesce((
+        select sum((r.value ->> 'gross')::bigint)
+        from jsonb_array_elements(v_alloc) a(value),
+          jsonb_array_elements(a.value -> 'rates') r(value)
+        where r.value -> 'rate_bp' = g.value -> 'rate_bp'), 0);
       v_lines := v_lines || jsonb_build_array(jsonb_build_object(
-        'rest', case when v_row.kind = 'refund' then 'returned' else 'advance' end,
-        'amount', v_row.amount - v_placed));
+        'kind', case when v_out then 'returned' else 'advance' end,
+        'charge', null, 'title', null, 'plate', null, 'starts', null, 'ends', null,
+        'quantity', null, 'list_price', null, 'discount', null,
+        'amount', v_row.amount - v_placed,
+        'rates', coalesce(v_rest, (
+          select jsonb_agg(g.value -> 'rate_bp') from jsonb_array_elements(v_groups) g(value)))));
     end if;
   end if;
 
   -- The paper this one names, and its figures.
   if p_kind in ('CN', 'RF', 'DR') then
     select * into v_of from platform.documents d
-    where d.tenant_id = p_tenant_id and d.status = 'issued'
-      and d.payment_id = coalesce(v_row.refunds_payment_id, v_row.deposit_source_id)
-      and d.kind = case p_kind when 'CN' then 'TI' when 'RF' then 'RC' else 'DP' end;
+    where d.tenant_id = p_tenant_id
+      and d.id = platform_private.paper_corrects(p_tenant_id, p_payment_id, p_kind);
     if not found then
       raise exception 'paper_invoice_missing' using errcode = 'P0001';
     end if;
-    if p_kind = 'DR' then
-      v_corrects := jsonb_build_object(
-        'document_id', v_of.id, 'code', v_of.code, 'kind', v_of.kind, 'date', v_of.doc_date,
-        'total', v_of.total);
-    else
-      -- A second note on one invoice starts from what the first one left
-      -- (until Korn 17 is answered), and names the earlier notes.
-      select coalesce(sum((e.content ->> 'before_vat')::bigint), 0),
-        coalesce(jsonb_agg(e.code order by e.year, e.number), '[]'::jsonb)
-      into v_earlier_net, v_earlier
-      from platform.documents e
-      where e.tenant_id = p_tenant_id and e.corrects_document_id = v_of.id
-        and e.status = 'issued' and e.kind in ('CN', 'RF');
-      v_corrects := jsonb_build_object(
-        'document_id', v_of.id, 'code', v_of.code, 'kind', v_of.kind, 'date', v_of.doc_date,
-        'total', v_of.total,
-        'before_vat', (v_of.content ->> 'before_vat')::bigint,
-        'invoice_vat', (v_of.content ->> 'vat')::bigint,
-        'original_value', (v_of.content ->> 'before_vat')::bigint - v_earlier_net,
-        'difference', v_row.amount - v_vat,
-        'right_value', (v_of.content ->> 'before_vat')::bigint - v_earlier_net
-          - (v_row.amount - v_vat),
-        'vat', v_vat,
-        'earlier', v_earlier);
+  end if;
+  if p_kind in ('CN', 'RF') then
+    -- A second note on one invoice starts from what the first one left
+    -- (until Korn 17 is answered), and names the earlier notes.
+    select coalesce(sum(platform_private.paper_net(e.content)), 0),
+      coalesce(jsonb_agg(e.code order by e.year, e.number), '[]'::jsonb)
+    into v_earlier_net, v_earlier
+    from platform.documents e
+    where e.tenant_id = p_tenant_id and e.corrects_document_id = v_of.id
+      and e.status = 'issued' and e.kind in ('CN', 'RF');
+    if jsonb_array_length(v_earlier) > 200
+      or platform_private.paper_net(v_of.content) - v_earlier_net
+        < v_row.amount - platform_private.paper_vat(jsonb_build_object('rate_groups', v_groups))
+    then
+      raise exception 'paper_sum_mismatch' using errcode = 'P0001';
+    end if;
+    v_corrects := jsonb_build_object(
+      'number', v_of.code, 'date', v_of.doc_date,
+      -- All before VAT: what the invoice was worth, what is right, the
+      -- difference. A refund receipt has no such figures.
+      'figures', case when p_kind = 'CN' then jsonb_build_object(
+        'original', platform_private.paper_net(v_of.content) - v_earlier_net,
+        'difference', platform_private.paper_net(jsonb_build_object('rate_groups', v_groups)),
+        'right', platform_private.paper_net(v_of.content) - v_earlier_net
+          - platform_private.paper_net(jsonb_build_object('rate_groups', v_groups))) end,
+      'earlier', v_earlier);
+    -- Why, in words of ours: by what the money was given back on.
+    v_reason := case
+      when v_order.status = 'canceled' then 'booking_canceled'
+      when exists (
+        select 1 from jsonb_array_elements(v_alloc) a(value)
+        join platform.order_charges c
+          on c.tenant_id = p_tenant_id and c.id = (a.value ->> 'charge_id')::uuid
+        where c.kind = 'early_return') then 'shorter_rental'
+      when exists (
+        select 1 from jsonb_array_elements(v_alloc) a(value)
+        join platform.order_charges c
+          on c.tenant_id = p_tenant_id and c.id = (a.value ->> 'charge_id')::uuid
+        where c.kind = 'difference') then 'price_changed'
+      else 'other'
+    end;
+  end if;
+
+  -- Where the deposit stands: by the rows recorded up to this one.
+  if v_slip then
+    select coalesce(sum(p.amount) filter (where p.kind = 'deposit_in'), 0),
+      coalesce(sum(p.amount) filter (where p.kind = 'deposit_out' and p.id <> v_row.id), 0)
+    into v_taken, v_back
+    from platform.payments p
+    where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
+      and p.kind in ('deposit_in', 'deposit_out')
+      and (p.id = v_row.id or p.created_at <= v_row.created_at);
+    -- What was kept: the payments made from the deposit, by the charge each
+    -- paid; kept money on no charge stands by itself.
+    select coalesce(jsonb_agg(jsonb_build_object(
+        'charge', k.sort, 'title', null, 'amount', k.amount) order by k.seq), '[]'::jsonb),
+      coalesce(sum(k.amount), 0)
+    into v_kept, v_kept_sum
+    from (
+      select case
+          when c.kind in ('booking', 'period', 'swap', 'early_return', 'late_return')
+            then 'rental'
+          when c.kind = 'extension' then 'extension'
+          when c.kind = 'addition' then 'item'
+          else 'other' end as sort,
+        c.seq, sum(a.amount)::bigint as amount
+      from platform.payments p
+      join platform.payment_allocations a
+        on a.tenant_id = p.tenant_id and a.payment_id = p.id and a.reason = 'receipt'
+      join platform.order_charges c on c.tenant_id = a.tenant_id and c.id = a.charge_id
+      where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
+        and p.kind = 'payment' and p.capture_id is not null
+        and p.created_at <= v_row.created_at
+      group by c.id, c.kind, c.seq
+      having sum(a.amount) > 0
+      union all
+      select 'other', null, r.rest
+      from (
+        select (coalesce(sum(p.amount), 0) - coalesce((
+          select sum(a.amount)
+          from platform.payments p2
+          join platform.payment_allocations a
+            on a.tenant_id = p2.tenant_id and a.payment_id = p2.id and a.reason = 'receipt'
+          where p2.tenant_id = p_tenant_id and p2.order_id = v_row.order_id
+            and p2.kind = 'payment' and p2.capture_id is not null
+            and p2.created_at <= v_row.created_at), 0))::bigint as rest
+        from platform.payments p
+        where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
+          and p.kind = 'payment' and p.capture_id is not null
+          and p.created_at <= v_row.created_at
+      ) r
+      where r.rest > 0
+    ) k;
+    v_held := v_taken - v_kept_sum - v_back
+      - case when p_kind = 'DR' then v_row.amount else 0 end;
+    if v_held < 0 then
+      raise exception 'paper_sum_mismatch' using errcode = 'P0001';
     end if;
   end if;
 
-  -- Paid from the deposit: the slip of the deposit it was kept from.
-  if v_row.kind = 'payment' and v_row.capture_id is not null then
-    select jsonb_strip_nulls(jsonb_build_object(
-      'payment_id', k.deposit_source_id, 'document_id', d.id, 'code', d.code))
-    into v_from_deposit
-    from platform.payments k
-    left join platform.documents d
-      on d.tenant_id = p_tenant_id and d.payment_id = k.deposit_source_id
-      and d.kind = 'DP' and d.status = 'issued'
-    where k.tenant_id = p_tenant_id and k.id = v_row.capture_id;
-  end if;
-
   v_buyer := platform_private.paper_buyer(p_tenant_id, v_row.order_id);
-  if not platform_private.paper_text_ok(v_buyer::text) then
-    raise exception 'paper_name_unprintable' using errcode = 'P0001';
+  if v_order.number is null or v_order.number < 1 then
+    raise exception 'paper_sum_mismatch' using errcode = 'P0001';
   end if;
 
-  v_content := jsonb_build_object(
-    'seller', jsonb_strip_nulls(jsonb_build_object(
-      'legal_name', v_set.legal_name, 'address', v_set.address, 'tax_id', v_set.tax_id,
-      'branch', v_set.branch, 'vat_registered', v_set.vat_registered,
-      'footer', v_set.footer)),
-    'buyer', v_buyer,
-    'order', jsonb_build_object('id', v_order.id, 'code', v_order.code, 'number', v_order.number),
-    'payment', jsonb_strip_nulls(jsonb_build_object(
-      'id', v_row.id, 'kind', v_row.kind, 'method', v_row.method,
-      'received_at', v_row.received_at, 'receipt_ref', v_row.receipt_ref)),
-    'date', (v_row.received_at at time zone v_zone)::date,
-    'timezone', v_zone,
-    'currency', v_row.currency,
+  return jsonb_build_object(
+    -- Thai labels with English beside them, or English only: by the shop's
+    -- own language.
+    'language', case when v_shop.locale like 'th%' then 'th' else 'en' end,
+    'seller', jsonb_build_object(
+      'legal_name', platform_private.paper_text(v_set.legal_name, 300, 'paper_text_unprintable'),
+      -- The shop's everyday name, when it differs.
+      'trade_name', case when v_shop.name is distinct from v_set.legal_name
+        then platform_private.paper_text(v_shop.name, 300, null) end,
+      'address', platform_private.paper_text(v_set.address, 600, 'paper_text_unprintable'),
+      'tax_id', platform_private.paper_text(v_set.tax_id, 60, 'paper_text_unprintable'),
+      'branch', platform_private.paper_branch(v_set.branch, 'paper_text_unprintable'),
+      'phone', null,
+      'email', null,
+      'footer', platform_private.paper_text(v_set.footer, 500, 'paper_text_unprintable')),
+    'buyer', jsonb_build_object(
+      'name', platform_private.paper_text(v_buyer ->> 'name', 300, 'paper_name_unprintable'),
+      'address', platform_private.paper_text(v_buyer ->> 'address', 600, 'paper_name_unprintable'),
+      'tax_id', platform_private.paper_text(v_buyer ->> 'tax_id', 60, 'paper_name_unprintable'),
+      'branch', platform_private.paper_branch(v_buyer ->> 'branch', 'paper_name_unprintable'),
+      'nationality', null,
+      'passport_encrypted', null),
+    'order', jsonb_build_object(
+      'number', v_order.number,
+      'place', platform_private.paper_text(v_place, 300, null)),
     'lines', v_lines,
-    'rates', v_rates,
-    'total', v_row.amount,
-    'before_vat', v_row.amount - v_vat,
-    'vat', v_vat)
-    || case when v_corrects is null then '{}'::jsonb
-         else jsonb_build_object('corrects', v_corrects) end
-    || case when v_from_deposit is null then '{}'::jsonb
-         else jsonb_build_object('from_deposit', v_from_deposit) end
-    -- The end of the refund rule: its VAT follows the invoice; for a look.
-    || case when v_row.vat_from_invoice then jsonb_build_object('look', true)
-         else '{}'::jsonb end;
-  if not platform_private.paper_text_ok(v_content::text) then
-    raise exception 'paper_text_unprintable' using errcode = 'P0001';
-  end if;
-  return v_content;
+    'rate_groups', v_groups,
+    'prices_include_vat', v_shop.inclusive,
+    'payment', jsonb_build_object(
+      'method', v_row.method,
+      'at', to_char(v_row.received_at at time zone v_zone, 'YYYY-MM-DD"T"HH24:MI')),
+    'corrects', v_corrects,
+    'reason', v_reason,
+    'reason_typed', null,
+    'deposit_slip_number', case when p_kind = 'DR' then v_of.code end,
+    'deposit_held_after', v_held,
+    'deposit_return', case when p_kind = 'DR' then jsonb_build_object(
+      'taken', v_taken, 'kept', v_kept, 'returned_earlier', v_back) end,
+    'bill', null,
+    'agreement', null);
 end;
 $function$;
 
@@ -1187,12 +1580,13 @@ begin
       || lpad(v_number::text, 5, '0');
     insert into platform.documents (
       tenant_id, order_id, customer_id, payment_id, kind, year, number, code, doc_date,
-      issued_at, currency, total, content, template_version, corrects_document_id,
-      created_by)
+      issued_at, currency, currency_exponent, total, content, template_version,
+      corrects_document_id, created_by)
     values (
       p_tenant_id, p_order_id, v_customer_id, v_one.id, v_one.kind, v_one.year, v_number,
-      v_code, v_one.doc_date, v_one.received_at, v_one.currency, v_one.amount, v_content,
-      1, (v_content -> 'corrects' ->> 'document_id')::uuid, p_by)
+      v_code, v_one.doc_date, v_one.received_at, v_one.currency,
+      platform_private.currency_exponent(v_one.currency), v_one.amount, v_content, 1,
+      platform_private.paper_corrects(p_tenant_id, v_one.id, v_one.kind), p_by)
     returning id into v_id;
     v_made := v_made || jsonb_build_object(
       'document_id', v_id, 'code', v_code, 'kind', v_one.kind, 'payment_id', v_one.id);
@@ -1430,7 +1824,9 @@ begin
       then 'withholds_tax'
     end,
     -- Who the next paper would be made out to.
-    'buyer', platform_private.paper_buyer(p_tenant_id, p_order_id),
+    'buyer', (
+      select jsonb_strip_nulls(b.buyer) || jsonb_build_object('name', b.buyer -> 'name')
+      from (select platform_private.paper_buyer(p_tenant_id, p_order_id) as buyer) b),
     'documents', coalesce((
       select jsonb_agg(
         jsonb_build_object(
@@ -1440,7 +1836,9 @@ begin
           'corrects_document_id', d.corrects_document_id,
           'replaces_document_id', d.replaces_document_id,
           'first_printed_at', d.first_printed_at,
-          'look', coalesce((d.content ->> 'look')::boolean, false))
+          'look', coalesce((
+            select p.vat_from_invoice from platform.payments p
+            where p.tenant_id = d.tenant_id and p.id = d.payment_id), false))
         order by d.created_at, (d.kind in ('CN', 'RF', 'DR')), d.kind, d.number)
       from platform.documents d
       where d.tenant_id = p_tenant_id and d.order_id = p_order_id), '[]'::jsonb),
@@ -1478,7 +1876,26 @@ revoke all on function platform.order_documents(uuid, uuid)
   from public, anon, authenticated, service_role;
 grant execute on function platform.order_documents(uuid, uuid) to authenticated, service_role;
 
--- One paper, whole, with its frozen content: what the PDF prints.
+-- The kind's name as the part that draws knows it (content.ts, paperKinds).
+create function platform_private.paper_kind_name(p_kind text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $function$
+  select case p_kind
+    when 'TI' then 'tax_invoice' when 'RC' then 'receipt' when 'CN' then 'credit_note'
+    when 'RF' then 'refund_receipt' when 'DP' then 'deposit_slip'
+    when 'DR' then 'deposit_return_slip' when 'INV' then 'invoice'
+  end;
+$function$;
+
+revoke all on function platform_private.paper_kind_name(text)
+  from public, anon, authenticated, service_role;
+
+-- One paper, whole. `paper` is what the PDF is drawn from and nothing else:
+-- the `Paper` of apps/platform/lib/papers/content.ts, as parsePaper() reads
+-- it. `document` is the row, for the screen.
 create function platform.document_view(p_tenant_id uuid, p_document_id uuid)
 returns jsonb
 language plpgsql
@@ -1512,7 +1929,20 @@ begin
   if v_doc is null then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  return jsonb_build_object('ok', true, 'document', v_doc);
+  return jsonb_build_object(
+    'ok', true,
+    'document', v_doc,
+    'paper', jsonb_build_object(
+      'kind', platform_private.paper_kind_name(v_doc ->> 'kind'),
+      'template_version', v_doc -> 'template_version',
+      'number', v_doc -> 'code',
+      'date', v_doc -> 'doc_date',
+      'currency', v_doc -> 'currency',
+      'currency_exponent', v_doc -> 'currency_exponent',
+      'total', v_doc -> 'total',
+      'status', v_doc -> 'status',
+      'replaces', v_doc -> 'replaces_code',
+      'content', v_doc -> 'content'));
 end;
 $function$;
 
@@ -1606,14 +2036,18 @@ begin
       jsonb_build_object(
         'document_id', d.id, 'kind', d.kind, 'code', d.code, 'date', d.doc_date,
         'total', d.total, 'currency', d.currency, 'status', d.status,
-        'vat', (d.content ->> 'vat')::bigint,
-        'order_id', d.order_id, 'order_code', d.content -> 'order' ->> 'code',
+        'vat', platform_private.paper_vat(d.content),
+        'order_id', d.order_id, 'order_code', o.code,
         'payment_id', d.payment_id, 'buyer_name', d.content -> 'buyer' ->> 'name',
-        'corrects_code', d.content -> 'corrects' ->> 'code',
+        'corrects_code', coalesce(
+          d.content -> 'corrects' ->> 'number', d.content ->> 'deposit_slip_number'),
         'first_printed_at', d.first_printed_at,
-        'look', coalesce((d.content ->> 'look')::boolean, false),
+        'look', coalesce((
+          select p.vat_from_invoice from platform.payments p
+          where p.tenant_id = d.tenant_id and p.id = d.payment_id), false),
         'created_at', d.created_at) as row
     from platform.documents d
+    join platform.orders o on o.tenant_id = d.tenant_id and o.id = d.order_id
     where d.tenant_id = p_tenant_id
       and (v_kind is null or d.kind = v_kind)
       and (v_status is null or d.status = v_status)
@@ -1680,6 +2114,9 @@ grant execute on function platform.papers_list(uuid, jsonb) to authenticated, se
 -- Answers { ok: true, on, on_since } or { ok: false, reason }:
 --   not_allowed
 --   unprintable            a detail in letters a paper can't print (`field`)
+--   branch_unfit           not 'head_office' and not five digits
+--   footer_too_long        more than three lines when printed
+-- A text loses the spaces around it, and a blank one is saved as none.
 --   same_letters           two kinds with the same letters
 --   series_started         letters or first number of a series that has begun (`kind`)
 --   papers_on              switching off
@@ -1790,21 +2227,27 @@ begin
       '{"TI": "TI", "RC": "RC", "CN": "CN", "RF": "RF", "DP": "DP", "DR": "DR", "INV": "INV"}'::jsonb;
     v_new.first_numbers := '{}'::jsonb;
   end if;
+  -- A text loses the spaces around it; a blank one is none (null).
   if p_settings ? 'legal_name' then
-    v_new.legal_name := nullif(btrim(p_settings ->> 'legal_name'), '');
+    v_new.legal_name := btrim(p_settings ->> 'legal_name');
   end if;
   if p_settings ? 'address' then
-    v_new.address := nullif(btrim(p_settings ->> 'address'), '');
+    v_new.address := btrim(p_settings ->> 'address');
   end if;
   if p_settings ? 'tax_id' then
-    v_new.tax_id := nullif(btrim(p_settings ->> 'tax_id'), '');
+    v_new.tax_id := btrim(p_settings ->> 'tax_id');
   end if;
   if p_settings ? 'branch' then
-    v_new.branch := nullif(btrim(p_settings ->> 'branch'), '');
+    v_new.branch := btrim(p_settings ->> 'branch');
   end if;
   if p_settings ? 'footer' then
-    v_new.footer := nullif(btrim(p_settings ->> 'footer'), '');
+    v_new.footer := btrim(p_settings ->> 'footer', ' ' || chr(9) || chr(10) || chr(13));
   end if;
+  foreach v_key in array array['legal_name', 'address', 'tax_id', 'branch', 'footer'] loop
+    if platform_private.paper_text_problem(to_jsonb(v_new) ->> v_key, 600) = 'empty' then
+      v_new := jsonb_populate_record(v_new, jsonb_build_object(v_key, null));
+    end if;
+  end loop;
   if p_settings ? 'vat_registered' then
     v_new.vat_registered := (p_settings ->> 'vat_registered')::boolean;
   end if;
@@ -1816,10 +2259,18 @@ begin
   end if;
 
   foreach v_key in array array['legal_name', 'address', 'tax_id', 'branch', 'footer'] loop
-    if not platform_private.paper_text_ok(to_jsonb(v_new) ->> v_key) then
+    if platform_private.paper_text_problem(to_jsonb(v_new) ->> v_key, 600) is not null then
       return jsonb_build_object('ok', false, 'reason', 'unprintable', 'field', v_key);
     end if;
   end loop;
+  if v_new.branch is not null and v_new.branch <> 'head_office'
+    and v_new.branch !~ '^[0-9]{5}$'
+  then
+    return jsonb_build_object('ok', false, 'reason', 'branch_unfit');
+  end if;
+  if not platform_private.paper_footer_fits(v_new.footer) then
+    return jsonb_build_object('ok', false, 'reason', 'footer_too_long');
+  end if;
   if not platform_private.document_letters_ok(v_new.letters) then
     return jsonb_build_object('ok', false, 'reason', 'same_letters');
   end if;
@@ -2011,7 +2462,23 @@ begin
       ('platform_private.paper_kinds()', array['search_path=""'], false, 'i', array[]::text[]),
       ('platform_private.document_letters_ok(jsonb)', array['search_path=""'], false, 'i',
         array[]::text[]),
-      ('platform_private.paper_text_ok(text)', array['search_path=""'], false, 'i',
+      ('platform_private.paper_text_problem(text,integer)', array['search_path=""'], false,
+        'i', array[]::text[]),
+      ('platform_private.paper_text(text,integer,text)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.currency_exponent(text)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_branch(text,text)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_footer_fits(text)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_net(jsonb)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_vat(jsonb)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_kind_name(text)', array['search_path=""'], false, 'i',
+        array[]::text[]),
+      ('platform_private.paper_corrects(uuid,uuid,text)', array['search_path=""'], true, 's',
         array[]::text[]),
       ('platform_private.document_settings_guard()', array['search_path=""'], true, 'v',
         array[]::text[]),

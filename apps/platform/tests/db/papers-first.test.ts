@@ -123,9 +123,12 @@ describe("a paper that fails never takes the payment with it", () => {
     const late = await paperOf(paid);
     expect(late).toMatchObject({ kind: "TI", number: 3, total: thb(800) });
     const row = (await payments(second))[0];
-    expect(
-      new Date(late.content.payment.received_at as string).getTime(),
-    ).toBe(new Date(row.received_at).getTime());
+    // To the minute, at the shop's place (Bangkok, seven hours ahead).
+    expect(late.content.payment.at).toBe(
+      new Date(new Date(row.received_at).getTime() + 7 * 3_600_000)
+        .toISOString()
+        .slice(0, 16),
+    );
     expect(late.doc_date).toBe(
       new Date(new Date(row.received_at).getTime() + 7 * 3_600_000)
         .toISOString()
