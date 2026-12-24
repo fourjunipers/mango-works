@@ -118,6 +118,18 @@ async function onMoney(page: Page, ...each: ((route: Route) => Promise<void>)[])
   return sent;
 }
 
+/** The shop's system does it, and then the whole connection is gone. */
+const thenOffline = (page: Page) => async (route: Route) => {
+  await route.fetch();
+  await page.context().setOffline(true);
+  await route.abort("internetdisconnected");
+};
+/** Long enough for a page that reads itself again to have been left. */
+async function stillHere(page: Page, address: string) {
+  await page.waitForTimeout(2_500);
+  expect(page.url()).toBe(address);
+}
+
 const button = (within: Page | Locator, name: string | RegExp) =>
   within.getByRole("button", typeof name === "string" ? { name, exact: true } : { name });
 const lostIn = async (page: Page) => {
@@ -214,6 +226,89 @@ for (const width of [375, 1280])
       await expect(page.getByRole("dialog")).toBeHidden();
       expect(sent[1]).toBe(sent[0]);
       expect(await amounts(order)).toEqual([["refund", thb(400)]]);
+    });
+
+    test("the connection is gone altogether: the page and what was sent stay, also with the sheet closed; back again, it is there once", async ({
+      browser,
+    }) => {
+      const order = await owing(1000);
+      const { page } = await shop.open(browser, "staff", width);
+      await openOrder(page, order);
+      const address = page.url();
+      const sent = await onMoney(page, thenOffline(page));
+      await pay(page, "500");
+      await lostIn(page);
+      await stillHere(page, address);
+      await button(await lostIn(page), "Back").click();
+      await expect(page.getByTestId("lost-notice")).toBeVisible();
+      await stillHere(page, address);
+      await expect(page.getByTestId("lost-notice")).toBeVisible();
+      await page.context().setOffline(false);
+      // The lost one is still there and comes first; only then can 500 be typed anew.
+      await button(page, "Take payment").first().click();
+      const dialog = await lostIn(page);
+      await expect(dialog).toContainText(/500/);
+      await button(dialog, "Send it again").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByTestId("lost-notice")).toHaveCount(0);
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toBe(sent[0]);
+      expect(await amounts(order)).toEqual([["payment", thb(500)]]);
+      // And the page has read the order again: the other ฿500 is left.
+      await button(page, "Take payment").first().click();
+      await expect(page.getByRole("dialog").getByLabel("Amount")).toHaveValue(/^500(\.00)?$/);
+    });
+
+    test("the sheet closed after a lost answer: the page reads the order again, and still keeps what was sent", async ({
+      browser,
+    }) => {
+      const order = await owing(1000);
+      const { page } = await shop.open(browser, "staff", width);
+      await openOrder(page, order);
+      await onMoney(page, answerLost);
+      await pay(page, "400");
+      await button(await lostIn(page), "Back").click();
+      await expect(page.getByRole("dialog")).toBeHidden();
+      await expect(page.getByTestId("lost-notice")).toBeVisible();
+      await button(page, "Take payment").first().click();
+      const dialog = await lostIn(page);
+      await dialog.getByTestId("lost-new").click();
+      await expect(dialog.getByLabel("Amount")).toHaveValue(/^600(\.00)?$/);
+    });
+
+    test("cash paid out, the connection gone altogether: the form stays as typed, and the next press stores it once", async ({
+      browser,
+    }) => {
+      await shop.closedYesterday(2000);
+      const { page } = await shop.open(browser, "staff", width);
+      await page.goto(`/${shop.slug}/cash`);
+      const address = page.url();
+      const gone = thenOffline(page);
+      let cut = true;
+      await page.route(`**/${shop.slug}/cash*`, async (route) => {
+        if (route.request().method() !== "POST" || !cut) return route.continue();
+        cut = false;
+        await gone(route);
+      });
+      await button(page, "Cash paid out").click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Amount" }).fill("500");
+      await dialog.getByText("Fuel", { exact: true }).click();
+      await dialog.getByRole("textbox", { name: "What was bought or paid" }).fill("Fuel for two bikes");
+      await button(dialog, "Record").click();
+      await expect(dialog).toContainText("No answer came back");
+      await stillHere(page, address);
+      await expect(dialog.getByRole("textbox", { name: "Amount" })).toHaveValue("500");
+      await page.context().setOffline(false);
+      await button(dialog, "Record").click();
+      await expect(dialog).toBeHidden();
+      await expect(page.getByTestId("cash-notice")).toContainText("Already recorded");
+      expect(
+        await rows<{ amount: number }>(
+          "select amount::int amount from platform.cash_expenses where tenant_id = $1",
+          [shop.id],
+        ),
+      ).toEqual([{ amount: thb(500) }]);
     });
 
     test("a refund of another payment's credit: the dialog asks, keeps what was typed, and that payment is refunded once", async ({
