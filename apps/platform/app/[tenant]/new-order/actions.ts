@@ -112,9 +112,9 @@ async function orderProblem(m: Member, draft: NewOrderDraft): Promise<string | n
 }
 
 /** A raised error as a refusal: its own reason when it is one, else server_error. */
-function errorRefusal(error: unknown) {
+function errorRefusal(error: unknown, what: string) {
   const e = error as { code?: string; message?: string };
-  return refusalOfError({ code: e?.code, message: String(e?.message ?? error) });
+  return refusalOfError({ code: e?.code, message: String(e?.message ?? error) }, what);
 }
 
 function bookingOf(draft: NewOrderDraft): StaffBooking {
@@ -168,7 +168,7 @@ export async function priceDraft(
     if (!planned.ok) return planned;
     return { ok: true, priced: pricedDraftOf(planned, draft) };
   } catch (error) {
-    return errorRefusal(error);
+    return errorRefusal(error, "price a new order");
   }
 }
 
@@ -298,7 +298,7 @@ export async function placeOrder(
       shown,
     });
   } catch (error) {
-    const refusal = errorRefusal(error);
+    const refusal = errorRefusal(error, "create_order");
     return refused({ ...refusal, ...(await customerSince(m, draft, refusal.reason)) });
   }
   if (answer.ok) {

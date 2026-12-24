@@ -45,7 +45,7 @@ export async function addOrderCustomer(
     .select("customer_id, status")
     .eq("tenant_id", tenantId)
     .eq("id", orderId);
-  if (read.error) return refused(refusalOfError(read.error));
+  if (read.error) return refused(refusalOfError(read.error, "read orders"));
   const order = read.data[0];
   if (!order) return refused({ ok: false, reason: "not_found" });
   // Whatever comes next, the page is shown as the order is now.

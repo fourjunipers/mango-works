@@ -48,6 +48,17 @@ describe("orderCall(): no answer came back", () => {
     log.mockRestore();
   });
 
+  it.each(both)("%s: an error nobody expected is logged by its code and the function, never by its text", async (fn) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.rpc.mockResolvedValue({
+      data: null,
+      error: { code: "23514", message: 'violates check "x": Failing row contains (Somchai, 0812345678)' },
+    });
+    expect(await orderCall(db, fn, {})).toEqual({ ok: false, reason: "server_error" });
+    expect(log.mock.calls).toEqual([["order function error", fn, "23514"]]);
+    log.mockRestore();
+  });
+
   it("the price writer couldn't be made: nothing was sent, so server_error stays", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     state.writer.mockRejectedValue(new Error("no setting"));
