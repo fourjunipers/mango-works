@@ -573,6 +573,20 @@ describe("a paper that would be wrong is not made", () => {
       reason: "paper_failed",
       why: "paper_sum_mismatch",
     });
+    // 100.00 with 7% inside holds 6.54 of VAT; a row that says 6.55 is not
+    // the ledger's own sum, and the drawing would refuse it.
+    const off = oddPayment(
+      odd,
+      order,
+      ", rate_groups",
+      `, '[{"rate_bp": 700, "gross": "10000", "net": "9345", "vat": "655"}]'::jsonb`,
+    );
+    expect(await papersOf(off)).toEqual([]);
+    expect(await why(odd, off)).toEqual({
+      ok: false,
+      reason: "paper_failed",
+      why: "paper_vat_not_formula",
+    });
     // The seller's name in letters a paper can't print (it can't be saved
     // so; put there behind the function's back).
     const other = await makeOrder(odd);

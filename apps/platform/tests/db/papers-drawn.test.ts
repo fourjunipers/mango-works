@@ -554,6 +554,16 @@ describe("the database's checks of a paper are the drawing's", () => {
     await pay(strict, order, 10700);
     const [row] = await papers(order);
     expect((await drawn(strict, row.id)).content.buyer.name).toBe("Anna Sampleson");
+    // The rule itself, for a text that got past the tables: too long makes
+    // no paper (it is never shortened), blank is none, the longest is kept.
+    expect(
+      sql(`select platform_private.paper_text(repeat('x', 301), 300, 'paper_name_unprintable');`)
+        .failed,
+    ).toContain("paper_text_too_long");
+    expect(sqlValue(`select platform_private.paper_text(' ', 300, 'e') is null;`)).toBe("t");
+    expect(
+      sqlValue(`select platform_private.paper_text(repeat('x', 300), 300, 'e') = repeat('x', 300);`),
+    ).toBe("t");
     // The seller's own details: unprintable or unfit is refused when saved.
     const owner = strict.members.owner.db;
     expect((await saveSettings(owner, strict, { legal_name: "山田レンタル" })).data).toEqual({
