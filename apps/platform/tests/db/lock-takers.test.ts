@@ -185,8 +185,6 @@ const REVIEWED: Record<string, string> = {
     "The order's row `for no key update`, first, then as papers_make() (root CLAUDE.md, lock order 3.11).",
   "platform.save_document_settings":
     "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
-  "platform.mark_footer_measured":
-    "The shop's one document_settings row (its UPDATE), and nothing else. For the server alone.",
   "platform.save_location_hours":
     "The place's row while its hours are rewritten (Phase 2).",
   "platform.void_cash_expense":

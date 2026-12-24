@@ -112,20 +112,14 @@ function problems(functions: Fn[], reviewed: Record<string, Reviewed> = REVIEWED
   return found;
 }
 
-/**
- * Every function of the three schemas that names memberships at all; `first`
- * runs before, and is undone. Not every body: together they passed the
- * 1 MiB that sql() reads from psql (papers 1.R), and the answer came back
- * cut short.
- */
+/** Every function of the three schemas; `first` runs before, and is undone. */
 function functions(first = ""): Fn[] {
   const { out, failed } = sql(`
     begin;
     ${first}
     select 'functions ' || jsonb_agg(jsonb_build_object('name', n.nspname || '.' || p.proname, 'body', p.prosrc))::text
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('public', 'platform', 'platform_private') and p.prokind in ('f', 'p')
-      and p.prosrc ilike '%memberships%';
+    where n.nspname in ('public', 'platform', 'platform_private') and p.prokind in ('f', 'p');
     rollback;`);
   if (failed) throw new Error(failed);
   const line = out.split("\n").find((l) => l.startsWith("functions "))!;
