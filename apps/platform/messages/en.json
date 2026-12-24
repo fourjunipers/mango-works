@@ -780,13 +780,22 @@
         "en": "English",
         "th": "Thai"
       },
-      "signs": "Start a line with # and a space for a heading, with - for a bullet, or with a number such as 1. or 4.2 or a) for a numbered line. Two spaces in front make it one level deeper, and **two stars** make words bold.",
+      "signs": {
+        "label": "How to type it",
+        "heading": "<sign># Fuel</sign> a heading",
+        "bullet": "<sign>- Helmet</sign> a bullet",
+        "number": "<sign>1. Fuel</sign> a numbered line; <sign>4.2</sign> and <sign>a)</sign> work too",
+        "deeper": "<sign>  - Helmet</sign> two spaces in front: one level deeper",
+        "bold": "<sign>**Helmet**</sign> bold",
+        "paragraph": "Leave an empty line between paragraphs.",
+        "only": "These signs work only in Terms and Privacy notice."
+      },
       "look": "Finished look",
       "lookEmpty": "Your text appears here as customers will see it.",
       "struck": "The pasted text had struck-through passages. Please check them: they are in the text now.",
       "terms": {
         "title": "Terms",
-        "intro": "Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out.",
+        "intro": "Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out, and tables lose their columns.",
         "box": "Your terms",
         "placeholder": "# First heading\nYour text"
       },
@@ -823,15 +832,16 @@
         "marks": "Line {line}: too many marks on one letter to print.",
         "lettersInLine": "Line {line}: {letters} can't be printed.",
         "letters": "{letters} can't be printed.",
-        "otherTicks": "{other} has more tick boxes. Write the same number in both languages.",
+        "otherTicks": "{other} has a sentence in this box. Write it in this language too, or empty both.",
         "otherQuestion": "{other} has a cover question. Write it in this language too, or leave it out of both.",
         "check": "{count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}}",
-        "stale": "Not saved: a colleague saved version {version} while you were writing. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need.",
+        "stale": "Not saved: version {version} was saved meanwhile. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need.",
         "staleOpen": "Open the saved version",
         "not_allowed": "Only an owner or a manager can save the agreement.",
         "try_again": "Someone else is saving at the same moment. Nothing was saved: try again.",
         "failed": "Could not save. Nothing was changed: try again.",
-        "no_answer": "No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice."
+        "signed_out": "Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save.",
+        "no_answer": "No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save."
       }
     }
   },

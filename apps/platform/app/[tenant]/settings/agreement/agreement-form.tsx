@@ -8,6 +8,8 @@ import {
   useState,
   useSyncExternalStore,
   type ClipboardEvent,
+  type DragEvent,
+  type ReactNode,
 } from "react";
 import { Panel } from "@/components/action-form";
 import { AgreementText } from "@/components/agreement/agreement-text";
@@ -37,12 +39,16 @@ type Answer = SaveAnswer | { ok: false; reason: "no_answer" };
 const boxId = (part: Part) => `agreement-${part}`;
 
 /**
- * A paste is plain text (lib/agreement/letters.ts): put in by the browser's
- * own command where it has one, so that Undo takes it back.
+ * A paste is plain text (lib/agreement/letters.ts), and so is a text dropped
+ * with the mouse: put in by the browser's own command where it has one, so
+ * that Undo takes it back. Answers whether it had struck-through words.
  */
-function pastePlain(event: ClipboardEvent<HTMLTextAreaElement>): boolean {
-  const text = event.clipboardData.getData("text/plain");
-  const struck = hasStruckThrough(event.clipboardData.getData("text/html"));
+function putPlain(
+  event: ClipboardEvent<HTMLTextAreaElement> | DragEvent<HTMLTextAreaElement>,
+  data: DataTransfer,
+): boolean {
+  const text = data.getData("text/plain");
+  const struck = hasStruckThrough(data.getData("text/html"));
   if (text !== "") {
     event.preventDefault();
     const box = event.currentTarget;
@@ -55,11 +61,19 @@ function pastePlain(event: ClipboardEvent<HTMLTextAreaElement>): boolean {
   return struck;
 }
 
+/**
+ * Puts the cursor where the mouse lets go. A browser that can't tell leaves
+ * it where it was.
+ */
+function cursorTo(box: HTMLTextAreaElement, x: number, y: number) {
+  box.focus();
+  const at = document.caretPositionFromPoint?.(x, y);
+  if (at?.offsetNode === box) box.setSelectionRange(at.offset, at.offset);
+}
+
 /** Puts the cursor in the box a problem is about, on the letter if it is one. */
 function goTo(problem: Problem) {
-  const box = document.getElementById(
-    boxId(problem.part === "ticks" ? "tick0" : problem.part),
-  );
+  const box = document.getElementById(boxId(problem.part));
   if (!(box instanceof HTMLTextAreaElement)) return;
   box.focus();
   const line =
@@ -100,6 +114,8 @@ export function AgreementForm({
   /** The boxes a paste with struck-through words went into, until a Save. */
   const [struck, setStruck] = useState<readonly string[]>([]);
   const turn = useRef(oneAtATime());
+  /** Words moved from one of these boxes: the browser moves them itself. */
+  const ownWords = useRef(false);
   // Closed until the page is awake: a paste before that would go in as the
   // browser likes it, with no word about struck-through text.
   const awake = useSyncExternalStore(
@@ -155,7 +171,7 @@ export function AgreementForm({
       case "marks":
         return t("errors.marks", { line: problem.line });
       case "other_language":
-        return t(problem.part === "ticks" ? "errors.otherTicks" : "errors.otherQuestion", {
+        return t(problem.part.startsWith("tick") ? "errors.otherTicks" : "errors.otherQuestion", {
           other,
         });
       case "letters": {
@@ -194,9 +210,24 @@ export function AgreementForm({
         const place = `${language}.${part}`;
         const { selectionStart, selectionEnd, value: before } = event.currentTarget;
         const wholeBox = selectionStart === 0 && selectionEnd === before.length;
-        if (pastePlain(event)) setStruck((now) => [...now, place]);
+        if (putPlain(event, event.clipboardData)) setStruck((now) => [...now, place]);
         // Another text in its place: the old one's warning goes with it.
         else if (wholeBox) setStruck((now) => now.filter((p) => p !== place));
+      },
+      onDragStart: () => {
+        ownWords.current = true;
+      },
+      onDragEnd: () => {
+        ownWords.current = false;
+      },
+      onDrop: (event: DragEvent<HTMLTextAreaElement>) => {
+        if (ownWords.current) return;
+        // A file would open in the page's place, and the text would be gone.
+        event.preventDefault();
+        if (saving) return;
+        cursorTo(event.currentTarget, event.clientX, event.clientY);
+        if (putPlain(event, event.dataTransfer))
+          setStruck((now) => [...now, `${language}.${part}`]);
       },
     };
   };
@@ -238,9 +269,9 @@ export function AgreementForm({
         <Field
           id={boxId(part)}
           label={t(`${part}.box`)}
-          help={t("signs")}
           error={errorAt(part)}
         >
+          <Signs id={`${boxId(part)}-help`} />
           <textarea
             {...box(part, boxes[part], (text) => change({ [part]: text }))}
             rows={rows}
@@ -315,11 +346,6 @@ export function AgreementForm({
                 )}
               </div>
             ))}
-            {errorAt("ticks") && (
-              <p role="alert" className="text-sm text-destructive">
-                {errorAt("ticks")}
-              </p>
-            )}
           </div>
         </Panel>
 
@@ -388,6 +414,28 @@ export function AgreementForm({
         )}
       </div>
     </form>
+  );
+}
+
+/** How the signs are typed, above the box: one example a line. */
+function Signs({ id }: { id: string }) {
+  const t = useTranslations("Settings.agreement.signs");
+  const sign = (words: ReactNode) => (
+    <code className="rounded bg-muted px-1 py-0.5 font-mono whitespace-pre text-foreground">
+      {words}
+    </code>
+  );
+  return (
+    <div id={id} className="space-y-1 text-xs text-muted-foreground">
+      <p>{t("label")}</p>
+      <ul className="list-disc space-y-1 pl-4">
+        {(["heading", "bullet", "number", "deeper", "bold"] as const).map((line) => (
+          <li key={line}>{t.rich(line, { sign })}</li>
+        ))}
+        <li>{t("paragraph")}</li>
+      </ul>
+      <p>{t("only")}</p>
+    </div>
   );
 }
 

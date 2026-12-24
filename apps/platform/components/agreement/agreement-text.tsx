@@ -10,6 +10,14 @@ function Line({ words }: { words: Words }) {
   );
 }
 
+function Lines({ lines }: { lines: Words[] }) {
+  return lines.map((words, i) => (
+    <span key={i} className="block">
+      <Line words={words} />
+    </span>
+  ));
+}
+
 /**
  * A shop's text as its customers will read it: headings, paragraphs and
  * lists built here from the signs (lib/agreement/terms.ts), and the letters
@@ -29,16 +37,12 @@ export function AgreementText({ text }: { text: string }) {
               {block.mark ?? "•"}
             </span>
             <span className="min-w-0">
-              <Line words={block.words} />
+              <Lines lines={block.lines} />
             </span>
           </div>
         ) : (
           <p key={i} className={indent[block.level]}>
-            {block.lines.map((words, n) => (
-              <span key={n} className="block">
-                <Line words={words} />
-              </span>
-            ))}
+            <Lines lines={block.lines} />
           </p>
         ),
       )}

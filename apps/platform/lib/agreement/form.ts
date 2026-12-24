@@ -33,14 +33,14 @@ export type LanguageTexts = {
 };
 export type Texts = Partial<Record<Language, LanguageTexts>>;
 
-/** "tick0" to "tick4": one box; "ticks": all of them together. */
-export type Part = "terms" | "notice" | "ask" | "yes" | "no" | "ticks" | `tick${number}`;
+/** "tick0" to "tick4": one tick box. */
+export type Part = "terms" | "notice" | "ask" | "yes" | "no" | `tick${number}`;
 export type Problem = { language: Language; part: Part } & (
   | { problem: "empty" }
   | { problem: "too_long"; most: number }
   | { problem: "letters"; lines: UnprintableLine[] }
   | { problem: "marks"; line: number }
-  /** The other language has it (more tick boxes, the question), this one hasn't. */
+  /** The other language has it (this tick box, the question), this one hasn't. */
   | { problem: "other_language" }
 );
 
@@ -158,12 +158,16 @@ export function checkDraft(
   const { en, th } = texts;
   if (!en && !th) return { ok: false, problems: [{ language: "en", part: "terms", problem: "empty" }] };
   if (en && th) {
-    if (en.ticks.length !== th.ticks.length)
-      problems.push({
-        language: en.ticks.length < th.ticks.length ? "en" : "th",
-        part: "ticks",
-        problem: "other_language",
-      });
+    // Box by box: as many in each would still let one sentence stand for another.
+    draft.en.ticks.forEach((tick, i) => {
+      const [inEn, inTh] = [oneLine(tick) !== "", oneLine(draft.th.ticks[i]!) !== ""];
+      if (inEn !== inTh)
+        problems.push({
+          language: inEn ? "th" : "en",
+          part: `tick${i}`,
+          problem: "other_language",
+        });
+    });
     if (!en.question !== !th.question)
       problems.push({
         language: en.question ? "th" : "en",

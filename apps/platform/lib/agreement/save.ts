@@ -22,7 +22,8 @@ export type SaveAnswer =
   | { ok: false; reason: "check"; problems: Problem[] }
   /** `version`: the newest there is. */
   | { ok: false; reason: "stale"; version: number }
-  | { ok: false; reason: "not_allowed" | "try_again" | "failed" };
+  /** `signed_out`: the action's own answer, before anything is sent. */
+  | { ok: false; reason: "signed_out" | "not_allowed" | "try_again" | "failed" };
 
 export async function saveAgreement(
   db: AgreementDb,

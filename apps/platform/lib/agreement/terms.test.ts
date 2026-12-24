@@ -38,7 +38,7 @@ describe("readTerms()", () => {
   });
 
   it("two spaces in front are one level, three levels in all", () => {
-    expect(short(readTerms("- a\n  - b\n    - c\n      - d\n   text"))).toEqual([
+    expect(short(readTerms("- a\n  - b\n    - c\n      - d\n\n   text"))).toEqual([
       "i0 • a",
       "i1 • b",
       "i2 • c",

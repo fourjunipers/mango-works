@@ -73,6 +73,52 @@ test("a paste keeps words, paragraphs and typed numbers, and nothing else", asyn
   await expect(terms()).toHaveValue("Article 1\n\n4.2 Fuel\n- Helmet\n001 end");
 });
 
+/** Something dropped on the terms with the mouse, at the start of the line `line`. */
+async function drop(line: number, html: string, text: string) {
+  await expect(terms()).toBeEditable();
+  return terms().evaluate(
+    (box, [n, h, t]) => {
+      const dataTransfer = new DataTransfer();
+      if (h) dataTransfer.setData("text/html", h as string);
+      if (t) dataTransfer.setData("text/plain", t as string);
+      const style = getComputedStyle(box);
+      const { left, top } = box.getBoundingClientRect();
+      const event = new DragEvent("drop", {
+        dataTransfer,
+        bubbles: true,
+        cancelable: true,
+        clientX: left + parseFloat(style.paddingLeft) + 1,
+        clientY: top + parseFloat(style.paddingTop) + parseFloat(style.lineHeight) * ((n as number) + 0.5),
+      });
+      box.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
+    [line, html, text],
+  );
+}
+
+test("text dropped with the mouse goes the way of a paste, to where it is let go; a file changes nothing", async () => {
+  await page.goto(address);
+  await terms().fill("One\nTwo");
+  await terms().scrollIntoViewIfNeeded();
+  await drop(1, "<p>Pay <s>the old rule</s></p>", "•\tDropped\u200B\r\n");
+  await expect(terms()).toHaveValue("One\n- Dropped\nTwo");
+  await expect(struck()).toBeVisible();
+  expect(await drop(0, "", "")).toBe(true);
+  await expect(terms()).toHaveValue("One\n- Dropped\nTwo");
+});
+
+test("the help stands above the box and is read with it", async () => {
+  await page.goto(address);
+  const help = page.locator("#agreement-terms-help");
+  await expect(help).toContainText("Leave an empty line between paragraphs.");
+  await expect(help).toContainText("These signs work only in Terms and Privacy notice.");
+  await expect(help.getByRole("listitem")).toHaveCount(6);
+  await expect(terms()).toHaveAttribute("aria-describedby", /agreement-terms-help/);
+  const [above, box] = [await help.boundingBox(), await terms().boundingBox()];
+  expect(above!.y + above!.height).toBeLessThanOrEqual(box!.y);
+});
+
 const crossed = [
   ["a web page's s", "<p>Pay <s>the old rule</s> now</p>"],
   ["a web page's del", "<p>Pay <del>the old rule</del> now</p>"],
@@ -159,7 +205,7 @@ test("the second language asks the same; its own problems open it", async () => 
   await expect(terms()).toHaveValue(inventedText);
   await save();
   await expect(page.getByRole("button", { name: /^Thai/ })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("English has more tick boxes.")).toBeVisible();
+  await expect(page.getByText("English has a sentence in this box.")).toHaveCount(2);
   await expect(page.getByText("English has a cover question.")).toBeVisible();
   await page.getByLabel("Tick box 1").fill("ฉันมีใบขับขี่");
   await page.getByLabel("Tick box 2").fill("ฉันอ่านแล้ว");
@@ -195,7 +241,7 @@ test("a colleague saved meanwhile: the second is told, nothing is overwritten, t
     await terms().fill("My own text");
     for (let i = 0; i < 2; i++) {
       await save();
-      await expect(page.locator("form").getByRole("alert")).toContainText("a colleague saved version 4");
+      await expect(page.locator("form").getByRole("alert")).toContainText("version 4 was saved meanwhile");
       await expect(terms()).toHaveValue("My own text");
     }
   } finally {
@@ -229,6 +275,23 @@ test("an answer that never comes: the text stays, and Save again doesn't make tw
   await page.unroute(`**${address}`);
   await save();
   await expect(page.getByRole("status")).toHaveText("Saved as version 5.");
+});
+
+test("a sign-in that has ended: the text stays, and after a sign-in in another tab Save works", async () => {
+  await page.goto(address);
+  await terms().fill("Typed before the sign-in ended");
+  const context = page.context();
+  const cookies = await context.cookies();
+  await context.clearCookies();
+  await save();
+  await expect(page.locator("form").getByRole("alert")).toContainText(
+    "sign in again in another tab, then press Save",
+  );
+  await expect(page).toHaveURL(new RegExp(`${address}$`));
+  await expect(terms()).toHaveValue("Typed before the sign-in ended");
+  await context.addCookies(cookies);
+  await save();
+  await expect(page.getByRole("status")).toHaveText("Saved as version 6.");
 });
 
 test("a manager opens it; staff, mechanics and drivers don't, and it is not in their menu", async () => {

@@ -3347,12 +3347,19 @@ Written by Claude, waiting for Korn. "สัญญาเช่า" is the rental
 | `Settings.agreement.languages.empty` | empty | ว่าง |
 | `Settings.agreement.language.en` | English | ภาษาอังกฤษ |
 | `Settings.agreement.language.th` | Thai | ภาษาไทย |
-| `Settings.agreement.signs` | Start a line with # and a space for a heading, with - for a bullet, or with a number such as 1. or 4.2 or a) for a numbered line. Two spaces in front make it one level deeper, and **two stars** make words bold. | ขึ้นต้นบรรทัดด้วย # แล้วเว้นวรรคเพื่อทำหัวข้อ ด้วย - เพื่อทำรายการ หรือด้วยเลขข้อ เช่น 1. หรือ 4.2 หรือ ก) เพื่อทำรายการมีเลข เว้นวรรคสองครั้งหน้าบรรทัดเพื่อย่อยลงอีกหนึ่งระดับ และใส่ **ดาวสองดวง** เพื่อทำตัวหนา |
+| `Settings.agreement.signs.label` | How to type it | วิธีพิมพ์ |
+| `Settings.agreement.signs.heading` | <sign># Fuel</sign> a heading | <sign># น้ำมัน</sign> หัวข้อ |
+| `Settings.agreement.signs.bullet` | <sign>- Helmet</sign> a bullet | <sign>- หมวก</sign> รายการ |
+| `Settings.agreement.signs.number` | <sign>1. Fuel</sign> a numbered line; <sign>4.2</sign> and <sign>a)</sign> work too | <sign>1. น้ำมัน</sign> รายการมีเลข ใช้ <sign>4.2</sign> และ <sign>ก)</sign> ได้ด้วย |
+| `Settings.agreement.signs.deeper` | <sign>  - Helmet</sign> two spaces in front: one level deeper | <sign>  - หมวก</sign> เว้นวรรคสองครั้งหน้าบรรทัด: ย่อยลงอีกหนึ่งระดับ |
+| `Settings.agreement.signs.bold` | <sign>**Helmet**</sign> bold | <sign>**หมวก**</sign> ตัวหนา |
+| `Settings.agreement.signs.paragraph` | Leave an empty line between paragraphs. | เว้นบรรทัดว่างระหว่างย่อหน้า |
+| `Settings.agreement.signs.only` | These signs work only in Terms and Privacy notice. | เครื่องหมายเหล่านี้ใช้ได้เฉพาะในข้อกำหนดและประกาศความเป็นส่วนตัว |
 | `Settings.agreement.look` | Finished look | หน้าตาเมื่อเสร็จ |
 | `Settings.agreement.lookEmpty` | Your text appears here as customers will see it. | ข้อความของคุณจะแสดงที่นี่แบบที่ลูกค้าจะเห็น |
 | `Settings.agreement.struck` | The pasted text had struck-through passages. Please check them: they are in the text now. | ข้อความที่วางมีส่วนที่ขีดฆ่าไว้ โปรดตรวจสอบ เพราะตอนนี้ส่วนนั้นอยู่ในข้อความแล้ว |
 | `Settings.agreement.terms.title` | Terms | ข้อกำหนด |
-| `Settings.agreement.terms.intro` | Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out. | พิมพ์หรือวางข้อความของคุณ เมื่อวางจะเก็บเฉพาะคำ ย่อหน้า และเลขข้อที่พิมพ์ไว้ ส่วนสี ขนาด ตัวหนา และรูปภาพจะไม่ถูกเก็บ |
+| `Settings.agreement.terms.intro` | Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out, and tables lose their columns. | พิมพ์หรือวางข้อความของคุณ เมื่อวางจะเก็บเฉพาะคำ ย่อหน้า และเลขข้อที่พิมพ์ไว้ ส่วนสี ขนาด ตัวหนา และรูปภาพจะไม่ถูกเก็บ และตารางจะไม่มีคอลัมน์ |
 | `Settings.agreement.terms.box` | Your terms | ข้อกำหนดของคุณ |
 | `Settings.agreement.terms.placeholder` | # First heading<br>Your text | # หัวข้อแรก<br>ข้อความของคุณ |
 | `Settings.agreement.ticks.title` | Tick boxes | ช่องให้ติ๊ก |
@@ -3381,12 +3388,13 @@ Written by Claude, waiting for Korn. "สัญญาเช่า" is the rental
 | `Settings.agreement.errors.marks` | Line {line}: too many marks on one letter to print. | บรรทัด {line}: มีสระหรือวรรณยุกต์บนตัวอักษรเดียวมากเกินกว่าจะพิมพ์ได้ |
 | `Settings.agreement.errors.lettersInLine` | Line {line}: {letters} can't be printed. | บรรทัด {line}: พิมพ์ {letters} ไม่ได้ |
 | `Settings.agreement.errors.letters` | {letters} can't be printed. | พิมพ์ {letters} ไม่ได้ |
-| `Settings.agreement.errors.otherTicks` | {other} has more tick boxes. Write the same number in both languages. | {other}มีช่องให้ติ๊กมากกว่า โปรดเขียนให้จำนวนเท่ากันทั้งสองภาษา |
+| `Settings.agreement.errors.otherTicks` | {other} has a sentence in this box. Write it in this language too, or empty both. | {other}มีข้อความในช่องนี้ โปรดเขียนในภาษานี้ด้วย หรือเว้นว่างทั้งสองภาษา |
 | `Settings.agreement.errors.otherQuestion` | {other} has a cover question. Write it in this language too, or leave it out of both. | {other}มีคำถามเรื่องความคุ้มครอง โปรดเขียนในภาษานี้ด้วย หรือไม่ใส่ทั้งสองภาษา |
 | `Settings.agreement.errors.check` | {count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}} | {count, plural, other {ยังไม่ได้บันทึก โปรดตรวจสอบจุดที่ทำเครื่องหมายไว้ # จุด}} |
-| `Settings.agreement.errors.stale` | Not saved: a colleague saved version {version} while you were writing. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need. | ยังไม่ได้บันทึก เพราะเพื่อนร่วมงานบันทึกเวอร์ชัน {version} ระหว่างที่คุณเขียน ไม่มีอะไรถูกเขียนทับ และข้อความของคุณยังอยู่ที่นี่ เปิดเวอร์ชันที่บันทึกไว้ข้างกันแล้วคัดลอกส่วนที่ต้องการ |
+| `Settings.agreement.errors.stale` | Not saved: version {version} was saved meanwhile. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need. | ยังไม่ได้บันทึก เพราะมีการบันทึกเวอร์ชัน {version} ในระหว่างนั้น ไม่มีอะไรถูกเขียนทับ และข้อความของคุณยังอยู่ที่นี่ เปิดเวอร์ชันที่บันทึกไว้ข้างกันแล้วคัดลอกส่วนที่ต้องการ |
 | `Settings.agreement.errors.staleOpen` | Open the saved version | เปิดเวอร์ชันที่บันทึกไว้ |
 | `Settings.agreement.errors.not_allowed` | Only an owner or a manager can save the agreement. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่บันทึกสัญญาได้ |
 | `Settings.agreement.errors.try_again` | Someone else is saving at the same moment. Nothing was saved: try again. | มีคนอื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึกอะไร โปรดลองอีกครั้ง |
 | `Settings.agreement.errors.failed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีอะไรเปลี่ยนแปลง โปรดลองอีกครั้ง |
-| `Settings.agreement.errors.no_answer` | No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. | ไม่ได้รับคำตอบกลับมา จึงอาจบันทึกไปแล้ว ข้อความของคุณยังอยู่ที่นี่ กดบันทึกอีกครั้งได้ จะไม่บันทึกซ้ำ |
+| `Settings.agreement.errors.signed_out` | Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save. | การเข้าสู่ระบบของคุณสิ้นสุดแล้ว จึงยังไม่ได้บันทึกอะไร ข้อความของคุณยังอยู่ที่นี่ โปรดเข้าสู่ระบบอีกครั้งในแท็บอื่น แล้วกดบันทึก |
+| `Settings.agreement.errors.no_answer` | No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save. | ไม่ได้รับคำตอบกลับมา จึงอาจบันทึกไปแล้ว ข้อความของคุณยังอยู่ที่นี่ กดบันทึกอีกครั้งได้ จะไม่บันทึกซ้ำ ถ้ายังไม่ได้ โปรดเข้าสู่ระบบอีกครั้งในแท็บอื่น แล้วกดบันทึก |
