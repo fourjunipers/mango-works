@@ -1,0 +1,244 @@
+import { createHash } from "node:crypto";
+import type { FilesConfig } from "./config";
+import type { FilesDb } from "./connect";
+import type { Drive, DriveFile } from "./drive";
+import type { Fetch } from "./google";
+import { driveFor, topFolderReadable } from "./session";
+import { MAX_FILE_BYTES, extensionOf, sniff, type FileMime } from "./sniff";
+import { runDriveChecks } from "./work";
+import { isOrderTryAgain } from "../try-again";
+
+/**
+ * Sending one photo to the shop's own Drive (the building plan, revision 2,
+ * section 3, "Sending a photo"). The bytes are in this request's memory
+ * only: never in a table, a log, an error or a cache.
+ *
+ * 1. What the file is, from its first bytes; its size; its checksum.
+ * 2. start_upload(), as the person, with the secret: the role, the record,
+ *    the row (or the row of the same photo), the sealed token, the folder.
+ * 3. Google reserves an id; it is noted on the row BEFORE sending, and the
+ *    file is always sent with the id that stands.
+ * 4. One request to Drive; the same answer says what Drive now holds.
+ * 5. finish_upload() makes it ready, or "to delete" if a check fails, and
+ *    then our server removes it from Drive at once.
+ *
+ * A lost answer, a silent Google or a full Drive leaves the row "uploading":
+ * the next opening of the page, "Check now" or the timer finishes it by
+ * asking Drive (work.ts). Nothing is marked failed here.
+ */
+export type RecordKind = "customer" | "maintenance_job";
+
+export type Sending = {
+  tenantId: string;
+  recordKind: RecordKind;
+  recordId: string;
+  fileType: string;
+  bytes: Uint8Array;
+  /** SHA-256 (hex) of the original photo, worked out in the browser. */
+  fingerprint: string;
+};
+
+export type Sent =
+  | { ok: true; fileId: string }
+  | { ok: false; reason: "customer_merged"; customerId: string; customerName: string | null; fileId?: undefined }
+  | {
+      ok: false;
+      reason:
+        /** Not one of our four kinds of file, empty, or more than 4 MB. */
+        | "not_a_photo"
+        | "too_big"
+        | "bad_input"
+        | "not_allowed"
+        | "not_found"
+        | "customer_deleted"
+        | "not_connected"
+        /** The shop's Drive has no room. */
+        | "drive_full"
+        /** Drive did not answer, or its answer was lost: "This photo didn't arrive." */
+        | "no_answer"
+        /** Drive holds something else than what was sent: removed again. */
+        | "checks_failed"
+        | "try_again"
+        | "failed";
+      /** The row, when one was written: the page shows it as "being checked". */
+      fileId?: string;
+    };
+
+type Row = Record<string, unknown>;
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+
+const fileName = (fileType: string, mime: FileMime, now = new Date()) =>
+  // Date and type; no personal data.
+  `${now.toISOString().slice(0, 10)} ${fileType.replaceAll("_", " ")}.${extensionOf(mime)}`;
+
+/** What Drive holds, as finish_upload() wants it. */
+export const seenInDrive = (file: DriveFile, folderId: string | null) => ({
+  p_outcome: "there",
+  p_size: file.size,
+  p_sha256: file.sha256,
+  p_in_folder: folderId !== null && file.parents.includes(folderId),
+  p_mime: file.mimeType,
+  p_trashed: file.trashed,
+});
+
+/**
+ * A row that became "to delete" at its finish: removed from Drive now, and
+ * the row told. A removal that fails leaves it listed under "Still to
+ * delete"; the timer tries again.
+ */
+export async function removeNow(
+  config: FilesConfig,
+  serverDb: FilesDb,
+  api: Drive,
+  fileId: string,
+  driveFileId: string,
+  rootFolderId?: string | null,
+): Promise<boolean> {
+  const removed = await api.remove(driveFileId);
+  let gone = removed.ok;
+  let problem = "no_answer";
+  if (!removed.ok) {
+    if (removed.reason === "not_found") {
+      gone = await topFolderReadable(api, rootFolderId);
+      problem = "folder_unreadable";
+    } else if (removed.reason !== "no_answer") problem = "refused";
+  }
+  await serverDb.rpc("finish_delete", {
+    p_secret: config.dbSecret,
+    p_file_id: fileId,
+    p_outcome: gone ? "gone" : "still_there",
+    ...(gone ? {} : { p_problem: problem }),
+  });
+  return gone;
+}
+
+export async function sendFile(
+  config: FilesConfig,
+  fetcher: Fetch,
+  memberDb: FilesDb,
+  serverDb: FilesDb,
+  sending: Sending,
+): Promise<Sent> {
+  const { bytes } = sending;
+  if (bytes.length === 0) return { ok: false, reason: "not_a_photo" };
+  if (bytes.length > MAX_FILE_BYTES) return { ok: false, reason: "too_big" };
+  const mime = sniff(bytes);
+  if (!mime) return { ok: false, reason: "not_a_photo" };
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+
+  // Twice at most: a shop whose folders are not made yet gets them first; a
+  // ready row that turns out to have a problem makes way for a new one.
+  for (let round = 0; round < 3; round += 1) {
+    const started = await memberDb.rpc("start_upload", {
+      p_secret: config.dbSecret,
+      p_tenant_id: sending.tenantId,
+      p_record_kind: sending.recordKind,
+      p_record_id: sending.recordId,
+      p_file_type: sending.fileType,
+      p_mime: mime,
+      p_size: bytes.length,
+      p_sha256: sha256,
+      p_fingerprint: sending.fingerprint,
+    });
+    if (started.error) return { ok: false, reason: isOrderTryAgain(started.error) ? "try_again" : "failed" };
+    const row = (started.data ?? {}) as Row;
+    if (row.ok !== true) {
+      if (row.reason === "no_folder" && round === 0) {
+        await runDriveChecks(config, fetcher, serverDb, { tenantId: sending.tenantId, budgetMs: 8_000 });
+        continue;
+      }
+      if (row.reason === "customer_merged" && typeof row.customer_id === "string")
+        return { ok: false, reason: "customer_merged", customerId: row.customer_id, customerName: text(row.customer_name) };
+      switch (row.reason) {
+        case "not_allowed":
+        case "bad_input":
+        case "not_found":
+        case "customer_deleted":
+        case "not_connected":
+        case "try_again":
+          return { ok: false, reason: row.reason };
+        case "no_folder":
+          return { ok: false, reason: "no_answer" };
+        default:
+          return { ok: false, reason: "failed" };
+      }
+    }
+    const fileId = text(row.file_id);
+    const token = text(row.token);
+    const folderId = text(row.folder_id);
+    const rootFolderId = text(row.root_folder_id);
+    if (!fileId || !token || !folderId) return { ok: false, reason: "failed" };
+
+    const session = await driveFor(config, fetcher, sending.tenantId, token);
+    if (!session.ok) return { ok: false, reason: session.reason === "no_answer" ? "no_answer" : "not_connected", fileId };
+    const { api } = session;
+    const finish = async (args: Record<string, unknown>) => {
+      const done = await serverDb.rpc("finish_upload", { p_secret: config.dbSecret, p_file_id: fileId, ...args });
+      return done.error ? null : ((done.data ?? {}) as Row);
+    };
+
+    // "If the row is ready, our server first asks Drive whether the file is
+    // still there."
+    if (row.state === "ready") {
+      const known = text(row.drive_file_id);
+      const held = known ? await api.get(known) : null;
+      if (held?.ok) {
+        const told = await finish(seenInDrive(held.value, folderId));
+        if (told?.state === "ready" && !held.value.trashed) return { ok: true, fileId };
+        continue; // In the bin: the row has a problem now; a new row.
+      }
+      if (held && held.reason === "not_found") {
+        // Believed only with the top folder readable; then a new row.
+        const readable = await topFolderReadable(api, rootFolderId);
+        if (!readable) return { ok: false, reason: "no_answer", fileId };
+        await finish({ p_outcome: "not_there", p_root_readable: true });
+        continue;
+      }
+      return { ok: false, reason: "no_answer", fileId };
+    }
+    if (row.state !== "uploading") return { ok: false, reason: "failed" };
+
+    // The reserved id, noted before the send.
+    let driveFileId = text(row.drive_file_id);
+    if (!driveFileId) {
+      const reserved = await api.reserveId();
+      if (!reserved.ok) return { ok: false, reason: "no_answer", fileId };
+      const noted = await serverDb.rpc("set_drive_id", {
+        p_secret: config.dbSecret,
+        p_file_id: fileId,
+        p_drive_file_id: reserved.value,
+      });
+      const stands = text(((noted.data ?? {}) as Row).drive_file_id);
+      if (noted.error || !stands) return { ok: false, reason: "failed", fileId };
+      driveFileId = stands;
+    }
+
+    const upload = await api.upload({
+      id: driveFileId,
+      name: fileName(sending.fileType, mime),
+      mime,
+      folderId,
+      bytes,
+      labels: { mw_file: fileId },
+    });
+    let held: DriveFile | null = upload.ok ? upload.value : null;
+    if (!upload.ok) {
+      if (upload.reason === "full") return { ok: false, reason: "drive_full", fileId };
+      // 409: a send of this photo already put the file there.
+      if (upload.reason !== "conflict") return { ok: false, reason: "no_answer", fileId };
+      const there = await api.get(driveFileId);
+      if (!there.ok) return { ok: false, reason: "no_answer", fileId };
+      held = there.value;
+    }
+
+    const told = await finish(seenInDrive(held!, folderId));
+    if (!told) return { ok: false, reason: "no_answer", fileId };
+    if (told.state === "ready") return { ok: true, fileId };
+    if (told.remove === true) {
+      await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);
+      return { ok: false, reason: "checks_failed", fileId };
+    }
+    return { ok: false, reason: "failed", fileId };
+  }
+  return { ok: false, reason: "try_again" };
+}

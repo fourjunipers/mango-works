@@ -214,8 +214,8 @@ describe("start_upload()", () => {
     const [kept, merged, gone] = await Promise.all([createCustomer(a.id, "Kept Person"), createCustomer(a.id), createCustomer(a.id)]);
     sqlValue(
       `begin; alter table platform.customers disable trigger user;
-       update platform.customers set merged_into_id = '${kept}', merged_at = now(), merged_by = '${a.members.owner.id}' where id = '${merged}';
-       update platform.customers set anonymised_at = now(), anonymised_by = '${a.members.owner.id}', full_name = 'Deleted customer' where id = '${gone}';
+       update platform.customers set archived_at = now(), merged_into_id = '${kept}', merged_at = now(), merged_by = '${a.members.owner.id}' where id = '${merged}';
+       update platform.customers set archived_at = now(), anonymised_at = now(), anonymised_by = '${a.members.owner.id}', full_name = 'Deleted customer' where id = '${gone}';
        alter table platform.customers enable trigger user; commit;`,
     );
     expect(answerOf(await start(a.members.owner, a, { record: merged }))).toEqual({
