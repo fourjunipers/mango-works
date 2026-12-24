@@ -18,7 +18,7 @@ export const SELLER = {
   legal_name: "Bangkok Scooter Rental Co., Ltd.",
   address: "99 Sukhumvit Road, Khlong Toei, Bangkok 10110",
   tax_id: "0105558000001",
-  branch: "Head office",
+  branch: "head_office",
 };
 
 /**
