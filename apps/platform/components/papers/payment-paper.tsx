@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { PaymentPaper as Paper } from "@/lib/papers-data";
+import { isMoneyOut } from "@/lib/papers-kinds";
+import { reportMoney } from "@/lib/report-format";
 import { MakePaper } from "./make-paper";
 import { PaperLinks } from "./paper-links";
 
@@ -50,25 +52,62 @@ export function PaymentPaper({
   return null;
 }
 
+/** The payments a page has seen, and the last ones that came while it was open. */
+export type Seen = { all: string[]; fresh: string[] };
+
+/**
+ * `papers` null: they couldn't be read, and nothing is known yet. The first
+ * reading that works is what was there already, so none of it is new.
+ */
+export function newSince(seen: Seen | null, papers: Paper[] | null): Seen | null {
+  if (!papers) return seen;
+  const ids = papers.map((p) => p.paymentId);
+  if (!seen) return { all: ids, fresh: [] };
+  const came = ids.filter((id) => !seen.all.includes(id));
+  return came.length > 0 ? { all: [...seen.all, ...came], fresh: came } : seen;
+}
+
+type Lines = { slug: string; currency: string; papers: Paper[] };
+
+/** What each one is, in words, with its amount; then the paper itself. */
+export function NewPaperLines({ slug, currency, papers }: Lines) {
+  const t = useTranslations("Papers");
+  const locale = useLocale();
+  return papers.map((p) => (
+    <div key={p.paymentId} className="flex flex-wrap items-center gap-x-3 text-sm">
+      {p.kind && (
+        <span>
+          <span className="font-medium">{t(`kind.${p.kind}`)}</span>{" "}
+          <span className="tabular-nums">
+            {reportMoney(isMoneyOut(p.kind) ? -p.amount : p.amount, currency, locale)}
+          </span>
+        </span>
+      )}{" "}
+      <PaymentPaper slug={slug} paper={p} />
+    </div>
+  ));
+}
+
 /**
  * The papers of what was just taken or given back, for the top of the page:
  * those of payments that weren't there when the page was opened, the last
- * ones alone. Nothing on a page just opened.
+ * ones alone. Nothing on a page just opened. `papers` null: not readable now.
  */
-export function NewPapers({ slug, papers }: { slug: string; papers: Paper[] }) {
-  const t = useTranslations("Papers");
-  const [seen, setSeen] = useState(() => ({
-    all: papers.map((p) => p.paymentId),
-    fresh: [] as string[],
-  }));
-  const came = papers.map((p) => p.paymentId).filter((id) => !seen.all.includes(id));
-  if (came.length > 0) setSeen({ all: [...seen.all, ...came], fresh: came });
-  const shown = papers.filter(
-    (p) => seen.fresh.includes(p.paymentId) && (p.state === "made" || p.state === "missing"),
+export function NewPapers({
+  slug,
+  currency,
+  papers,
+}: Omit<Lines, "papers"> & { papers: Paper[] | null }) {
+  const [seen, setSeen] = useState(() => newSince(null, papers));
+  const now = newSince(seen, papers);
+  if (now !== seen) setSeen(now);
+  const fresh = seen?.fresh ?? [];
+  const shown = (papers ?? []).filter(
+    (p) => fresh.includes(p.paymentId) && (p.state === "made" || p.state === "missing"),
   );
   // "Take payment" can be far down a phone's page: the number comes to them.
   const box = useRef<HTMLDivElement>(null);
-  const newest = seen.fresh.join();
+  const newest = fresh.join();
   useEffect(() => {
     if (newest) box.current?.scrollIntoView({ block: "center" });
   }, [newest]);
@@ -80,12 +119,7 @@ export function NewPapers({ slug, papers }: { slug: string; papers: Paper[] }) {
       data-testid="new-papers"
       className="mb-4 rounded-lg border bg-leaf-soft px-3 py-1 text-foreground"
     >
-      {shown.map((p) => (
-        <div key={p.paymentId}>
-          {p.kind && <span className="sr-only">{t(`kind.${p.kind}`)} </span>}
-          <PaymentPaper slug={slug} paper={p} />
-        </div>
-      ))}
+      <NewPaperLines slug={slug} currency={currency} papers={shown} />
     </div>
   );
 }

@@ -22,7 +22,15 @@ export const paperUnder = (slug: string, papers: OrderPapers) =>
   };
 
 /** At the top of the page: right after money was taken, its paper. */
-export function PapersOnTop({ slug, papers }: { slug: string; papers: OrderPapers }) {
+export function PapersOnTop({
+  slug,
+  currency,
+  papers,
+}: {
+  slug: string;
+  currency: string;
+  papers: OrderPapers;
+}) {
   const t = useTranslations("Papers");
   return (
     <>
@@ -31,7 +39,7 @@ export function PapersOnTop({ slug, papers }: { slug: string; papers: OrderPaper
           {t("unread")}
         </p>
       )}
-      <NewPapers slug={slug} papers={all(papers)} />
+      <NewPapers slug={slug} currency={currency} papers={"data" in papers ? papers.data : null} />
     </>
   );
 }

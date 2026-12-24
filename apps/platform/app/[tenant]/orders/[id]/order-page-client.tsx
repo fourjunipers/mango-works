@@ -269,7 +269,7 @@ export function OrderPageClient({
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
         banner={
           <>
-            <PapersOnTop slug={slug} papers={papers} />
+            <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
             {failed.map((f, i) => (
               <div key={f.late ?? i} className="mb-4">
                 <RefusalMessage
