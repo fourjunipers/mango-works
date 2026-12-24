@@ -77,7 +77,7 @@ describe("who may delete, and what is asked", () => {
       for (const db of [service, anonClient()])
         expect((await callDelete(db, shop, request)).error?.code).toBe("42501");
       expect(await rowOf(id)).toEqual(before);
-      expect(await deleteCustomer(shop, id)).toEqual({ ok: true, id });
+      expect(await deleteCustomer(shop, id)).toEqual({ ok: true, id, files_left: 0 });
       expect((await rowOf(id)).anonymised_by).toBe(shop.members.owner.id);
     }
   });
@@ -177,7 +177,7 @@ describe("what is refused, in this order, with nothing written", () => {
     await answer(cancel(a.members.staff.db, a, canceled.orderId, "shop", "shop_request"));
     const back = await returned(a, id);
     expect([archived, canceled.orderId, back.orderId].map((o) => stateOf(a, o))).toEqual(["archived", "canceled", "returned"]);
-    expect(await deleteCustomer(a, id)).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id)).toEqual({ ok: true, id, files_left: 0 });
   });
 
   it("a state nobody knows yet, and none at all, are open", async () => {
@@ -222,13 +222,13 @@ describe("expected_updated_at is a moment, to the microsecond", () => {
     const { id, at } = await exact();
     const bangkok = sqlValue(`select to_char(timestamptz '${at}' at time zone 'Asia/Bangkok', 'YYYY-MM-DD"T"HH24:MI:SS.US') || '+07:00';`);
     expect(bangkok).not.toBe(at);
-    expect(await deleteCustomer(a, id, { expected_updated_at: bangkok })).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id, { expected_updated_at: bangkok })).toEqual({ ok: true, id, files_left: 0 });
   });
 
   it("cut to milliseconds, as a JavaScript Date cuts it: stale, nothing written", async () => {
     const { id, at } = await exact();
     await refused(a, id, { reason: "stale" }, { expected_updated_at: new Date(at).toISOString() });
-    expect(await deleteCustomer(a, id, { expected_updated_at: at })).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id, { expected_updated_at: at })).toEqual({ ok: true, id, files_left: 0 });
   });
 });
 
@@ -255,7 +255,7 @@ describe("money", () => {
     await refused(a, id, money);
     await refused(a, id, money, { acknowledge_money: false });
     const before = orderRows(a);
-    expect(await deleteCustomer(a, id, { acknowledge_money: true })).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id, { acknowledge_money: true })).toEqual({ ok: true, id, files_left: 0 });
     expect(orderRows(a)).toBe(before);
   });
 
@@ -268,7 +268,7 @@ describe("money", () => {
       ...one({ id: paid.orderId, number: numberOf(paid.orderId), currency: "THB", owed: 0, credit: baht(300) }),
     });
     const before = orderRows(a);
-    expect(await deleteCustomer(a, id, { acknowledge_money: true })).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id, { acknowledge_money: true })).toEqual({ ok: true, id, files_left: 0 });
     expect(orderRows(a)).toBe(before);
   });
 
@@ -285,7 +285,7 @@ describe("money", () => {
       { acknowledge_money: true },
     );
     await cardHold(a, held.orderId, baht(3000), source);
-    expect(await deleteCustomer(a, id)).toEqual({ ok: true, id });
+    expect(await deleteCustomer(a, id)).toEqual({ ok: true, id, files_left: 0 });
   });
 
   it("an old archived order counts too", async () => {
@@ -309,7 +309,7 @@ describe("what goes and what stays", () => {
       });
       const before = await rowOf(id);
       const started = Date.now();
-      expect(await deleteCustomer(a, id)).toEqual({ ok: true, id });
+      expect(await deleteCustomer(a, id)).toEqual({ ok: true, id, files_left: 0 });
       const after = await rowOf(id);
       expect(after).toEqual({
         ...before,
@@ -403,7 +403,7 @@ describe("what goes and what stays", () => {
     for (const mark of marks) expect(all()).toContain(`Again ${mark}`);
     expect(all()).toContain(a.members.driver.id);
 
-    expect(await deleteCustomer(a, z)).toEqual({ ok: true, id: z });
+    expect(await deleteCustomer(a, z)).toEqual({ ok: true, id: z, files_left: 0 });
     const rows = JSON.stringify(await Promise.all(ids.map(rowOf)));
     const history = all();
     for (const mark of marks) {
@@ -530,6 +530,6 @@ it("a customer with 2,000 finished orders, each charged and paid, in under 6 sec
   const done = await callDelete(a.members.owner.db, a, request);
   const took = performance.now() - started;
   console.log(`delete of a customer with 2,000 orders: ${Math.round(took)} ms`);
-  expect(done).toEqual({ error: null, data: { ok: true, id } });
+  expect(done).toEqual({ error: null, data: { ok: true, id, files_left: 0 } });
   expect(took).toBeLessThan(6_000);
 }, 60_000);

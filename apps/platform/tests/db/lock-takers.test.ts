@@ -167,10 +167,13 @@ const REVIEWED: Record<string, string> = {
     "Its one customer row `for no key update`, as save_customer() takes it, and nothing else (root CLAUDE.md, lock order 3.6).",
   // ---- Customer merge (20270101002700)
   "platform.merge_customers":
-    "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
+    "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then the merged customer's files `for no key update nowait` in id order (file storage part 4, 20270101003120: a busy one answers try_again; nothing that holds a file's row waits for a customer's row but the insert of a send's start, which holds the customer's key-share lock first), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
-    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`; then its writes: that row once, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003120: a busy one answers try_again); then its writes: that row once, each file once with its log line, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+  // ---- File storage part 4 (20270101003120): the fourth guard
+  "platform_private.files_customer_guard":
+    "The file's customer `for key share`, then read in a new statement, before a new file's row or a file given to another customer. A send's start (start_upload()) holds that lock already when its insert gets here; the merge holds both customers when it moves a file. A finish, a delete by hand and the sweep change neither the record nor its kind, so they stop before the lock: nothing that holds only a file's row asks for a customer's.",
   "platform_private.orders_customer_guard":
     "The order's customer `for key share`, as the order's own foreign key takes it next, in every order function that writes the customer or holds or books the order (root CLAUDE.md, the Customer merge line).",
   "platform_private.rentals_customer_guard":
@@ -289,6 +292,9 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "The sweep: rows of files that never got an id, in id order, skip locked; then one file's row, for no key update skip locked. It never waits for a row, and reads the connection with no lock.",
   "public.finish_delete":
     "The file's row for no key update. Nothing else.",
+  // File storage part 4 (20270101003120), the key change.
+  "public.rekey_passport_numbers":
+    "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 };
 
 const LOCKS =

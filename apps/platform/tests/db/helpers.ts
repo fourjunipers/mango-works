@@ -505,7 +505,11 @@ export function sql(statements: string): { out: string; failed: string } {
   const run = spawnSync("docker", [...psql(), "-v", "ON_ERROR_STOP=1"], {
     input: asStackCaller(statements),
     encoding: "utf8",
+    // Node's default is 1 MiB, and an answer cut short there reads as a
+    // success: every function's source together is larger (membership-writers).
+    maxBuffer: 64 * 1024 * 1024,
   });
+  if (run.error) return { out: "", failed: String(run.error.message) };
   return { out: run.stdout.trim(), failed: run.status === 0 ? "" : run.stderr };
 }
 

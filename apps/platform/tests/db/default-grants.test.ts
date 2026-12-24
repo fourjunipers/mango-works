@@ -1177,6 +1177,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // never changed again.
       "customers customers_guard platform_private.customers_guard",
       "customers customers_set_updated_at platform_private.set_updated_at",
+      // File storage part 4 (20270101003120): the passport number's shape, and updated_at during a key change.
+      "customers customers_zz_passport_number platform_private.customers_passport_number",
       "order_charges order_charges_audit platform_private.audit_row",
       // Issue 139 (20261213000100): each charge's batch, the call that
       // wrote it, set on insert.
