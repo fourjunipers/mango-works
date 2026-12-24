@@ -8,6 +8,9 @@
 --     takes no refund and no deposit from staff (order_archived). What the
 --     server reports is recorded; the order is unarchived and flagged, as
 --     record_payment() does.
+-- 3. platform_private.ledger_repeat(): a key is a repeat only of the same
+--     amount, method and deposit; for a split refund, of the sum of its rows.
+--     Anything else is key_reused.
 --
 -- Every re-created function starts from its newest body, which the guard below
 -- compares. docs/platform/money-fixes-functions.md lists what changed in each.
@@ -33,7 +36,8 @@ begin
     ('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)', '044004f9af5994414a76fe2b47bd38f5'),
     ('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '85c8b88e9b7f33e15ea8a5c780be1f96'),
     ('platform_private.record_refund(uuid,jsonb,boolean)', 'dfaad2ef0812d06fe5e32b70bd6ef360'),
-    ('platform_private.record_deposit(uuid,jsonb,boolean)', '4339c41333ff8bf8892b6782cc48f0d8')) f(name, body)
+    ('platform_private.record_deposit(uuid,jsonb,boolean)', '4339c41333ff8bf8892b6782cc48f0d8'),
+    ('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)', 'f8430fd07c949dcb5474c129df2402cc')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -49,7 +53,8 @@ from pg_proc p
 where p.oid = any (array[
   to_regprocedure('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)'),
   to_regprocedure('platform_private.record_refund(uuid,jsonb,boolean)'),
-  to_regprocedure('platform_private.record_deposit(uuid,jsonb,boolean)')]);
+  to_regprocedure('platform_private.record_deposit(uuid,jsonb,boolean)'),
+  to_regprocedure('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)')]);
 
 -- 1. A difference is stored once ----------------------------------------------------------------
 -- replace_charges(): one more parameter, so it is dropped and made again.
@@ -1735,7 +1740,77 @@ exception
 end;
 $function$;
 
--- 3. The end check --------------------------------------------------------------------------------
+-- 3. A key is a repeat only of the same money ---------------------------------------------------
+create or replace function platform_private.ledger_repeat(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_kinds text[],
+  p_request jsonb
+)
+returns uuid
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_key uuid := platform_private.json_uuid(p_request, 'idempotency_key', 'invalid_request');
+  v_row record;
+  v_amount bigint;
+begin
+  if v_key is not null then
+    select p.id, p.order_id, p.kind, p.amount, p.method, p.deposit_source_id into v_row
+    from platform.payments p
+    where p.tenant_id = p_tenant_id and p.idempotency_key = v_key;
+    if found then
+      if v_row.order_id <> p_order_id or v_row.kind <> all (p_kinds) then
+        raise exception 'key_reused' using errcode = '22023';
+      end if;
+      -- The same key with other money is no repeat: only what the first call
+      -- saved is there. A refund split over several payments counts with all
+      -- its rows, by the keys record_refund() gave them: md5(key || ':' || n).
+      v_amount := v_row.amount;
+      if v_row.kind = 'refund' then
+        v_amount := v_amount + coalesce((
+          select sum(p.amount)
+          from generate_series(2, 1 + (
+            select count(*)::integer from platform.payments x
+            where x.tenant_id = p_tenant_id and x.order_id = p_order_id and x.kind = 'payment'
+          )) g(n)
+          join platform.payments p
+            on p.tenant_id = p_tenant_id
+            and p.idempotency_key = md5(v_key::text || ':' || g.n::text)::uuid
+            and p.order_id = p_order_id and p.kind = 'refund'), 0);
+      end if;
+      if (p_request ? 'amount'
+          and platform_private.json_whole(p_request, 'amount', 'invalid_request')
+            is distinct from v_amount)
+        or (p_request ? 'method' and p_request ->> 'method' is distinct from v_row.method)
+        or (p_request ? 'deposit_source_id'
+          and platform_private.json_uuid(p_request, 'deposit_source_id', 'invalid_request')
+            is distinct from v_row.deposit_source_id)
+      then
+        raise exception 'key_reused' using errcode = '22023';
+      end if;
+      return v_row.id;
+    end if;
+  end if;
+  if (p_request ->> 'provider') is not null then
+    select p.id into v_row
+    from platform.payments p
+    where p.provider = p_request ->> 'provider'
+      and p.provider_ref = p_request ->> 'provider_ref'
+      and p.kind = p_kinds[1]
+      and p.tenant_id = p_tenant_id;
+    if found then
+      return v_row.id;
+    end if;
+  end if;
+  return null;
+end;
+$function$;
+
+-- 4. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -1746,7 +1821,7 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and array(select unnest(p.proconfig) order by 1)
         = array(select unnest(b.proconfig) order by 1)
-  ) <> 3 then
+  ) <> 4 then
     raise exception 'money-fixes: a re-created function is not what it was apart from its body';
   end if;
   if to_regprocedure('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)') is not null

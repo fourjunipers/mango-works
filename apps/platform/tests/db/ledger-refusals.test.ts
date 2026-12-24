@@ -164,3 +164,97 @@ describe("an archived order", () => {
     expect(row(s.orderId)).toMatchObject({ status: "archived", payments: 4 });
   });
 });
+
+describe("a key used again", () => {
+  it("a payment: the same money is a repeat; another amount or method is key_reused, and one row stands", async () => {
+    const orderId = await makeOrder(shop);
+    await addCharge(shop, orderId, { total: 5000 });
+    const request = { order_id: orderId, amount: 500, idempotency_key: randomUUID() };
+    const first = taken(await staff("record_payment", request));
+    expect((await staff("record_payment", request)).data).toEqual({ ...first, repeat: true });
+    reused(await staff("record_payment", { ...request, amount: 700 }));
+    reused(await staff("record_payment", { ...request, method: "transfer" }));
+    expect((await payments(orderId)).map((p) => p.amount)).toEqual([500]);
+  });
+
+  it("a refund of one row: the same", async () => {
+    const s = await settled();
+    const request = { order_id: s.orderId, amount: 1000, idempotency_key: randomUUID() };
+    const first = taken(await staff("record_refund", request));
+    expect((await staff("record_refund", request)).data).toMatchObject({ repeat: true, payment_id: first.payment_id });
+    reused(await staff("record_refund", { ...request, amount: 900 }));
+    reused(await staff("record_refund", { ...request, method: "transfer" }));
+    expect(row(s.orderId).payments).toBe(3);
+  });
+
+  it("a deposit in, given back and kept: another amount, method or deposit is key_reused", async () => {
+    const s = await settled();
+    await addCharge(shop, s.orderId, { total: 400 });
+    const other = taken(await staff("record_deposit", { order_id: s.orderId, kind: "deposit_in", amount: 1000 }));
+    for (const [request, changes] of [
+      [{ kind: "deposit_in", amount: 300 }, [{ amount: 301 }, { method: "transfer" }]],
+      [
+        { kind: "deposit_out", amount: 100, deposit_source_id: s.deposit },
+        [{ amount: 101 }, { method: "transfer" }, { deposit_source_id: other.payment_id }],
+      ],
+      [
+        { kind: "deposit_capture", amount: 200, deposit_source_id: s.deposit, method: null },
+        [{ amount: 201 }, { deposit_source_id: other.payment_id }],
+      ],
+    ] as [Request, Request[]][]) {
+      const sent = { order_id: s.orderId, idempotency_key: randomUUID(), ...request };
+      const first = taken(await staff("record_deposit", sent));
+      const after = row(s.orderId);
+      expect((await staff("record_deposit", sent)).data).toMatchObject({ repeat: true, payment_id: first.payment_id });
+      for (const change of changes) reused(await staff("record_deposit", { ...sent, ...change }));
+      expect(row(s.orderId)).toEqual(after);
+    }
+  });
+
+  it("a refund split over two payments: the same sum is a repeat, the first row's own amount or another sum is not", async () => {
+    const orderId = await makeOrder(shop);
+    const charge = await addCharge(shop, orderId, { total: 600 });
+    await serverPays(shop, orderId, 300);
+    await serverPays(shop, orderId, 300);
+    await setChargeStatus(charge, "void");
+    const request = { order_id: orderId, amount: 500, idempotency_key: randomUUID() };
+    const first = taken(await staff("record_refund", request));
+    expect(first.payment_ids).toHaveLength(2);
+    expect((await staff("record_refund", request)).data).toEqual({ ...first, repeat: true });
+    const rows = (await payments(orderId)).filter((p) => p.kind === "refund");
+    for (const amount of [...rows.map((p) => p.amount), 400, 600])
+      reused(await staff("record_refund", { ...request, amount }));
+    expect((await payments(orderId)).filter((p) => p.kind === "refund")).toHaveLength(2);
+  });
+
+  it("the server's chargeback and reversal: the same is a repeat, another amount is not; a provider's reference answers as before", async () => {
+    const orderId = await makeOrder(shop);
+    await addCharge(shop, orderId, { total: 900 });
+    const ref = { provider: "stripe", provider_ref: `pi_${randomUUID()}` };
+    const paid = taken(await server("record_payment", { order_id: orderId, amount: 900, ...ref }));
+    expect((await server("record_payment", { order_id: orderId, amount: 800, ...ref })).data).toMatchObject({
+      repeat: true,
+      payment_id: paid.payment_id,
+    });
+    const chargeback = {
+      order_id: orderId,
+      payment_id: paid.payment_id,
+      amount: 500,
+      source: "provider",
+      received_at: RECEIVED,
+      idempotency_key: randomUUID(),
+    };
+    const back = taken(await ledger(service, "record_chargeback", shop, chargeback));
+    expect((await ledger(service, "record_chargeback", shop, chargeback)).data).toMatchObject({ repeat: true });
+    reused(await ledger(service, "record_chargeback", shop, { ...chargeback, amount: 400 }));
+    const reversal = {
+      order_id: orderId,
+      reverses_payment_id: back.payment_id,
+      source: "provider",
+      received_at: RECEIVED,
+      idempotency_key: randomUUID(),
+    };
+    taken(await ledger(service, "record_reversal", shop, reversal));
+    expect((await ledger(service, "record_reversal", shop, reversal)).data).toMatchObject({ repeat: true });
+  });
+});
