@@ -1,9 +1,10 @@
-import { MAX_FILE_BYTES, sniff } from "./sniff";
+import { MAX_FILE_BYTES, carriesCameraData, sniff, withoutCameraData } from "./sniff";
 
 /**
  * The shrinker, in the browser (the building plan, revision 2, section 3):
  * "The browser shrinks the photo: longest edge 2048, JPEG. This also removes
- * the place where it was taken", and works out the fingerprint of the
+ * the place where it was taken" (and whatever EXIF part the canvas itself
+ * may write is taken out of the bytes afterwards), and works out the fingerprint of the
  * ORIGINAL, by which a photo sent twice is known as
  * the same one whatever the shrinking made of it.
  *
@@ -132,6 +133,17 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
     // The canvas must have made a JPEG of its own: not nothing, not another
     // kind of file, and not the photo it was given.
     if (sniff(bytes) !== "image/jpeg" || sameBytes(bytes, original)) return { ok: false, reason: "cant_redraw" };
+    // A canvas should write nothing a camera writes, and Safari on an
+    // iPhone may put an EXIF part into its JPEG. Every such part is taken
+    // out here, before the bytes are sent; the server goes on refusing a
+    // picture that still has one. The canvas drew the photo upright (the
+    // browser applies a photo's turn when it reads it), so a part of the
+    // canvas's own that says "turned" is not understood: such a photo is
+    // refused in words rather than stored on its side.
+    const clean = withoutCameraData(bytes, "image/jpeg");
+    if (!clean || (clean.turn !== null && clean.turn !== 1) || carriesCameraData(clean.bytes, "image/jpeg"))
+      return { ok: false, reason: "cant_redraw" };
+    bytes = clean.bytes;
     if (bytes.length <= MAX_FILE_BYTES) return { ok: true, bytes, fingerprint };
   }
   return { ok: false, reason: "too_big" };
