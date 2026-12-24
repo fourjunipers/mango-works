@@ -261,7 +261,7 @@ describe("the deposit card", () => {
       <OrderPageView order={longRentalOrder} now={FIXTURE_NOW} />,
     );
     expect(text(part(html, "totals-deposit"))).toContain(
-      "Security deposit, not in the total or what is due THB 5,000.00",
+      "Security deposit THB 5,000.00",
     );
   });
 });

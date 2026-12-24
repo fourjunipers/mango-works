@@ -3351,3 +3351,20 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## The order page's words (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.more.refund`, `OrderActions.money.refundTitle` | Refund | คืนเงิน |
+| `OrderPage.header.heldDraft` | Held until {time}. Then the bikes are free again and this becomes a draft. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะกลับเป็นฉบับร่าง |
+| `OrderPage.header.heldCanceled` | Held until {time}. Then the bikes are free again and this order is canceled. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะถูกยกเลิก |
+| `OrderPage.totals.deposit` | Security deposit | เงินมัดจำ |
+| `OrderActions.money.dueNow` | Due now {now} · due later {later}. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} |
+| `OrderChanges.reserve.priceNow` | The price is now {now} (was {was}) | ราคาตอนนี้คือ {now} (เดิม {was}) |
+| `OrderChanges.reserve.confirm` | Reserve for {amount} | จองในราคา {amount} |
+| `OrderChanges.reserve.holdConfirm` | Hold for {amount} | กันรถในราคา {amount} |
+
+Help, one or two sentences each in `docs/help/th/orders/`: `security-deposit.md`, `take-a-payment.md`, `create-an-order.md`, `find-an-order.md`, `undo-archive-and-restore.md`, `refund-or-write-off-credit.md`.

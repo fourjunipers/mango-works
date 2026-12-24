@@ -4,7 +4,7 @@ summary: Take an order back a step (Back to draft, Undo the last step, Restore a
 roles: [owner, manager, staff]
 keywords: [back to draft, unreserve, undo the last step, undo pickup, undo return, restore as draft, restore canceled order, archive, unarchive, add products, add to order, history, order history, ย้อนขั้นตอน, กลับเป็นฉบับร่าง, กู้คืนเป็นฉบับร่าง, เก็บเข้าคลัง, ยกเลิกการเก็บถาวร, เพิ่มสินค้า, ประวัติ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Back to draft, undo, restore and archive
@@ -15,7 +15,7 @@ Who can do this: owners, managers and staff, except **Archive** and **Unarchive*
 
 ## Back to draft
 
-**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then.
+**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then. If the price changed since the draft was saved, it asks first: **"The price is now {now} (was {was})"**, with the button **Reserve for {amount}**.
 
 If something has been picked up, it is refused: **"Something on the order has been picked up already."** Use **Undo the last step** first.
 

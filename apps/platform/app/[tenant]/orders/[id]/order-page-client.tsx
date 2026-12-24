@@ -46,6 +46,7 @@ import {
 import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import { reserveAtOnce } from "@/lib/reserve-at-once";
 import { useReadAgain } from "@/lib/use-read-again";
 import {
   holdRanOut,
@@ -84,6 +85,7 @@ import {
   voidStaffCharge,
   writeOffCredit,
 } from "./actions";
+import { previewReserve, reserveOrHold } from "./change-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -279,6 +281,29 @@ export function OrderPageClient({
     return true;
   };
 
+  /** Reserve of a draft: at once, or its window when the price changed. */
+  const reserve = () => {
+    const shownTotal = order.totals.total;
+    let ask = false;
+    send(
+      async () => {
+        const answer = await reserveAtOnce(
+          shownTotal,
+          () => previewReserve(slug, order.id),
+          (pricedAs, figures) => reserveOrHold(slug, order.id, "reserve", pricedAs, figures),
+        );
+        ask = answer.ok && answer.ask === true;
+        return answer;
+      },
+      () => {
+        if (ask) setChange({ kind: "reserve", rentalId: null, initial: { shownTotal } });
+      },
+      undefined,
+      undefined,
+      null,
+    );
+  };
+
   /**
    * A payment, a refund or a deposit. Until a sure answer comes the page
    * keeps it: its dialog then shows it in place of the form, and the next
@@ -418,8 +443,7 @@ export function OrderPageClient({
               case "confirm":
                 return void send(() => confirmOrder(base));
               case "reserve":
-                // Issue 119: priced again and shown first, even unchanged.
-                return setChange({ kind: "reserve", rentalId: null });
+                return reserve();
               case "pick_up":
                 return openPickUp(main.rentalId);
               case "return": {
@@ -897,16 +921,16 @@ function MoneyForm({
         });
       }}
     >
-      <p className="mb-3 text-sm text-muted-foreground">
-        {kind === "refund"
-          ? t("creditNow", { amount: f.money(order.payments.credit) })
-          : kind === "deposit_in"
-            ? t("depositApart")
+      {kind !== "deposit_in" && (
+        <p className="mb-3 text-sm text-muted-foreground">
+          {kind === "refund"
+            ? t("creditNow", { amount: f.money(order.payments.credit) })
             : t("dueNow", {
                 now: f.money(order.payments.dueNow),
                 later: f.money(order.payments.dueLater),
               })}
-      </p>
+        </p>
+      )}
       <AmountField
         id="money-amount"
         label={t("amount")}

@@ -2448,7 +2448,6 @@
       "orders": "Orders",
       "title": "Order #{number}",
       "unnumbered": "New order",
-      "code": "Code {code}",
       "pickup": "Pickup",
       "return": "Return",
       "firstPickup": "First pickup",
@@ -2457,8 +2456,9 @@
       "madeOnline": "Booked online {when}",
       "returnTo": "Return to {place}",
       "channelHelp": "Where the order came from. It can't be changed.",
-      "heldUntil": "Held until {time}",
-      "more": "More actions"
+      "more": "More actions",
+      "heldDraft": "Held until {time}. Then the bikes are free again and this becomes a draft.",
+      "heldCanceled": "Held until {time}. Then the bikes are free again and this order is canceled."
     },
     "main": {
       "pick_up": "Pick up",
@@ -2472,7 +2472,7 @@
     },
     "more": {
       "take_payment": "Take payment",
-      "refund": "Refund credit",
+      "refund": "Refund",
       "write_off": "Write off credit",
       "add_products": "Add products",
       "unreserve": "Back to draft",
@@ -2571,7 +2571,7 @@
       "net": "Net",
       "vatIncluded": "VAT {rate} (included)",
       "vatAdded": "VAT {rate}",
-      "deposit": "Security deposit, not in the total or what is due"
+      "deposit": "Security deposit"
     },
     "payments": {
       "title": "Payments",
@@ -2582,7 +2582,6 @@
       "take": "Take payment",
       "refund": "Refund",
       "none": "No payments yet.",
-      "vat": "VAT {amount}",
       "kind": {
         "payment": "Payment",
         "refund": "Refund",
@@ -2633,7 +2632,6 @@
       "topUp": "The new vehicle's deposit is {amount} higher. Staff take the difference; it is never charged on its own.",
       "take": "Take deposit",
       "takeTopUp": "Take top-up {amount}",
-      "apart": "Never part of the total or what is due.",
       "settle": "Give back or keep",
       "orderOwn": "This order's deposit",
       "toHandBack": "{amount} to hand back"
@@ -2889,7 +2887,7 @@
     },
     "money": {
       "paymentTitle": "Take payment",
-      "refundTitle": "Refund credit",
+      "refundTitle": "Refund",
       "depositTitle": "Take deposit",
       "amount": "Amount",
       "amountInvalid": "Type an amount above 0, with no more decimals than the currency has.",
@@ -2904,8 +2902,7 @@
       "creditNow": "Credit on the order: {amount}.",
       "refundOwedWarning": "This makes {amount} owed again.",
       "refundOwedConfirm": "Refund and make {amount} owed again",
-      "dueNow": "Due now {now} · due later {later}. The deposit is never part of this.",
-      "depositApart": "The deposit is kept apart: never part of the total or what is due."
+      "dueNow": "Due now {now} · due later {later}."
     },
     "lost": {
       "sending": "This was sent, and no answer has come yet.",
@@ -3264,10 +3261,10 @@
     "reserve": {
       "title": "Reserve",
       "holdTitle": "Hold",
-      "intro": "The discounts are worked out again now, as the order is booked.",
-      "confirm": "Reserve at this price",
-      "holdConfirm": "Hold at this price",
-      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
+      "confirm": "Reserve for {amount}",
+      "holdConfirm": "Hold for {amount}",
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger.",
+      "priceNow": "The price is now {now} (was {was})"
     },
     "assign": {
       "title": "Bike for {name}",

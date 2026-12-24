@@ -4,7 +4,7 @@ summary: Pay back credit left on an order, or close it without paying it back.
 roles: [owner, manager, staff]
 keywords: [refund, refund credit, credit, money back, write off credit, early return refund, overpaid, คืนเงิน, คืนเงินเครดิต, เครดิต, ตัดเครดิตทิ้ง, ตัดจำหน่ายเครดิต]
 screens: [/[tenant]/orders/[id], /[tenant]/settings/orders]
-updated: 2026-12-15
+updated: 2026-12-25
 ---
 
 # Refund or write off an order's credit
@@ -20,7 +20,7 @@ Who can do this: owners and managers always. Staff only when the shop allows it 
 ## Refund the credit
 
 1. Open the order.
-2. In **Payments**, press **Refund**. (Or **Refund credit** under **More actions**.)
+2. In **Payments**, press **Refund**. (Or **Refund** under **More actions**.)
 3. The dialog shows **"Credit on the order: {amount}."** The **Amount** starts at the whole credit. Lower it to refund part. A larger amount is taken off what the customer has paid, and the part above the credit shows as owed again under **Due now**: the dialog warns, for example **"This makes {amount} owed again."**
 4. Choose **Paid by**: how you are paying the money back (**Cash**, **Transfer** or **Other**).
 5. Optional: under **Refund of**, choose the payment the money goes back from. Leave **Any payment with credit left** to let the system choose: when the credit is spread over several payments, it is refunded from each of them, and each shows as a refund of its own in the payments list.

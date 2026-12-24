@@ -697,8 +697,10 @@ describe("orderViewFrom", () => {
       NOW,
     );
     expect(manager.more.map((m) => m.action)).toEqual(
-      expect.arrayContaining(["refund", "revert", "write_off"]),
+      expect.arrayContaining(["revert", "write_off"]),
     );
+    // Paid, and nothing too much: nothing to refund.
+    expect(manager.more.map((m) => m.action)).not.toContain("refund");
     expect(manager.more).toContainEqual({
       action: "write_off",
       disabledReason: "no_credit",
@@ -789,6 +791,22 @@ describe("the people an order names", () => {
     expect(taken("staff", null)).toBe("");
     expect(taken("provider", null)).toBeNull();
     expect(taken("system", null)).toBeNull();
+  });
+});
+
+describe("Refund stands in the menu only while there is something to refund", () => {
+  const menu = (paid: number, credit: number) =>
+    orderViewFrom(
+      read({
+        money: { ...read().money, paid, credit },
+        may: { ...read().may, refund: true, write_off_credit: true },
+      }),
+      NOW,
+    ).more.map((m) => m.action);
+
+  it("paid and nothing too much: no Refund; ฿750 too much: Refund", () => {
+    expect(menu(75000, 0)).not.toContain("refund");
+    expect(menu(75000, 75000)).toContain("refund");
   });
 });
 

@@ -129,7 +129,12 @@ export type ChangeOpen = {
    * (Extend, Change dates) or the vehicle (Change bike, Swap). The dialog
    * starts from it and is otherwise the order page's own.
    */
-  initial?: { endsAt?: string; unitId?: string };
+  initial?: {
+    endsAt?: string;
+    unitId?: string;
+    /** Reserve: the price staff saw on the page when they pressed it. */
+    shownTotal?: number;
+  };
 };
 
 export type ChangeDialogsProps = {
@@ -2306,10 +2311,10 @@ function CouponBody(p: Inner) {
 
 /**
  * Reserve or Hold of a draft (issue 119): the draft priced again, its
- * discounts decided again, shown before anything is saved, even when the
- * price is unchanged (Mark, 17 Dec 2026). Confirm sends the figures shown;
- * refused status_changed or total_changed, it previews again and waits for
- * staff's next Confirm.
+ * discounts decided again. The page opens this only when that changed
+ * something (lib/reserve-at-once.ts; Mark, 25 Dec 2026). Confirm sends the
+ * figures shown; refused status_changed or total_changed, it previews again
+ * and waits for staff's next Confirm.
  */
 function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
   const t = useTranslations("OrderChanges");
@@ -2321,19 +2326,23 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
   const x = preview.value;
   return (
     <>
-      <p className="text-sm text-muted-foreground">{t("reserve.intro")}</p>
       {x && (
-        <div data-testid="reserve-preview" className="flex flex-col gap-1 rounded-lg border p-3">
-          <Row label={t("dates.was")} value={p.f.money(x.was)} />
-          <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
-          {x.couponOff && (
-            <p className="text-xs text-muted-foreground">{t("reserve.couponOff")}</p>
-          )}
-        </div>
+        <PriceNow
+          f={p.f}
+          now={x.total}
+          was={p.open?.initial?.shownTotal ?? x.was}
+          couponOff={x.couponOff}
+        />
       )}
       <PreviewRefusal p={preview} order={p.order} />
       <Footer
-        label={p.how === "hold" ? t("reserve.holdConfirm") : t("reserve.confirm")}
+        label={
+          x
+            ? t(p.how === "hold" ? "reserve.holdConfirm" : "reserve.confirm", {
+                amount: p.f.money(x.total),
+              })
+            : t(p.how === "hold" ? "reserve.holdTitle" : "reserve.title")
+        }
         busy={p.busy}
         disabled={!x}
         testId="reserve-confirm"
@@ -2354,5 +2363,28 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
         }
       />
     </>
+  );
+}
+
+/** What changed since the draft was saved: the price, the coupon, or both. */
+export function PriceNow({
+  f,
+  now,
+  was,
+  couponOff,
+}: {
+  f: OrderFormat;
+  now: number;
+  was: number;
+  couponOff: boolean;
+}) {
+  const t = useTranslations("OrderChanges");
+  return (
+    <div data-testid="reserve-preview" className="flex flex-col gap-1">
+      {now !== was && (
+        <p>{t("reserve.priceNow", { now: f.money(now), was: f.money(was) })}</p>
+      )}
+      {couponOff && <p className="text-sm text-muted-foreground">{t("reserve.couponOff")}</p>}
+    </div>
   );
 }

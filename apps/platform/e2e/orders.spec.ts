@@ -532,7 +532,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     ).toBeVisible();
     for (const hidden of [
       "Undo the last step",
-      "Refund credit",
+      "Refund",
       "Write off credit",
       "Archive",
     ])

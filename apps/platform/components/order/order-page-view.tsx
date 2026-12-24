@@ -127,6 +127,8 @@ export function OrderPageView({
     <div className="@container">
       <OrderHeader
         order={order}
+        now={now}
+        pending={pending}
         onMainAction={handlers.onMainAction}
         onMoreAction={(a) =>
           a === "cancel_order"

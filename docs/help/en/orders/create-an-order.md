@@ -4,7 +4,7 @@ summary: Make an order at the counter or on the phone with New order: add the cu
 roles: [owner, manager, staff]
 keywords: [new order, create order, make a booking, walk-in, counter order, reserve, hold, save as draft, add customer, apply dates to all, price again, สร้างออเดอร์, ออเดอร์ใหม่, จอง, กันรถไว้, บันทึกเป็นแบบร่าง, เพิ่มลูกค้า, ลูกค้าหน้าร้าน]
 screens: [/[tenant]/new-order]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Create an order
@@ -39,7 +39,7 @@ While a price is being worked out the figures are dimmed and the three buttons w
 ## What each button does
 
 - **Reserve**: the order is booked and the vehicles are taken for those dates. It needs a customer. Pick up later from the order page.
-- **Hold for {minutes} minutes**: the vehicles are kept for the shop's hold length, and the order says **Held until {time}**. Press **Confirm** on the order before then. If the time runs out, the vehicles are let go and the order becomes a draft: **Reserve** it again.
+- **Hold for {minutes} minutes**: the vehicles are kept for the shop's hold length, and the order says **"Held until {time}. Then the bikes are free again and this becomes a draft."** Press **Confirm** on the order before then. If the time ran out, **Reserve** it again.
 - **Save as draft**: the lines and prices are saved but nothing is kept for you. **Reserve** it from the order page when you are ready.
 
 After saving, the order page opens. See [Take a payment on an order](take-a-payment.md) next.
