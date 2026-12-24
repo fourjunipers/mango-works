@@ -353,6 +353,206 @@ describe("a refund of a credit charge names the payment that paid the charge bei
   });
 });
 
+describe("two payments that would send staff to each other: a named payment is judged over the whole refund", () => {
+  /**
+   * A credit of ฿500.00: ฿300.00 at 7% and ฿200.00 without VAT. Payment A's
+   * invoice has only 7%, payment B's only "no VAT".
+   */
+  const aAndB = async (third = false) => {
+    const order = await makeOrder(bangkok);
+    await addCharge(bangkok, order, {
+      total: thb(1000),
+      groups: [[VAT_7, thb(1000)]],
+    });
+    const a = await serverPays(bangkok, order, thb(1000), {
+      received_at: MONDAY,
+    });
+    await addCharge(bangkok, order, { kind: "addition", total: thb(1000) });
+    const b = await serverPays(bangkok, order, thb(1000), {
+      received_at: TUESDAY,
+    });
+    // A third payment, C, whose invoice has both rates.
+    let c: string | undefined;
+    if (third) {
+      await addCharge(bangkok, order, {
+        kind: "extension",
+        total: thb(900),
+        groups: [[VAT_7, thb(500)]],
+      });
+      c = (
+        await serverPays(bangkok, order, thb(900), { received_at: WEDNESDAY })
+      ).payment_id;
+    }
+    await addCharge(bangkok, order, {
+      kind: "difference",
+      total: -thb(500),
+      groups: [[VAT_7, -thb(300)]],
+    });
+    return { order, a: a.payment_id, b: b.payment_id, c: c! };
+  };
+
+  it("staff name A: no single payment fits the whole, so it is recorded on A, ฿500.00 with A's invoice's VAT 32.71, and listed for a look; B is not offered", async () => {
+    const s = await aAndB();
+    const called = await ownerRefunds(bangkok, s.order, thb(500), {
+      payment_id: s.a,
+    });
+    expect(called.error).toBeNull();
+    expect(called.data).toMatchObject({ ok: true, amount: thb(500) });
+    const rows = await refundRows(s.order);
+    expect(rows.length).toBe(1);
+    expect(rows[0]).toMatchObject({
+      refunds_payment_id: s.a,
+      amount: thb(500),
+      vat_from_invoice: true,
+      rate_groups: [{ rate_bp: 700, gross: "50000", net: "46729", vat: "3271" }],
+    });
+  });
+
+  it("staff name B: recorded on B, ฿500.00 with no VAT as on B's invoice, and listed; A is not offered", async () => {
+    const s = await aAndB();
+    const called = await ownerRefunds(bangkok, s.order, thb(500), {
+      payment_id: s.b,
+    });
+    expect(called.error).toBeNull();
+    expect(called.data).toMatchObject({ ok: true, amount: thb(500) });
+    const rows = await refundRows(s.order);
+    expect(rows.length).toBe(1);
+    expect(rows[0]).toMatchObject({
+      refunds_payment_id: s.b,
+      amount: thb(500),
+      vat_from_invoice: true,
+      rate_groups: [{ rate_bp: null, gross: "50000", net: "50000", vat: "0" }],
+    });
+  });
+
+  it("a third payment whose invoice has both rates fits the whole: naming A or B is refused with that one offered, and naming it is taken, not listed", async () => {
+    const s = await aAndB(true);
+    const c = { payment_id: s.c };
+    for (const named of [s.a, s.b]) {
+      const refused = await ownerRefunds(bangkok, s.order, thb(500), {
+        payment_id: named,
+      });
+      expect(refused.data).toEqual({
+        ok: false,
+        reason: "refund_other_payment",
+        payment_id: c.payment_id,
+      });
+    }
+    expect(await refundRows(s.order)).toEqual([]);
+    taken(
+      await ownerRefunds(bangkok, s.order, thb(500), { payment_id: c.payment_id }),
+    );
+    const rows = await refundRows(s.order);
+    expect(rows.length).toBe(1);
+    expect(rows[0]).toMatchObject({
+      refunds_payment_id: c.payment_id,
+      vat_from_invoice: false,
+      rate_groups: [
+        { rate_bp: 700, gross: "30000", net: "28037", vat: "1963" },
+        { rate_bp: null, gross: "20000", net: "20000", vat: "0" },
+      ],
+    });
+  });
+
+  it("over random orders with credits of two rates and payments of every mix: whatever payment is offered, naming it is never refused with refund_other_payment", async () => {
+    let state = 20270102;
+    const random = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const whole = (from: number, to: number) =>
+      from + Math.floor(random() * (to - from + 1));
+    let named = 0;
+    let offered = 0;
+    let takenThere = 0;
+    let listed = 0;
+    for (let n = 0; n < 30; n++) {
+      const order = await makeOrder(mixed);
+      const context = `order ${n} (${order})`;
+      const paid: string[] = [];
+      const charges: string[] = [];
+      let clock = Date.parse("2035-04-01T00:00:00Z") + n * 86_400_000;
+      // Two to four payments, each for a charge of its own mix of rates.
+      for (let i = 0, count = whole(2, 4); i < count; i++) {
+        const total = whole(3, 30) * 10_000;
+        const shape = whole(0, 2);
+        const taxed =
+          shape === 0 ? total : shape === 1 ? 0 : whole(1, total / 10_000 - 1) * 10_000;
+        charges.push(
+          await addCharge(mixed, order, {
+            kind: shape === 1 ? "addition" : "booking",
+            total,
+            groups: taxed > 0 ? [[VAT_7, taxed]] : [],
+          }),
+        );
+        clock += 3_600_000;
+        paid.push(
+          (
+            await serverPays(mixed, order, total, {
+              received_at: new Date(clock).toISOString(),
+            })
+          ).payment_id,
+        );
+      }
+      // One to three credits: 7%, none, or both; some name what they credit.
+      for (let i = 0, count = whole(1, 3); i < count; i++) {
+        const total = whole(1, 20) * 5_000;
+        const shape = whole(0, 2);
+        const taxed =
+          shape === 0 ? total : shape === 1 ? 0 : whole(1, total / 5_000) * 2_500;
+        await addCharge(mixed, order, {
+          kind: "difference",
+          total: -total,
+          groups: taxed > 0 ? [[VAT_7, -taxed]] : [],
+          ...(random() < 0.5
+            ? { snapshot: { difference_of: [charges[whole(0, charges.length - 1)]] } }
+            : {}),
+        });
+      }
+      for (let step = 0; step < 4; step++) {
+        const read = await money(mixed, order);
+        if (read.credit < 1) break;
+        const amount = random() < 0.5 ? read.credit : whole(1, read.credit);
+        const first = paid[whole(0, paid.length - 1)];
+        const called = await ownerRefunds(mixed, order, amount, {
+          owed_again: 0,
+          payment_id: first,
+        });
+        expect(called.error, context).toBeNull();
+        named++;
+        if (called.data?.reason !== "refund_other_payment") continue;
+        offered++;
+        const other = called.data.payment_id as string;
+        expect(other, context).not.toBe(first);
+        expect(paid, context).toContain(other);
+        const again = await ownerRefunds(mixed, order, amount, {
+          owed_again: 0,
+          payment_id: other,
+        });
+        expect(again.error, context).toBeNull();
+        expect(again.data?.reason, context).not.toBe("refund_other_payment");
+        // It fits the whole: taken, in one row, and not listed for a look.
+        expect(again.data, context).toMatchObject({ ok: true, amount });
+        takenThere++;
+        const row = (await refundRows(order)).find(
+          (r) => r.id === again.data!.payment_id,
+        )!;
+        expect(row.refunds_payment_id, context).toBe(other);
+        expect(row.vat_from_invoice, context).toBe(false);
+      }
+      listed += (await refundRows(order)).filter((r) => r.vat_from_invoice).length;
+      expect(ratesBelowZero(mixed), context).toEqual([]);
+    }
+    process.stderr.write(
+      `named payments: ${named} refunds, ${offered} offered another payment, ${takenThere} of those taken there, ${listed} listed for a look\n`,
+    );
+    expect(offered).toBeGreaterThan(8);
+    expect(listed).toBeGreaterThan(3);
+  }, 600_000);
+});
+
 describe("it never takes more of a VAT rate than is left on that invoice; otherwise it is split", () => {
   it("a credit of ฿600.00, ฿400.00 at 7% and ฿200.00 at 0%, across a 7% payment and a 0% payment: two rows, ฿400.00 with VAT 26.17 and ฿200.00 with none", async () => {
     const order = await makeOrder(bangkok);
