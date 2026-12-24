@@ -72,8 +72,10 @@ export async function openFile(
 
   const session = await driveFor(config, fetcher, tenantId, row.token);
   if (!session.ok) return { ok: false, reason: session.reason === "no_answer" ? "no_answer" : "not_connected" };
-  const got = await session.api.download(row.drive_file_id);
-  if (!got.ok) return { ok: false, reason: got.reason === "not_found" ? "not_in_drive" : "no_answer" };
+  // Never more than the row's size is read: a larger file is not the one we sent.
+  const got = await session.api.download(row.drive_file_id, row.size);
+  if (!got.ok)
+    return { ok: false, reason: got.reason === "not_found" || got.reason === "too_big" ? "not_in_drive" : "no_answer" };
 
   const bytes = got.value;
   if (
@@ -94,16 +96,18 @@ export async function openFile(
 
 /**
  * The headers a file is sent with: our own type, never sniffed, never run,
- * never framed by another site. Identity documents are never kept by a
- * browser or anything between; other pictures may be kept by that browser
- * for a day.
+ * never framed by another site. No file is kept by a browser or anything
+ * between, a receipt as little as a passport: signing out does not clear a
+ * browser's store, so a kept copy would outlive the person's right to see
+ * it (the review of 24 Dec 2026). When signing out clears the store, a
+ * receipt may be kept for a day again.
  */
 export function fileHeaders(opened: { mime: FileMime; name: string; identityDocument: boolean; bytes: Uint8Array }) {
   return {
     "content-type": opened.mime,
     "content-length": String(opened.bytes.length),
     "content-disposition": `inline; filename="${opened.name}"`,
-    "cache-control": opened.identityDocument ? "no-store" : "private, max-age=86400",
+    "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     "content-security-policy": FILE_CONTENT_POLICY,
     "cross-origin-resource-policy": "same-origin",

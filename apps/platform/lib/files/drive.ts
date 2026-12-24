@@ -20,7 +20,9 @@ export type DriveFailure =
   /** 409: a file with this reserved id is there already. */
   | "conflict"
   /** Any other refusal. */
-  | "refused";
+  | "refused"
+  /** A download that is larger than the file we sent: not read to its end. */
+  | "too_big";
 
 export type DriveResult<T> = { ok: true; value: T } | { ok: false; reason: DriveFailure };
 
@@ -93,6 +95,42 @@ export type Upload = {
   labels: Record<string, string>;
 };
 
+/**
+ * A response's bytes, and never more than `max` of them: a size said up
+ * front that is larger is not read at all, and a body that goes on past
+ * `max` is cut off there. Null: larger than `max`. So a file that was
+ * replaced in the shop's Drive by something huge never fills our server's
+ * memory.
+ */
+async function readCapped(response: Response, max: number): Promise<Uint8Array | null> {
+  const said = Number(response.headers.get("content-length") ?? "");
+  if (Number.isFinite(said) && said > max) {
+    await response.body?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!response.body) return new Uint8Array(0);
+  const reader = response.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) {
+    bytes.set(part, at);
+    at += part.length;
+  }
+  return bytes;
+}
+
 export function drive(fetcher: Fetch, accessToken: string) {
   async function call<T>(
     url: string,
@@ -155,14 +193,25 @@ export function drive(fetcher: Fetch, accessToken: string) {
         asFile(await json(r)),
       ),
 
-    /** The file's bytes. Drive's own type and name are not passed on. */
-    download: (id: string) =>
-      call(
+    /**
+     * The file's bytes, at most `maxBytes` of them (the size our row was made
+     * ready with): anything larger is not the file we sent, and is not read
+     * to its end ("too_big"). Drive's own type and name are not passed on.
+     */
+    download: async (id: string, maxBytes: number): Promise<DriveResult<Uint8Array>> => {
+      let tooBig = false;
+      const got = await call(
         `${API}/files/${encodeURIComponent(id)}?alt=media`,
         { method: "GET" },
-        async (r) => new Uint8Array(await r.arrayBuffer()),
+        async (r) => {
+          const bytes = await readCapped(r, maxBytes);
+          tooBig = bytes === null;
+          return bytes;
+        },
         SLOW_MS,
-      ),
+      );
+      return tooBig ? { ok: false, reason: "too_big" } : got;
+    },
 
     /** Deleted for good, not into the bin. */
     remove: (id: string) =>

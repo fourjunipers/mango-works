@@ -190,7 +190,7 @@ describe("Drive", () => {
       },
     });
     expect(await d.get(id.value)).toEqual(sent);
-    const back = await d.download(id.value);
+    const back = await d.download(id.value, 4_194_304);
     expect(back.ok && Buffer.from(back.value).equals(Buffer.from(bytes))).toBe(true);
   });
 
@@ -250,7 +250,7 @@ describe("Drive", () => {
       return Response.json({ error: { message: `Invalid token ${quoted}`, errors: [{ reason: "weird" }] } }, { status: 400 });
     };
     const d = drive(spy, "ya29.x");
-    const answers = [await d.get("x"), await d.reserveId(), await d.remove("x"), await d.createFolder("F"), await d.isFull(), await d.download("x")];
+    const answers = [await d.get("x"), await d.reserveId(), await d.remove("x"), await d.createFolder("F"), await d.isFull(), await d.download("x", 1000)];
     for (const a of answers) {
       expect(a).toEqual({ ok: false, reason: "refused" });
       expect(JSON.stringify(a)).not.toContain(quoted);

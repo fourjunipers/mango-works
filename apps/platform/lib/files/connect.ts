@@ -1,3 +1,4 @@
+import "server-only";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FilesConfig } from "./config";
 import { seal, tokenBinding } from "./crypto";

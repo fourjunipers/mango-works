@@ -12,10 +12,28 @@ import { answer, isSlug, isUuid, memberDb, memberOf, notHere, statusOf } from "@
  * this site (Sec-Fetch-Site: same-origin). A picture or a link on another
  * site, or the address typed by hand, gets nothing and writes no log line.
  * While file storage is off: 404.
+ *
+ * A HEAD request and a prefetch open nothing: no file is fetched and no log
+ * line is written for a request nobody looked at the answer of. (Without
+ * its own HEAD, Next.js would answer one by running GET.)
  */
+const PREFETCH = ["sec-purpose", "purpose", "x-purpose", "x-moz"];
+function isPrefetch(request: Request): boolean {
+  if (request.headers.has("next-router-prefetch")) return true;
+  return PREFETCH.some((name) => {
+    const value = (request.headers.get(name) ?? "").toLowerCase();
+    return value.includes("prefetch") || value.includes("prerender") || value.includes("preview");
+  });
+}
+
+export function HEAD() {
+  return new Response(null, { status: 405, headers: { allow: "GET", "cache-control": "no-store" } });
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const config = filesConfig();
   if (!config) return notHere();
+  if (isPrefetch(request)) return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   if (request.headers.get("sec-fetch-site") !== "same-origin") return answer({ ok: false, reason: "not_allowed" }, 403);
   const { id } = await params;
   const shop = new URL(request.url).searchParams.get("shop");

@@ -411,8 +411,8 @@ describe("opening", () => {
     expect(headers["content-type"]).toBe("image/jpeg");
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["content-security-policy"]).toContain("sandbox");
-    // Another picture may be kept by that browser for a day, and by nothing between.
-    expect(fileHeaders({ ...opened, identityDocument: false })["cache-control"]).toBe("private, max-age=86400");
+    // A receipt is not kept either: signing out does not clear a browser's store.
+    expect(fileHeaders({ ...opened, identityDocument: false })["cache-control"]).toBe("no-store");
   });
 
   it("a mechanic gets nothing and Google is not asked; no line is written", async () => {

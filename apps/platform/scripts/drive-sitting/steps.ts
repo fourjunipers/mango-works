@@ -2,6 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { drive, type DriveFile, type DriveResult } from "../../lib/files/drive.ts";
 import type { Fetch } from "../../lib/files/google.ts";
 
+/** No file of ours is larger (lib/files/sniff.ts): a download here reads no more. */
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
 /**
  * The questions of the sitting with Mark's test account (the building plan,
  * revision 2, section 11), each as one step against Google's real Drive,
@@ -204,7 +207,7 @@ export async function oldFileOpens(s: Sitting, sameAccount: boolean): Promise<Re
   const d = api(s);
   const read = await d.get(s.fileId);
   const readStatus = s.lastStatus;
-  const bytes = await d.download(s.fileId);
+  const bytes = await d.download(s.fileId, MAX_FILE_BYTES);
   return safe({
     same_account: sameAccount,
     old_file_read: word(read),
@@ -290,7 +293,7 @@ export async function timings(s: Sitting, sizes = [300_000, 1_500_000, 4_000_000
       }
       s.made.push(sent.value.id);
       at = performance.now();
-      const got = await d.download(sent.value.id);
+      const got = await d.download(sent.value.id, MAX_FILE_BYTES);
       view.push(performance.now() - at);
       if (!got.ok) failed += 1;
     }
