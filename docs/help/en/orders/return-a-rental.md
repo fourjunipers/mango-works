@@ -4,7 +4,7 @@ summary: Record that the customer has brought a vehicle back, with the late char
 roles: [owner, manager, staff]
 keywords: [return, return vehicle, vehicle back, check in, late return, late charge, waive late charge, back-dated return, คืนรถ, รับรถคืน, ค่าปรับคืนช้า, ค่าคืนรถช้า, ยกเว้นค่าปรับ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Return a rental
@@ -21,7 +21,7 @@ Who can do this: owners, managers and staff. Choosing a return time other than n
 
 1. Open the order and press **Return** at the top, or in the rental's row. With several vehicles the top button names the first one that is out.
 2. The dialog shows **Returned now ({time}).** Where you may edit return times (owners, managers, and staff when **Edit a recorded return time** is on), it shows a **Returned at** date and time to change instead. A time picked more than two minutes before now needs a reason: type it in **Why it is dated before now**.
-3. Under **Check-in**, type the **Odometer** and set the **Fuel**. If you can't read the odometer, tick **No reading** and type why. Fuel can be left. The dialog compares them with the check-out: **Out**, **In** and **Driven**, and how much fuel is missing. Nothing is charged for either.
+3. Under **Check-in**, type the **Odometer** and set the **Fuel**. If you can't read the odometer, tick **No reading** and type why. Fuel can be left. The dialog compares them with the check-out: **Out**, **In** and **Driven**, and how much fuel is missing. The dialog charges nothing for either: to charge the customer, [add an extra charge](add-an-extra-charge.md).
 4. The box under it says **On time** or **Late**. A late return shows the **Late charge**, and when the shop charges late hours by the hour, how many hours and at what rate. A return inside the grace time says **"Within the grace time: no late charge."**
 5. If it is late, you can change or waive the charge:
    - **Waive the late charge**, then type **Why it is waived**. It is recorded as waived with that reason. Staff need **Waive a late-return charge** or **Change a price** on.
