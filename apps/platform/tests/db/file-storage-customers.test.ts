@@ -734,6 +734,10 @@ describe("rekey_passport_numbers(): who may call it", () => {
       { written: [{ ...good, now: who.stored }] }, // locked with k1, not with the key named
       // Locked with the key named, and its fingerprint names another key.
       { written: [{ ...good, now: `${good.now.split(":").slice(0, 2).join(":")}:k1.${hex()}` }] },
+      // Its fingerprint names the key, and the locked part names the old one.
+      { written: [{ ...good, now: `${who.stored.split(":").slice(0, 2).join(":")}:${good.now.split(":")[2]}` }] },
+      // Both parts name the key, and it is not the stored form (no 32-character id in front).
+      { written: [{ ...good, now: `xx:${good.now.split(":").slice(1).join(":")}` }] },
       { written: [{ ...good, id: "nobody" }] },
       { written: [{ id: good.id, now: good.now }] },
       { written: [{ ...good, more: 1 }] },
@@ -745,6 +749,11 @@ describe("rekey_passport_numbers(): who may call it", () => {
       expect(refused.error, JSON.stringify(args).slice(0, 60)).toBeNull();
       expect(refused.data).toEqual({ ok: false, reason: "bad_input" });
     }
+    // The number that was read, but what is handed in carries another id in front: it is another
+    // number's lock, and is not written.
+    const otherId = await rekey({ written: [{ ...good, now: `${hex().slice(0, 32)}:${good.now.split(":").slice(1).join(":")}` }] });
+    expect(otherId.data).toMatchObject({ ok: true, written: 0, not_written: 1 });
+    expect(numberOf(who.id)).toBe(who.stored);
     const notAList = await server("rekey_passport_numbers", { p_key_id: "k2", p_written: { id: 1 }, p_after: null, p_limit: 5 });
     expect(notAList.data).toEqual({ ok: false, reason: "bad_input" });
     expect(numberOf(who.id)).toBe(who.stored);
