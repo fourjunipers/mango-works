@@ -405,14 +405,14 @@ isOneToOne: false
                   ]
                 },"document_settings": {
                   Row: {
-                    "address": string | null,"branch": string | null,"created_at": string,"first_numbers": NonNullable<Json>,"footer": string | null,"legal_name": string | null,"letters": NonNullable<Json>,"on_by": string | null,"on_since": string | null,"tax_id": string | null,"tenant_id": string,"updated_at": string,"updated_by": string | null,"vat_registered": boolean
+                    "address": string | null,"branch": string | null,"created_at": string,"first_numbers": NonNullable<Json>,"footer": string | null,"footer_measured": boolean,"legal_name": string | null,"letters": NonNullable<Json>,"on_by": string | null,"on_since": string | null,"tax_id": string | null,"tenant_id": string,"updated_at": string,"updated_by": string | null,"vat_registered": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"branch"?: string | null,"created_at"?: string,"first_numbers"?: NonNullable<Json>,"footer"?: string | null,"legal_name"?: string | null,"letters"?: NonNullable<Json>,"on_by"?: string | null,"on_since"?: string | null,"tax_id"?: string | null,"tenant_id": string,"updated_at"?: string,"updated_by"?: string | null,"vat_registered"?: boolean
+                    "address"?: string | null,"branch"?: string | null,"created_at"?: string,"first_numbers"?: NonNullable<Json>,"footer"?: string | null,"footer_measured"?: boolean,"legal_name"?: string | null,"letters"?: NonNullable<Json>,"on_by"?: string | null,"on_since"?: string | null,"tax_id"?: string | null,"tenant_id": string,"updated_at"?: string,"updated_by"?: string | null,"vat_registered"?: boolean
                   }
                   Update: {
-                    "address"?: string | null,"branch"?: string | null,"created_at"?: string,"first_numbers"?: NonNullable<Json>,"footer"?: string | null,"legal_name"?: string | null,"letters"?: NonNullable<Json>,"on_by"?: string | null,"on_since"?: string | null,"tax_id"?: string | null,"tenant_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"vat_registered"?: boolean
+                    "address"?: string | null,"branch"?: string | null,"created_at"?: string,"first_numbers"?: NonNullable<Json>,"footer"?: string | null,"footer_measured"?: boolean,"legal_name"?: string | null,"letters"?: NonNullable<Json>,"on_by"?: string | null,"on_since"?: string | null,"tax_id"?: string | null,"tenant_id"?: string,"updated_at"?: string,"updated_by"?: string | null,"vat_registered"?: boolean
                   }
                   Relationships: [
                     {
@@ -2024,6 +2024,9 @@ isOneToOne: false
                            },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"mark_footer_measured":
+{ Args: { "p_footer": string,"p_tenant_id": string }; Returns: Json
                            },
 "merge_customers":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
