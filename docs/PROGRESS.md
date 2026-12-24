@@ -32,11 +32,11 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 23-24 Dec 2026: PRs 353-377, check-out, cash, customers, fleet care, team invitations
+## 23-24 Dec 2026: PRs 353-378, check-out, cash, customers, fleet care, team invitations, extra charges
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
 
-**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`0153e706` after PR 377) and, for migrations, on staging.
+**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`1fefc0d` after PR 378) and, for migrations, on staging.
 
 ### A. Merged, in merge order
 
@@ -123,7 +123,10 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
 - **PR 377** `0153e706`, 24 Dec: fleet care 7 (Refs [#337](https://github.com/fourjunipers/mango-works/issues/337)), migration `20270101002920`: the due list, the bike card, services on the Dashboard, the Fleet marker and the job screens.
   - **Decided** (Mark, 23 Dec 2026): an odometer reading is asked about, never refused, and a new odometer starts the count again.
   - **Known limits** (confirmed by Mark): a job, pickup or return form left open while a new odometer is set, and a yes in the instant between the server's two calls.
-- **This PR:** help for merging and deleting a customer and for fleet care's jobs, due list and odometer, English and Thai; the lines above.
+- **PR 378** `1fefc0d`, 24 Dec: extra charges typed by staff ([plan](phase-1b-plan.md) §17), migrations `20270101002950` and, new stack only, `20270101002960`. Owners, managers and staff add a charge to an order for a vehicle that is out or came back, keep it from the deposit, or remove it with a reason; they and the mechanic add one from the bike card in Maintenance. `membership-writers.test.ts` failed once because the text of all our functions passed 1 MiB; the same PR cures it in `apps/platform/tests/db/helpers.ts`.
+  - **Decided** (Mark, 23 Dec 2026): what staff typed (the note, the reason for removing) stays when a customer is deleted; a damage charge counts as revenue of the vehicle it names.
+  - **Known limits:** no VAT on these charges until the accountant has answered; a note stays on the order when the customer is deleted.
+- **This PR:** help for merging and deleting a customer, for fleet care's jobs, due list and odometer and for extra charges, English and Thai; the lines above.
 
 ### B. Staging pushes (23 and 24 Dec 2026)
 
@@ -144,8 +147,10 @@ The figures are staging's after each push.
 | see the PR | `20270101002700` | 131 | 416 | `cf384c3481d8130c9022e8c6aaff513c` |
 | 21:28 | `20270101002900` | 132 | 417 | `236682e7a5f4a949a5805e7669333bda` |
 | 24 Dec 08:54 | `20270101002920` | 133 | 417 | `cf4653ef06510968cb9309d7a50fef65` |
+| 24 Dec 15:04 | `20270101002950` | 134 | 430 | `72f5bbdc2f900d13c4ff9c772ae013f3` |
 
 - At 10:19, 6 renewal messages got new keys and none was cancelled.
+- `20270101002960` is for the new stack only and does not go to Supabase. Live is untouched.
 - `platform-clear-invitation-notes` (03:23 UTC) is the sixth scheduled job on staging.
 
 **Settings for the staff test site** (`main`'s branch deploy, not live), 23 Dec: it offers LINE and Google sign-in. `NEXT_PUBLIC_AUTH_PROVIDERS` = `line,google` for "Branch deploys" in Netlify, and that site's redirect address `/auth/callback**` in staging's Supabase redirect list.
@@ -158,11 +163,11 @@ The figures are staging's after each push.
 - `save-job.test.ts` can fail when it runs across a full minute; the cause is not worked out yet.
 - A Thai speaker's check of PR 373's new lines, and "Send in LINE" on a real phone.
 - LINE and Google sign-in on the staff test site are still to be tried.
-- Thai for Customers and Cash (screens and help) and for the fleet care help waits for Korn's review (`docs/platform/thai-review-products.md`).
+- Thai for Customers and Cash (screens and help) for the fleet care help and for extra charges waits for Korn's review (`docs/platform/thai-review-products.md`).
 - `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
 - Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
 - To watch: new stack shard 5 of 11 took 10 min 49 s.
-- Being built: extra charges, sales reports, papers and file storage.
+- Being built: sales reports, papers and file storage.
 
 ### D. `main`'s counts after PR 377 (`0153e706`, from its run)
 
