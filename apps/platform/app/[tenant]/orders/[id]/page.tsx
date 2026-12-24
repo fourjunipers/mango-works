@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
+import { createClient } from "@mango/db/platform-server";
 import { requireTab } from "@/lib/access";
 import {
   readOrderHistory,
@@ -15,6 +16,7 @@ import { mayCorrectReading } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
+import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { OrderPageClient } from "./order-page-client";
 
@@ -73,7 +75,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -81,6 +83,7 @@ export default async function OrderPage({
     readHandoverLines(tenantId, id, membership.role),
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
+    orderPapers(await createClient(), tenantId, id),
   ]);
   return (
     <OrderPageClient
@@ -96,6 +99,7 @@ export default async function OrderPage({
       history={history}
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
+      papers={papers}
       payments={rows
         .filter((r) => r.kind === "payment")
         .map((r) => ({ id: r.id, amount: r.amount, receivedAt: r.received_at }))}

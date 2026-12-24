@@ -22,6 +22,7 @@ import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
+import { DepositPapers, PapersOnTop, paperUnder, type OrderPapers } from "@/components/papers/order-papers";
 import {
   AmountField,
   field,
@@ -146,6 +147,7 @@ export function OrderPageClient({
   nowIso,
   depositSources,
   payments,
+  papers,
 }: {
   slug: string;
   read: OrderViewRead;
@@ -166,6 +168,7 @@ export function OrderPageClient({
   nowIso: string;
   depositSources: DepositSource[];
   payments: { id: string; amount: number; receivedAt: string }[];
+  papers: OrderPapers;
 }) {
   const t = useTranslations("OrderActions");
   const router = useRouter();
@@ -262,8 +265,11 @@ export function OrderPageClient({
         otherOrders={others}
         orderHref={(id) => `/${slug}/orders/${id}`}
         customerProfile={customerProfile}
+        paperUnder={paperUnder(slug, papers)}
+        depositPapers={<DepositPapers slug={slug} papers={papers} />}
         banner={
           <>
+            <PapersOnTop slug={slug} papers={papers} />
             {failed.map((f, i) => (
               <div key={f.late ?? i} className="mb-4">
                 <RefusalMessage
