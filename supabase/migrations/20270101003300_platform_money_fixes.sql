@@ -15,6 +15,8 @@
 --     run out, staff get hold_expired with nothing written; what the server
 --     reports is recorded (after_hold in the answer) and the order's new
 --     column money_after_hold_at is set. platform.order_view() gives it.
+-- 5. platform.close_cash(): an opening float below what the last close left
+--     needs a note (note_needed, with what was left).
 --
 -- Every re-created function starts from its newest body, which the guard below
 -- compares. docs/platform/money-fixes-functions.md lists what changed in each.
@@ -45,7 +47,8 @@ begin
     ('platform_private.record_deposit(uuid,jsonb,boolean)', '4339c41333ff8bf8892b6782cc48f0d8'),
     ('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)', 'f8430fd07c949dcb5474c129df2402cc'),
     ('platform_private.record_payment(uuid,jsonb,boolean,uuid)', 'd389f061162bc59803ccc54fb224e138'),
-    ('platform.order_view(uuid,uuid)', '10e2f113c8137c711e63408ee3510867')) f(name, body)
+    ('platform.order_view(uuid,uuid)', '10e2f113c8137c711e63408ee3510867'),
+    ('platform.close_cash(uuid,jsonb)', '6f9d273afd6bf9f379ad75544154d693')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -64,7 +67,8 @@ where p.oid = any (array[
   to_regprocedure('platform_private.record_deposit(uuid,jsonb,boolean)'),
   to_regprocedure('platform_private.ledger_repeat(uuid,uuid,text[],jsonb)'),
   to_regprocedure('platform_private.record_payment(uuid,jsonb,boolean,uuid)'),
-  to_regprocedure('platform.order_view(uuid,uuid)')]);
+  to_regprocedure('platform.order_view(uuid,uuid)'),
+  to_regprocedure('platform.close_cash(uuid,jsonb)')]);
 
 -- 1. A difference is stored once ----------------------------------------------------------------
 -- replace_charges(): one more parameter, so it is dropped and made again.
@@ -2247,7 +2251,324 @@ begin
 end;
 $function$;
 
--- 5. The end check --------------------------------------------------------------------------------
+-- 5. An opening float below what was left ---------------------------------------------------------
+
+create or replace function platform.close_cash(p_tenant_id uuid, p_close jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_me uuid := (select platform_private.app_uid());
+  v_key text;
+  v_seen jsonb;
+  v_location_id uuid;
+  v_date date;
+  v_float bigint;
+  v_counted bigint;
+  v_removed bigint;
+  v_removed_before bigint;
+  v_note text;
+  v_idempotency uuid;
+  v_seen_in bigint;
+  v_seen_refunds bigint;
+  v_seen_paid_out bigint;
+  v_seen_collected bigint;
+  v_seen_deposit_in bigint;
+  v_seen_deposit_out bigint;
+  v_seen_before bigint;
+  v_zone text;
+  v_now timestamptz;
+  v_today date;
+  v_start_date date;
+  v_start_zone text;
+  v_last platform.cash_closes%rowtype;
+  v_row platform.cash_closes%rowtype;
+  v_moves jsonb;
+  v_in bigint;
+  v_refunds bigint;
+  v_paid_out bigint;
+  v_collected bigint;
+  v_deposit_in bigint;
+  v_deposit_out bigint;
+  v_before bigint;
+  v_left bigint;
+  v_left_day date;
+  v_expected bigint;
+  v_constraint text;
+begin
+  -- 1. The request, by its JSON types, before any cast, read or lock.
+  if p_tenant_id is null or p_close is null or jsonb_typeof(p_close) <> 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  for v_key in select jsonb_object_keys(p_close) loop
+    if v_key not in (
+      'location_id', 'business_date', 'opening_float', 'counted_cash', 'cash_removed',
+      'cash_removed_before', 'seen', 'note', 'idempotency_key')
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  v_seen := p_close -> 'seen';
+  if jsonb_typeof(v_seen) is distinct from 'object'
+    or coalesce(jsonb_typeof(p_close -> 'note'), 'null') not in ('string', 'null')
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  for v_key in select jsonb_object_keys(v_seen) loop
+    if v_key not in (
+      'cash_in', 'cash_refunds', 'cash_paid_out', 'cash_collected', 'deposit_cash_in',
+      'deposit_cash_out', 'removed_before')
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  v_location_id := platform_private.json_uuid(p_close, 'location_id', 'invalid_request');
+  v_date := platform_private.json_day(p_close, 'business_date', 'invalid_request');
+  v_float := platform_private.json_whole(p_close, 'opening_float', 'invalid_request');
+  v_counted := platform_private.json_whole(p_close, 'counted_cash', 'invalid_request');
+  v_removed := platform_private.json_whole(p_close, 'cash_removed', 'invalid_request');
+  v_removed_before :=
+    platform_private.json_whole(p_close, 'cash_removed_before', 'invalid_request');
+  v_note := p_close ->> 'note';
+  v_idempotency := platform_private.json_uuid(p_close, 'idempotency_key', 'invalid_request');
+  v_seen_in := platform_private.json_whole(v_seen, 'cash_in', 'invalid_request');
+  v_seen_refunds := platform_private.json_whole(v_seen, 'cash_refunds', 'invalid_request');
+  v_seen_paid_out := platform_private.json_whole(v_seen, 'cash_paid_out', 'invalid_request');
+  v_seen_collected := platform_private.json_whole(v_seen, 'cash_collected', 'invalid_request');
+  v_seen_deposit_in := platform_private.json_whole(v_seen, 'deposit_cash_in', 'invalid_request');
+  v_seen_deposit_out :=
+    platform_private.json_whole(v_seen, 'deposit_cash_out', 'invalid_request');
+  v_seen_before := platform_private.json_whole(v_seen, 'removed_before', 'invalid_request');
+  if v_location_id is null or v_date is null or v_float is null or v_counted is null
+    or v_removed is null or v_removed_before is null
+    or v_seen_in is null or v_seen_refunds is null or v_seen_paid_out is null
+    or v_seen_collected is null
+    or v_seen_deposit_in is null or v_seen_deposit_out is null or v_seen_before is null
+    or v_removed_before > v_removed
+    or v_removed > v_counted
+    -- Never more than was shown: more cash taken out now goes in cash_removed.
+    or v_removed_before > v_seen_before
+    or char_length(v_note) > 2000
+    or btrim(v_note) = ''
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+
+  -- 2. Who.
+  if v_me is null
+    or not platform_private.has_role(p_tenant_id, platform_private.cash_roles('close'))
+  then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if v_idempotency is null then
+    return jsonb_build_object('ok', false, 'reason', 'idempotency_key_required');
+  end if;
+
+  -- 3. The one lock: the location's row, where another close, a reopen and
+  -- a void of it take their turns.
+  select l.timezone into v_zone
+  from platform.locations l
+  where l.tenant_id = p_tenant_id and l.id = v_location_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- 4. Now, read once with the lock in hand.
+  v_now := clock_timestamp();
+  v_today := platform_private.cash_business_date(v_now, v_zone);
+
+  -- 5. A key seen before. Only a true resend is answered with its close: the
+  -- same caller, everything typed the same, and that close still live.
+  -- "seen" is not compared (the figures may have moved since). Before the
+  -- date is looked at: a resend just after midnight gets its first answer.
+  select * into v_row
+  from platform.cash_closes c
+  where c.tenant_id = p_tenant_id and c.idempotency_key = v_idempotency;
+  if found then
+    if v_row.status <> 'closed'
+      or (v_row.closed_by, v_row.location_id, v_row.business_date, v_row.opening_float,
+          v_row.counted_cash, v_row.cash_removed, v_row.cash_removed_before, v_row.note)
+        is distinct from (v_me, v_location_id, v_date, v_float,
+          v_counted, v_removed, v_removed_before, v_note)
+    then
+      return jsonb_build_object('ok', false, 'reason', 'key_reused');
+    end if;
+    return jsonb_build_object(
+      'ok', true, 'repeat', true, 'close_id', v_row.id, 'at', v_row.at,
+      'business_date', v_row.business_date, 'expected_cash', v_row.expected_cash,
+      'counted_cash', v_row.counted_cash, 'difference', v_row.difference,
+      'cash_removed', v_row.cash_removed);
+  end if;
+
+  -- 6. The day.
+  if v_date <> v_today then
+    return jsonb_build_object('ok', false, 'reason', 'date_changed', 'today', v_today);
+  end if;
+  select * into v_row
+  from platform.cash_closes c
+  where c.tenant_id = p_tenant_id and c.location_id = v_location_id and c.status = 'closed'
+    and c.business_date >= v_today
+  order by c.business_date limit 1;
+  if found then
+    -- A live close dated later: only after the location's zone was moved back.
+    return jsonb_build_object(
+      'ok', false,
+      'reason', case when v_row.business_date = v_today
+        then 'already_closed' else 'earlier_than_last_close' end,
+      'close_id', v_row.id, 'business_date', v_row.business_date,
+      'closed_by', v_row.closed_by, 'at', v_row.at);
+  end if;
+
+  -- 7. The start line, the last live close, and what a reopened close since
+  -- had already taken out. The lock keeps the location's closes still.
+  select c.business_date, c.timezone into v_start_date, v_start_zone
+  from platform.cash_closes c
+  where c.tenant_id = p_tenant_id and c.location_id = v_location_id
+  order by c.at, c.id limit 1;
+  if not found then
+    v_start_date := v_today;
+    v_start_zone := v_zone;
+  end if;
+  select * into v_last
+  from platform.cash_closes c
+  where c.tenant_id = p_tenant_id and c.location_id = v_location_id and c.status = 'closed'
+  order by c.at desc, c.id desc limit 1;
+  select c.cash_removed into v_before
+  from platform.cash_closes c
+  where c.tenant_id = p_tenant_id and c.location_id = v_location_id and c.status = 'reopened'
+    and (v_last.id is null or c.at > v_last.at)
+  order by c.at desc, c.id desc limit 1;
+  v_before := coalesce(v_before, 0);
+  -- What the drawer should have started with: what the last live close left,
+  -- or, when every close so far was reopened, the float of the latest one
+  -- (as cash_close_preview() shows it). Nothing before the first close.
+  if v_last.id is not null then
+    v_left := v_last.counted_cash - v_last.cash_removed;
+    v_left_day := v_last.business_date;
+  else
+    select c.opening_float into v_left
+    from platform.cash_closes c
+    where c.tenant_id = p_tenant_id and c.location_id = v_location_id and c.status = 'reopened'
+    order by c.at desc, c.id desc limit 1;
+  end if;
+
+  -- 8. ONE read of the movements. The figures and the items both come from
+  -- it; the ledger is not read again.
+  select
+    coalesce(jsonb_agg(jsonb_build_object(
+      'source', m.source, 'id', m.id, 'business_date', m.business_date,
+      'bucket', m.bucket, 'amount', m.amount)), '[]'),
+    coalesce(sum(m.amount) filter (where m.bucket = 'cash_in'), 0),
+    coalesce(-sum(m.amount) filter (where m.bucket = 'cash_refunds'), 0),
+    coalesce(-sum(m.amount) filter (where m.bucket = 'cash_paid_out'), 0),
+    coalesce(-sum(m.amount) filter (where m.bucket = 'cash_collected'), 0),
+    coalesce(sum(m.amount) filter (where m.bucket = 'deposit_cash_in'), 0),
+    coalesce(-sum(m.amount) filter (where m.bucket = 'deposit_cash_out'), 0)
+    into v_moves, v_in, v_refunds, v_paid_out, v_collected, v_deposit_in, v_deposit_out
+  from platform_private.cash_moves(
+    p_tenant_id, v_location_id, true,
+    (v_start_date - 3)::timestamp at time zone 'UTC') m
+  where platform_private.cash_business_date(m.entered_at, v_start_zone) >= v_start_date
+    and m.business_date <= v_today;
+
+  -- 9. What the caller saw, then the note.
+  if v_in <> v_seen_in
+    or v_refunds <> v_seen_refunds
+    or v_paid_out <> v_seen_paid_out
+    or v_collected <> v_seen_collected
+    or v_deposit_in <> v_seen_deposit_in
+    or v_deposit_out <> v_seen_deposit_out
+    or v_before <> v_seen_before
+  then
+    return jsonb_build_object('ok', false, 'reason', 'figures_changed',
+      'figures', jsonb_build_object(
+        'cash_in', v_in, 'cash_refunds', v_refunds, 'cash_paid_out', v_paid_out,
+        'cash_collected', v_collected, 'deposit_cash_in', v_deposit_in,
+        'deposit_cash_out', v_deposit_out,
+        'removed_before', v_before));
+  end if;
+  v_expected := v_float + v_in - v_refunds - v_paid_out - v_collected
+    + v_deposit_in - v_deposit_out;
+  -- A float below what was left: the drawer is short before the day began, and
+  -- the difference below would be 0. More than was left hides nothing.
+  if v_note is null and v_float < v_left then
+    return jsonb_build_object('ok', false, 'reason', 'note_needed',
+        'expected_cash', v_expected, 'difference', v_counted - v_expected)
+      || case when v_last.id is null then jsonb_build_object('reopened_float', v_left)
+        else jsonb_build_object('float_carried', v_left, 'float_from', v_left_day) end;
+  end if;
+  if v_note is null and (v_counted <> v_expected or v_removed_before < v_before) then
+    return jsonb_build_object('ok', false, 'reason', 'note_needed',
+      'expected_cash', v_expected, 'difference', v_counted - v_expected);
+  end if;
+
+  -- 10. ONE write: the close and its items, from the same variable.
+  begin
+    with made as (
+      insert into platform.cash_closes (
+        tenant_id, location_id, business_date, timezone, currency, opening_float,
+        float_carried, cash_in, cash_refunds, cash_paid_out, cash_collected, deposit_cash_in,
+        deposit_cash_out, expected_cash, counted_cash, difference, cash_removed,
+        cash_removed_before, note, closed_by, at, idempotency_key)
+      select p_tenant_id, v_location_id, v_today, v_zone, t.currency, v_float,
+        v_last.counted_cash - v_last.cash_removed, v_in, v_refunds, v_paid_out,
+        v_collected, v_deposit_in, v_deposit_out, v_expected, v_counted, v_counted - v_expected,
+        v_removed,
+        v_removed_before, v_note, v_me, v_now, v_idempotency
+      from platform.tenants t
+      where t.id = p_tenant_id
+      returning *
+    ),
+    items as (
+      insert into platform.cash_close_items (
+        tenant_id, close_id, payment_id, expense_id, collection_id, business_date, bucket,
+        amount, late)
+      select p_tenant_id, made.id,
+        case when m.source = 'payment' then m.id end,
+        case when m.source = 'expense' then m.id end,
+        case when m.source = 'collection' then m.id end,
+        m.business_date, m.bucket, m.amount,
+        -- This statement does not see the close it makes: another live
+        -- close of the location, dated on or after the movement.
+        exists (
+          select 1 from platform.cash_closes c
+          where c.tenant_id = p_tenant_id and c.location_id = v_location_id
+            and c.status = 'closed' and c.business_date >= m.business_date)
+      from made
+      cross join jsonb_to_recordset(v_moves) as m(
+        source text, id uuid, business_date date, bucket text, amount bigint)
+    )
+    select * into v_row from made;
+  exception
+    when unique_violation then
+      get stacked diagnostics v_constraint = constraint_name;
+      -- The key, used at another location at the same moment.
+      if v_constraint = 'cash_closes_idempotency_key' then
+        return jsonb_build_object('ok', false, 'reason', 'key_reused');
+      end if;
+      -- A movement that another location's close counted at the same moment
+      -- (its order got its first rental there in between).
+      if v_constraint in ('cash_close_items_payment_live', 'cash_close_items_expense_live',
+        'cash_close_items_collection_live')
+      then
+        return jsonb_build_object('ok', false, 'reason', 'try_again');
+      end if;
+      raise;
+  end;
+
+  return jsonb_build_object(
+    'ok', true, 'repeat', false, 'close_id', v_row.id, 'at', v_row.at,
+    'business_date', v_row.business_date, 'expected_cash', v_row.expected_cash,
+    'counted_cash', v_row.counted_cash, 'difference', v_row.difference,
+    'cash_removed', v_row.cash_removed);
+end;
+$function$;
+
+-- 6. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -2258,7 +2579,7 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and array(select unnest(p.proconfig) order by 1)
         = array(select unnest(b.proconfig) order by 1)
-  ) <> 6 then
+  ) <> 7 then
     raise exception 'money-fixes: a re-created function is not what it was apart from its body';
   end if;
   if to_regprocedure('platform_private.replace_charges(uuid,uuid,jsonb,boolean,boolean)') is not null

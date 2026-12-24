@@ -247,7 +247,7 @@ describe("who adds up the ledger", () => {
 /** Every function that holds a money rule, or an order's place or day. */
 const PINNED: Record<string, string> = {
   "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
-  "platform.close_cash(uuid,jsonb)": "6f9d273afd6bf9f379ad75544154d693",
+  "platform.close_cash(uuid,jsonb)": "5ee7ce5c77114f7fc889e61b4db3cce0",
   "platform_private.apply_order_credit(uuid,uuid)":
     "61ab839f5badaffe78f7dbbef3bab0d2",
   "platform_private.cash_business_date(timestamp with time zone,text)":
