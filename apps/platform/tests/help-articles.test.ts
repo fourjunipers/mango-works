@@ -40,6 +40,7 @@ export const ORDER_SCREEN_ARTICLES = [
   "orders/create-an-order.md",
   "orders/pick-up-a-rental.md",
   "orders/return-a-rental.md",
+  "orders/add-an-extra-charge.md",
   "orders/return-early.md",
   "orders/edit-return-time.md",
   "orders/extend-a-rental.md",

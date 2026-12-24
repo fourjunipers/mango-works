@@ -1,6 +1,6 @@
 ---
 title: Use the bike card
-summary: The phone page a mechanic gets for a vehicle, with what is due, open jobs and four buttons.
+summary: The phone page a mechanic gets for a vehicle, with what is due, open jobs, four large buttons and Add a charge.
 roles: [owner, manager, staff, mechanic]
 keywords: [bike card, mechanic, phone, what is due, log a job, update odometer, record a renewal, maintenance status, การ์ดรถ, ช่าง, มือถือ, ถึงกำหนด, บันทึกงาน, อัปเดตเลขไมล์]
 screens: [/[tenant]/maintenance/units/[id]]
@@ -31,6 +31,7 @@ Owners, managers, staff and mechanics. A search result, a sticker or a due line 
 2. **Log a job**: record work that is done. Tasks that are overdue or due start ticked: take the tick off any you did not do. See [Log or start a job](log-a-job.md).
 3. **Record a renewal**: see [Record road tax, insurance or an inspection](../fleet/record-tax-and-insurance.md).
 4. **In / out of maintenance**: choose **Active** or **Maintenance** and save. See [Take a vehicle off the road](../fleet/change-status.md).
+5. **Add a charge**, under the four: charge the customer for damage, a lost item, fuel, cleaning or something else. See [Add an extra charge](../orders/add-an-extra-charge.md). A sold or retired vehicle does not have it.
 
 A button is missing when it can't be used on this vehicle. A sold or retired vehicle has **Log a job** only.
 

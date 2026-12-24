@@ -44,6 +44,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Set, change or clear **Do not rent** | Yes | Yes | No | No | No |
 | [Merge two customers](../customers/merge-two-customers.md) | Yes | Yes | No | No | No |
 | [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
+| Add or remove an [extra charge](../orders/add-an-extra-charge.md) on an order | Yes | Yes | Yes | No | No |
 | See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
 | Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 
@@ -57,6 +58,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Mark a vehicle sold or retired; purchase and sale details | Yes | Yes | No | No | No |
 | Update the odometer | Yes | Yes | Yes | Yes | No |
 | Switch between Active and Maintenance | Yes | Yes | Yes | Yes | No |
+| Add an extra charge from the bike card | Yes | Yes | Yes | Yes | No |
 | Add or end downtime | Yes | Yes | Yes | Yes | No |
 | Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |

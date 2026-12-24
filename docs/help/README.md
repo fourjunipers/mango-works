@@ -110,6 +110,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Take a payment on an order](en/orders/take-a-payment.md)
 - [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md)
 - [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
+- [Add an extra charge](en/orders/add-an-extra-charge.md): damage, a lost item, fuel, cleaning
 
 ### Products and prices (`en/products`)
 
@@ -200,6 +201,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เปลี่ยนวันที่ของการเช่า](th/orders/change-rental-dates.md)
 - [ยกเลิกการเช่าหรือยกเลิกออเดอร์](th/orders/cancel-a-rental-or-order.md)
 - [รับ คืน หรือหักเงินมัดจำ](th/orders/security-deposit.md)
+- [เพิ่มค่าใช้จ่าย](th/orders/add-an-extra-charge.md)
 - [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)
 - [เชิญคนเข้าทีม](th/team/invite-someone.md)
 - [แต่ละตำแหน่งทำอะไรได้บ้าง](th/team/what-each-role-can-do.md)
