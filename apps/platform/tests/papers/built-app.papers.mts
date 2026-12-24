@@ -13,11 +13,15 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
-  cpSync,
+  copyFileSync,
   globSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -55,7 +59,7 @@ const env: NodeJS.ProcessEnv = {
 const servers: ChildProcess[] = [];
 let base = "";
 
-async function serve(settings: NodeJS.ProcessEnv): Promise<string> {
+async function serve(settings: Record<string, string>): Promise<string> {
   const port = await new Promise<number>((done, fail) => {
     const s = createServer().once("error", fail);
     s.listen(0, "127.0.0.1", () => {
@@ -134,16 +138,25 @@ describe("papers in the built app", () => {
     const files = [ROUTE, ...packedWith(list)];
     const alone = mkdtempSync(join(tmpdir(), "papers-packed-"));
     try {
-      for (const file of files)
-        cpSync(file, join(alone, inRepo(file)), {
-          recursive: true,
-          dereference: true,
-        });
+      for (const file of files) {
+        const copy = join(alone, inRepo(file));
+        mkdirSync(dirname(copy), { recursive: true });
+        // The build links to pdfkit. A link stays one: followed, it would
+        // bring the whole package and hide a file the list lacks.
+        if (lstatSync(file).isSymbolicLink())
+          symlinkSync(
+            join(alone, inRepo(realpathSync(file))),
+            copy,
+            "junction",
+          );
+        else copyFileSync(file, copy);
+      }
       const app = join(alone, "apps/platform");
       writeFileSync(
         join(app, "draw.cjs"),
         `const { routeModule } = require("./.next/server/${DRAWS[0]}");
-        routeModule.userland.GET(new Request("http://localhost/api/papers/sample?name=12-agreement"))
+        routeModule.ensureUserland()
+          .then(() => routeModule.userland.GET(new Request("http://localhost/api/papers/sample?name=12-agreement")))
           .then(async (r) => {
             const pdf = Buffer.from(await r.arrayBuffer());
             console.log(r.status, pdf.subarray(0, 5).toString(), pdf.length > 20000);
