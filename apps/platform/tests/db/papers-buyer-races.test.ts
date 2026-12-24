@@ -5,6 +5,7 @@
  * commits. The order of the locks: the order's row, the customer's, the
  * papers', the counters in the order of their letters.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deleteRequest, deleteSql, giveOrder } from "./customer-delete";
 import { answered, holdAfter, holdRow, inSession, json, person, runs, waits } from "./customer-merge";
@@ -76,9 +77,9 @@ const saveSql = (order: string, customer: string) =>
   `platform.save_order_buyer('${shop.id}', '${order}', ${json({ customer_id: customer, ...COMPANY })})`;
 const printSql = (id: string) => `platform.mark_printed('${shop.id}', '${id}', false)`;
 const paySql = (order: string, amount: number) =>
-  `platform.record_payment('${shop.id}', ${json({ order_id: order, amount, method: "cash" })})`;
+  `platform.record_payment('${shop.id}', ${json({ order_id: order, amount, method: "cash", idempotency_key: randomUUID() })})`;
 const depositSql = (order: string) =>
-  `platform.record_deposit('${shop.id}', ${json({ order_id: order, kind: "deposit_in", amount: 300000, method: "cash" })})`;
+  `platform.record_deposit('${shop.id}', ${json({ order_id: order, kind: "deposit_in", amount: 300000, method: "cash", idempotency_key: randomUUID() })})`;
 const deleting = async (id: string) => deleteSql(shop, await deleteRequest(id));
 
 describe("a paper made again", () => {

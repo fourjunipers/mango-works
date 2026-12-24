@@ -229,14 +229,16 @@ describe("a paper made again", () => {
     const notes = [await giveBack(order, 30000), await giveBack(order, 50000, false), await giveBack(order, 20000)];
     const old = await Promise.all(notes.map(paperOf));
     expect(old.map((p) => p.kind)).toEqual(["CN", "RF", "CN"]);
-    expect(old[2].content.corrects!.earlier).toEqual([old[0].code, old[1].code]);
+    // By year and number, whichever kind.
+    const earlier = old[2].content.corrects!.earlier;
+    expect([...earlier].sort()).toEqual([old[0].code, old[1].code].sort());
     await company(order);
     const answer = await again(await paperOf(paid));
     const code = (was: Paper) => answer.documents.find((d) => d.replaces_document_id === was.id)!.code;
     const all = await papers(order);
     const now = old.map((was) => all.find((p) => p.replaces_document_id === was.id)!);
     expect(now.map((p) => p.content.corrects!.earlier)).toEqual([
-      [], [code(old[0])], [code(old[0]), code(old[1])],
+      [], [code(old[0])], earlier.map((c) => code(old.find((p) => p.code === c)!)),
     ]);
     expect(now.map((p) => p.content.corrects!.figures)).toEqual(old.map((p) => p.content.corrects!.figures));
     expect(now.map((p) => p.content.corrects!.invoice_left)).toEqual(old.map((p) => p.content.corrects!.invoice_left));

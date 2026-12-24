@@ -782,14 +782,14 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'wrong_kind');
   end if;
 
-  -- The month, at the order's place (the paper's own; the shop's, should the
-  -- order have no place any more), by the clock now that the row is held.
-  select coalesce((
-    select l.timezone from platform.locations l
-    where l.tenant_id = p_tenant_id
-      and l.id = platform_private.cash_location(p_tenant_id, v_order_id)), t.timezone)
-  into v_zone
-  from platform.tenants t where t.id = p_tenant_id;
+  -- The month, at the order's place, by the clock now that the row is held.
+  -- A shop has no time zone of its own; it always keeps one place.
+  select l.timezone into v_zone from platform.locations l
+  where l.tenant_id = p_tenant_id
+    and l.id = platform_private.cash_location(p_tenant_id, v_order_id);
+  if v_zone is null then
+    raise exception 'paper_no_place' using errcode = 'P0001';
+  end if;
   if date_trunc('month', clock_timestamp() at time zone v_zone)
     > date_trunc('month', v_old.doc_date::timestamp)
   then

@@ -147,13 +147,13 @@ for (const models of [1, 2] as const)
           await cancelRental(o.id, o.b);
           const back = await refund(o.id, goes);
           if (isLate) await late(o.id, paid, back);
-          expect((await line(paid)).plate).toBe(both(o.plateA, o.plateB));
           const note = await line(back);
           expect(note.plate).toBe(o.plateB);
           // The name, the times and the count are B's as well.
           expect(note.title!.split(": ")[1]).toBe(nameOf(o.modelB));
           expect((Date.parse(note.ends!) - Date.parse(note.starts!)) / DAY).toBe(days[1]);
           expect(note.quantity).toBe(1);
+          expect((await line(paid)).plate).toBe(both(o.plateA, o.plateB));
           expect(figures(await paperOf(paid)).total).toBe(total);
           expect(figures(await paperOf(back)).total).toBe(goes);
         }
@@ -232,16 +232,16 @@ for (const models of [1, 2] as const)
         expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
         const back = await refund(o.id, 100000);
         if (isLate) await late(o.id, o.paid, back);
-        expect((await line(o.paid)).plate).toBe(both(...o.plates));
         expect((await line(back)).plate).toBe(o.plates[0]);
+        expect((await line(o.paid)).plate).toBe(both(...o.plates));
       }
     });
   });
 
 /** Another bike of a model that is there already. */
 async function sameModel(product: string) {
-  const unit = sqlValue(`insert into platform.units (tenant_id, product_id, location_id, label, plate)
-    values ('${shop.id}', '${product}', '${shop.locationId}', '${name("C")}', '9ฮฮ ${2000 + ++plates}') returning id;`).split("\n")[0];
+  const unit = sqlValue(`insert into platform.units (tenant_id, product_id, location_id, plate)
+    values ('${shop.id}', '${product}', '${shop.locationId}', '9ฮฮ ${2000 + ++plates}') returning id;`).split("\n")[0];
   return { id: product, units: [unit] };
 }
 
