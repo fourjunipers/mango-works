@@ -177,6 +177,10 @@ export function HistoryCard({
                               // passes its "hold" on. A row without the
                               // key says "Reserved".
                               t("event.hold")
+                            : e.event === "save" && e.detail.customer_changed === true
+                              ? // The one save that carries a customer is
+                                // "Add customer" (none is ever changed).
+                                t("customerAdded")
                             : isEvent(e.event)
                               ? t(`event.${e.event}`)
                             : e.event}
