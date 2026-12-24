@@ -255,7 +255,9 @@ function SubLine({
   const tChanges = useTranslations("OrderChanges");
   const words = useChargeWords(f);
   const charge = order.charges.find((c) => c.id === l.chargeId);
-  const chip = l.void
+  // An extra charge typed by staff: named by what it is for, as in Charges.
+  const staffCharge = charge?.kind === "staff_charge" ? charge : null;
+  const chip = l.void && !staffCharge?.staff?.removed
     ? { tone: "neutral" as const, text: t("chargeStatus.void") }
     : l.kind === "credit"
       ? { tone: "ok" as const, text: t("chargeStatus.credit") }
@@ -271,7 +273,7 @@ function SubLine({
         ? t("lines.marketplaceFee")
         : l.reversal
           ? t("lines.creditReversed")
-          : (l.name ?? "");
+          : (l.name ?? (staffCharge ? words.name(staffCharge) : ""));
 
   return (
     <div

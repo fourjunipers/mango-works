@@ -1,15 +1,18 @@
 /**
- * The 14 price-writing functions (neon-move-plan.md §8a point 7, D5): the
+ * The 16 price-writing functions (neon-move-plan.md §8a point 7, D5): the
  * public functions in `platform` that take a charge, a price or an amount
  * from the caller and write it. On the new stack only `platform_server`
  * (with the staff member's id as the token's `sub`) and `service_role` may
  * call them; the Neon-only step
  * supabase/neon-only/20261220000100_platform_server_grants.sql revokes them
- * from `authenticated`.
+ * from `authenticated`: the first 14, "the 14" in older comments. The two that
+ * type an extra charge (20270101002950) are revoked by
+ * supabase/neon-only/20270101002960_platform_staff_charge_grants.sql, and were
+ * never the service role's: a charge typed by a person has their name.
  *
  * The one list (row 5.3): the app's factory (@mango/db/price-writer), its
  * callers, the database tests (through @mango/db/testing) and a check that
- * it equals the grant file's list (price-writers.test.ts). Plain data, no
+ * it equals the grant files' lists (price-writers.test.ts). Plain data, no
  * server-only: anything may read it.
  */
 export const PRICE_WRITERS = Object.freeze([
@@ -27,6 +30,8 @@ export const PRICE_WRITERS = Object.freeze([
   "edit_return_time",
   "change_late_charge",
   "swap_order_coupon",
+  "add_staff_charge",
+  "add_unit_charge",
 ] as const);
 
 export type PriceWriter = (typeof PRICE_WRITERS)[number];

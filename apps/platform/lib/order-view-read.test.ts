@@ -1816,3 +1816,45 @@ describe("issue 333: the deposit's taken-once note", () => {
     expect(longRentalOf(45, 30)).toEqual([true]);
   });
 });
+
+describe("an extra charge: is an older charge still open", () => {
+  const T = "2026-11-25T04:00:00Z";
+  const money = (allocated: number, from_credit: number, rentOpen: number) =>
+    orderViewFrom(
+      read({
+        charges: [
+          ...read().charges,
+          { ...read().charges[0], id: "c2", kind: "staff_charge", due_at: T, created_at: T, total: 80000, rate_groups: [] },
+        ],
+        money: {
+          ...read().money,
+          charges: [
+            { ...read().money.charges[0], allocated: 90000 - rentOpen, open: rentOpen, settled: rentOpen === 0 },
+            {
+              charge_id: "c2",
+              status: "open",
+              total: 80000,
+              allocated,
+              open: 80000 - allocated,
+              settled: allocated === 80000,
+              due: T,
+              from_credit,
+            },
+          ],
+        },
+      }),
+      NOW,
+    ).charges;
+
+  it.each([
+    ["nothing on it, the rent open", 0, 0, 90000, true],
+    ["the rent paid", 0, 0, 0, false],
+    ["credit alone, in part", 30000, 30000, 0, false],
+    ["a payment", 80000, 0, 0, false],
+  ])("%s", (_, allocated, credit, rentOpen, expected) => {
+    const [rent, extra] = money(allocated, credit, rentOpen);
+    expect(extra.olderOpen).toBe(expected);
+    // Only an extra charge is kept from the deposit by itself: nothing is said of another.
+    expect(rent).not.toHaveProperty("olderOpen");
+  });
+});

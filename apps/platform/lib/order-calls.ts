@@ -15,8 +15,8 @@ import { isOrderTryAgain } from "./try-again";
  * member: the database checks the role and the staff permissions, and its
  * answer comes back as it is. A lock that could not be had in time (55P03,
  * 57014, 40P01) is answered `try_again` with nothing written, as
- * lib/staff-booking.ts does; any other error is answered as a refusal too
- * (refusalOfError), never thrown.
+ * lib/staff-booking.ts does; no answer at all is `no_answer` (calledError);
+ * any other error is answered as a refusal too (refusalOfError), never thrown.
  *
  * **The 14 price-writing functions** (@mango/db/price-writers; neon-move-plan.md
  * row 5.3, §8a point 7) are sent through @mango/db/price-writer instead of
@@ -49,6 +49,10 @@ export type OrderFunction =
   | "cancel_rental"
   | "restore_order"
   | "swap_order_coupon"
+  | "add_staff_charge"
+  | "add_unit_charge"
+  | "void_staff_charge"
+  | "unit_charge_target"
   | "extend_rental"
   | "swap_rental_unit"
   | "return_early"
@@ -71,7 +75,7 @@ export async function orderCall(
 ): Promise<Answer> {
   if (isPriceWriter(fn)) return priceWriterCall(fn, args);
   const { data, error } = await db.rpc(fn as never, args as never);
-  if (error) return refusalOfError(error);
+  if (error) return calledError(error);
   return data as unknown as Answer;
 }
 
@@ -94,8 +98,19 @@ async function priceWriterCall(
     return { ok: false, reason: "server_error" };
   }
   const { data, error } = await writer.rpc(fn, args);
-  if (error) return refusalOfError(error);
+  if (error) return calledError(error);
   return data as unknown as Answer;
+}
+
+/**
+ * An error of a call that was sent. Without a code it is not the database's:
+ * the connection dropped, and it may have been saved (as lib/cash-save.ts).
+ * Its message is not logged: it is the network's.
+ */
+function calledError(error: { code?: string; message: string }): RefusalAnswer {
+  if (error.code) return refusalOfError(error);
+  console.error("order function gave no answer");
+  return { ok: false, reason: "no_answer" };
 }
 
 /**
