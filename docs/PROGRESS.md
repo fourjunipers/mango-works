@@ -32,11 +32,11 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 23 Dec 2026: PRs 353-376, check-out, cash, customers, fleet care, team invitations
+## 23-24 Dec 2026: PRs 353-377, check-out, cash, customers, fleet care, team invitations
 
 Issue links: [#336](https://github.com/fourjunipers/mango-works/issues/336), [#337](https://github.com/fourjunipers/mango-works/issues/337) (fleet care plan).
 
-**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`5ce998a` after PR 376) and, for migrations, on staging.
+**Live is untouched: `release` is still `4549ce0`.** Everything below is on `main` (`0153e706` after PR 377) and, for migrations, on staging.
 
 ### A. Merged, in merge order
 
@@ -92,7 +92,7 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
 - **PR 369** `2c95dc2e8b2b737c1b218dd19515ccb15d3c99d0`: fleet care 5b part 1 (Refs #337), migration `20270101002500`: `open_job()`, `log_job()`, `close_job()`, `void_job()`, `open_jobs()`; no screen yet.
   - `revert_return()` names a job when the job's hold stands in the way.
   - **Decision:** a vehicle's delete waits behind a job function that holds its row.
-  - **Known limits:** a job from before a speedometer was replaced can't be saved. "Marked lost" with "End downtime" at the same moment can deadlock; this is older than the PR.
+  - **Known limits:** a job from before a speedometer was replaced can't be saved (ended by PR 377). "Marked lost" with "End downtime" at the same moment can deadlock; this is older than the PR.
 - **PR 370** `588fc08c1dc9a812a07cbf184607397a74d4a8d4`: fleet care 6, first half: **Settings › Fleet care**, a product's service schedule, a vehicle's **Service** section and correcting a renewal. No migration.
 - **PR 371** `08c366fcb3927ee1da718230edd7038986b6e18c`: fleet care 5b part 2, migration `20270101002550`: `save_job()`.
   - A form sends `hold_seen` back exactly as it was given, never through a JavaScript `Date`.
@@ -120,9 +120,12 @@ PR 357 (`4fb7e8b`, the 22 Dec docs) is not listed.
   - After Reload everything is asked again, with the focus on the customer. Only the button deletes or merges, never Enter in a choice or a tick.
   - CI: `built-apps-e2e` runs in three shards; the old job name is their summary.
   - **Known limits:** a payment, refund or charge in the instant between the page's two questions isn't seen. Beyond 50 orders with money open only the count is compared, not the amounts. A deposit can be taken on a deleted customer's order at any later time, and can be given back there.
-- **This PR:** help for merging and deleting a customer, English and Thai; the lines above.
+- **PR 377** `0153e706`, 24 Dec: fleet care 7 (Refs [#337](https://github.com/fourjunipers/mango-works/issues/337)), migration `20270101002920`: the due list, the bike card, services on the Dashboard, the Fleet marker and the job screens.
+  - **Decided** (Mark, 23 Dec 2026): an odometer reading is asked about, never refused, and a new odometer starts the count again.
+  - **Known limits** (confirmed by Mark): a job, pickup or return form left open while a new odometer is set, and a yes in the instant between the server's two calls.
+- **This PR:** help for merging and deleting a customer and for fleet care's jobs, due list and odometer, English and Thai; the lines above.
 
-### B. Staging pushes (23 Dec 2026)
+### B. Staging pushes (23 and 24 Dec 2026)
 
 The figures are staging's after each push.
 
@@ -140,6 +143,7 @@ The figures are staging's after each push.
 | see the PR | `20270101002600` | 130 | 412 | `f4c956264542821033de6d1824b545eb` |
 | see the PR | `20270101002700` | 131 | 416 | `cf384c3481d8130c9022e8c6aaff513c` |
 | 21:28 | `20270101002900` | 132 | 417 | `236682e7a5f4a949a5805e7669333bda` |
+| 24 Dec 08:54 | `20270101002920` | 133 | 417 | `cf4653ef06510968cb9309d7a50fef65` |
 
 - At 10:19, 6 renewal messages got new keys and none was cancelled.
 - `platform-clear-invitation-notes` (03:23 UTC) is the sixth scheduled job on staging.
@@ -151,20 +155,20 @@ The figures are staging's after each push.
 - **Before publishing:** live needs, among the unpublished migrations, `20270101001500`, `20270101001700` and `20270101001900` for the Cash screens and `20270101001600` for Customers. Before `20270101001650`, count live's locations whose time zone is not a named one: it must be 0. Check-out 3's migration `20270101002600` goes before the app.
 - **Before Moto Mangos books online for real:** `bookOnline()` must map `try_again`, `customer_merged` and `customer_anonymised`.
 - **Before sending is switched on (Phase 6):** let the sender follow `merged_into_id`.
-- `save-job.test.ts` can fail when it runs across a full minute.
+- `save-job.test.ts` can fail when it runs across a full minute; the cause is not worked out yet.
 - A Thai speaker's check of PR 373's new lines, and "Send in LINE" on a real phone.
 - LINE and Google sign-in on the staff test site are still to be tried.
 - Thai for Customers and Cash (screens and help) and for the fleet care help waits for Korn's review (`docs/platform/thai-review-products.md`).
 - `Customers.profile.archivedNote` says an archived customer is "not in the list", but they show under **Archived**, and under **Do not rent** when flagged. To reword later.
 - Some English help articles (coupons, fleet, gear and services) still say orders come in a later update.
-- Being built: fleet care's job screens, due list and the odometer that is never refused; extra charges when a bike comes back; the sales reports.
+- To watch: new stack shard 5 of 11 took 10 min 49 s.
+- Being built: extra charges, sales reports, papers and file storage.
 
-### D. `main`'s counts after PR 376 (`5ce998a`)
+### D. `main`'s counts after PR 377 (`0153e706`, from its run)
 
-- Platform database tests: 160 files, 4,771 passed / 12 skipped on the new stack; 160 files, 4,764 / 19 in RLS. Playwright: 396 / 26 / 0 flaky.
-- Unit: platform 2,727; `@mango/db` 1,825; core 1,115; marketplace 578; booking 127.
-- Marketplace database tests: 234, and 221 / 13. Migration job: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: 160 (71 + 38 + 51), Moto Mangos 8.
-- Slowest shard: 581 s (RLS 8 of 8).
+- Platform database tests: 163 files, 4,875 passed / 12 skipped on the new stack; 163 files, 4,868 / 19 in RLS. Playwright: 396 / 26 / 0 flaky.
+- Unit: platform 2,824; `@mango/db` 1,828; core 1,115; marketplace 578; booking 127.
+- Marketplace database tests: 234, and 221 / 13. Migration runner: 62 and 267. Key set: 8. Built apps: 28. Built-app browser tests: 225, Moto Mangos 8.
 
 ### E. Decisions
 
