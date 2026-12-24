@@ -223,19 +223,27 @@ as $function$
         (select d.id from platform.locations d
          where d.tenant_id = p_tenant_id and d.is_default limit 1))
   ),
-  -- The rows asked for and no other. Materialized, and the days and the
-  -- place are judged here and not later: a row that no rule names, on
-  -- another day or at another place, then never reaches sales_unknown(),
-  -- whatever plan Postgres picks.
-  days as materialized (
-    -- cash_business_date()'s one expression, written here and not called: a
-    -- function with settings of its own is called once per row, and with it a
-    -- year's summary missed its 500 ms. sales-parity.test.ts compares the two.
-    select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
-    from ledger m
-    join places w on w.order_id = m.order_id
-    where (p_location_id is null or w.location_id = p_location_id)
-      and (m.received_at at time zone w.timezone)::date between p_from and p_to
+  -- The rows asked for and no other. Both "offset 0" stay: Postgres never
+  -- moves a condition or a column across one. The place and the days are
+  -- judged between them and not later: a row that no rule names, on another
+  -- day or at another place, then never reaches sales_unknown(), whatever
+  -- plan Postgres picks. (Not "materialized", which does the same and writes
+  -- a year's rows to disk on the way.)
+  days as (
+    select x.*
+    from (
+      -- cash_business_date()'s one expression, written here and not called: a
+      -- function with settings of its own is called once per row, and with it a
+      -- year's summary missed its 500 ms. sales-parity.test.ts compares the
+      -- two. Worked out once per row, for the condition and the answer.
+      select m.*, w.location_id, (m.received_at at time zone w.timezone)::date as day
+      from ledger m
+      join places w on w.order_id = m.order_id
+      where (p_location_id is null or w.location_id = p_location_id)
+      offset 0
+    ) x
+    where x.day between p_from and p_to
+    offset 0
   ),
   named as (
     select d.*,

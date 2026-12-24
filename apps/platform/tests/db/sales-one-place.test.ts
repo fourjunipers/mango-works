@@ -407,12 +407,21 @@ const unnamed = (constraint: string) =>
   );
 
 describe("which rows are judged at all", () => {
-  it("the days and the place are judged in the one materialized step before the rule, so no plan can bring another row to it", () => {
-    const days = /\bdays as materialized \(([\s\S]*?)\n {2}\),/.exec(
-      SALES_MOVES,
+  it("the days and the place are judged in the one step before the rule, between two fences, so no plan can bring another row to it", () => {
+    // Postgres moves no condition and no column across an "offset 0". The
+    // place is judged inside the first, the days between the two, and the
+    // rule (named) reads what comes out of the second.
+    const days = /\bdays as \(([\s\S]*?)\n {2}\),/.exec(SALES_MOVES);
+    const [first, second, rest] = days![1].split(/\boffset 0\n/);
+    expect(first).toMatch(/w\.location_id = p_location_id/);
+    expect(first).not.toMatch(/sales_unknown/);
+    expect(second.trim()).toMatch(
+      /^\) x\s+where x\.day between p_from and p_to$/,
     );
-    expect(days?.[1]).toMatch(/between p_from and p_to/);
-    expect(days?.[1]).toMatch(/w\.location_id = p_location_id/);
+    expect(rest).toBe("");
+    expect(SALES_MOVES.split("named as (")[1]).toMatch(
+      /^[\s\S]*?\n {4}from days d\n/,
+    );
     // And nowhere after it.
     expect(SALES_MOVES.split("named as (")[1]).not.toMatch(
       /p_from|p_to|p_location_id/,
