@@ -40,6 +40,7 @@ export const ORDER_SCREEN_ARTICLES = [
   "orders/create-an-order.md",
   "orders/pick-up-a-rental.md",
   "orders/return-a-rental.md",
+  "orders/add-an-extra-charge.md",
   "orders/return-early.md",
   "orders/edit-return-time.md",
   "orders/extend-a-rental.md",
@@ -62,6 +63,8 @@ export const CUSTOMER_ARTICLES = [
   "customers/add-or-edit-a-customer.md",
   "customers/do-not-rent.md",
   "customers/archive-a-customer.md",
+  "customers/merge-two-customers.md",
+  "customers/delete-a-customer.md",
 ];
 
 /**
@@ -78,7 +81,7 @@ export const CASH_ARTICLES = [
 ];
 
 /**
- * The fleet care screens (fleet care 6), in English and Thai. The Thai texts
+ * The fleet care screens (fleet care 6 and 7), in English and Thai. The Thai texts
  * wait for review.
  */
 export const FLEET_CARE_ARTICLES = [
@@ -86,6 +89,11 @@ export const FLEET_CARE_ARTICLES = [
   "products/set-a-service-schedule.md",
   "fleet/see-what-service-is-due.md",
   "fleet/record-tax-and-insurance.md",
+  "fleet/update-odometer.md",
+  "maintenance/see-services-due.md",
+  "maintenance/use-the-bike-card.md",
+  "maintenance/log-a-job.md",
+  "maintenance/change-close-or-void-a-job.md",
 ];
 
 /**

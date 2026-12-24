@@ -4,12 +4,12 @@ summary: How mechanics and staff mark a vehicle as in maintenance, block it for 
 roles: [owner, manager, staff, mechanic]
 keywords: [repair, service, maintenance job, log repair, workshop, garage, breakdown, back on the road, mileage, ซ่อม, เซอร์วิส, เข้าอู่, รถเสีย, ซ่อมเสร็จ, เลขไมล์]
 screens: [/[tenant]/maintenance, /[tenant]/fleet/units/[id]]
-updated: 2026-11-30
+updated: 2026-12-24
 ---
 
 # Take a vehicle in for repair and bring it back
 
-There is no separate repair log yet: a repair is recorded on the vehicle's page, with its status, its downtime and its odometer. This article puts those steps in order. Each step has its own article with the details and messages.
+A repair is recorded as a job: see [Log or start a maintenance job](log-a-job.md), which can also block the vehicle while the work goes on. You can also use the vehicle's status, downtime and odometer. This article puts those steps in order. Each step has its own article with the details and messages.
 
 ## Who can do this
 

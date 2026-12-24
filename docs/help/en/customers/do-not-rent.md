@@ -36,6 +36,11 @@ Owners and managers set, change and clear it. Staff see the warning and the reas
 - To change the reason, press **Change reason**, edit it and press **Save**.
 - To clear the warning, press **Clear Do not rent**. You are asked **"Clear the warning? The reason stays in the customer's changes."** Press **Clear Do not rent** again.
 
+## Merge and delete
+
+- A merge keeps the warning on the customer you keep. See [Merge two customers](merge-two-customers.md).
+- Deleting a customer removes the warning and the reason, also from the changes. See [Delete a customer](delete-a-customer.md).
+
 ## Common problems
 
 - **"Write a reason."** The reason is needed.

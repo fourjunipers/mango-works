@@ -2995,6 +2995,131 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `team/what-each-role-can-do.md` | `docs/help/en/team/what-each-role-can-do.md` |
 | `account/sign-in.md` | `docs/help/en/account/sign-in.md` |
 
+## Customers: help for merging and deleting a customer (23 Dec 2026)
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `customers/merge-two-customers.md` | `docs/help/en/customers/merge-two-customers.md` |
+| `customers/delete-a-customer.md` | `docs/help/en/customers/delete-a-customer.md` |
+
+New lines in Thai articles there already were.
+
+| Article (`docs/help/th/…`) | New Thai |
+| --- | --- |
+| `customers/archive-a-customer.md` | การเก็บเข้าคลังไม่ลบข้อมูลใด ถ้าต้องการลบข้อมูลของลูกค้า ดู [ลบลูกค้า] ถ้าคนเดียวกันอยู่ในรายการสองครั้ง ดู [รวมลูกค้าสองราย] |
+| `customers/find-a-customer.md` | อาจเป็นลูกค้าซ้ำ (เจ้าของและผู้จัดการ): กด รวม ถ้าสองรายเป็นคนเดียวกัน ดู [รวมลูกค้าสองราย] |
+| `customers/find-a-customer.md` | ด้านล่าง ลบลูกค้า (เจ้าของร้านเท่านั้น) ดู [ลบลูกค้า] |
+| `customers/add-or-edit-a-customer.md` | ถ้าคนเดียวกันอยู่ในรายการสองครั้ง ดู [รวมลูกค้าสองราย] ถ้าต้องการลบข้อมูลของลูกค้า ดู [ลบลูกค้า] |
+| `customers/do-not-rent.md` | การรวมและการลบ |
+| `customers/do-not-rent.md` | เมื่อรวมลูกค้า คำเตือนจะอยู่กับรายที่เก็บไว้ |
+| `customers/do-not-rent.md` | เมื่อลบลูกค้า คำเตือนและเหตุผลจะหายไป รวมถึงในประวัติการแก้ไข |
+| `team/what-each-role-can-do.md` | รวมลูกค้าสองราย, ลบลูกค้า (two rows of the table) |
+
+## Fleet care: help for jobs, the due list and the odometer (24 Dec 2026)
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/help-articles.test.ts`), so a corrected line is corrected in the article too. The screen messages of fleet care 7 are in `th.json`, not listed here.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `fleet/update-odometer.md` | `docs/help/en/fleet/update-odometer.md` |
+| `maintenance/see-services-due.md` | `docs/help/en/maintenance/see-services-due.md` |
+| `maintenance/use-the-bike-card.md` | `docs/help/en/maintenance/use-the-bike-card.md` |
+| `maintenance/log-a-job.md` | `docs/help/en/maintenance/log-a-job.md` |
+| `maintenance/change-close-or-void-a-job.md` | `docs/help/en/maintenance/change-close-or-void-a-job.md` |
+
+New lines in Thai articles there already were.
+
+| Article (`docs/help/th/…`) | New Thai |
+| --- | --- |
+| `fleet/see-what-service-is-due.md` | บันทึกงานได้ที่ งานซ่อมบำรุง ในหน้าเดียวกัน ดูทุกคันพร้อมกันได้ที่ [ดูว่ารถคันไหนถึงกำหนดเช็กระยะ] |
+| `fleet/see-what-service-is-due.md` | หลังเปลี่ยนเลขไมล์ใหม่ (the section) |
+| `shop-settings/set-up-fleet-care.md` | เลือกว่าจะเก็บค่าใช้จ่ายของงานหรือไม่ (the section) |
+| `dashboard/today-board.md` | แสดงงานเช็กระยะที่เลยกำหนด (คนขับไม่เห็น) และการต่อภาษีและประกันที่หมดอายุแล้ว |
+| `team/what-each-role-can-do.md` | รายการเช็กระยะที่ถึงกำหนด; งานซ่อมบำรุง (three new rows of the Fleet table) |
+
+## Extra charges: screen messages and help (24 Dec 2026)
+
+New Thai in PR 378 (`apps/platform/messages/th.json`), a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.chargeName.staff_charge` | Extra charge | ค่าใช้จ่ายเพิ่มเติม |
+| `OrderActions.refusal.not_picked_up` | This vehicle hasn't been picked up, so nothing can be charged for it. Nothing was saved. | รถคันนี้ยังไม่ได้รับออกไป จึงเรียกเก็บค่าใช้จ่ายไม่ได้ ยังไม่มีการบันทึก |
+| `OrderActions.refusal.order_canceled` | The order is canceled: its charges can't be changed. | คำสั่งซื้อนี้ถูกยกเลิกแล้ว จึงแก้ไขรายการเรียกเก็บไม่ได้ |
+| `OrderActions.refusal.unit_not_on_order` | This vehicle is no longer on the order. Nothing was saved: choose the vehicle again. | รถคันนี้ไม่อยู่ในคำสั่งซื้อแล้ว ยังไม่มีการบันทึก โปรดเลือกรถอีกครั้ง |
+| `OrderActions.refusal.invalid_amount` | The amount must be above 0 and at most {max}. Nothing was saved. | จำนวนเงินต้องมากกว่า 0 และไม่เกิน {max} ยังไม่มีการบันทึก |
+| `OrderActions.refusal.note_needed` | Write in the note what the charge is for. Nothing was saved. | โปรดเขียนในหมายเหตุว่าเป็นค่าอะไร ยังไม่มีการบันทึก |
+| `OrderActions.refusal.key_reused` | Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again. | การกดครั้งแรกถูกบันทึกแล้วตามข้อมูลที่กรอกตอนนั้น โปรดดูในคำสั่งซื้อ หากต้องการเพิ่มอีกรายการ ให้ปิดหน้าต่างนี้แล้วเริ่มใหม่ |
+| `OrderActions.refusal.key_reused_unit_charge` | Your first press was saved, with what was typed then. For another charge, close this and start again. | การกดครั้งแรกถูกบันทึกแล้วตามข้อมูลที่กรอกตอนนั้น หากต้องการเพิ่มอีกรายการ ให้ปิดหน้าต่างนี้แล้วเริ่มใหม่ |
+| `OrderActions.refusal.has_payments` | Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first. | มีเงินชำระในรายการนี้แล้ว จึงยังไม่ได้นำออก เจ้าของร้านหรือผู้จัดการต้องคืนเงินก่อน |
+| `OrderActions.refusal.not_rented` | This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge. Nothing was saved. | รถคันนี้ไม่ได้อยู่กับลูกค้าและยังไม่เคยคืนจากการเช่า จึงไม่มีลูกค้าให้เรียกเก็บ ยังไม่มีการบันทึก |
+| `OrderActions.refusal.ask_owner_or_manager` | This vehicle's last rental is closed. Ask an owner or a manager. Nothing was saved. | การเช่าล่าสุดของรถคันนี้ปิดแล้ว โปรดแจ้งเจ้าของร้านหรือผู้จัดการ ยังไม่มีการบันทึก |
+| `OrderActions.refusal.handover_changed` | This vehicle changed hands after you opened this. Nothing was saved. Look at the new time below: save again only if the charge is for that rental. If it was for the rental before, ask the staff. | รถคันนี้เปลี่ยนมือหลังจากที่คุณเปิดหน้านี้ ยังไม่มีการบันทึก โปรดดูเวลาใหม่ด้านล่าง แล้วบันทึกอีกครั้งเฉพาะเมื่อเป็นค่าใช้จ่ายของการเช่านั้น หากเป็นของการเช่าก่อนหน้า โปรดแจ้งพนักงาน |
+| `OrderActions.refusal.handover_changed_unread` | This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff. | รถคันนี้เปลี่ยนมือหลังจากที่คุณเปิดหน้านี้ ยังไม่มีการบันทึก หากเป็นค่าใช้จ่ายของการเช่าก่อนหน้า โปรดแจ้งพนักงาน |
+| `OrderActions.refusal.no_answer_add_charge` | No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice. | ไม่ได้รับคำตอบกลับ ค่าใช้จ่ายอาจถูกบันทึกแล้ว โปรดดูในคำสั่งซื้อ การกดอีกครั้งจะไม่เพิ่มซ้ำ |
+| `OrderActions.refusal.no_answer_add_charge_closed` | No answer came back. The charge may have been saved: look under Charges before you add it again. | ไม่ได้รับคำตอบกลับ ค่าใช้จ่ายอาจถูกบันทึกแล้ว โปรดดูในรายการเรียกเก็บก่อนเพิ่มอีกครั้ง |
+| `OrderActions.refusal.no_answer_unit_charge` | No answer came back. The charge may have been saved. Press again to be sure: it is never added twice. | ไม่ได้รับคำตอบกลับ ค่าใช้จ่ายอาจถูกบันทึกแล้ว กดอีกครั้งเพื่อความแน่ใจ ระบบจะไม่เพิ่มซ้ำ |
+| `OrderActions.refusal.reason_needed_void_charge` | Say why the charge is removed. Nothing was changed. | โปรดระบุเหตุผลที่นำค่าใช้จ่ายนี้ออก ยังไม่มีการเปลี่ยนแปลง |
+| `OrderActions.refusal.not_found_unit_charge` | This vehicle is no longer in the fleet. | ไม่พบรถคันนี้ในรายการรถแล้ว |
+| `OrderActions.deposit.oldestFirst` | Kept money pays the oldest open charge first. | เงินที่หักจะชำระค่าใช้จ่ายที่ค้างนานที่สุดก่อน |
+| `OrderActions.revert.chargesStay` | Extra charges typed by staff stay on the order. Remove one under Charges if it no longer applies. | ค่าใช้จ่ายที่พนักงานเพิ่มไว้จะยังอยู่ในคำสั่งซื้อ หากไม่ต้องเรียกเก็บแล้ว ให้นำออกในรายการเรียกเก็บ |
+| `OrderActions.step.unarchive.again` | Once nothing is owed, it is archived by itself again, {days, plural, one {# day} other {# days}} from now at the earliest. | เมื่อไม่มียอดค้าง ระบบจะเก็บถาวรให้อีกครั้งโดยอัตโนมัติ เร็วที่สุดใน {days, plural, other {# วัน}}นับจากนี้ |
+| `OrderActions.history.event.add_staff_charge` | Extra charge added | เพิ่มค่าใช้จ่ายแล้ว |
+| `OrderActions.history.event.void_staff_charge` | Extra charge removed | นำค่าใช้จ่ายออกแล้ว |
+| `StaffCharges.add` | Add a charge | เพิ่มค่าใช้จ่าย |
+| `StaffCharges.vehicle` | Which vehicle | รถคันไหน |
+| `StaffCharges.outSince` | Out now, since {from} | อยู่กับลูกค้าตั้งแต่ {from} |
+| `StaffCharges.wasOut` | {from} to {to} | {from} ถึง {to} |
+| `StaffCharges.noPlate` | No plate, number {n} under Lines | ไม่มีทะเบียน คันที่ {n} ในรายการ |
+| `StaffCharges.what` | What for | ค่าอะไร |
+| `StaffCharges.reason.damage` | Damage | ความเสียหาย |
+| `StaffCharges.reason.lost_item` | Lost item | ของหาย |
+| `StaffCharges.reason.fuel` | Fuel | น้ำมัน |
+| `StaffCharges.reason.cleaning` | Cleaning | ทำความสะอาด |
+| `StaffCharges.reason.other` | Other | อื่น ๆ |
+| `StaffCharges.amount` | Amount ({currency}) | จำนวนเงิน ({currency}) |
+| `StaffCharges.note` | Note (optional) | หมายเหตุ (ไม่บังคับ) |
+| `StaffCharges.noteNeeded` | Note (needed for Other) | หมายเหตุ (จำเป็นเมื่อเลือกอื่น ๆ) |
+| `StaffCharges.explain` | This is added to what the customer owes. | ยอดนี้จะเพิ่มในยอดที่ลูกค้าต้องชำระ |
+| `StaffCharges.confirm` | Save charge | บันทึกค่าใช้จ่าย |
+| `StaffCharges.addedBy` | Added by {name}, {time} | เพิ่มโดย {name}, {time} |
+| `StaffCharges.removed` | Removed | นำออกแล้ว |
+| `StaffCharges.removedBy` | Removed by {name}, {time} | นำออกโดย {name}, {time} |
+| `StaffCharges.keepFromDeposit` | Keep it from the deposit | หักจากเงินมัดจำ |
+| `StaffCharges.hasMoney` | Money is on this charge. To remove it, an owner or a manager gives the money back first. | มีเงินชำระในรายการนี้แล้ว หากต้องการนำออก เจ้าของร้านหรือผู้จัดการต้องคืนเงินก่อน |
+| `StaffCharges.remove` | Remove this charge | นำค่าใช้จ่ายนี้ออก |
+| `StaffCharges.removeExplain` | The customer no longer owes it. It stays on the order as removed, with your name and the reason. | ลูกค้าไม่ต้องชำระยอดนี้อีก รายการจะยังแสดงในคำสั่งซื้อว่านำออกแล้ว พร้อมชื่อของคุณและเหตุผล |
+| `StaffCharges.removeWhy` | Why is it removed? | นำออกเพราะอะไร |
+| `StaffCharges.removeConfirm` | Remove charge | นำค่าใช้จ่ายออก |
+| `StaffCharges.unit.reading` | Looking up whether the vehicle is out… | กำลังตรวจสอบว่ารถอยู่กับลูกค้าหรือไม่… |
+| `StaffCharges.unit.out` | Out now, since {time} | อยู่กับลูกค้าตั้งแต่ {time} |
+| `StaffCharges.unit.returned` | Came back {time} | คืนรถเมื่อ {time} |
+| `StaffCharges.unit.notRead` | We couldn't look up whether the vehicle is out. Nothing was sent. | ตรวจสอบไม่ได้ว่ารถอยู่กับลูกค้าหรือไม่ ยังไม่มีการส่งข้อมูล |
+| `StaffCharges.unit.notReadAgain` | We couldn't look up whether the vehicle is out. | ตรวจสอบไม่ได้ว่ารถอยู่กับลูกค้าหรือไม่ |
+| `StaffCharges.unit.again` | Try again | ลองอีกครั้ง |
+| `StaffCharges.unit.saved` | Saved | บันทึกแล้ว |
+
+New help article (Claude's translation), mirroring the English one at the same path. It quotes `th.json` word for word, so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `orders/add-an-extra-charge.md` | `docs/help/en/orders/add-an-extra-charge.md` |
+
+New lines in Thai articles there already were.
+
+| Article (`docs/help/th/…`) | New Thai |
+| --- | --- |
+| `orders/return-a-rental.md` | กล่องนี้ไม่คิดเงินจากทั้งสองอย่าง หากจะเรียกเก็บจากลูกค้า ให้เพิ่มค่าใช้จ่าย |
+| `orders/security-deposit.md` | ถ้าเปิดจากปุ่ม หักจากเงินมัดจำ ของ ค่าใช้จ่ายเพิ่มเติม จะเริ่มที่ยอดที่ยังค้างของรายการนั้น |
+| `orders/security-deposit.md` | เงินที่หักจะชำระค่าใช้จ่ายที่ค้างนานที่สุดก่อน |
+| `orders/security-deposit.md` | ถ้ายังมียอดเหลือ ค่าใช้จ่ายเพิ่มเติมที่ยังไม่ได้ชำระยังมีปุ่ม หักจากเงินมัดจำ ซึ่งเปิดกล่องเดียวกัน |
+| `team/what-each-role-can-do.md` | เพิ่มหรือนำ ค่าใช้จ่ายเพิ่มเติม ออกจากออเดอร์ (row of the table) |
+| `team/what-each-role-can-do.md` | เพิ่มค่าใช้จ่ายจากการ์ดรถ (row of the table) |
+| `maintenance/use-the-bike-card.md` | หน้าสำหรับมือถือที่ช่างได้เมื่อเปิดรถ มีรายการที่ถึงกำหนด งานที่ยังไม่เสร็จ ปุ่มใหญ่สี่ปุ่ม และปุ่มเพิ่มค่าใช้จ่าย |
+| `maintenance/use-the-bike-card.md` | 5. เพิ่มค่าใช้จ่าย อยู่ใต้ปุ่มทั้งสี่: เรียกเก็บค่าความเสียหาย ของหาย น้ำมัน ค่าทำความสะอาด หรืออื่น ๆ จากลูกค้า ดู เพิ่มค่าใช้จ่าย รถที่ขายหรือปลดระวางแล้วไม่มีปุ่มนี้ |
+
 ## Sales reports: the screens, the Dashboard's sales and the help articles (24 Dec 2026)
 
 Every line of the section `Reports` in `en.json` and `th.json`. A line used under several keys is listed once. Claude's translations: for Korn's check. Words chosen: ยอดขาย (sales), รายงาน (reports), เงินมัดจำ (deposit), ปิดยอด (cash close), เงินค้างชำระ (money owed), as on the Cash and order screens.

@@ -4,12 +4,12 @@ summary: Open a vehicle's page by scanning its QR sticker, with the Scan QR butt
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [scan, QR code, scan sticker, camera, scanner, open vehicle, find bike, phone camera, สแกน, สแกนคิวอาร์, คิวอาร์โค้ด, สติกเกอร์, กล้อง]
 screens: [/[tenant]/maintenance, /q/[token], /[tenant]/fleet/units/[id]]
-updated: 2026-11-26
+updated: 2026-12-24
 ---
 
 # Scan a vehicle's QR sticker
 
-Each vehicle's QR sticker opens that vehicle's page, where you can update the odometer, change the status, add downtime or record tax and insurance. It only works for people signed in to your shop: anyone else gets "Page not found".
+Each vehicle's QR sticker opens that vehicle: a mechanic gets the [bike card](../maintenance/use-the-bike-card.md), everyone else the vehicle's page, where you can update the odometer, change the status, add downtime or record tax and insurance. It only works for people signed in to your shop: anyone else gets "Page not found".
 
 Who can do this: everyone in the shop. The **Scan QR** button is on the **Maintenance** tab, which owners, managers, staff and mechanics have. Drivers don't have that tab: they scan with the phone's camera app instead.
 
@@ -21,7 +21,7 @@ To print stickers, see [Print QR stickers for your vehicles](print-qr-stickers.m
 2. Press **Scan QR** (the camera button beside **Search**). On a narrow phone screen it shows only the camera icon.
 3. The first time, your browser asks to use the camera: allow it.
 4. "Point the camera at the sticker. The vehicle opens as soon as the code is read." Hold the phone steady over the sticker.
-5. The vehicle's page opens.
+5. The vehicle opens.
 
 To stop, press **Close** (or Esc on a keyboard). The camera picture stays on your device: nothing is uploaded.
 
