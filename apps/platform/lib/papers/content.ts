@@ -312,6 +312,17 @@ export type Corrects = {
   figures: { original: Minor; right: Minor; difference: Minor } | null;
   /** Numbers of earlier notes on the same paper, oldest first. */
   earlier: string[];
+  /**
+   * Credit note only, and never printed: what the invoice still had of each
+   * rate, before VAT and in VAT, before this note. All the refunds of an
+   * invoice together never take more net or more VAT of a rate than the
+   * invoice has, so the note that empties a rate takes exactly what is
+   * left, which may be a satang off the formula (300.00 with 7% inside as
+   * 100.00 and 200.00: the second note has VAT 13.09, not 13.08). The
+   * check works the note's VAT out from these figures, to the unit. null:
+   * nothing is said of the invoice, and the VAT is the formula's exactly.
+   */
+  invoice_left: { rate_bp: number | null; net: Minor; vat: Minor }[] | null;
 };
 
 export type PaperReason =

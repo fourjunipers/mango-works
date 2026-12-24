@@ -68,6 +68,8 @@ export type ChargeInput = {
   groups?: Group[];
   due_at?: string | null;
   deposit?: number;
+  /** What the charge's snapshot holds, for example `difference_of`. */
+  snapshot?: Record<string, unknown>;
 };
 
 const chargeRow = (
@@ -88,7 +90,7 @@ const chargeRow = (
     rate_bp,
     gross: String(gross),
   })),
-  snapshot: {},
+  snapshot: charge.snapshot ?? {},
 });
 
 /**
@@ -264,6 +266,8 @@ export type PaymentRow = {
   rate_groups:
     | { rate_bp: number | null; gross: string; net: string; vat: string }[]
     | null;
+  /** A refund whose VAT follows its payment's invoice (papers 1.R). */
+  vat_from_invoice?: boolean;
 };
 
 export async function payments(orderId: string): Promise<PaymentRow[]> {
