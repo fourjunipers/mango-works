@@ -442,12 +442,6 @@ isOneToOne: false
       referencedRelation: "documents"
       referencedColumns: ["tenant_id","id"]
     },{
-      foreignKeyName: "documents_currency_fkey"
-      columns: ["tenant_id","currency"]
-isOneToOne: false
-      referencedRelation: "tenants"
-      referencedColumns: ["id","currency"]
-    },{
       foreignKeyName: "documents_order_fkey"
       columns: ["tenant_id","order_id"]
 isOneToOne: false
