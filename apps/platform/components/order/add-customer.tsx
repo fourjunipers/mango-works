@@ -53,8 +53,9 @@ export function AddCustomerSheet({
       document.getElementById("order-customer")?.focus();
     }
   }, [open, hasCustomer]);
+  // The sheet says "closed" once more after a save closed it: never set back here.
   const close = () => {
-    toCard.current = hasCustomer;
+    if (hasCustomer) toCard.current = true;
     onClose();
   };
   return (
