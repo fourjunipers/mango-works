@@ -21,7 +21,9 @@
 -- again. A FIRST try goes to the order's customer of now, with the facts of
 -- now; keep_outbox_words() then keeps its words. A RETRY sends exactly those,
 -- to that customer at that address, or nothing: whatever changed, it is
--- canceled, never re-addressed. 23 hours after the first try a message is
+-- canceled, never re-addressed. What the words were made from is kept apart
+-- (tried_payload): queue_renewal_notifications() writes today's facts into
+-- the payload of a canceled message it queues again. 23 hours after the first try a message is
 -- never sent again: the provider knows our key for 24.
 --
 -- NO ADDRESS IS STORED, as before: a try keeps a fingerprint of it
@@ -103,15 +105,19 @@ alter table platform.notification_outbox
   drop constraint notification_outbox_status_check,
   add constraint notification_outbox_status_check
     check (status in ('queued', 'sent', 'failed', 'cancelled', 'expired', 'skipped')),
-  -- How often it was started. `attempts` counts claims, and is what tells one
-  -- run's claim from the next: a run that ends early has claimed messages it
-  -- never tried, and those keep all their tries.
+  -- How often it was tried: a first try from the moment its words are kept, a
+  -- retry from its yes. `attempts` counts claims, and is what tells one run's
+  -- claim from the next: a run that ends early has claimed messages it never
+  -- tried, or had a yes and no time left, and those keep all their tries.
   add column tries integer not null default 0
     constraint notification_outbox_tries_check check (tries >= 0),
   -- Whom the last start was for, as a plain id (a merge moves customer_id),
   -- and the fingerprint of the addresses.
   add column tried_customer_id uuid,
   add column tried_address text,
+  -- The facts of the last first try: what `words` were made from. A retry is
+  -- compared with these, never with `payload`, which a job may write anew.
+  add column tried_payload jsonb,
   -- The first try's email word for word, but not to whom: {from, reply_to,
   -- subject, text, html}. Kept just before the provider gets it.
   add column words jsonb,
@@ -120,7 +126,8 @@ alter table platform.notification_outbox
   add column first_tried_at timestamptz,
   add constraint notification_outbox_words_check
     check ((words is null) = (first_tried_at is null)
-      and (words is null or jsonb_typeof(words) = 'object'));
+      and (words is null or jsonb_typeof(words) = 'object'
+        and tried_payload is not null and jsonb_typeof(tried_payload) = 'object'));
 
 -- 4. What a message says, as it is now --------------------------------------------------------
 
@@ -464,6 +471,8 @@ $function$;
 --     words null: a first try. The sender words the facts and keeps the words
 --       (keep_outbox_words()) before the provider gets them.
 --     words set: a retry. They go out as they are, to `to`, or not at all.
+--     try: the number of the try that is about to happen, 1 for a first. A
+--       first try is counted by keep_outbox_words(), a retry here.
 --     to empty: nobody to send to; the sender ends it as failed.
 --   { ok: false, reason: 'stale_claim' }  not this run's any more: the
 --       attempt or the lease is another's, or it is not waiting. Nothing is
@@ -477,8 +486,8 @@ $function$;
 --                           one tried (one merged into is the same)
 --         address_changed   a retry: that customer, or the shop, has another
 --                           address
---         facts_changed     a retry: something the kept words say is no
---                           longer true
+--         facts_changed     a retry: something the kept words say
+--                           (tried_payload) is no longer true
 --
 -- A try whose words were never kept reached nobody: the next is a first try.
 --
@@ -558,7 +567,9 @@ begin
           is distinct from v_customer then 'customer_changed'
       when v_row.tried_address is distinct from v_address then 'address_changed'
       -- Everything that was said is still so; a list may have grown.
-      when not v_facts @> v_row.payload then 'facts_changed'
+      -- Not v_row.payload: the renewal job may have queued this again, with
+      -- today's facts in it.
+      when (v_facts @> v_row.tried_payload) is not true then 'facts_changed'
     end;
     if v_why is not null then
       v_status := 'cancelled';
@@ -574,11 +585,13 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'ended', 'status', v_status, 'why', v_why);
   end if;
 
-  -- 4. Yes. A first try writes down what it is about to say, and to whom; a
-  -- retry changes nothing of that.
+  -- 4. Yes. A first try writes down what it is about to say, and to whom, and
+  -- counts once its words are kept; a retry counts now, and changes nothing
+  -- of what was said.
   update platform.notification_outbox x
-  set tries = x.tries + 1,
+  set tries = case when x.words is null then x.tries else x.tries + 1 end,
     payload = case when x.words is null then v_facts else x.payload end,
+    tried_payload = case when x.words is null then v_facts else x.tried_payload end,
     customer_id = case when x.words is null then v_customer else x.customer_id end,
     tried_customer_id = case when x.words is null then v_customer else x.tried_customer_id end,
     tried_address = v_address
@@ -589,7 +602,8 @@ begin
     select jsonb_build_object('ok', true, 'message', jsonb_build_object(
       'id', v_row.id, 'tenant_id', v_row.tenant_id, 'kind', v_row.kind,
       'channel', v_row.channel, 'recipient', v_row.recipient, 'attempt', v_row.attempts,
-      'try', v_row.tries, 'due_at', v_row.due_at, 'payload', v_row.payload,
+      'try', case when v_row.words is null then v_row.tries + 1 else v_row.tries end,
+      'due_at', v_row.due_at, 'payload', v_row.payload,
       'shop_name', t.name,
       'language', coalesce(
         (select c.language from platform.customers c
@@ -609,8 +623,8 @@ grant execute on function platform.start_outbox_send(bigint, integer, timestampt
   to service_role;
 
 -- keep_outbox_words(id, attempt, words): the first try's email word for word,
--- kept after start_outbox_send()'s yes and before the provider gets it. Only
--- { ok: true } sends. { ok: false, reason: 'stale_claim' }: the message is
+-- kept after start_outbox_send()'s yes and before the provider gets it, and
+-- the try counted. Only { ok: true } sends. { ok: false, reason: 'stale_claim' }: the message is
 -- another run's by now, or has words already; nothing is written.
 -- p_words: { from, reply_to, subject, text, html }, all text; reply_to may be
 -- null. Lock: the one outbox row.
@@ -636,7 +650,7 @@ begin
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   update platform.notification_outbox x
-  set words = p_words, first_tried_at = p_now
+  set words = p_words, first_tried_at = p_now, tries = x.tries + 1
   where x.id = p_id and x.status = 'queued' and x.attempts = p_attempt
     and x.claimed_until > p_now and x.words is null and x.tried_address is not null;
   if not found then

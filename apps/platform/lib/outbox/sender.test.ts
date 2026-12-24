@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MAX_ATTEMPTS, retryAt } from "./backoff";
+import { MAX_TRIES, retryAt } from "./backoff";
 import { outboxKey, senderConfig } from "./config";
 import {
   LEASE_SECONDS,
@@ -188,7 +188,7 @@ describe("sending", () => {
   it("a failure is retried with backoff, then failed at the last attempt", async () => {
     const memory = memoryStore([
       message({ id: 1, attempt: 7, try: 1 }),
-      message({ id: 2, attempt: 9, try: MAX_ATTEMPTS }),
+      message({ id: 2, attempt: 9, try: MAX_TRIES }),
     ]);
     const fake = new FakeTransport();
     fake.failures = 2;
@@ -241,7 +241,7 @@ describe("sending", () => {
     const bad = { try: 1, kind: "unknown" as never };
     const memory = memoryStore([
       message({ id: 1, attempt: 3, ...bad }),
-      message({ id: 2, attempt: MAX_ATTEMPTS, ...bad }),
+      message({ id: 2, attempt: MAX_TRIES, ...bad }),
     ]);
     // Not a kind the wording knows.
     const fake = new FakeTransport();

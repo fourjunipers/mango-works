@@ -32,6 +32,7 @@
  */
 import { retryAt } from "./backoff";
 import { outboxKey, type SenderConfig } from "./config";
+import { KeyUsedError } from "./transport";
 import type {
   EmailTransport,
   Outcome,
@@ -41,6 +42,7 @@ import type {
 } from "./types";
 import { wordMessage } from "./wording";
 
+/** What one run did. An email two runs handed over is counted by the one that recorded it. */
 export type SendReport = {
   enabled: boolean;
   /** Not sent: too old, or the rentals are back. */
@@ -49,7 +51,7 @@ export type SendReport = {
   canceled: number;
   sent: number;
   retried: number;
-  /** Given up: refused five times, no address, or "may have been sent". */
+  /** Given up: refused five times, no address, "may have been sent", or its key used with other words. */
   failed: number;
   /** Claimed but not sent and not ended: the next run has them. */
   left: number;
@@ -165,7 +167,9 @@ export async function sendDueMessages(
             ...wordMessage(message),
           };
         } catch (cause) {
-          outcome = again(message, now(), cause);
+          // It reached nobody, so no try counts it. Its claims do: else it
+          // would come back at every run.
+          outcome = again(attempt, now(), cause);
         }
         if (
           words &&
@@ -208,14 +212,18 @@ export async function sendDueMessages(
         );
         outcome = { outcome: "sent" };
       } catch (cause) {
-        outcome = again(message, now(), cause);
+        outcome =
+          cause instanceof KeyUsedError
+            ? { outcome: "failed", error: cause.message }
+            : again(message.try, now(), cause);
       }
     }
     if (!outcome) continue;
 
     // 3. What became of it.
+    let ours: boolean;
     try {
-      await store.finish(id, attempt, outcome, {
+      ours = await store.finish(id, attempt, outcome, {
         timeoutMs: Math.min(
           CALL_TIMEOUT_MS,
           RUN_ENDS_WITHIN_MS - (clock() - began),
@@ -230,6 +238,8 @@ export async function sendDueMessages(
       );
       continue;
     }
+    // Another run took it over and recorded it: that run counts it.
+    if (!ours) continue;
     report[
       outcome.outcome === "sent"
         ? "sent"
@@ -244,10 +254,10 @@ export async function sendDueMessages(
 const said = (cause: unknown) =>
   cause instanceof Error ? cause.message : String(cause);
 
-/** A try that failed: when to try again, or that it was the last. */
-function again(message: StartedMessage, now: Date, cause: unknown): Outcome {
+/** Try number `tried` failed: when to try again, or that it was the last. */
+function again(tried: number, now: Date, cause: unknown): Outcome {
   const error = said(cause);
-  const next = retryAt(message.try, now);
+  const next = retryAt(tried, now);
   return next
     ? { outcome: "retry", retryAt: next, error }
     : { outcome: "failed", error };

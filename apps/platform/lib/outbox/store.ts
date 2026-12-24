@@ -67,6 +67,7 @@ export function databaseOutboxStore(): OutboxStore {
       // its outcome is the one that counts.
       if (!answer.ok && answer.reason !== "stale_claim")
         throw new Error(`finish_outbox_message: ${JSON.stringify(answer)}`);
+      return answer.ok;
     },
   };
 }

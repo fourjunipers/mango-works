@@ -56,7 +56,7 @@ export type SentWords = {
 
 /** A message that may go now (platform.start_outbox_send), as it is now. */
 export type StartedMessage = ClaimedMessage & {
-  /** Which try this is, 1 for the first: what the backoff counts. */
+  /** The number of the try about to happen, 1 for the first: what the backoff counts. */
   try: number;
   /** The facts, read again (migration 20270101003200, outbox_facts). */
   payload: Record<string, unknown>;
@@ -115,12 +115,13 @@ export interface OutboxStore {
     words: SentWords,
     options: { now: Date } & CallLimit,
   ): Promise<boolean>;
+  /** Records the outcome. False: another run took the message over, and its outcome counts. */
   finish(
     id: number,
     attempt: number,
     outcome: Outcome,
     options: CallLimit,
-  ): Promise<void>;
+  ): Promise<boolean>;
 }
 
 /** An email, worded and addressed. */
@@ -145,11 +146,10 @@ export type SendLimits = {
   timeoutMs: number;
 };
 
-/** Whatever sends an email. Throws when it could not, or it timed out. */
+/**
+ * Whatever sends an email. Throws when it could not, or it timed out; a
+ * KeyUsedError (transport.ts) when the provider knows the key with other words.
+ */
 export interface EmailTransport {
-  /** `repeat`: the provider had this message already (under its key). */
-  send(
-    email: Email,
-    limits: SendLimits,
-  ): Promise<{ id: string; repeat?: boolean }>;
+  send(email: Email, limits: SendLimits): Promise<{ id: string }>;
 }
