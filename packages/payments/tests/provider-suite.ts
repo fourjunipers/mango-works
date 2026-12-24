@@ -487,6 +487,25 @@ export function providerSuite(
         ).toEqual(refusal("already_let_go"));
       });
 
+      when(
+        ["pays"],
+        "pressed twice at once, one key: taken once, and neither hears no",
+        async () => {
+          const ref = await held();
+          const take = { key: id("take"), ref, amount: 290000 };
+          const answers = await Promise.all([
+            payments.takeFromHold(take),
+            payments.takeFromHold(take),
+          ]);
+          // The key is in use right now: that is "we don't know yet".
+          for (const answer of answers)
+            if (!answer.ok) expect(answer).toEqual(refusal("no_answer"));
+          const s = good(await payments.takeFromHold(take));
+          expect(s.hold?.taken?.amount).toBe(290000);
+          expect(s.payments).toHaveLength(1);
+        },
+      );
+
       when(["pays"], "taken by two at once: once", async () => {
         const ref = await held();
         const answers = await Promise.all(

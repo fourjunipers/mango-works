@@ -360,6 +360,22 @@ describe("§7.4 no answer, and refusals", () => {
     expect((await take("k2", 500000)).ok).toBe(true);
   });
 
+  it("pressed again while the first is on its way: no_answer, never busy", async () => {
+    const ref = await held();
+    const take = { key: "k", ref, amount: 290000 };
+    let second: Answer | undefined;
+    world.faults.next("takeFromHold", {
+      whileOnItsWay: async () => {
+        second = await payments.takeFromHold(take);
+      },
+    });
+    const first = await payments.takeFromHold(take);
+    expect(second).toEqual(refusal("no_answer"));
+    expect(good(first).hold?.taken?.amount).toBe(290000);
+    const again = good(await payments.takeFromHold(take));
+    expect(again.payments).toHaveLength(1);
+  });
+
   it("after a day the key is forgotten: ask first, the wish is there", async () => {
     const { ref, payment } = await paid();
     const refund = { key: "k", reference: "wish-1", payment, amount: 40000 };

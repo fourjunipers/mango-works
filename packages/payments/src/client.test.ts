@@ -365,6 +365,31 @@ describe("no answer, and answers nobody should read", () => {
     });
   });
 
+  it("the two answers without a standing are copied too", async () => {
+    const more = { email: secrets[2] };
+    const payments = clientFor(
+      account,
+      provider({
+        readMessage: async () => ({ ok: true, about: "page_1", ...more }),
+        changedSince: async () => ({
+          ok: true,
+          refs: ["page_1"],
+          until: "x",
+          ...more,
+        }),
+      }),
+    );
+    expect(await calls.readMessage(payments)).toEqual({
+      ok: true,
+      about: "page_1",
+    });
+    expect(await calls.changedSince(payments)).toEqual({
+      ok: true,
+      refs: ["page_1"],
+      until: "x",
+    });
+  });
+
   it("a refusal with a code nobody knows is no_answer", async () => {
     const p = provider({
       standing: (async () => ({

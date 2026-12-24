@@ -8,6 +8,10 @@
  *
  * No state is final: a page that expired can still turn out paid, and a
  * refund that was done can fail up to 30 days later.
+ *
+ * Treat `canceled` and `expired` alike, on a page: nobody can pay there any
+ * more. Not every provider can tell whether we closed it or it closed by
+ * itself.
  */
 
 export type ProviderName = "pretend" | "stripe";
@@ -169,7 +173,12 @@ export type Abilities = {
  */
 export const REFUSALS = [
   "no_answer",
-  /** Too many calls at once: the same call and key, a little later. */
+  /**
+   * Too many calls at once: the same call and key, a little later. Only when
+   * surely nothing happened. "This key is in use right now" (a second press
+   * while the first is on its way) is `no_answer`, never `busy`: the first
+   * may be moving the money.
+   */
   "busy",
   "not_supported",
   "invalid_request",

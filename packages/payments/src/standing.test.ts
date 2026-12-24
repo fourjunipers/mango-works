@@ -98,6 +98,51 @@ describe("what is left to refund", () => {
   });
 });
 
+it("what a provider leaves in its facts goes no further", () => {
+  const email = "anna@example.com";
+  const spoil = <T extends object>(o: T): T => ({ ...o, email });
+  const money = { amount: 1000, at };
+  const spoilt = (facts: Facts): Facts =>
+    spoil({
+      ...facts,
+      asked: spoil(facts.asked),
+      page: spoil(facts.page),
+      lastRefusal: spoil({ at, reason: "declined" as const }),
+      hold: facts.hold && {
+        ...spoil(facts.hold),
+        taken: spoil(money),
+        letGo: spoil({ ...money, why: "rest" as const }),
+      },
+      payments: paid(
+        [spoil(refund({}))],
+        [spoil(dispute({ withdrawn: spoil(money), returned: spoil(money) }))],
+      ).payments.map(spoil),
+    } as Facts);
+  for (const facts of [paid(), hold()]) {
+    const given = spoilt(facts);
+    // Every level holds it, so this test can fail.
+    expect(JSON.stringify(given).split(email).length - 1).toBe(
+      facts.hold ? 12 : 9,
+    );
+    const standing = standingOf(given);
+    expect(JSON.stringify(standing)).not.toContain(email);
+    // And nothing of ours got lost on the way.
+    const { open, ...rest } = standing;
+    expect(open).toBeDefined();
+    expect(
+      JSON.parse(
+        JSON.stringify(given, (k, v) => (k === "email" ? undefined : v)),
+      ),
+    ).toEqual({
+      ...rest,
+      payments: rest.payments.map(({ leftToRefund, ...payment }) => {
+        expect(leftToRefund).toBeTypeOf("number");
+        return payment;
+      }),
+    });
+  }
+});
+
 describe("what is still open", () => {
   it.each([
     ["paid", paid(), []],

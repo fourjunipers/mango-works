@@ -51,7 +51,7 @@ const bench = (abilities: Partial<Abilities>) => async (): Promise<Bench> => {
 
 providerSuite("the pretend provider", bench({}));
 
-// As BSR's own key is at first: refunds are made in the Dashboard.
+// An account whose refunds are made in the Dashboard only.
 providerSuite("the pretend provider, no refunds", bench({ refund: false }), {
   refundByCall: "this key may not refund",
 });
