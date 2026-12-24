@@ -7,7 +7,7 @@ import { localeCookie } from "../i18n/config";
 import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, type People, type Role } from "./cash-shop";
-import { aroundMidnight, failing, SalesShop } from "./sales-shop";
+import { aroundMidnight, failing, SalesShop, slowSummary } from "./sales-shop";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const t = en.Reports;
@@ -54,6 +54,17 @@ async function fits(page: Page) {
 async function go(page: Page, path = "sales") {
   await page.goto(`/${shop.slug}/reports/${path}`);
   await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
+}
+
+async function dashboard(page: Page) {
+  await page.goto(`/${shop.slug}/dashboard`);
+  await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
+}
+/** The Dashboard runs off no side, and the card's targets are 44 px tall. */
+async function cardFits(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  for (const link of await page.getByTestId("sales-card").locator("a, button").all())
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
 }
 
 /** The two date boxes hold what the page shows. */
@@ -332,6 +343,73 @@ for (const width of [375, 1280])
       expect(errors).toEqual([]);
     });
 
+    test("the Dashboard's sales are the page's, today and this month, and over midnight", async ({ browser }) => {
+      const { before, after } = aroundMidnight();
+      await shop.cash.secondPlace("Kata");
+      const { rows } = await shop.run("select id from platform.locations where tenant_id = $1 and name = 'Kata'", [shop.id]);
+      const kata = rows[0].id as string;
+      // Two time zones: midnight has not come here yet, and has at Kata.
+      await shop.zone(shop.cash.place, before.zone);
+      await shop.zone(kata, after.zone);
+      const { id } = await shop.order("Anna Smith");
+      await shop.row({ order: id, kind: "payment", method: "cash", baht: 1070, vat: 70 });
+      const there = await shop.order("Ben Meyer");
+      await shop.rentedAt(there.id, kata);
+      await shop.row({ order: there.id, kind: "payment", method: "card", baht: 535, vat: 35 });
+      const { page, errors } = await shop.open(browser, "manager", width);
+      /** What the card shows of a period is what the page it leads to shows. */
+      const agrees = async (name: string, period: string, day: string) => {
+        await dashboard(page);
+        const link = page.getByTestId("sales-card").getByRole("link", { name });
+        const figure = link.getByTestId("sales-card-amount");
+        await expect(figure).toHaveText(/^฿[\d,]+\.\d\d$/);
+        const shown = await figure.textContent();
+        await link.click();
+        await page.waitForURL(`**/reports/sales${period}`);
+        await expect(page.getByTestId("sales-total-amount")).toHaveText(shown!);
+        await expect(page.getByTestId("report-period")).toContainText(inWords(day));
+        return shown;
+      };
+      expect(await agrees(t.period.today, "", before.day)).toBe("฿1,070.00");
+      await agrees(t.period.month, "?period=month", before.day);
+      await shop.zone(shop.cash.place, after.zone);
+      // The day after: Kata's payment is of this day, the other one of the day before.
+      expect(await agrees(t.period.today, "", after.day)).toMatch(/^฿(535|1,605)\.00$/);
+      await agrees(t.period.month, "?period=month", after.day);
+      expect(errors).toEqual([]);
+    });
+
+    test("the Dashboard doesn't wait for its sales, and says when they can't be read", async ({ browser }) => {
+      await shop.today();
+      const { page } = await shop.open(browser, "owner", width);
+      const card = page.getByTestId("sales-card");
+      const amounts = card.getByTestId("sales-card-amount");
+      await slowSummary(4, async () => {
+        await dashboard(page);
+        await expect(page.getByRole("tablist")).toBeVisible();
+        await expect(page.getByTestId("cash-card")).toBeVisible();
+        // Its place is kept, with no figure, while the rest is there.
+        await expect(card).toBeVisible();
+        expect(await amounts.count()).toBe(0);
+        const height = (await card.boundingBox())!.height;
+        await expect(amounts.first()).toHaveText("฿4,173.00");
+        expect(Math.abs((await card.boundingBox())!.height - height)).toBeLessThan(2);
+      });
+      await failing("platform.sales_summary(uuid,jsonb)", async (mend) => {
+        await dashboard(page);
+        await expect(card.getByRole("alert")).toHaveText([t.card.failed, t.card.failed]);
+        await expect(amounts).toHaveCount(0);
+        await expect(card).not.toContainText("0.00");
+        await expect(page.getByRole("tablist")).toBeVisible();
+        await cardFits(page);
+        await mend();
+        await card.getByRole("button", { name: t.tryAgain, exact: true }).click();
+        await expect(amounts.first()).toHaveText("฿4,173.00");
+        await expect(card.getByRole("heading")).toBeFocused();
+      });
+      await cardFits(page);
+    });
+
     test("long names without a space wrap", async ({ browser }) => {
       const long = "Grand".repeat(14);
       await shop.cash.secondPlace(long);
@@ -562,6 +640,7 @@ for (const width of [375, 1280])
             await page.goto(`/${shop.slug}/${at}`);
             await expect(main(page)).toBeVisible();
             await expect(page.locator('a[href*="/reports"]')).toHaveCount(0);
+            await expect(page.getByTestId("sales-card")).toHaveCount(0);
           }
           await refused(page, role);
           await page.context().close();

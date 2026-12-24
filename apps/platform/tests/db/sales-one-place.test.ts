@@ -80,6 +80,8 @@ const REVIEWED: Record<string, string> = {
   "platform_private.customer_order_money":
     "Its own sum of paid and deposits, per customer: customer-profiles-totals.test.ts, and sales-parity.test.ts per customer.",
   "platform.customer_view": "Adds up customer_order_money().",
+  "platform.anonymise_customer":
+    "Asks customer_order_money() which orders hold a deposit, owe or have credit, to refuse the delete or have it acknowledged. Writes no ledger row.",
 
   // The cash close.
   "platform_private.cash_moves":

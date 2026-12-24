@@ -220,3 +220,23 @@ export async function failing(fn: string, during: (mend: () => Promise<void>) =>
   }
 }
 
+
+/**
+ * While it runs, the sales summary answers so many seconds later. Its text
+ * is put back exactly as it was.
+ */
+export async function slowSummary(seconds: number, during: () => Promise<void>) {
+  const change = (text: string) => withLocalStackDb((c) => c.query(text));
+  const { rows } = await change(
+    "select pg_get_functiondef('platform.sales_summary(uuid,jsonb)'::regprocedure) as was",
+  );
+  const was = rows[0].was as string;
+  const slow = was.replace(/\nbegin\n/i, `\nbegin\n  perform pg_sleep(${seconds});\n`);
+  if (slow === was) throw new Error("sales_summary() has no begin of its own");
+  await change(slow);
+  try {
+    await during();
+  } finally {
+    await change(was);
+  }
+}
