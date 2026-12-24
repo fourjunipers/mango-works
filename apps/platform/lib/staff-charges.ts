@@ -1,5 +1,6 @@
 import type { HistoryEntry } from "@/components/order/history-card";
 import type { OrderView, RentalView, StaffChargeView } from "./order-view";
+import type { Role } from "./roles";
 
 /**
  * Extra charges typed by staff (20270101002950), the part both the browser
@@ -20,6 +21,14 @@ export type StaffChargeReason = (typeof staffChargeReasons)[number];
 
 export const isStaffChargeReason = (v: unknown): v is StaffChargeReason =>
   (staffChargeReasons as readonly unknown[]).includes(v);
+
+/**
+ * Who may add one by the vehicle alone, from the bike card. It mirrors
+ * platform_private.staff_charge_roles('add_by_unit'), which is the real rule
+ * (tests/db/staff-charges.test.ts holds the two together).
+ */
+const byUnit: readonly Role[] = ["owner", "manager", "staff", "mechanic"];
+export const mayChargeByUnit = (role: Role): boolean => byUnit.includes(role);
 
 /** The longest note, and the longest reason for removing one. */
 export const STAFF_TEXT_MAX = 500;
