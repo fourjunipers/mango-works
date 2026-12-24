@@ -469,8 +469,8 @@ describe("with all five settings, against the pretend Drive", () => {
     const back = await get(`/api/storage/google/callback?state=${state}&code=${encodeURIComponent(code)}`, jar);
     expect(back.status).toBe(303);
     expect(back.location).toBe(`${app.origin}/${A.slug}/settings/files?files=connected`);
-    expect(back.setCookies.join()).toMatch(/mw_drive_connect=;.*Max-Age=0/);
-    expect(back.setCookies.join()).toMatch(/mw_drive_shop=;.*Max-Age=0/);
+    expect(back.setCookies.join()).toMatch(/mw_drive_connect=;[^,]*Expires=Thu, 01 Jan 1970/);
+    expect(back.setCookies.join()).toMatch(/mw_drive_shop=;[^,]*Expires=Thu, 01 Jan 1970/);
     expect(jar.names()).not.toContain("mw_drive_connect");
     expect(jar.names()).not.toContain("mw_drive_shop");
 
@@ -831,7 +831,7 @@ describe("with all five settings, against the pretend Drive", () => {
       ).rows[0].id;
 
       const texts = await look("settings-connected", `/${A.slug}/settings/files`);
-      for (const words of ["Still to delete", "Driving licence", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it.", "What to do: open Google Drive"])
+      for (const words of ["Still to delete", "Driving licence", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it:", "What to do: open Google Drive"])
         expect(texts["en-375"], words).toContain(words);
       expect(texts["en-375"]).not.toMatch(/receipt|vehicle/i);
 

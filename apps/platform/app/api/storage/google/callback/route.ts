@@ -38,8 +38,13 @@ export async function GET(request: Request) {
       status: 303,
       headers: { location: to.href, "cache-control": "no-store", "referrer-policy": "no-referrer" },
     });
+    // The date as well: when the sign-in renews its own cookie in this
+    // answer, Next.js writes every cookie anew and loses a Max-Age of 0.
     for (const name of [CONNECT_COOKIE, CONNECT_SHOP_COOKIE])
-      response.headers.append("set-cookie", `${name}=; Path=${CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`);
+      response.headers.append(
+        "set-cookie",
+        `${name}=; Path=${CALLBACK_PATH}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax${secure}`,
+      );
     return response;
   };
 

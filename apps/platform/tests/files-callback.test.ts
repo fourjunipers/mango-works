@@ -120,8 +120,8 @@ describe("the route, for a browser that is signed out", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(res.headers.getSetCookie()).toEqual([
-      "mw-files-connect=; Path=/api/storage/google/callback; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
-      "mw-files-shop=; Path=/api/storage/google/callback; Max-Age=0; HttpOnly; SameSite=Lax; Secure",
+      "mw-files-connect=; Path=/api/storage/google/callback; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax; Secure",
+      "mw-files-shop=; Path=/api/storage/google/callback; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax; Secure",
     ]);
     expect(session.finished).toBe(0);
     expect(session.checks).toBe(0);
