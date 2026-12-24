@@ -14,10 +14,15 @@ import "./lib/auth/sign-in";
  * own shared secret, and does nothing while sending is off.
  * /api/storage/work is file storage's hourly work: it checks its own password
  * (derived from FILES_DB_SECRET), and is a 404 while file storage is off.
+ * /api/storage/google/callback is the return from Google when a shop
+ * connects its Drive: its address carries Google's one-time code and our
+ * state, so it is never redirected, neither to /login?next= nor through
+ * /auth/refresh?next=, which would both copy them into an address of ours.
+ * The route answers a signed-out browser itself. Exactly that path.
  * /.well-known/jwks is the public key set (below).
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|api\/storage\/google\/callback|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

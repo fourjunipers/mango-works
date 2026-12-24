@@ -3,6 +3,7 @@ import { CALLBACK_PATH, filesConfig } from "@/lib/files/config";
 import { CONNECT_COOKIE, finishConnection } from "@/lib/files/connect";
 import { memberDb, notHere, serverDb } from "@/lib/files/requests";
 import { runDriveChecks } from "@/lib/files/work";
+import { getUser } from "@/lib/session";
 
 /**
  * The return from Google (file storage part 1): exactly
@@ -13,7 +14,11 @@ import { runDriveChecks } from "@/lib/files/work";
  * `?files=<reason>` on the start page. Neither Google's code nor anything
  * Google said is passed on.
  *
- * A signed-out browser never gets here: proxy.ts sends it to sign in first.
+ * A signed-out browser does get here: proxy.ts lets this path through,
+ * because a redirect to sign in would carry Google's code and our state
+ * along in `next`. This route answers it: the one-time cookie goes, and the
+ * browser is sent to /login with nothing after it. Nothing is asked of the
+ * database or of Google; the state is left to run out (10 minutes).
  */
 export async function GET(request: Request) {
   const config = filesConfig();
@@ -21,6 +26,19 @@ export async function GET(request: Request) {
   const asked = new URL(request.url).searchParams;
   const jar = await cookies();
   const cookie = jar.get(CONNECT_COOKIE)?.value;
+  const secure = config.siteUrl.startsWith("https://") ? "; Secure" : "";
+  const leave = (to: URL) =>
+    new Response(null, {
+      status: 303,
+      headers: {
+        location: to.href,
+        "cache-control": "no-store",
+        "referrer-policy": "no-referrer",
+        "set-cookie": `${CONNECT_COOKIE}=; Path=${CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
+      },
+    });
+
+  if (!(await getUser())) return leave(new URL("/login", config.siteUrl));
 
   const done = await finishConnection(config, fetch, await memberDb(), {
     state: asked.get("state"),
@@ -40,14 +58,5 @@ export async function GET(request: Request) {
 
   const to = new URL(done.ok ? `/${done.slug}` : "/", config.siteUrl);
   to.searchParams.set("files", done.ok ? "connected" : done.reason);
-  const secure = config.siteUrl.startsWith("https://") ? "; Secure" : "";
-  return new Response(null, {
-    status: 303,
-    headers: {
-      location: to.href,
-      "cache-control": "no-store",
-      "referrer-policy": "no-referrer",
-      "set-cookie": `${CONNECT_COOKIE}=; Path=${CALLBACK_PATH}; Max-Age=0; HttpOnly; SameSite=Lax${secure}`,
-    },
-  });
+  return leave(to);
 }

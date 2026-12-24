@@ -1,7 +1,7 @@
 import type { FilesConfig } from "./config";
 import type { FilesDb } from "./connect";
-import type { Drive } from "./drive";
 import { checkConnection, FOLDER_KINDS, type DueConnection } from "./drive-check";
+import { withDeadline } from "./deadline";
 import type { Fetch } from "./google";
 import { afterRemoval404, askTopFolder, driveFor } from "./session";
 import { removeNow, seenInDrive } from "./upload";
@@ -25,6 +25,8 @@ export type ChecksReport = {
   disconnected: number;
   noAnswer: number;
   unreadable: number;
+  /** Due, and not asked: its Drive was silent earlier in the same run. */
+  skipped: number;
   /** The database refused or failed: the run stopped there. */
   failed: boolean;
 };
@@ -59,15 +61,21 @@ export async function runDriveChecks(
     tenantId,
     limit = 10,
     budgetMs = 15_000,
+    until = Date.now() + budgetMs,
+    silent = new Set<string>(),
   }: {
     /** Only this shop, now (after a connect), whenever it was last checked. */
     tenantId?: string;
     limit?: number;
     budgetMs?: number;
+    /** The run's deadline, as a time: no check starts after it, and every call to Google is cut off at it. */
+    until?: number;
+    /** The shops whose Drive was silent in this run: not asked again, and added to. */
+    silent?: Set<string>;
   } = {},
 ): Promise<ChecksReport> {
-  const report: ChecksReport = { tried: 0, ok: 0, disconnected: 0, noAnswer: 0, unreadable: 0, failed: false };
-  const until = Date.now() + budgetMs;
+  const report: ChecksReport = { tried: 0, ok: 0, disconnected: 0, noAnswer: 0, unreadable: 0, skipped: 0, failed: false };
+  const capped = withDeadline(fetcher, until);
   const rounds = tenantId ? 1 : limit;
 
   for (let round = 0; round < rounds && Date.now() < until; round += 1) {
@@ -81,10 +89,17 @@ export async function runDriveChecks(
     const connection = dueConnection(answer.connection);
     if (!connection) return { ...report, failed: true };
 
+    // Silent once in this run: not asked again. The database rests it for 5
+    // minutes, and the next run takes it up.
+    if (silent.has(connection.tenant_id)) {
+      report.skipped += 1;
+      continue;
+    }
     report.tried += 1;
-    const checked = await checkConnection(config, fetcher, connection);
+    const checked = await checkConnection(config, capped, connection);
     if (checked.outcome === "no_answer") {
       report.noAnswer += 1;
+      silent.add(connection.tenant_id);
       continue;
     }
     if (checked.outcome === "unreadable") {
@@ -164,10 +179,22 @@ export async function runFileWork(
     recordId,
     limit = 20,
     budgetMs = 15_000,
-  }: { tenantId?: string; recordKind?: string; recordId?: string; limit?: number; budgetMs?: number } = {},
+    until = Date.now() + budgetMs,
+    silent = new Set<string>(),
+  }: {
+    tenantId?: string;
+    recordKind?: string;
+    recordId?: string;
+    limit?: number;
+    budgetMs?: number;
+    /** The run's deadline, as a time: no file is started after it, and every call to Google is cut off at it. */
+    until?: number;
+    /** The shops whose Drive was silent in this run: their files are left out, and it is added to. */
+    silent?: Set<string>;
+  } = {},
 ): Promise<FileWorkReport> {
+  const capped = withDeadline(fetcher, until);
   const report: FileWorkReport = { tried: 0, finished: 0, failed: 0, deleted: 0, stillToDelete: 0, leftAlone: 0, stopped: false };
-  const until = Date.now() + budgetMs;
   /** One sign-in at Google per shop and run. */
   const sessions = new Map<string, Awaited<ReturnType<typeof driveFor>>>();
 
@@ -177,6 +204,7 @@ export async function runFileWork(
       ...(tenantId ? { p_tenant_id: tenantId } : {}),
       ...(recordKind ? { p_record_kind: recordKind } : {}),
       ...(recordId ? { p_record_id: recordId } : {}),
+      ...(silent.size > 0 ? { p_skip_tenant_ids: [...silent] } : {}),
     });
     const answer = (next.data ?? {}) as { ok?: unknown; file?: unknown; token?: unknown; root_folder_id?: unknown; folder_id?: unknown };
     if (next.error || answer.ok !== true) return { ...report, stopped: true };
@@ -195,9 +223,10 @@ export async function runFileWork(
 
     let session = sessions.get(shop);
     if (!session) {
-      session = await driveFor(config, fetcher, shop, answer.token);
+      session = await driveFor(config, capped, shop, answer.token);
       sessions.set(shop, session);
     }
+    if (!session.ok && session.reason === "no_answer") silent.add(shop);
     const call = async (fn: string, args: Record<string, unknown>) => {
       const done = await db.rpc(fn, { p_secret: config.dbSecret, p_file_id: file.id, ...args });
       return done.error ? null : ((done.data ?? {}) as Record<string, unknown>);
@@ -219,6 +248,8 @@ export async function runFileWork(
         : removed.reason === "not_found"
           ? await afterRemoval404(session.api, rootFolderId)
           : { p_outcome: "still_there", p_problem: removed.reason === "no_answer" ? "no_answer" : "refused" };
+      // Silence, also from the top folder: this shop is left out for the rest of the run.
+      if ("p_problem" in outcome && (outcome.p_problem === "no_answer" || outcome.p_problem === "folder_unreadable")) silent.add(shop);
       const told = await call("finish_delete", outcome);
       if (!told) return { ...report, stopped: true };
       // "Gone" closes a row only 5 minutes after its last send (the database's rule).
@@ -251,7 +282,32 @@ export async function runFileWork(
       else report.leftAlone += 1;
       continue;
     }
+    if (held.reason === "no_answer") silent.add(shop);
     report.leftAlone += 1;
   }
   return report;
+}
+
+/**
+ * The timer's whole run (the review of 24 Dec 2026, point 5). The file work
+ * first, and in it deletions before uploads (the database's order): a
+ * passport that should be gone never waits behind a check. Then the daily
+ * checks. One deadline for all of it, which also cuts off every single call
+ * to Google; the file work stops taking new files after its share, so the
+ * checks always get some of the time. A shop whose Drive was silent once is
+ * left out for the rest of the run, files and check alike.
+ *
+ * Counts only.
+ */
+export async function runStorageWork(
+  config: FilesConfig,
+  fetcher: Fetch,
+  db: FilesDb,
+  { budgetMs = 20_000, filesShareMs = 12_000 }: { budgetMs?: number; filesShareMs?: number } = {},
+): Promise<{ files: FileWorkReport; checks: ChecksReport }> {
+  const until = Date.now() + budgetMs;
+  const silent = new Set<string>();
+  const files = await runFileWork(config, fetcher, db, { limit: 40, until: Math.min(until, Date.now() + filesShareMs), silent });
+  const checks = await runDriveChecks(config, fetcher, db, { until, silent });
+  return { files, checks };
 }

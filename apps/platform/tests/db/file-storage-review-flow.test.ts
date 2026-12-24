@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPretendDrive } from "@mango/db/testing/pretend-drive";
 import { deleteFileByHand, filesStillToDelete, sayFileGone } from "@/lib/files/delete";
 import { sendFile } from "@/lib/files/upload";
-import { runDriveChecks, runFileWork } from "@/lib/files/work";
+import { runDriveChecks, runFileWork, runStorageWork } from "@/lib/files/work";
 import { connectionOf, withFilesSecret } from "./files";
 import { age, appConfig, connectShop, dropFiles, fileRow, fingerprint, googleAccount, member, photo, server } from "./files-app";
 import { createCustomer, createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
@@ -223,6 +223,159 @@ describe("the shop's folder was replaced while an upload's answer was lost", () 
         `update platform_private.storage_connections
          set folder_ids = '${JSON.stringify(conn.folder_ids)}'::jsonb where tenant_id = '${a.id}';`,
       );
+    }
+  });
+});
+
+describe("the timer's run (the review's points 5 and 9)", () => {
+  /** A file of `shop` that is marked and due. */
+  async function markedFile(shop: TestTenant, record: string) {
+    const id = await sent(shop, record);
+    expect(await deleteFileByHand(member(shop.members.owner), shop.id, id)).toMatchObject({ ok: true });
+    age(id, 6);
+    due(id);
+    return id;
+  }
+  /** Who a call to "Google" is for: the account of its token. */
+  const accountOf = (init?: RequestInit) => {
+    const state = pretend.state;
+    const bearer = (new Headers(init?.headers).get("authorization") ?? "").replace(/^Bearer /, "");
+    if (state.accessTokens[bearer]) return state.accessTokens[bearer];
+    const body = typeof init?.body === "string" ? init.body : init?.body instanceof URLSearchParams ? init.body.toString() : "";
+    return state.refreshTokens[new URLSearchParams(body).get("refresh_token") ?? ""] ?? null;
+  };
+  const restAll = () => {
+    sqlValue(`update platform.files set last_try_at = clock_timestamp() where state in ('uploading', 'to_delete');`);
+    sqlValue(`update platform_private.storage_connections set checked_at = clock_timestamp(), check_tried_at = null where state = 'connected';`);
+  };
+
+  it("the file work comes first, deletions before uploads, then the checks", async () => {
+    restAll();
+    const marked = await markedFile(a, customer);
+    sqlValue(`update platform_private.storage_connections set checked_at = clock_timestamp() - interval '2 days' where tenant_id = '${a.id}';`);
+    const order: string[] = [];
+    const watching: typeof fetch = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (method === "DELETE") order.push("remove");
+      else if (url.includes("/about")) order.push("check");
+      return pretend.fetch(input, init);
+    };
+    const run = await runStorageWork(appConfig, watching, server());
+    expect(run.files).toMatchObject({ tried: 1, deleted: 1 });
+    expect(run.checks).toMatchObject({ ok: 1 });
+    expect(order).toEqual(["remove", "check"]);
+    expect(fileRow(marked).state).toBe("deleted");
+  });
+
+  it("a shop whose Drive is silent is asked once, then left out for the rest of the run: its other files and its check", async () => {
+    restAll();
+    const silentOnes = [await markedFile(a, customer), await markedFile(a, customer), await markedFile(a, customer)];
+    const other = await markedFile(b, customerB);
+    sqlValue(`update platform_private.storage_connections set checked_at = clock_timestamp() - interval '2 days' where tenant_id in ('${a.id}', '${b.id}');`);
+    let callsForA = 0;
+    const silentForA: typeof fetch = async (input, init) => {
+      if (accountOf(init) === whoA.sub) {
+        callsForA += 1;
+        throw new TypeError("fetch failed");
+      }
+      return pretend.fetch(input, init);
+    };
+    const run = await runStorageWork(appConfig, silentForA, server());
+    expect(callsForA).toBe(1);
+    expect(fileRow(other).state).toBe("deleted");
+    for (const id of silentOnes) expect(fileRow(id).state).toBe("to_delete");
+    expect(run.checks).toMatchObject({ ok: 1, disconnected: 0 });
+    expect(run.files.stopped).toBe(false);
+    // Nothing was said about the silent shop: it is still connected.
+    expect(connectionOf(a)!.state).toBe("connected");
+    for (const id of silentOnes) {
+      age(id, 6);
+      due(id);
+    }
+    const next = await runStorageWork(appConfig, pretend.fetch, server());
+    expect(next.files).toMatchObject({ deleted: 3 });
+  });
+
+  it("ten slow checks, and the file work still runs; the run ends by its one deadline, which caps every call to Google", async () => {
+    restAll();
+    const marked = await markedFile(a, customer);
+    const shops: TestTenant[] = [];
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const shop = await createTenant(`files-slow-${i}`);
+        shops.push(shop);
+        await connectShop(pretend, shop, googleAccount(`slow-${i}`));
+      }
+      sqlValue(`update platform_private.storage_connections set checked_at = clock_timestamp() - interval '2 days', check_tried_at = null where state = 'connected';`);
+      // Every call for a check hangs for 30 seconds unless it is cut off; the file work is quick.
+      let longest = 0;
+      const slowChecks: typeof fetch = async (input, init) => {
+        const sub = accountOf(init);
+        if (sub === whoA.sub && (init?.method === "DELETE" || !String(input).includes("/about"))) return pretend.fetch(input, init);
+        const began = Date.now();
+        try {
+          return await new Promise<Response>((_resolve, reject) => {
+            const timer = setTimeout(() => reject(new TypeError("never cut off")), 30_000);
+            init?.signal?.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new DOMException("cut off", "AbortError"));
+            });
+          });
+        } finally {
+          longest = Math.max(longest, Date.now() - began);
+        }
+      };
+      const began = Date.now();
+      const run = await runStorageWork(appConfig, slowChecks, server(), { budgetMs: 3_000, filesShareMs: 1_500 });
+      const took = Date.now() - began;
+      expect(fileRow(marked).state).toBe("deleted");
+      expect(run.files).toMatchObject({ deleted: 1 });
+      expect(took).toBeLessThan(4_500);
+      expect(longest).toBeLessThan(3_100);
+      expect(run.checks.ok).toBe(0);
+      expect(run.checks.disconnected).toBe(0);
+      // Nothing was judged: every shop is still connected.
+      expect(sqlValue(`select count(*) from platform_private.storage_connections where state <> 'connected' and tenant_id in (${shops.map((s) => `'${s.id}'`).join(",")});`)).toBe("0");
+    } finally {
+      for (const shop of shops) await deleteTenant(shop);
+    }
+  }, 120_000);
+
+  it("the access is removed in the middle of a run: what was removed is deleted, the rest stays listed, nothing is called gone or failed", async () => {
+    restAll();
+    const shop = await createTenant("files-revflow-d");
+    const who = googleAccount("review-d");
+    try {
+      await connectShop(pretend, shop, who);
+      const person = await createCustomer(shop.id);
+      const files = [await markedFile(shop, person), await markedFile(shop, person), await markedFile(shop, person)];
+      pretend.setFault("loseUploadAnswer", 1);
+      const lost = await send(shop, person);
+      if (lost.ok || !lost.fileId) throw new Error("no row");
+      age(lost.fileId, 6);
+      due(lost.fileId);
+
+      let removals = 0;
+      const revokedAfterOne: typeof fetch = async (input, init) => {
+        const out = await pretend.fetch(input, init);
+        if (init?.method === "DELETE" && (removals += 1) === 1) pretend.revoke(who.sub);
+        return out;
+      };
+      const run = await runStorageWork(appConfig, revokedAfterOne, server());
+      expect(run.files.stopped).toBe(false);
+      const states = files.map((id) => fileRow(id).state).sort();
+      expect(states).toEqual(["deleted", "to_delete", "to_delete"]);
+      for (const id of files) {
+        const row = fileRow(id);
+        if (row.state === "to_delete") expect(row.gone_at).toBeNull();
+      }
+      expect(pretend.fileIds(who.sub).filter((id) => pretend.file(id)!.mimeType.startsWith("image/")).length).toBe(3);
+      // The upload is neither failed nor ready: nothing could be asked.
+      expect(fileRow(lost.fileId).state).toBe("uploading");
+    } finally {
+      dropFiles(shop);
+      await deleteTenant(shop);
     }
   });
 });
