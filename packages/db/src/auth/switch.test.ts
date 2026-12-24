@@ -114,7 +114,11 @@ describe("the switch off (unset)", () => {
 
   it("the proxy uses Supabase and never loads Better Auth's check", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "");
-    const request = { cookies: { getAll: () => [], set: () => {} } };
+    const request = {
+      cookies: { getAll: () => [], set: () => {} },
+      headers: new Headers(),
+      nextUrl: new URL("https://app.example.test/"),
+    };
     const response = { cookies: { set: () => {} }, headers: new Headers() };
     const out = await proxy.refreshSession(request as never, () => response as never);
     expect(out.signedIn).toBe(true);

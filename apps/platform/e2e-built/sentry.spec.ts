@@ -6,8 +6,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import http from "node:http";
 import { expect as baseExpect, test as baseTest, type Page } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -67,13 +68,12 @@ baseTest.beforeAll(async ({ browser, baseURL }) => {
     await c.query("commit");
   });
 
-  // A staff member: signed up, verified and signed in through the app.
+  // A staff member, signed in through the app.
   const context = await browser.newContext({ baseURL });
   await ownClientAddress(context);
   const headers = { origin: baseURL! };
-  const data = { email: EMAIL, password: PASSWORD, name: "Built Staff" };
-  expect((await context.request.post("/auth/api/sign-up/email", { headers, data })).status()).toBe(200);
-  await context.request.get((await lastMail(EMAIL)).url);
+  const data = { email: EMAIL, password: PASSWORD };
+  await addPasswordUser({ ...data, name: "Built Staff" });
   expect((await context.request.post("/auth/api/sign-in/email", { headers, data })).status()).toBe(200);
   await withLocalStackDb((c) =>
     c.query(

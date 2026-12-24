@@ -239,7 +239,7 @@ describe("which cookies are cleared", () => {
     expect(web.written.map((c) => c.name).sort()).toEqual([`${KEY}.0`, `${KEY}.1`]);
     for (const { value, options } of web.written) {
       expect(value).toBe("");
-      expect(options).toEqual({ path: "/", sameSite: "lax", httpOnly: false, maxAge: 0 });
+      expect(options).toEqual({ path: "/", sameSite: "lax", httpOnly: false, secure: true, maxAge: 0 });
     }
   });
 });

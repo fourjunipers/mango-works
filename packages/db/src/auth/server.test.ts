@@ -23,6 +23,7 @@ const created = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     getAll: () => [{ name: "sb-test-auth-token", value: "v" }],
     set: (name: string, value: string) => jar.set.push({ name, value }),

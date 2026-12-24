@@ -4,8 +4,9 @@
 // close. Made and taken away as the local stack's owner.
 import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 import { FIXED_PLACES } from "../tests/midday-zone";
 
 export type Role = "owner" | "manager" | "staff" | "mechanic" | "driver";
@@ -22,8 +23,8 @@ const PASSWORD = `correct horse battery staple ${randomUUID()}`;
 export type People = Record<Role, { id: string; email: string }>;
 
 /**
- * One of each role, signed up and verified through the app; every shop of
- * the file has the same five.
+ * One of each role, signed in once through the app; every shop of the file has
+ * the same five.
  */
 export async function makePeople(
   browser: Browser,
@@ -34,13 +35,7 @@ export async function makePeople(
     const email = address(`cash-${role}`);
     const context = await browser.newContext();
     await ownClientAddress(context);
-    const up = await context.request.post(`${origin}/auth/api/sign-up/email`, {
-      headers: { origin },
-      data: { email, password: PASSWORD, name: NAMES[role] },
-    });
-    if (!up.ok()) throw new Error(`sign-up of ${role}: ${up.status()}`);
-    const page = await context.newPage();
-    await page.goto((await lastMail(email)).url);
+    const id = await addPasswordUser({ email, password: PASSWORD, name: NAMES[role] });
     // The first session makes the platform's own user row.
     const signedIn = await context.request.post(
       `${origin}/auth/api/sign-in/email`,
@@ -49,13 +44,6 @@ export async function makePeople(
     if (!signedIn.ok())
       throw new Error(`sign-in of ${role}: ${signedIn.status()}`);
     await context.close();
-    const id = await withLocalStackDb(async (c) => {
-      const { rows } = await c.query<{ id: string }>(
-        `select id from better_auth."user" where email = $1`,
-        [email],
-      );
-      return rows[0].id;
-    });
     made.push([role, { id, email }]);
   }
   return Object.fromEntries(made) as People;
