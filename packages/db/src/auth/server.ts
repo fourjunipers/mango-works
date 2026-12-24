@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
 import { supabaseUrl } from "../env";
@@ -218,7 +219,13 @@ function emailLinkType(value: string | null) {
  * - `token_hash` + `type`, from a custom email template. Verified on the
  *   server, so it works in any browser.
  * - `code`, from Supabase's default template. A PKCE code, so it only works
- *   in the browser that asked for it.
+ *   in the browser that asked for it. Supabase confirms the address on its
+ *   own side then, before this runs.
+ *
+ * The link that confirms an address for the first time also ends whatever
+ * password the account had: the person who reads the mail is the owner, and
+ * sets a password of their own later. Better Auth does the same in its own
+ * hook (instance.ts).
  */
 export async function completeEmailLink(
   params: URLSearchParams,
@@ -234,14 +241,58 @@ export async function completeEmailLink(
       type,
       token_hash: tokenHash,
     });
-    return outcome(error, data?.user);
+    return emailLinkOutcome(supabase, error, data?.user);
   }
   if (code) {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    return outcome(error, data?.user);
+    return emailLinkOutcome(supabase, error, data?.user);
   }
   return failed;
+}
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+async function emailLinkOutcome(
+  supabase: Supabase,
+  error: unknown,
+  user: Partial<User> | null | undefined,
+): Promise<SignInOutcome> {
+  if (error || !user?.id || !firstConfirmation(user)) return outcome(error, user);
+  if (await endPassword(supabase)) return outcome(null, user);
+  // Not without it: the person asks for a new link.
+  await signOut({ thisDeviceOnly: true });
+  return failed;
+}
+
+const SAME_MOMENT = 10_000;
+
+/**
+ * Was the address confirmed by this very sign-in: Supabase's two times, both
+ * by its clock, at most 10 seconds apart. A time that can't be read counts as
+ * a first confirmation.
+ */
+function firstConfirmation(user: Partial<User>): boolean {
+  const apart = Math.abs(
+    Date.parse(user.last_sign_in_at ?? "") -
+      Date.parse(user.email_confirmed_at ?? ""),
+  );
+  return !(apart > SAME_MOMENT);
+}
+
+/** Sets a random password of 48 characters in the session just made; tried twice. */
+async function endPassword(supabase: Supabase): Promise<boolean> {
+  // The first four: one of each kind of character a project may ask for.
+  const password = `aA1-${randomBytes(33).toString("base64url")}`;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (!error) return true;
+    } catch {
+      // Out of reach: once more, then no.
+    }
+  }
+  return false;
 }
 
 /**

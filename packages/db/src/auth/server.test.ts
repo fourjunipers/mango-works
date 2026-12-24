@@ -13,6 +13,7 @@ const auth = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
   verifyOtp: vi.fn(),
   signOut: vi.fn(),
+  updateUser: vi.fn(),
 }));
 const jar = vi.hoisted(() => ({
   set: [] as { name: string; value: string }[],
@@ -50,6 +51,7 @@ const supabaseUser = {
   id: "u1",
   email: "a@b.test",
   email_confirmed_at: "2026-12-01T00:00:00Z",
+  last_sign_in_at: "2026-12-20T00:00:00Z",
 };
 
 beforeEach(() => {
@@ -71,6 +73,7 @@ beforeEach(() => {
     error: null,
   });
   auth.signOut.mockResolvedValue({ error: null });
+  auth.updateUser.mockResolvedValue({ data: {}, error: null });
 });
 
 describe("getSessionUser", () => {
@@ -359,6 +362,83 @@ describe("completeEmailLink", () => {
     await expect(
       completeEmailLink(new URLSearchParams("next=%2F")),
     ).resolves.toEqual({ ok: false, user: null });
+  });
+});
+
+describe("completeEmailLink: the first confirmation of an address", () => {
+  const CONFIRMED = "2026-12-20T10:00:00.000Z";
+  const signedInAt = (at: unknown, confirmed: unknown = CONFIRMED) => {
+    const answer = {
+      data: { user: { ...supabaseUser, email_confirmed_at: confirmed, last_sign_in_at: at } },
+      error: null,
+    };
+    auth.verifyOtp.mockResolvedValue(answer);
+    auth.exchangeCodeForSession.mockResolvedValue(answer);
+  };
+  const open = (link = "token_hash=h1&type=email") =>
+    completeEmailLink(new URLSearchParams(link));
+
+  it.each([
+    ["at the same moment", CONFIRMED],
+    ["10 seconds later", "2026-12-20T10:00:10.000Z"],
+    ["a little before", "2026-12-20T09:59:58.000Z"],
+  ])("signed in %s: the account's password becomes one nobody knows, before the person goes on", async (_, at) => {
+    signedInAt(at);
+    await expect(open()).resolves.toMatchObject({ ok: true, user: { id: "u1" } });
+    await expect(open("code=c1")).resolves.toMatchObject({ ok: true });
+    const set = auth.updateUser.mock.calls.map(([change]) => change as { password: string });
+    expect(set).toHaveLength(2);
+    for (const change of set) {
+      expect(Object.keys(change)).toEqual(["password"]);
+      expect(change.password).toHaveLength(48);
+      // Whatever kinds of characters the project asks for.
+      for (const kind of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/])
+        expect(change.password).toMatch(kind);
+    }
+    expect(set[0].password).not.toBe(set[1].password);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no time of the sign-in", undefined, CONFIRMED],
+    ["no time of the confirmation", CONFIRMED, null],
+    ["a time that can't be read", "yesterday", CONFIRMED],
+  ])("%s: counts as the first", async (_, at, confirmed) => {
+    signedInAt(at, confirmed);
+    await expect(open()).resolves.toMatchObject({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["2026-12-20T10:00:10.001Z", "2026-12-21T10:00:00Z"])(
+    "confirmed earlier (signed in at %s): the password stays",
+    async (at) => {
+      signedInAt(at);
+      await expect(open()).resolves.toMatchObject({ ok: true });
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("one refusal: asked once more, then the person goes on", async () => {
+    signedInAt(CONFIRMED);
+    auth.updateUser.mockResolvedValueOnce({ data: {}, error: { status: 500 } });
+    await expect(open()).resolves.toMatchObject({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["refused", () => auth.updateUser.mockResolvedValue({ data: {}, error: { status: 422 } })],
+    ["out of reach", () => auth.updateUser.mockRejectedValue(new Error("fetch failed"))],
+  ])("%s: signed out, and the link counts as failed", async (_, fail) => {
+    signedInAt(CONFIRMED);
+    fail();
+    await expect(open()).resolves.toEqual({ ok: false, user: null });
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("a link that signs nobody in changes nothing", async () => {
+    auth.verifyOtp.mockResolvedValue({ data: { user: null }, error: { code: "otp_expired" } });
+    await open();
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
 });
 

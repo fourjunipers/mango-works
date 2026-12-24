@@ -15,6 +15,8 @@ The settings below live in the Supabase dashboard and in no file.
    - press it once more: "expired or already used";
    - open a link in LINE and in a mail app's own browser, and press the button there;
    - press the button late (within the hour), and in another browser than the one that asked.
-4. **Stop** and don't connect live if the button's press is refused, if the link has run out before the press, or if it fails in LINE's or a mail app's browser.
+   - an account with a password whose address was never confirmed: its first link signs in, the old password is refused afterwards, and that link's session goes on working (`completeEmailLink()` in `packages/db`); the second link leaves a password alone. Look at the two times in Supabase's answer (`email_confirmed_at`, `last_sign_in_at`): at most 10 seconds apart the first time, further apart the second.
+4. In the same release, `completeEmailLink()` stops taking the `code` kind of link, which only the standard mail sends.
+5. **Stop** and don't connect live if the button's press is refused, if the link has run out before the press, if it fails in LINE's or a mail app's browser, or if the first confirmation goes otherwise than above.
 
 With Better Auth (`NEXT_PUBLIC_MW_SIGN_IN=better-auth`) the app sends the mail itself and nothing here is set in a dashboard. The page and its button are the same.
