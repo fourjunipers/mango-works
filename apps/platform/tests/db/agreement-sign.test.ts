@@ -8,9 +8,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { full, plain, save } from "./agreement-terms";
 import { deleteCustomer } from "./customer-delete";
-import { baht, person } from "./customer-merge";
+import { baht, person, THAILAND } from "./customer-merge";
 import {
-  anonClient, deleteTenant, serviceClient, sql, sqlValue, type TestTenant,
+  anonClient, createTenant, deleteTenant, serviceClient, sql, sqlValue, type TestTenant,
 } from "./helpers";
 import { answer, cancel, minutes, runOut } from "./order-status";
 import {
@@ -65,25 +65,42 @@ describe("what is stored", () => {
   it("both hashes can be worked out again from the row alone; one letter more is another hash", async () => {
     const o = await booked(shop);
     const { id } = await signNow(shop, o.orderId, { details: { ...DETAILS, email: null, address: "" } });
-    const personal = `jsonb_build_object('name', name || $$$$, 'nationality', nationality, 'phone', phone,
+    const personal = `jsonb_build_object('name', name || '', 'nationality', nationality, 'phone', phone,
       'email', email, 'address', address, 'strokes', strokes, 'random', random)`;
     const check = (content: string, details: string) => sqlValue(`
       select (sha256(convert_to((${content})::text, 'UTF8')) = content_hash)::text || ' '
         || (sha256(convert_to((${details})::text, 'UTF8')) = personal_hash)::text
       from platform.agreements where id = '${id}';`);
     expect(check("content", personal)).toBe("true true");
-    expect(check("content || '{\"x\": 1}'", personal.replace("$$$$", "$$.$$"))).toBe("false false");
+    expect(check("content || '{\"x\": 1}'", personal.replace("name || ''", "name || '.'"))).toBe("false false");
     expect(sqlValue(`select length(random) from platform.agreements where id = '${id}';`)).toBe("64");
     expect(stored(id)).toMatchObject({ email: null, address: null, differs: ["email", "address"] });
   });
 
-  it("in the other language: its one tick, and no question: not asked", async () => {
+  it("in the other language: its ticks, its question and its answer", async () => {
     const o = await booked(shop);
     const got = await sign(shop, request(o.orderId, await offerOf(shop, o.orderId, "th")));
     expect(stored(got.id)).toMatchObject({
-      language: "th", answer: "not_asked",
-      content: { terms: { language: "th" }, ticks: th.ticks, cover: { answer: "not_asked", question: null, chosen: null } },
+      language: "th", answer: "no",
+      content: { terms: { language: "th" }, ticks: th.ticks, cover: { answer: "no", question: th.question!.ask, chosen: th.question!.no } },
     });
+  });
+
+  it("terms without ticks and without a question: not asked, and an answer sent along is one too much", async () => {
+    const mine = await createTenant("agreement-no-question", THAILAND);
+    try {
+      await save(mine.members.owner.db, mine.id, 0, { en: plain("terms") });
+      const o = await booked(mine);
+      const sent = request(o.orderId, await offerOf(mine, o.orderId));
+      expect(sent).toMatchObject({ ticks: [], cover: null });
+      expect(await sign(mine, { ...sent, cover: "yes" })).toEqual({ ok: false, reason: "invalid", field: "cover" });
+      const { id } = await sign(mine, sent);
+      expect(stored(id)).toMatchObject({
+        answer: "not_asked", content: { ticks: [], cover: { answer: "not_asked", question: null, chosen: null } },
+      });
+    } finally {
+      await deleteTenant(mine);
+    }
   });
 
   it("a later new name, plate, price or legal address changes nothing that was signed", async () => {
@@ -185,7 +202,7 @@ describe("a changed order, and changed terms", () => {
     await refused(nobody.orderId, { ...sent, order_id: nobody.orderId }, { reason: "no_customer" });
     must(await deleteCustomer(shop, o.customer!));
     run(`begin; set local session_replication_role = replica;
-      update platform.orders set status = 'booked', canceled_at = null, cancelled_by = null where id = '${o.orderId}'; commit;`);
+      update platform.orders set status = 'booked', canceled_at = null, cancelled_by = null, cancel_reason = null where id = '${o.orderId}'; commit;`);
     await refused(o.orderId, sent, { reason: "customer_deleted" });
     const theirs = await booked(other);
     await refused(theirs.orderId, request(theirs.orderId, await offerOf(other, theirs.orderId)), { reason: "not_found" });
@@ -199,9 +216,6 @@ describe("nothing missing, nothing too much", () => {
     for (const ticks of [[true], [true, true, true], [true, false], [], [1, 1], ["true", "true"]])
       await refused(o.orderId, request(o.orderId, offer, { ticks }), { reason: "invalid", field: "ticks" });
     await refused(o.orderId, request(o.orderId, offer, { cover: null }), { reason: "invalid", field: "cover" });
-    // Thai has no question: an answer is one too much.
-    const thai = await offerOf(shop, o.orderId, "th");
-    await refused(o.orderId, request(o.orderId, thai, { cover: "yes" }), { reason: "invalid", field: "cover" });
   });
   it("a version there isn't, a language it lacks", async () => {
     const o = await booked(shop);

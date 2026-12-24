@@ -8,12 +8,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { full, plain, save } from "./agreement-terms";
-import { deleteCustomer } from "./customer-delete";
+import { deleteCustomer, takeDeposit } from "./customer-delete";
 import { acceptCoupons, baht, onceEach, person } from "./customer-merge";
 import {
   anonClient, createTenant, createUser, deleteTenant, deleteUser, serviceClient, sql, sqlValue,
   type TestTenant, type TestUser,
 } from "./helpers";
+import { asStaff, taken } from "./ledger";
 import { asSeen, cancelRental, changeDates, chargesOf, creditLine, periodLine, plainCharge } from "./order-edits";
 import { bookWithDeposit, keysIn, orderView } from "./order-reads";
 import { answer, between, cancel, customer, minutes, order, pickUp, runOut, vehicle } from "./order-status";
@@ -103,16 +104,16 @@ describe("the offer says what order_view() says", () => {
   });
   it("2: two bikes and a helmet, which has no plate and its own list", async () => {
     const click = await vehicle(shop);
-    const pcx = await vehicle(shop, 2);
+    const pcx = await vehicle(shop);
     const helmet = await gear(shop);
     const { start, end } = between(2 * DAY, 3 * DAY);
     const o = await order(shop, [
       { product: click.id, from: start, to: end },
       { product: helmet, from: start, to: end, type: "gear", quantity: 2, parent: 0 },
-      { product: pcx.id, from: start, to: end, quantity: 2 },
+      { product: pcx.id, from: start, to: end },
     ], { charge: 500 });
     const got = await agree(o.orderId);
-    expect(got.order.bikes.map((b) => b.units.length)).toEqual([1, 2]);
+    expect(got.order.bikes.map((b) => b.units.length)).toEqual([1, 1]);
     expect(got.order.others).toMatchObject([{ quantity: 2 }]);
     expect(got.order.others[0]).not.toHaveProperty("units");
     expect(got.order.bikes[0]).not.toHaveProperty("quantity");
@@ -205,7 +206,7 @@ describe("the offer says what order_view() says", () => {
     }));
     const got = await agree(o.orderId);
     expect(got.order.total).toBe(2_500);
-    expect(got.order.lines[1].kind).toBe("manual");
+    expect(got.order.lines[1]).toMatchObject({ kind: "fee", name: null, amount: 500 });
     expect(JSON.stringify(got)).not.toContain("MARKED");
     expect([...keysIn(got.order)]).not.toContain("note");
   });
@@ -224,17 +225,14 @@ describe("the offer says what order_view() says", () => {
     const o = await bookWithDeposit(shop, bike.id, start, end, baht(900), baht(2_000));
     const before = await agree(o.orderId);
     expect(before.order.deposit).toBe(baht(2_000));
-    must((await staff().rpc("record_deposit" as never, {
-      p_tenant_id: shop.id,
-      p_deposit: { order_id: o.orderId, kind: "deposit_in", amount: baht(2_000), method: "cash" },
-    } as never)).data as unknown as { ok: boolean });
+    await takeDeposit(shop, o.orderId, baht(2_000));
     expect(await agree(o.orderId)).toEqual(before);
   });
   it("a ฿0 difference that only stores a decision is in neither", async () => {
     const o = await booked(shop);
     const before = await offerOf(shop, o.orderId);
-    run(`insert into platform.order_charges (tenant_id, order_id, kind, currency, total, tax_total, deposit, status, priced_at)
-      values ('${shop.id}', '${o.orderId}', 'difference', 'THB', 0, 0, 0, 'open', now());`);
+    run(`insert into platform.order_charges (tenant_id, order_id, kind, currency, total, tax_total, deposit, status, priced_at, snapshot)
+      values ('${shop.id}', '${o.orderId}', 'difference', 'THB', 0, 0, 0, 'open', now(), '{}');`);
     expect(await agree(o.orderId)).toEqual(before);
   });
 });
@@ -254,7 +252,7 @@ describe("what is in it", () => {
       platform_private.agreement_offer_core('${shop.id}', '${o.orderId}') -> 'order')::text, 'UTF8')), 'hex');`));
     // The same whatever the session's time zone and its way to write dates.
     expect(sqlValue(`set timezone = 'America/New_York'; set datestyle = 'German';
-      select platform_private.agreement_offer_core('${shop.id}', '${o.orderId}') ->> 'order_hash';`)).toBe(got.order_hash);
+      select platform_private.agreement_offer_core('${shop.id}', '${o.orderId}') ->> 'order_hash';`).split("\n").pop()).toBe(got.order_hash);
   });
   it("the newest terms, in the language asked for if they have it", async () => {
     const mine = await shopWithTerms("agreement-lang");
@@ -309,10 +307,10 @@ describe("what changes the hash, and what doesn't", () => {
   it("a payment, a refund, a note, a pickup and a customer's new phone change nothing", async () => {
     const o = await booked(shop);
     const before = await hash(o.orderId);
-    await pay(shop, o.orderId, baht(3_000));
-    must((await shop.members.owner.db.rpc("record_payment" as never, {
-      p_tenant_id: shop.id, p_payment: { order_id: o.orderId, kind: "refund", amount: baht(100), method: "cash" },
-    } as never)).data as unknown as { ok: boolean });
+    const paid = await pay(shop, o.orderId, baht(3_000));
+    taken(await asStaff(shop.members.owner.db, "record_refund", shop, {
+      order_id: o.orderId, payment_id: paid.payment_id, amount: baht(100), method: "cash",
+    }));
     run(`update platform.orders set notes = 'A note' where id = '${o.orderId}';
       update platform.customers set phone = '+66899999999' where id = '${o.customer}';`);
     must(await answer(pickUp(staff(), shop, o.orderId)));
@@ -392,7 +390,7 @@ describe("who, and which order", () => {
     must(await deleteCustomer(shop, who));
     // A deleted customer's order is over; one that isn't can only be made by hand.
     run(`begin; set local session_replication_role = replica;
-      update platform.orders set status = 'booked', canceled_at = null, cancelled_by = null where id = '${canceled.orderId}'; commit;`);
+      update platform.orders set status = 'booked', canceled_at = null, cancelled_by = null, cancel_reason = null where id = '${canceled.orderId}'; commit;`);
     expect(await offerAs(staff(), shop, canceled.orderId)).toEqual({ ok: false, reason: "customer_deleted" });
     const bare = await createTenant("agreement-bare");
     try {

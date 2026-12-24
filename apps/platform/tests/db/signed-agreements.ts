@@ -12,7 +12,8 @@ import { between, type Booked, order, type Rental, vehicle } from "./order-statu
 
 export const th: Texts[string] = {
   ...plain("# ข้อ 1\n\nคืนรถให้สะอาด"),
-  ticks: ["ฉันมีใบขับขี่"],
+  ticks: ["ฉันมีใบขับขี่", "ฉันจะสวมหมวกกันน็อก"],
+  question: { ask: "รับความคุ้มครอง ดูข้อ 5", yes: "รับ", no: "ไม่รับ" },
 };
 
 type Line = Record<string, unknown> & { kind: string; amount: number; vat: number };
@@ -51,7 +52,7 @@ export type Signed = {
 };
 export type Failed = { code: string | undefined; message: string };
 
-/** A shop with terms: English with two ticks and a question, Thai with one tick and none. */
+/** A shop with terms in English and Thai, each with two ticks and a question. */
 export async function shopWithTerms(label: string): Promise<TestTenant> {
   const shop = await createTenant(label, THAILAND);
   const saved = await save(shop.members.owner.db, shop.id, 0, { en: full, th });
