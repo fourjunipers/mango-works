@@ -3,11 +3,11 @@
  * server's variables, and what each provider tells Better Auth about the
  * user. The joining rule rests on emailVerified: Google's word when it says
  * true; LINE's never (always false), so a LINE sign-in is never joined to
- * another account by email. A LINE user with no email gets a placeholder
- * from LINE's sub, under the reserved .invalid domain.
+ * another account by email. Every LINE user gets a placeholder from LINE's
+ * sub, under the reserved .invalid domain, also when LINE names an email.
  */
 import { createHmac } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isPlaceholderEmail, linePlaceholderEmail } from "./placeholder";
 import { providerSecrets, socialProviders } from "./providers";
 
@@ -91,16 +91,27 @@ describe("socialProviders", () => {
       expect(await map({ email_verified: said } as never)).toMatchObject({ emailVerified: false });
   });
 
+  it("Google: a verified address is announced before the user is looked for; an unverified one is not; a failure ends the sign-in", async () => {
+    const proven = vi.fn(async () => undefined);
+    const map = socialProviders(providerSecrets(both), proven).google!.mapProfileToUser!;
+    await map({ email: "a@b.test", email_verified: "true" } as never);
+    expect(proven).not.toHaveBeenCalled();
+    await map({ email: "a@b.test", email_verified: true } as never);
+    expect(proven).toHaveBeenCalledExactlyOnceWith("a@b.test");
+    proven.mockRejectedValueOnce(new Error("no database"));
+    await expect(map({ email: "a@b.test", email_verified: true } as never)).rejects.toThrow("no database");
+  });
+
   describe("LINE's user info", () => {
     const info = (idToken: string | undefined) =>
       providers.line!.getUserInfo!({ idToken, accessToken: "at" } as never);
 
-    it("a LINE user with an email: that email, never verified (even if the token says so)", async () => {
+    it("a LINE user with an email: the placeholder all the same, never verified (even if the token says so)", async () => {
       const result = await info(
         lineToken({ email: "Somchai@Example.test", email_verified: true, name: "S" }),
       );
       expect(result?.user).toMatchObject({
-        email: "somchai@example.test",
+        email: linePlaceholderEmail("Uabc123"),
         emailVerified: false,
         name: "S",
       });
@@ -114,7 +125,7 @@ describe("socialProviders", () => {
       expect(result?.user.emailVerified).toBe(false);
     });
 
-    it("an empty email or a placeholder-shaped one is treated as none", async () => {
+    it("whatever stands in LINE's email changes nothing", async () => {
       for (const email of ["", "  ", "x@y.invalid"])
         expect((await info(lineToken({ email })))?.user.email).toBe(
           linePlaceholderEmail("Uabc123"),

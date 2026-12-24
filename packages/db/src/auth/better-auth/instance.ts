@@ -15,20 +15,28 @@
  *   - No JWT plugin and no token route (K2): Better Auth never holds the
  *     signing key. The Data API's tokens come from our signer, fed by the
  *     helper's getSessionUser().
- *   - Email and password, with requireEmailVerification: an email sign-up
- *     gets no session until the address is verified. Passwords copied from
- *     Supabase (bcrypt) still check (password.ts).
+ *   - Accounts are made by email link, Google and LINE only. Email sign-up is
+ *     off (disableSignUp), and no route sets a first password. Signing in
+ *     with a password stays for the accounts that bring one: passwords copied
+ *     from Supabase (bcrypt) still check (password.ts), for a verified
+ *     address only (requireEmailVerification).
+ *   - When an address is proven, every password and session made before that
+ *     proof ends: by the email link (Better Auth's own
+ *     revokeUnprovenAccountAccess), by the verification link
+ *     (endAccessBeforeProof, below) and by Google saying the address is
+ *     verified (endUnprovenAccess, below, before the joining rule is asked).
+ *     An account whose address was proven already keeps all it has.
  *   - The email link (the magic-link plugin), its token stored hashed. The
  *     link lands on the app's /auth/confirm, which the helper finishes
  *     (completeEmailLink), as on Supabase. A link may sign up a new
  *     address, as Supabase's signInWithOtp does today (the address is
  *     proven by following the link).
- *   - A change of email takes effect only when the new address is verified:
- *     changeEmail is on, updateEmailWithoutVerification is not, and a
- *     user update that changes the email without marking it verified is
- *     refused (the before-hook below), whatever route made it. Our users
- *     row and the profile get the new address from the link at the next
- *     session insert.
+ *   - Change of email is off: there is no screen for it (the note at the
+ *     setting says what a screen needs first). The rules for a
+ *     change-of-email link stay (verifyLinkNeedsOwnSession), and a user
+ *     update that changes the email without marking it verified is refused
+ *     (the before-hook below), whatever route made it. Our users row and the
+ *     profile get a new address from the link at the next session insert.
  *   - No password reset and no deleteUser: neither is offered (disable and
  *     wipe are ours, platform_private.disable_user and wipe_user).
  *   - The link to our users row and the profile (D3) runs in the session
@@ -52,7 +60,9 @@
  *     so, providers.ts) AND the existing user's own email is verified
  *     (Fable's note A: requireLocalEmailVerified; 1.7.28's default is true
  *     already, set here so an upgrade can't change it), and only for the
- *     same address. A refused join is a refused sign-in
+ *     same address. An existing user whose address was never proven is
+ *     first proven by Google's word, as above, and then joined. A refused
+ *     join is a refused sign-in
  *     (?error=account_not_linked on the app's /auth/callback); it never
  *     makes a second user, as the email is unique. Nothing of the
  *     provider's profile is copied onto the user it joins.
@@ -61,11 +71,15 @@
  *     sign-up, the email link, password reset, a change of email and a
  *     resend of the verification email; and every mail goes through
  *     refusePlaceholderRecipients (mail.ts), so none is ever sent to one.
- *     Only a LINE sign-in with no email makes one.
+ *     Every LINE sign-in that makes an account makes one, whether or not LINE
+ *     names an address.
+ *   - Google's and LINE's tokens are not stored (withoutTokens, below):
+ *     nothing reads them after the sign-in.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { betterAuth } from "better-auth";
+import { betterAuth, type AuthContext } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { revokeUnprovenAccountAccess } from "better-auth/db";
 import { magicLink } from "better-auth/plugins/magic-link";
 import type { Pool } from "pg";
 import { schemaOptions } from "../../../better-auth/schema-options.mts";
@@ -103,7 +117,7 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
   const send = async (to: string, mail: SignInMail, url: string) =>
     transport.send({ ...mail, from: brand.from, to }, url);
 
-  return betterAuth({
+  const instance = betterAuth({
     ...schema,
     appName: brand.appName,
     baseURL: brand.baseURL,
@@ -113,12 +127,17 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
     database: deps.pool,
     emailAndPassword: {
       ...schema.emailAndPassword,
+      // Nobody makes a password account by themselves.
+      disableSignUp: true,
       requireEmailVerification: true,
       password: passwordOptions,
     },
     emailVerification: {
       sendOnSignUp: true,
       autoSignInAfterVerification: false,
+      async beforeEmailVerification(user) {
+        await endAccessBeforeProof(await context, user.id);
+      },
       async sendVerificationEmail({ user, url }, request) {
         // A LINE user's placeholder: Better Auth asks to verify a new
         // OAuth user's address; there is nobody to send to.
@@ -132,9 +151,15 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       },
     },
     user: {
-      changeEmail: { enabled: true },
+      // Off: no screen offers it. When a screen comes, a link to the OLD
+      // address comes first (user.changeEmail.sendChangeEmailConfirmation),
+      // so its owner hears of the change and agrees to it; only then the
+      // link to the new one. Until then this stays off.
+      changeEmail: { enabled: false },
     },
-    socialProviders: socialProviders(deps.providers ?? {}),
+    socialProviders: socialProviders(deps.providers ?? {}, async (email) =>
+      endUnprovenAccess(await context, email),
+    ),
     account: {
       accountLinking: {
         enabled: true,
@@ -155,6 +180,10 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       cookiePrefix: brand.cookiePrefix,
     },
     databaseHooks: {
+      account: {
+        create: { before: async () => ({ data: withoutTokens }) },
+        update: { before: async () => ({ data: withoutTokens }) },
+      },
       session: {
         create: {
           before: sessionGuard(deps.checkPool, {
@@ -214,9 +243,60 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       }),
     ],
   });
+  // The instance's own context, for the steps above that run inside it.
+  const context: Promise<Inside> = instance.$context;
+  return instance;
 }
 
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
+
+/** What the steps below use of the instance's context. */
+type Inside = Pick<AuthContext, "internalAdapter">;
+
+/** What a provider hands out at the sign-in and no account row keeps. */
+const withoutTokens = {
+  accessToken: null,
+  refreshToken: null,
+  idToken: null,
+  accessTokenExpiresAt: null,
+  refreshTokenExpiresAt: null,
+};
+
+/**
+ * Runs when a verification link is followed, before the address is marked
+ * verified: every session the user has ends. A user with a password may
+ * follow the link signed out (rule 2 below), so the link proves the mailbox
+ * and nothing else: every account ends too, the password first of all, as
+ * with an email link. A user with none has followed it in their own session
+ * and keeps the Google account they signed in with. A failure here leaves the
+ * address unverified.
+ */
+async function endAccessBeforeProof(ctx: Inside, userId: string): Promise<void> {
+  const accounts = await ctx.internalAdapter.findAccounts(userId);
+  if (accounts.some((a) => a.providerId === "credential"))
+    for (const account of accounts) await ctx.internalAdapter.deleteAccount(account.id);
+  await ctx.internalAdapter.deleteUserSessions(userId);
+}
+
+/**
+ * Google says this address is verified (providers.ts): a user who holds it
+ * without having proven it loses every account and session made before, and
+ * the address counts as proven, as when its owner follows an email link. The
+ * joining rule then joins the Google sign-in to that user. A LINE account
+ * keeps its LINE sign-in: its user is left as they are, and the join is
+ * refused (none is made with an address, so this is only a guard).
+ */
+async function endUnprovenAccess(ctx: Inside, email: string): Promise<void> {
+  const found = await ctx.internalAdapter.findUserByEmail(email.toLowerCase(), {
+    includeAccounts: true,
+  });
+  if (!found || found.user.emailVerified) return;
+  if (found.accounts.some((a) => a.providerId === "line")) return;
+  await revokeUnprovenAccountAccess(
+    { context: ctx } as Parameters<typeof revokeUnprovenAccountAccess>[0],
+    found.user.id,
+  );
+}
 
 /**
  * True when this update is Better Auth's /verify-email following a
@@ -307,8 +387,9 @@ async function sessionUserId(ctx: HookCtx): Promise<string | null> {
  *   by LINE or Google) is accepted only in that user's own signed-in
  *   session. Otherwise the owner of an address that a LINE or Google account
  *   claimed could verify it for that account, and a later verified Google
- *   sign-in with the address would join it. A user with a password proved
- *   the address at sign-up the usual way: unchanged.
+ *   sign-in with the address would join it. A user with a password may follow
+ *   it signed out: the password and everything else made before end with it
+ *   (endAccessBeforeProof).
  *
  * Refused means before Better Auth's route runs: nothing changes, no cookie
  * is set, and the browser goes to the app's login page, which says the link

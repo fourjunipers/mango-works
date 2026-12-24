@@ -20,6 +20,7 @@ import {
   vi,
 } from "vitest";
 import { SCHEMA_FINGERPRINT_SQL, waitForRestReady } from "../testing/stack.mts";
+import { addPasswordUser } from "../testing/password-user.ts";
 import { migrate, restAdminUrl, restUrl, stackUrl, withClient } from "./helpers.mts";
 
 // ---------------------------------------------------------------- the jar
@@ -197,48 +198,12 @@ beforeEach(() => {
 const owner = <T extends pg.QueryResultRow>(text: string, values: unknown[] = []) =>
   withClient(stackUrl(), async (c) => (await c.query<T>(text, values)).rows);
 
-/** Sign-up through the instance's own route, as the browser would. */
-async function signUp(email: string, password = PASSWORD) {
-  const response = await fetch(`/auth/api/sign-up/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password, name: "Test Person" }),
-  });
-  const body = (await response.json()) as { user?: { id: string }; token?: string | null };
-  const [row] = await owner<{ id: string }>(
-    `select id from better_auth."user" where email = $1`,
-    [email],
-  );
-  if (row) made.push(row.id);
-  return { response, body, id: row?.id };
-}
-
-/** Follows the last link mailed to an address (with no cookies, as from a mail app). */
-/**
- * Follows the last mail to `to`: signed out by default (a fresh browser), or
- * with the jar's cookies (`inSession`: the device that is signed in, which
- * a change-of-email link needs since rule 1).
- */
-async function followMail(to: string, { inSession = false } = {}) {
-  const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
-  if (!sent) throw new Error(`no mail to ${to}`);
-  const saved = new Map(jar);
-  const cookie = inSession ? [...jar].map(([n, v]) => `${n}=${v}`).join("; ") : "";
-  jar.clear();
-  const response = await auth.handler(
-    new Request(sent.url, { headers: { origin: BASE, ...(cookie && { cookie }) } }),
-  );
-  jar.clear();
-  for (const [k, v] of saved) jar.set(k, v);
-  return { response, sent };
-}
-
-async function signedUpAndVerified(what: string) {
+/** An account that brought its password (no route makes one); verified unless told otherwise. */
+async function passwordUser(what: string, { emailVerified = true, password = PASSWORD } = {}) {
   const email = emailFor(what);
-  const { id } = await signUp(email);
-  const { response } = await followMail(email);
-  expect(response.status).toBeLessThan(400);
-  return { email, id: id! };
+  const id = await addPasswordUser({ email, password, emailVerified });
+  made.push(id);
+  return { email, id };
 }
 
 const sessionRows = async (userId: string) =>
@@ -273,21 +238,10 @@ async function myProfiles() {
 
 // ---------------------------------------------------------------- tests
 
-describe("sign up, verify, sign in, then the Data API as that user", () => {
-  it("sign-up gives no session before the address is verified", async () => {
-    const email = emailFor("nosession");
-    const { response, body, id } = await signUp(email);
-    expect(response.status).toBe(200);
-    expect(body.token ?? null).toBeNull();
-    expect([...jar.keys()].some((k) => k.includes("session_token"))).toBe(false);
-    expect(await sessionRows(id!)).toBe(0);
-    expect(await helper.getSessionUser()).toBeNull();
-    expect(mail.capturedMail().map((m) => m.to)).toEqual([email]);
-  });
-
+describe("sign in with a password, then the Data API as that user", () => {
   it("verified, signed in through the helper: getSessionUser is the user, and RLS sees that user through PostgREST", async () => {
-    const a = await signedUpAndVerified("rls-a");
-    const b = await signedUpAndVerified("rls-b");
+    const a = await passwordUser("rls-a");
+    const b = await passwordUser("rls-b");
 
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     expect(await helper.getSessionUser()).toEqual({ id: a.id, email: a.email });
@@ -300,21 +254,27 @@ describe("sign up, verify, sign in, then the Data API as that user", () => {
   });
 
   it("a wrong password is refused", async () => {
-    const a = await signedUpAndVerified("wrong");
+    const a = await passwordUser("wrong");
     expect(await browser.signInWithPassword({ email: a.email, password: "not it at all" })).toEqual({ ok: false });
     expect(await helper.getSessionUser()).toBeNull();
   });
 
   it("an unverified address cannot sign in", async () => {
-    const email = emailFor("unverified");
-    const { id } = await signUp(email);
+    const { email, id } = await passwordUser("unverified", { emailVerified: false });
     expect(await browser.signInWithPassword({ email, password: PASSWORD })).toEqual({ ok: false });
-    expect(await sessionRows(id!)).toBe(0);
+    expect(await sessionRows(id)).toBe(0);
     expect(await helper.getSessionUser()).toBeNull();
   });
 
-  it("a new sign-up's stored password is Better Auth's scrypt, never a bcrypt hash", async () => {
-    const { id } = await signUp(emailFor("scrypt"));
+  it("a changed password is stored as Better Auth's scrypt, never a bcrypt hash", async () => {
+    const { email, id } = await passwordUser("scrypt");
+    expect(await browser.signInWithPassword({ email, password: PASSWORD })).toEqual({ ok: true });
+    const changed = await fetch(`/auth/api/change-password`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ currentPassword: PASSWORD, newPassword: "another good password" }),
+    });
+    expect(changed.status).toBe(200);
     const [row] = await owner<{ password: string }>(
       `select password from better_auth.account where "userId" = $1 and "providerId" = 'credential'`,
       [id],
@@ -327,7 +287,7 @@ describe("sign up, verify, sign in, then the Data API as that user", () => {
 describe("a password copied from Supabase", () => {
   it("a user whose stored hash is GoTrue's bcrypt signs in with that password, and not with another", async () => {
     const { GOTRUE_HASH, GOTRUE_PASSWORD } = await import("../src/auth/better-auth/gotrue-hash.fixture.ts");
-    const a = await signedUpAndVerified("gotrue");
+    const a = await passwordUser("gotrue");
     await owner(
       `update better_auth.account set password = $2 where "userId" = $1 and "providerId" = 'credential'`,
       [a.id, GOTRUE_HASH],
@@ -340,7 +300,7 @@ describe("a password copied from Supabase", () => {
 
 describe("the email link", () => {
   it("is mailed to the app's /auth/confirm with a token, and finishes there through the helper", async () => {
-    const a = await signedUpAndVerified("link");
+    const a = await passwordUser("link");
     expect(
       await browser.sendSignInLink({ email: a.email, redirectTo: `${BASE}/auth/confirm?next=%2Fshop` }),
     ).toEqual({ ok: true });
@@ -357,7 +317,7 @@ describe("the email link", () => {
   });
 
   it("a link to another origin is refused", async () => {
-    const a = await signedUpAndVerified("elsewhere");
+    const a = await passwordUser("elsewhere");
     expect(
       await browser.sendSignInLink({ email: a.email, redirectTo: "https://evil.test/auth/confirm" }),
     ).toEqual({ ok: false });
@@ -392,12 +352,11 @@ describe("an email-link sign-up", () => {
 // verified runs revokeUnprovenAccountAccess (plugins/magic-link/index.mjs,
 // db/revoke-unproven-account-access.mjs): every account and session of the
 // unproven user is deleted, then the address is marked verified.
-describe("the unverified-account takeover is closed", () => {
-  it("someone signs up for e and never verifies; e's owner signs in by email link; the first password no longer works", async () => {
-    const email = emailFor("takeover");
-    const squatter = "squatter's own password";
-    const { id } = await signUp(email, squatter);
-    expect(await browser.signInWithPassword({ email, password: squatter })).toEqual({ ok: false });
+describe("an email link on an unverified account ends its password", () => {
+  it("an account with a password whose address e is not verified; e's owner signs in by email link; the first password no longer works", async () => {
+    const earlier = "an earlier password";
+    const { email, id } = await passwordUser("link-proof", { emailVerified: false, password: earlier });
+    expect(await browser.signInWithPassword({ email, password: earlier })).toEqual({ ok: false });
 
     // The owner of e asks for a link and follows it.
     jar.clear();
@@ -409,29 +368,29 @@ describe("the unverified-account takeover is closed", () => {
     expect(outcome).toEqual({ ok: true, user: { id, email, emailVerified: true } });
     expect(await helper.getSessionUser()).toEqual({ id, email });
 
-    // The squatter's password account is gone: it no longer signs in, now
+    // The earlier password account is gone: it no longer signs in, now
     // that the address is verified.
     expect(
       await owner(`select 1 from better_auth.account where "userId" = $1 and "providerId" = 'credential'`, [id]),
     ).toEqual([]);
     const ownerCookies = new Map(jar);
     jar.clear();
-    expect(await browser.signInWithPassword({ email, password: squatter })).toEqual({ ok: false });
-    expect(await sessionRows(id!)).toBe(1);
+    expect(await browser.signInWithPassword({ email, password: earlier })).toEqual({ ok: false });
+    expect(await sessionRows(id)).toBe(1);
 
     // The owner's session still works, and our row and the profile carry e.
     jar.clear();
     for (const [k, v] of ownerCookies) jar.set(k, v);
     expect(await helper.getSessionUser()).toEqual({ id, email });
-    expect(await ourRow(id!)).toEqual({ email, disabled: false });
-    expect(await profileEmail(id!)).toBe(email);
+    expect(await ourRow(id)).toEqual({ email, disabled: false });
+    expect(await profileEmail(id)).toBe(email);
     expect(await myProfiles()).toEqual([{ id, email }]);
   });
 });
 
 describe("a disabled user gets no session (D3, L2)", () => {
   it("is refused at session create with 403 user_disabled, and no session row is left", async () => {
-    const a = await signedUpAndVerified("disabled");
+    const a = await passwordUser("disabled");
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     await owner("select platform_private.disable_user($1)", [a.id]);
     expect(await sessionRows(a.id)).toBe(0);
@@ -449,7 +408,7 @@ describe("a disabled user gets no session (D3, L2)", () => {
   });
 
   it("a disable that runs between the hook and the session insert leaves no session row", async () => {
-    const a = await signedUpAndVerified("race-disable");
+    const a = await passwordUser("race-disable");
     // The first sign-in links the user; the second is the one raced.
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     jar.clear();
@@ -468,7 +427,7 @@ describe("a disabled user gets no session (D3, L2)", () => {
   });
 
   it("a wipe concurrent with a sign-in leaves no session and no deadlock", async () => {
-    const a = await signedUpAndVerified("race-wipe");
+    const a = await passwordUser("race-wipe");
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     jar.clear();
     await owner(`delete from better_auth."session" where "userId" = $1`, [a.id]);
@@ -498,35 +457,14 @@ describe("a disabled user gets no session (D3, L2)", () => {
 });
 
 describe("a change of email takes effect only when the new address is verified", () => {
-  it("our row and the profile keep the old address until the new one is verified, and get it at the next session insert", async () => {
-    const a = await signedUpAndVerified("change");
+  it("our row and the profile get a new, verified address at the next session insert", async () => {
+    const a = await passwordUser("change");
     const next = emailFor("changed");
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
-
-    const asked = await auth.handler(
-      new Request(`${BASE}/auth/api/change-email`, {
-        method: "POST",
-        headers: {
-          origin: BASE,
-          "content-type": "application/json",
-          cookie: [...jar].map(([n, v]) => `${n}=${v}`).join("; "),
-        },
-        body: JSON.stringify({ newEmail: next, callbackURL: "/" }),
-      }),
-    );
-    expect(asked.status).toBe(200);
-    // Nothing has changed yet: Better Auth, our row, the profile.
-    expect((await owner<{ email: string }>(`select email from better_auth."user" where id = $1`, [a.id]))[0].email).toBe(a.email);
-    jar.clear();
-    expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
+    const ctx = await auth.$context;
+    await ctx.internalAdapter.updateUser(a.id, { email: next, emailVerified: true });
     expect(await ourRow(a.id)).toEqual({ email: a.email, disabled: false });
     expect(await profileEmail(a.id)).toBe(a.email);
-
-    // The link went to the new address; following it on the device signed
-    // in to the account (rule 1) changes Better Auth's.
-    const { response } = await followMail(next, { inSession: true });
-    expect(response.status).toBeLessThan(400);
-    expect((await owner<{ email: string }>(`select email from better_auth."user" where id = $1`, [a.id]))[0].email).toBe(next);
 
     // The next session insert carries it to our row and the profile.
     jar.clear();
@@ -536,7 +474,7 @@ describe("a change of email takes effect only when the new address is verified",
   });
 
   it("an update that would change the email without verifying it is refused", async () => {
-    const a = await signedUpAndVerified("noverify");
+    const a = await passwordUser("noverify");
     const ctx = await auth.$context;
     await expect(
       ctx.internalAdapter.updateUser(a.id, { email: emailFor("sneaky") }),
@@ -547,7 +485,7 @@ describe("a change of email takes effect only when the new address is verified",
 
 describe("the fresh session (K6, §8b.5)", () => {
   it("skips the 5-minute cookie cache: a deleted session is still seen through the cache, never by the fresh call", async () => {
-    const a = await signedUpAndVerified("fresh");
+    const a = await passwordUser("fresh");
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     expect(await helper.getFreshSessionUser()).toEqual({ id: a.id, email: a.email });
     await owner(`delete from better_auth."session" where "userId" = $1`, [a.id]);
@@ -559,7 +497,7 @@ describe("the fresh session (K6, §8b.5)", () => {
 
 describe("what the instance does not offer", () => {
   it("no deleteUser, no password reset, no token route", async () => {
-    const a = await signedUpAndVerified("offers");
+    const a = await passwordUser("offers");
     expect(await browser.signInWithPassword({ email: a.email, password: PASSWORD })).toEqual({ ok: true });
     const post = (path: string, body: unknown) =>
       fetch(`/auth/api${path}`, {

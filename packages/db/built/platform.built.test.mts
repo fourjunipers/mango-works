@@ -6,9 +6,8 @@
  * (testing/built-app.mts).
  *
  * A session from getSessionUser() in the built app is accepted by
- * userToken(): a user signs up through the app, verifies through the mail
- * the app's capturing transport kept, signs in through the app, and loads
- * the start page, which reads through platform-server. The page shows the
+ * userToken(): a user with a password signs in through the app and loads the
+ * start page, which reads through platform-server. The page shows the
  * shops of that user's memberships, which RLS lets through only with the
  * user's own token, and nothing of another shop.
  *
@@ -29,6 +28,7 @@ import {
   startPassThroughProxy,
   type RunningApp,
 } from "../testing/built-app.mts";
+import { addPasswordUser } from "../testing/password-user.ts";
 import { withStackDb } from "../testing/stack.mts";
 import { Jar, fakeProvidersInBuild, steps } from "../testing/built-sign-in-steps.mts";
 import { pgInServerEntry } from "../testing/proxy-bundle.mts";
@@ -147,42 +147,22 @@ afterAll(async () => {
 describe("the platform app, built with the switch on, against the new stack", () => {
   let session = "";
 
-  it("signs a user up through the app: no session before the address is verified", async () => {
+  it("email sign-up is refused by the built app: no user is made", async () => {
     const answer = await post("/auth/api/sign-up/email", {
       email: EMAIL,
       password: PASSWORD,
       name: "Built Platform",
     });
-    expect(answer.status, await answer.clone().text()).toBe(200);
+    expect(answer.status).toBe(400);
     expect(cookiesOf(answer)).not.toMatch(/session_token=/);
     const { rows } = await withStackDb((c) =>
-      c.query<{ id: string; verified: boolean }>(
-        `select id, "emailVerified" as verified from better_auth."user" where email = $1`,
-        [EMAIL],
-      ),
+      c.query(`select 1 from better_auth."user" where email = $1`, [EMAIL]),
     );
-    expect(rows).toHaveLength(1);
-    expect(rows[0].verified).toBe(false);
-    userId = rows[0].id;
+    expect(rows).toEqual([]);
   });
 
-  it("verifies the address through the mail the built app kept", async () => {
-    const mail = app.readMail().filter((m) => m.to === EMAIL);
-    expect(mail).toHaveLength(1);
-    const link = new URL(mail[0].url);
-    expect(link.origin).toBe(app.origin);
-    const answer = await fetch(link, { redirect: "manual" });
-    expect([200, 302, 303, 307]).toContain(answer.status);
-    const { rows } = await withStackDb((c) =>
-      c.query<{ verified: boolean }>(
-        `select "emailVerified" as verified from better_auth."user" where id = $1`,
-        [userId],
-      ),
-    );
-    expect(rows[0].verified).toBe(true);
-  });
-
-  it("signs in through the app with the password: a session cookie", async () => {
+  it("signs in through the app with the password an account brought: a session cookie", async () => {
+    userId = await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Built Platform" });
     const answer = await post("/auth/api/sign-in/email", { email: EMAIL, password: PASSWORD });
     expect(answer.status, await answer.clone().text()).toBe(200);
     session = cookiesOf(answer);
@@ -236,10 +216,9 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
   const email = (what: string) => `built-p47-${what}-${run}@example.test`;
   const sub = (what: string) => `U${run.replaceAll("-", "")}${what}`;
 
-  const signedUpAndVerified = async (what: string, jar: Jar) => {
+  const passwordUser = async (what: string, jar: Jar) => {
     const address = email(what);
-    expect((await post("/auth/api/sign-up/email", { email: address, password: PASSWORD, name: "P47" })).status).toBe(200);
-    await get(lastMail(address).url);
+    await addPasswordUser({ email: address, password: PASSWORD, name: "P47" });
     expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(200);
     return address;
   };
@@ -270,21 +249,22 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     expect(byName.length, "a file of the route loads pg by name").toBeGreaterThan(0);
   });
 
-  it("email verification is required: an email-and-password sign-up can't sign in, or reach a signed-in page, before the link is followed", async () => {
+  it("email verification is required: a password of an unverified address can't sign in, or reach a signed-in page; the mailed link ends it, and an email link signs in", async () => {
     const jar = new Jar();
     const address = email("unverified");
-    const up = await post("/auth/api/sign-up/email", { email: address, password: PASSWORD, name: "P47" }, jar);
-    expect(up.status).toBe(200);
-    expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
+    await addPasswordUser({ email: address, password: PASSWORD, name: "P47", emailVerified: false });
     const signIn = await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar);
     expect(signIn.status).toBe(403);
     expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
     const start = await get("/", jar);
     expect(start.status).toBe(307);
     expect(new URL(start.location!, app.origin).pathname).toBe("/login");
-    // Once the mailed link is followed, the same password signs in.
+    expect((await post("/auth/api/send-verification-email", { email: address, callbackURL: "/" })).status).toBe(200);
     await get(lastMail(address).url);
-    expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(200);
+    expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(401);
+    expect((await post("/auth/api/sign-in/magic-link", { email: address, callbackURL: "/auth/confirm" }, jar)).status).toBe(200);
+    await get(lastMail(address).url, jar);
+    expect(jar.names()).toContain("mw-platform.session_token");
   });
 
   it("Google: a new user signs in through the app's callback (the provider faked)", async () => {
@@ -319,7 +299,7 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
 
   it("the spike's third forgery: an update-user request carrying a role changes no role, and the next page still runs as the user", async () => {
     const jar = new Jar();
-    const address = await signedUpAndVerified("forgery", jar);
+    const address = await passwordUser("forgery", jar);
     const id = (await userIdOf(address))!;
     await withStackDb((c) =>
       c.query("insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')", [A1.id, id]),
@@ -351,42 +331,30 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     expect(other.html.includes(B.name), "the page names " + B.name).toBe(false);
   });
 
-  it("rule 1: a change-of-email link followed signed out is refused, and the user's address is unchanged", async () => {
+  it("change of email is off: the route refuses, the address stays, and no mail goes out", async () => {
     const jar = new Jar();
-    const address = await signedUpAndVerified("change", jar);
-    const id = (await userIdOf(address))!;
+    const address = await passwordUser("change", jar);
     const target = email("change-target");
-    expect((await post("/auth/api/change-email", { newEmail: target, callbackURL: "/" }, jar)).status).toBe(200);
-    const link = lastMail(target).url;
-
-    const out = await get(link);
-    expect(out.status).toBe(302);
-    expect(out.location).toBe(`${app.origin}/login?error=email-change`);
-    const login = await get(out.location!);
-    expect(login.status).toBe(200);
-    expect(login.html).toContain("Open it there, or ask for a new link.");
-    expect(await userIdOf(address)).toBe(id);
+    const asked = await post("/auth/api/change-email", { newEmail: target, callbackURL: "/" }, jar);
+    expect(asked.status).toBe(400);
+    expect(await userIdOf(address)).toBeDefined();
     expect(await userIdOf(target)).toBeUndefined();
-
-    // Signed in as someone else: refused too; the page says so to them.
-    const other = new Jar();
-    await signedUpAndVerified("change-other", other);
-    const asOther = await get(link, other);
-    expect(asOther.location).toBe(`${app.origin}/login?error=email-change`);
-    const shown = await get(asOther.location!, other);
-    expect(shown.status).toBe(200);
-    expect(await userIdOf(address)).toBe(id);
-
-    // In the requester's own session: changed, verified.
-    const own = await get(link, jar);
-    expect(own.status).toBe(302);
-    expect(await userIdOf(target)).toBe(id);
+    expect(app.readMail().filter((m) => m.to === target)).toEqual([]);
   });
 
-  it("rule 2: a LINE-only user's verification link works only in that user's own session", async () => {
+  it("LINE naming an email: the account holds the placeholder, and no mail goes out", async () => {
+    const named = email("line-named");
+    const r = await providerSignIn("line", { sub: sub("named"), email: named }, new Jar());
+    expect(r.to.searchParams.get("error")).toBeNull();
+    expect(await userIdOf(named)).toBeUndefined();
+    expect(await userIdOf(`${sub("named").toLowerCase()}@line.invalid`)).toBeDefined();
+    expect(app.readMail().filter((m) => m.to === named)).toEqual([]);
+  });
+
+  it("rule 2: a Google-only user's verification link works only in that user's own session", async () => {
     const jar = new Jar();
     const address = email("r2");
-    const r = await providerSignIn("line", { sub: sub("r2"), email: address }, jar);
+    const r = await providerSignIn("google", { sub: `g-${run}-r2`, email: address, email_verified: false }, jar);
     expect(r.location ?? "").not.toContain("error=");
     const verified = async () =>
       (

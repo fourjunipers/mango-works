@@ -15,14 +15,16 @@
  * rule (instance.ts, account.accountLinking), so it is set here, not left to
  * the provider's defaults:
  *   - Google: emailVerified only when Google's email_verified is exactly
- *     true.
+ *     true. Then the address is proven, and the instance hears of it before
+ *     the joining rule is asked (onProvenAddress).
  *   - LINE: emailVerified is always false, so a LINE sign-in is never joined
- *     to another account by email (LINE's email is not ours to trust, and
- *     its token's email_verified is ignored). The ID token is checked by us
+ *     to another account by email. A LINE account never holds an address
+ *     either: every one gets the placeholder (placeholder.ts), also when LINE
+ *     names an email, so nobody else's proof of that address touches the LINE
+ *     sign-in. The ID token is checked by us
  *     (line-id-token.ts) before anything is read from it; with no ID token,
  *     or one that fails, the sign-in is refused (no fallback to LINE's
- *     profile endpoint). A LINE user with no email gets the placeholder
- *     (placeholder.ts).
+ *     profile endpoint).
  *   - Both: ID-token sign-in (POST /sign-in/social with an idToken) is off:
  *     the only way in is the redirect and the callback, so LINE's tokens
  *     always go through our check; and the user's profile is never
@@ -31,7 +33,7 @@
  */
 import type { GoogleOptions, LineOptions } from "better-auth/social-providers";
 import { verifyLineIdToken } from "./line-id-token";
-import { isPlaceholderEmail, linePlaceholderEmail } from "./placeholder";
+import { linePlaceholderEmail } from "./placeholder";
 
 export type ProviderSecrets = {
   google?: { clientId: string; clientSecret: string };
@@ -68,15 +70,10 @@ export function lineUserInfo(line: NonNullable<ProviderSecrets["line"]>): LineUs
       nonce: (tokens as { expectedIdTokenNonce?: string }).expectedIdTokenNonce,
     });
     if (!claims) return null;
-    const given = typeof claims.email === "string" ? claims.email.trim() : "";
-    const email =
-      given && !isPlaceholderEmail(given)
-        ? given.toLowerCase()
-        : linePlaceholderEmail(claims.sub);
     return {
       user: {
         name: typeof claims.name === "string" ? claims.name : "",
-        email,
+        email: linePlaceholderEmail(claims.sub),
         image: typeof claims.picture === "string" ? claims.picture : undefined,
         emailVerified: false,
       },
@@ -85,7 +82,14 @@ export function lineUserInfo(line: NonNullable<ProviderSecrets["line"]>): LineUs
   };
 }
 
-export function socialProviders(secrets: ProviderSecrets) {
+/**
+ * `onProvenAddress` runs when Google says the address is verified, before
+ * Better Auth looks for a user with it; if it fails, so does the sign-in.
+ */
+export function socialProviders(
+  secrets: ProviderSecrets,
+  onProvenAddress: (email: string) => Promise<void> = async () => undefined,
+) {
   const providers: { google?: GoogleOptions; line?: LineOptions } = {};
   if (secrets.google)
     providers.google = {
@@ -93,7 +97,11 @@ export function socialProviders(secrets: ProviderSecrets) {
       clientSecret: secrets.google.clientSecret,
       disableIdTokenSignIn: true,
       overrideUserInfoOnSignIn: false,
-      mapProfileToUser: (profile) => ({ emailVerified: profile.email_verified === true }),
+      mapProfileToUser: async (profile) => {
+        const emailVerified = profile.email_verified === true;
+        if (emailVerified && profile.email) await onProvenAddress(profile.email);
+        return { emailVerified };
+      },
     };
   if (secrets.line)
     providers.line = {
