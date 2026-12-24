@@ -4024,6 +4024,34 @@
       "just_sent": "ไฟล์นี้ส่งมาไม่ถึง 5 นาที กรุณารอสักครู่แล้วรีเฟรชหน้านี้",
       "not_connected": "ยังไม่ได้เชื่อมต่อ Google Drive",
       "generic": "ทำไม่สำเร็จ กรุณารีเฟรชหน้านี้"
+    },
+    "photos": {
+      "kind": "ชนิดเอกสาร",
+      "none": "ยังไม่มีรูป",
+      "row": "{type} เพิ่มเมื่อ {date} โดย {name}",
+      "rowNoName": "{type} เพิ่มเมื่อ {date}",
+      "open": "เปิด",
+      "delete": "ลบ",
+      "deleteQuestion": "ลบไฟล์นี้ออกจาก Google Drive ถาวรหรือไม่ ย้อนกลับไม่ได้",
+      "add": "เพิ่มรูป",
+      "adding": "กำลังส่ง…",
+      "checking": "{count, plural, other {ยังตรวจรูปอยู่ # รูป}}",
+      "failed": "รูปนี้มาไม่ถึง กรุณารีเฟรชหน้านี้แล้วเพิ่มอีกครั้ง",
+      "notInDrive": "ไฟล์นี้ไม่อยู่ใน Google Drive แล้ว",
+      "inBin": "ไฟล์นี้อยู่ในถังขยะของ Google Drive",
+      "deleted": "ลบแล้ว",
+      "toDelete": "ทำเครื่องหมายให้ลบแล้ว จะนำออกจาก Google Drive ทันทีที่ Google ตอบ",
+      "notConnectedOwner": "เชื่อมต่อ Google Drive ในการตั้งค่าเพื่อเพิ่มรูป",
+      "notConnected": "ยังไม่ได้เชื่อมต่อ Google Drive กรุณาแจ้งเจ้าของ",
+      "refused": {
+        "not_a_photo": "ไฟล์นี้ไม่ใช่รูปหรือ PDF",
+        "too_big": "ไฟล์ใหญ่เกินไป ขนาดสูงสุดคือ 4 MB",
+        "cant_redraw": "เบราว์เซอร์นี้อ่านรูปนั้นไม่ได้ กรุณาถ่ายใหม่เป็น JPEG หรือใช้เบราว์เซอร์อื่น",
+        "drive_full": "Google Drive ของร้านเต็มแล้ว",
+        "not_connected": "ยังไม่ได้เชื่อมต่อ Google Drive",
+        "not_allowed": "คุณทำสิ่งนี้ไม่ได้",
+        "not_found": "ไม่มีลูกค้ารายนี้แล้ว"
+      }
     }
   },
   "Reports": {

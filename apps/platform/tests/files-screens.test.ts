@@ -31,7 +31,8 @@ describe("the words of file storage", () => {
     for (const [key, value] of [...filesEn, ...filesTh]) expect(value, key).not.toMatch(/[\u2013\u2014]/);
   });
 
-  it("offer no 'Try again'", () => {
+  it("offer no 'Try again': a photo that didn't arrive says to refresh the page", () => {
+    expect(Object.fromEntries(filesEn)["photos.failed"]).toBe("This photo didn't arrive. Refresh the page and add it again.");
     for (const [key, value] of filesEn) {
       expect(value, key).not.toMatch(/try again/i);
       expect(key).not.toMatch(/retry|tryAgain/i);
@@ -96,12 +97,28 @@ describe("Settings, File storage", () => {
   });
 
   it("uses no link of Next's own, which may load a page in advance: an opening is logged", () => {
-    for (const source of [page, buttons]) expect(source).not.toMatch(/from "next\/link"/);
+    for (const source of [page, buttons, code("components/files/record-files.tsx")]) expect(source).not.toMatch(/from "next\/link"/);
   });
 
   it("every button and link is 44 px high", () => {
-    const controls = [...buttons.matchAll(/<(Button|a|label)\b[^>]*>/g)].map((m) => m[0]);
-    expect(controls.length).toBeGreaterThan(2);
-    for (const control of controls) expect(control).toMatch(/\bh-11\b|underline/);
+    for (const source of [buttons, code("components/files/record-files.tsx")]) {
+      const controls = [...source.matchAll(/<(Button|a|label)\b[^>]*>/g)].map((m) => m[0]);
+      expect(controls.length).toBeGreaterThan(2);
+      for (const control of controls) expect(control).toMatch(/\bh-11\b|underline/);
+    }
+  });
+});
+
+describe("a record's files (components/files/record-files.tsx)", () => {
+  const field = code("components/files/record-files.tsx");
+
+  it("the field stands in no form: a photo that fails takes no typed text with it", () => {
+    expect(field).not.toMatch(/<form\b|ActionForm|useActionState/);
+    expect(field).toMatch(/fetch\("\/api\/files", \{ method: "POST", body: form \}\)/);
+  });
+
+  it("a photo is shrunk and redrawn in the browser before it is sent", () => {
+    expect(field.indexOf("shrinkPhoto(")).toBeGreaterThan(0);
+    expect(field.indexOf("shrinkPhoto(")).toBeLessThan(field.indexOf('fetch("/api/files"'));
   });
 });
