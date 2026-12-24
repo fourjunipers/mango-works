@@ -129,7 +129,7 @@ where p.oid in (
   'platform.anonymise_customer(uuid,jsonb)'::regprocedure);
 
 -- 2. The column ---------------------------------------------------------------------------------
--- "<32 hex>:v1.<key id>.<base64url>:<64 hex>", 400 characters at most (a
+-- "<32 hex>:v1.<key id>.<base64url>:<key id>.<64 hex>", 400 characters at most (a
 -- number of 30 characters makes about 170).
 create function platform_private.stored_number_shape(p_value text)
 returns boolean
@@ -140,7 +140,7 @@ set lock_timeout = '6s'
 as $function$
   select p_value is not null
     and length(p_value) <= 400
-    and p_value ~ '^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+:[0-9a-f]{64}$';
+    and p_value ~ '^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+:[A-Za-z0-9_-]{1,32}[.][0-9a-f]{64}$';
 $function$;
 
 revoke all on function platform_private.stored_number_shape(text)
@@ -155,7 +155,7 @@ alter table platform.customers
   add constraint customers_passport_number_check check (
     passport_number is null or (
       length(passport_number) <= 400
-      and passport_number ~ '^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+:[0-9a-f]{64}$'));
+      and passport_number ~ '^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+:[A-Za-z0-9_-]{1,32}[.][0-9a-f]{64}$'));
 -- A merged or deleted customer holds none.
 alter table platform.customers
   add constraint customers_gone_passport_number_check check (
@@ -519,6 +519,10 @@ $function$;
 -- As 20270101002700 wrote it (checksum above), with:
 --   * "fills the number if the kept customer has none. If both have one and
 --     the fingerprints differ, passport_number joins details_lost";
+--     the fingerprint names the key that made it, and two fingerprints of
+--     two keys (a key change is running) are never compared: then
+--     passport_number_not_compared joins details_lost instead (the review of
+--     24 Dec 2026, point 6);
 --   * "clears it on the merged row in the update that is there already";
 --   * "moves all files to the kept customer, each row updated once. The
 --     merge empties the fingerprint on the moved row";
@@ -768,9 +772,23 @@ begin
       (5, 'nationality', v_keep.nationality, v_merge.nationality),
       (6, 'language', v_keep.language, v_merge.language),
       (7, 'local_address', v_keep.local_address, v_merge.local_address),
-      -- The passport number, by its fingerprint (the last 64 characters):
-      -- the same number in another spelling or lock is not lost.
-      (8, 'passport_number', right(v_keep.passport_number, 64), right(v_merge.passport_number, 64))
+      -- The passport number, by its fingerprint (the last 64 characters),
+      -- and only when the same key made both (the key's id stands before
+      -- the fingerprint): the same number in another spelling or lock is
+      -- not lost.
+      (8, 'passport_number',
+        case when split_part(split_part(v_keep.passport_number, ':', 3), '.', 1)
+            = split_part(split_part(v_merge.passport_number, ':', 3), '.', 1)
+          then right(v_keep.passport_number, 64) end,
+        case when split_part(split_part(v_keep.passport_number, ':', 3), '.', 1)
+            = split_part(split_part(v_merge.passport_number, ':', 3), '.', 1)
+          then right(v_merge.passport_number, 64) end),
+      -- Two keys (a key change is running): the two can't be compared.
+      -- That is said in a word of its own, never as "another number"; the
+      -- person may accept it, and the merged customer's number is not kept.
+      (9, 'passport_number_not_compared',
+        split_part(split_part(v_keep.passport_number, ':', 3), '.', 1),
+        split_part(split_part(v_merge.passport_number, ':', 3), '.', 1))
     ) d(place, field, kept, other)
     where d.kept <> d.other;
     if v_lost is not null then
@@ -1212,6 +1230,8 @@ begin
       or v_item ->> 'id' !~ c_uuid
       or not platform_private.stored_number_shape(v_item ->> 'now')
       or split_part(split_part(v_item ->> 'now', ':', 2), '.', 2) <> p_key_id
+      -- Its fingerprint names the same key.
+      or split_part(split_part(v_item ->> 'now', ':', 3), '.', 1) <> p_key_id
     then
       return jsonb_build_object('ok', false, 'reason', 'bad_input');
     end if;
@@ -1248,7 +1268,8 @@ begin
     select c.id, c.tenant_id, c.passport_number
     from platform.customers c
     where c.passport_number is not null
-      and split_part(split_part(c.passport_number, ':', 2), '.', 2) <> p_key_id
+      and (split_part(split_part(c.passport_number, ':', 2), '.', 2) <> p_key_id
+        or split_part(split_part(c.passport_number, ':', 3), '.', 1) <> p_key_id)
       and (p_after is null or c.id > p_after)
     order by c.id
     limit p_limit
@@ -1256,7 +1277,8 @@ begin
   select count(*) into v_left
   from platform.customers c
   where c.passport_number is not null
-    and split_part(split_part(c.passport_number, ':', 2), '.', 2) <> p_key_id;
+    and (split_part(split_part(c.passport_number, ':', 2), '.', 2) <> p_key_id
+      or split_part(split_part(c.passport_number, ':', 3), '.', 1) <> p_key_id);
 
   return jsonb_build_object(
     'ok', true, 'written', v_written, 'not_written', v_not_written,

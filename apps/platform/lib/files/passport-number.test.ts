@@ -48,7 +48,7 @@ describe("locking and reading", () => {
     const [a, b] = [locked(), locked()];
     expect(a).not.toBe(b);
     expect(fingerprintIn(a)).toBe(fingerprintIn(b));
-    expect(fingerprintIn(a)).toMatch(/^[0-9a-f]{64}$/);
+    expect(fingerprintIn(a)).toMatch(/^k1[.][0-9a-f]{64}$/);
   });
 
   it("nothing, only spaces, more than 30 characters, a line break or a control character: refused, and never repeated", () => {
@@ -82,7 +82,7 @@ describe("bound to the shop and a random id stored with it, never the customer",
 
   it("a changed byte, a key we don't hold, half a text, nothing: unreadable, and nothing is thrown", () => {
     const stored = locked();
-    const flipped = stored.replace(/.(?=:[0-9a-f]{64}$)/, (c) => (c === "A" ? "B" : "A"));
+    const flipped = stored.replace(/.(?=:k1[.][0-9a-f]{64}$)/, (c) => (c === "A" ? "B" : "A"));
     for (const bad of [flipped, stored.slice(0, 40), "", "x", "::", stored.replace(".k1.", ".k9."), `${stored}:more`])
       expect(readPassportNumber(old, shop, bad)).toEqual({ ok: false, reason: "unreadable" });
     expect(readPassportNumber(onlyNew, shop, stored)).toEqual({ ok: false, reason: "unreadable" });
@@ -95,7 +95,7 @@ describe("the fingerprint", () => {
     for (const spelled of ["ab123456c", "AB 123 456 C", "ab-123-456-c", " Ab 123-456 c  ", NUMBER])
       expect(passportFingerprint(old, shop, spelled)).toBe(print);
     expect(passportFingerprint(old, shop, "AB123456D")).not.toBe(print);
-    expect(fingerprintIn(locked())).toBe(print);
+    expect(fingerprintIn(locked())).toBe(`k1.${print}`);
   });
 
   it("includes the shop: the same number in two shops has two fingerprints", () => {
@@ -140,7 +140,7 @@ describe("the key change: locking again with the new key", () => {
     expect(readPassportNumber(both, shop, again.stored)).toEqual({ ok: true, number: NUMBER });
     // The old key can go: the new one alone reads it.
     expect(readPassportNumber(onlyNew, shop, again.stored)).toEqual({ ok: true, number: NUMBER });
-    expect(fingerprintIn(again.stored)).toBe(passportFingerprint(both, shop, NUMBER));
+    expect(fingerprintIn(again.stored)).toBe(`k2.${passportFingerprint(both, shop, NUMBER)}`);
     expect(fingerprintIn(again.stored)).not.toBe(fingerprintIn(stored));
   });
 
@@ -153,10 +153,10 @@ describe("the key change: locking again with the new key", () => {
 
   it("the newest key locked it but the fingerprint is an older key's: the fingerprint alone is made new", () => {
     const stored = locked(NUMBER, both);
-    const stale = [...stored.split(":").slice(0, 2), passportFingerprint(old, shop, NUMBER)].join(":");
+    const stale = [...stored.split(":").slice(0, 2), `k1.${passportFingerprint(old, shop, NUMBER)}`].join(":");
     const again = lockPassportNumberAgain(both, shop, stale);
     if (!again.ok || !again.changed) throw new Error("not locked again");
-    expect(fingerprintIn(again.stored)).toBe(passportFingerprint(both, shop, NUMBER));
+    expect(fingerprintIn(again.stored)).toBe(`k2.${passportFingerprint(both, shop, NUMBER)}`);
   });
 
   it("one that can't be read is left as it is, and said: it is never cleared by itself", () => {
@@ -175,5 +175,64 @@ describe("for the agreement: the encrypted part, without the fingerprint", () =>
     expect(readAgreementPart(old, otherShop, part)).toEqual({ ok: false, reason: "unreadable" });
     expect(agreementPart("nonsense")).toBeNull();
     expect(readAgreementPart(old, shop, stored)).toEqual({ ok: false, reason: "unreadable" });
+  });
+});
+
+// The review of 24 Dec 2026, point 6.
+describe("the fingerprint names its key", () => {
+  it("the stored text's last part is the key's id, a dot, and the fingerprint", () => {
+    const stored = locked();
+    const print = stored.split(":")[2];
+    expect(print).toBe(`k1.${passportFingerprint(old, shop, NUMBER)}`);
+    expect(fingerprintIn(stored)).toBe(print);
+    expect(STORED_PASSPORT_NUMBER.test(stored)).toBe(true);
+    // A text with a fingerprint that names no key is not a stored value.
+    const unnamed = `${stored.split(":").slice(0, 2).join(":")}:${print.slice("k1.".length)}`;
+    expect(STORED_PASSPORT_NUMBER.test(unnamed)).toBe(false);
+    expect(readPassportNumber(old, shop, unnamed)).toEqual({ ok: false, reason: "unreadable" });
+    expect(fingerprintIn(unnamed)).toBeNull();
+  });
+
+  it("the same number under two keys: each fingerprint says which key made it, so 'another key' is never read as 'another number'", () => {
+    const [a, b] = [fingerprintIn(locked(NUMBER, old))!, fingerprintIn(locked(NUMBER, both))!];
+    expect(a.startsWith("k1.")).toBe(true);
+    expect(b.startsWith("k2.")).toBe(true);
+    expect(a.slice(3)).not.toBe(b.slice(3));
+    // Under one key, the same number has one fingerprint, key and all.
+    expect(fingerprintIn(locked(NUMBER, both))).toBe(b);
+  });
+
+  it("the key change gives the fingerprint the new key's name", () => {
+    const again = lockPassportNumberAgain(both, shop, locked(NUMBER, old));
+    if (!again.ok || !again.changed) throw new Error("not changed");
+    expect(fingerprintIn(again.stored)).toBe(`k2.${passportFingerprint(both, shop, NUMBER)}`);
+    expect(lockPassportNumberAgain(both, shop, again.stored)).toEqual({ ok: true, changed: false });
+  });
+});
+
+describe("what a passport number is made of: Latin letters, digits, space, hyphen and slash", () => {
+  it.each(["AB123456", "ab 123-456 c", "P/1234567", "A1", "X 12-34/56"])("%s is taken", (typed) => {
+    const made = lockPassportNumber(old, shop, typed);
+    expect(made.ok).toBe(true);
+    if (made.ok) expect(readPassportNumber(old, shop, made.stored)).toEqual({ ok: true, number: typed });
+  });
+
+  it.each([
+    ["full-width letters and digits", "\uff21\uff22\uff11\uff12\uff13"],
+    ["Cyrillic letters that look Latin", "\u0410\u0412123456"],
+    ["an accented letter", "\u00c9123456"],
+    ["a Thai digit", "AB\u0e51\u0e52\u0e53"],
+    ["an underscore", "AB_123"],
+    ["a dot", "AB.123"],
+    ["a hash", "AB#123"],
+    ["a tab", "AB\t123"],
+    ["a no-break space", "AB\u00a0123"],
+    ["an en dash", "AB\u2013123"],
+    ["a backslash", "AB\\123"],
+    ["a less-than sign, as in the machine-readable line", "AB123<<<"],
+  ])("%s is refused in our own word, and the answer repeats nothing of it", (_name, typed) => {
+    const made = lockPassportNumber(old, shop, typed);
+    expect(made).toEqual({ ok: false, reason: "bad_input" });
+    expect(JSON.stringify(made)).not.toContain(typed);
   });
 });

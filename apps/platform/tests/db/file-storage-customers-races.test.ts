@@ -28,7 +28,7 @@ const hex = () => randomBytes(32).toString("hex");
 const startSql = (customer: string, sha = hex()) =>
   `platform.start_upload('${SECRET}', '${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 1000, '${sha}', '${hex()}')`;
 const finishSql = (fileId: string, sha: string) =>
-  `public.finish_upload('${SECRET}', '${fileId}', 'there', 1000, '${sha}', true, 'image/jpeg', false, null)`;
+  `public.finish_upload('${SECRET}', '${fileId}', 'there', 1000, '${sha}', '["docs"]'::jsonb, 'image/jpeg', false, null)`;
 const saveSql = (customer: object) => `platform.save_customer('${a.id}', ${json(customer)})`;
 const rekeySql = (written: object[]) => `public.rekey_passport_numbers('${SECRET}', 'k2', ${json(written)}, null, 50)`;
 const numberOf = (id: string) => sqlValue(`select coalesce(passport_number, '-') from platform.customers where id = '${id}';`);

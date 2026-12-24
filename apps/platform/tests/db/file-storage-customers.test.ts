@@ -173,6 +173,11 @@ describe("customers.passport_number holds the locked form only", () => {
       `${stored}\n`,
       `${"0".repeat(32)}:v1.k1.:${"0".repeat(64)}`,
       `${stored.split(":").slice(0, 2).join(":")}:${"g".repeat(64)}`,
+      // A fingerprint that names no key (the look of before the review), or a name that is none.
+      `${stored.split(":").slice(0, 2).join(":")}:${hex()}`,
+      `${stored.split(":").slice(0, 2).join(":")}:.${hex()}`,
+      `${stored.split(":").slice(0, 2).join(":")}:${"k".repeat(33)}.${hex()}`,
+      `${stored.split(":").slice(0, 2).join(":")}:k 1.${hex()}`,
       `${hex().slice(0, 32)}:v1.k1.${"A".repeat(2000)}:${hex()}`,
     ];
     for (const value of wrong) {
@@ -371,6 +376,28 @@ describe("merge_customers() and the number", () => {
     expect(await merge(keep.id, gone.id)).toMatchObject({ data: { ok: true } });
     expect(numberOf(keep.id)).toBe(keep.stored);
     expect(numberOf(gone.id)).toBe("-");
+  });
+
+  it("two numbers whose fingerprints were made by different keys (a key change is running) can't be compared: a word of its own, never 'another number'", async () => {
+    // The very same number, once under the old key and once under the new.
+    const keep = await withNumber(a, locked(a, "AB123456C", OLD));
+    const gone = await withNumber(a, locked(a, "AB123456C", NEW));
+    expect(fingerprintIn(keep.stored)!.split(".")[0]).toBe("k1");
+    expect(fingerprintIn(gone.stored)!.split(".")[0]).toBe("k2");
+    sameName(keep.id, gone.id);
+    const asked = await merge(keep.id, gone.id, { accept_lost: false });
+    expect(asked.data).toEqual({ ok: false, reason: "details_lost", fields: ["passport_number_not_compared"] });
+    expect(numberOf(gone.id)).toBe(gone.stored);
+    expect(await merge(keep.id, gone.id)).toMatchObject({ data: { ok: true } });
+    expect(numberOf(keep.id)).toBe(keep.stored);
+    expect(numberOf(gone.id)).toBe("-");
+  });
+
+  it("two different numbers under one key are 'passport_number', and not 'not compared'", async () => {
+    const keep = await withNumber(a, locked(a, "AB123456C", NEW));
+    const gone = await withNumber(a, locked(a, "AB123456D", NEW));
+    sameName(keep.id, gone.id);
+    expect((await merge(keep.id, gone.id, { accept_lost: false })).data).toEqual({ ok: false, reason: "details_lost", fields: ["passport_number"] });
   });
 
   it("the same number with other spacing, capitals and hyphens is not 'lost'", async () => {
@@ -700,6 +727,8 @@ describe("rekey_passport_numbers(): who may call it", () => {
       { limit: 201 },
       { written: [{ ...good, now: "PLAIN12345" }] },
       { written: [{ ...good, now: who.stored }] }, // locked with k1, not with the key named
+      // Locked with the key named, and its fingerprint names another key.
+      { written: [{ ...good, now: `${good.now.split(":").slice(0, 2).join(":")}:k1.${hex()}` }] },
       { written: [{ ...good, id: "nobody" }] },
       { written: [{ id: good.id, now: good.now }] },
       { written: [{ ...good, more: 1 }] },
@@ -718,6 +747,19 @@ describe("rekey_passport_numbers(): who may call it", () => {
 });
 
 describe("rekey_passport_numbers(): the change itself", () => {
+  it("a number the new key locked whose fingerprint an older key made still counts as left, and is handed out", async () => {
+    await settle();
+    const done = locked(a, invented(), NEW);
+    const half = `${done.split(":").slice(0, 2).join(":")}:k1.${hex()}`;
+    const who = await withNumber(a, half);
+    const page = answerOf(await rekey({ limit: 5 })) as Rekeyed;
+    expect(page).toMatchObject({ ok: true, left: 1 });
+    expect(page.numbers).toEqual([{ id: who.id, tenant_id: a.id, number: half }]);
+    const made = lockPassportNumberAgain(NEW, a.id, half);
+    if (!made.ok || !made.changed) throw new Error("not changed");
+    expect(answerOf(await rekey({ written: [{ id: who.id, was: half, now: made.stored }] }))).toMatchObject({ ok: true, written: 1, left: 0 });
+  });
+
   it("every number is rewritten and still decrypts; no history row is written; updated_at stays; a second run finds nothing to do", async () => {
     await settle();
     const typed = [invented(), invented(), invented()];
