@@ -723,14 +723,14 @@ isOneToOne: false
                   ]
                 },"notification_outbox": {
                   Row: {
-                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"due_at": string,"expired_at": string | null,"failed_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"sent_at": string | null,"stale_after": string | null,"status": string,"tenant_id": string
+                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"due_at": string,"expired_at": string | null,"failed_at": string | null,"first_tried_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"sent_at": string | null,"stale_after": string | null,"status": string,"tenant_id": string,"tried_address": string | null,"tried_customer_id": string | null,"tried_payload": Json | null,"tries": number,"words": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Update: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Relationships: [
                     {
@@ -2044,6 +2044,9 @@ isOneToOne: false
 "import_fleet":
 { Args: { "p_models": Json,"p_tenant_id": string,"p_units": Json }; Returns: Json
                            },
+"keep_outbox_words":
+{ Args: { "p_attempt": number,"p_id": number,"p_now"?: string,"p_words": Json }; Returns: Json
+                           },
 "list_team_invitations":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
@@ -2290,6 +2293,9 @@ isOneToOne: false
                            },
 "start_drive_connection":
 { Args: { "p_binder_hash": string,"p_secret": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
+                           },
+"start_outbox_send":
+{ Args: { "p_attempt": number,"p_id": number,"p_now"?: string }; Returns: Json
                            },
 "start_upload":
 { Args: { "p_file_type": string,"p_fingerprint": string,"p_mime": string,"p_record_id": string,"p_record_kind": string,"p_secret": string,"p_sha256": string,"p_size": number,"p_tenant_id": string }; Returns: Json

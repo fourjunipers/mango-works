@@ -174,6 +174,9 @@ const REVIEWED: Record<string, string> = {
   // ---- Customer merge (20270101002700)
   "platform.merge_customers":
     "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then the merged customer's files `for no key update nowait` in id order (file storage part 4, 20270101003120: a busy one answers try_again; nothing that holds a file's row waits for a customer's row but the insert of a send's start, which holds the customer's key-share lock first), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
+  // ---- The email faults (20270101003200)
+  "platform.start_outbox_send":
+    "Never waits. On a first try to another customer than the message names, that customer's row `for key share skip locked` (as the message's own key takes it next), then the one outbox row `for update skip locked`; read again under them. Busy: left for the next run. Customers before outbox rows, as merge_customers() (root CLAUDE.md, the outbox's sender).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
     "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003120: a busy one answers try_again); then its writes: that row once, each file once with its log line, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",

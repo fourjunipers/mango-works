@@ -32,3 +32,19 @@ describe("GitHub workflows", () => {
       expect(action, action).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
   });
 });
+
+// The papers' pictures are compared: a runner that changes under them
+// ("latest") would change them all.
+describe("the papers job", () => {
+  const ci = workflows.find((w) => w.name === "ci.yml")!.text;
+  const job = /^ {2}papers:\n[\s\S]*?(?=^ {2}(?:#|[a-z-]+:$))/m.exec(ci)?.[0] ?? "";
+
+  it("runs on one named Linux version, not the latest", () => {
+    expect(job).toMatch(/^ {4}runs-on: ubuntu-\d\d\.\d\d$/m);
+  });
+
+  it("compares the content, draws in the built app and compares pictures", () => {
+    for (const step of ["tests/papers", "test:papers-built", "papers-compare.mts"])
+      expect(job).toContain(step);
+  });
+});

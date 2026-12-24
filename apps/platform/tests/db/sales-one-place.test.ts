@@ -386,11 +386,11 @@ describe("the rules sales_moves() repeats", () => {
 const SALES_MOVES = sqlValue(
   "select regexp_replace(prosrc, '--[^\\n]*', '', 'g') from pg_proc where oid = to_regprocedure('platform_private.sales_moves(uuid,date,date,uuid)');",
 );
-/** The kinds a `case <what>.kind` names, the nth such case of the function. */
+/** The kinds a `case <what>` names, the nth such case of the function. */
 const casesOn = (what: string) =>
   [
     ...SALES_MOVES.matchAll(
-      new RegExp(`case ${what}\\.kind\\s([\\s\\S]*?)\\selse\\s`, "g"),
+      new RegExp(`case ${what}\\s([\\s\\S]*?)\\selse\\s`, "g"),
     ),
   ].map((m) => m[1]);
 const quoted = (text: string) =>
@@ -407,12 +407,21 @@ const unnamed = (constraint: string) =>
   );
 
 describe("which rows are judged at all", () => {
-  it("the days and the place are judged in the one materialized step before the rule, so no plan can bring another row to it", () => {
-    const days = /\bdays as materialized \(([\s\S]*?)\n {2}\),/.exec(
-      SALES_MOVES,
+  it("the days and the place are judged in the one step before the rule, between two fences, so no plan can bring another row to it", () => {
+    // Postgres moves no condition and no column across an "offset 0". The
+    // place is judged inside the first, the days between the two, and the
+    // rule (named) reads what comes out of the second.
+    const days = /\bdays as \(([\s\S]*?)\n {2}\),/.exec(SALES_MOVES);
+    const [first, second, rest] = days![1].split(/\boffset 0\b\s*/);
+    expect(first).toMatch(/w\.location_id = p_location_id/);
+    expect(first).not.toMatch(/sales_unknown/);
+    expect(second.trim()).toMatch(
+      /^\) x\s+where x\.day between p_from and p_to$/,
     );
-    expect(days?.[1]).toMatch(/between p_from and p_to/);
-    expect(days?.[1]).toMatch(/w\.location_id = p_location_id/);
+    expect(rest).toBe("");
+    expect(SALES_MOVES.split("named as (")[1]).toMatch(
+      /^[\s\S]*?\n {4}from days d\n/,
+    );
     // And nowhere after it.
     expect(SALES_MOVES.split("named as (")[1]).not.toMatch(
       /p_from|p_to|p_location_id/,
@@ -459,7 +468,7 @@ describe("every kind of ledger row is decided", () => {
       "deposit_out",
       "refund",
     ]);
-    const reversals = casesOn("about").find((text) =>
+    const reversals = casesOn("d\\.about").find((text) =>
       text.includes("refund_returned"),
     )!;
     expect(

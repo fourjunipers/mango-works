@@ -20,9 +20,11 @@ import "./lib/auth/sign-in";
  * /auth/refresh?next=, which would both copy them into an address of ours.
  * The route answers a signed-out browser itself. Exactly that path.
  * /.well-known/jwks is the public key set (below).
+ * /api/papers/sample draws an invented paper, and answers 404 unless a
+ * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|api\/storage\/google\/callback|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

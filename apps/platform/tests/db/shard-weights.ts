@@ -151,6 +151,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/order-status-races.test.ts": 60,
   "tests/db/order-status.test.ts": 29,
   "tests/db/orders.test.ts": 31,
+  // Part 3.1: timed locally in one sitting with 28 listed files (26.3 s and 83.1 s), scaled by their median ratio of
+  // CI to local time, 0.75 (renewal-queue's too: 23.9 s for its 18).
+  "tests/db/outbox-faults-races.test.ts": 20,
+  "tests/db/outbox-faults.test.ts": 62,
   "tests/db/payments-parity.test.ts": 1,
   "tests/db/payments-races.test.ts": 41,
   "tests/db/payments.test.ts": 25,
