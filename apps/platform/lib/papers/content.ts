@@ -32,6 +32,8 @@
 /**
  * The most a paper may hold, in letters or entries: generous, and above what
  * the database's own tables allow. A paper over one is refused.
+ * **Raise one if need be, never lower it**: papers already issued may be as
+ * long.
  */
 export const limits = {
   /** A paper's number. */
