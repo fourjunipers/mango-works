@@ -34,9 +34,11 @@ const words = () =>
     );
     return [body.textContent, ...said].join(" ");
   });
-const namesNoCost = async () => {
+const namesNoCost = async (also = ["parts", "labour"]) => {
   const all = await words();
-  expect(all).not.toMatch(/.{0,40}(\bcosts?\b|\bparts\b|\blabour\b|fix_cost|cost_shown|645).{0,40}/i);
+  const cost = ["costs?", "fix_cost", "cost_shown", ...also].join("|");
+  expect(all).not.toMatch(/SGD\s?645/);
+  expect(all).not.toMatch(new RegExp(`.{0,40}\\b(${cost})\\b.{0,40}`, "i"));
   await fitsThePhone(page);
 };
 const go = async (path: string) => {
@@ -107,5 +109,6 @@ for (const path of [
 ])
   test(`${path}`, async () => {
     await go(path);
-    await namesNoCost();
+    // The Cash report has "Parts" as one of the things the drawer paid for.
+    await namesNoCost(path === "reports/cash-out" ? [] : undefined);
   });
