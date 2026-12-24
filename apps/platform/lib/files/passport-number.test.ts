@@ -82,7 +82,9 @@ describe("bound to the shop and a random id stored with it, never the customer",
 
   it("a changed byte, a key we don't hold, half a text, nothing: unreadable, and nothing is thrown", () => {
     const stored = locked();
-    const flipped = stored.replace(/.(?=:k1[.][0-9a-f]{64}$)/, (c) => (c === "A" ? "B" : "A"));
+    // Not the locked text's last character: only two of its six bits count, so another one there can be the same bytes.
+    const flipped = stored.replace(/.(?=.{9}:k1[.][0-9a-f]{64}$)/, (c) => (c === "A" ? "B" : "A"));
+    expect(flipped).not.toBe(stored);
     for (const bad of [flipped, stored.slice(0, 40), "", "x", "::", stored.replace(".k1.", ".k9."), `${stored}:more`])
       expect(readPassportNumber(old, shop, bad)).toEqual({ ok: false, reason: "unreadable" });
     expect(readPassportNumber(onlyNew, shop, stored)).toEqual({ ok: false, reason: "unreadable" });
