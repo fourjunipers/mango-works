@@ -56,11 +56,15 @@ export async function GET(
   if (file.kind !== "ready") return refuse("failed", 503);
 
   const t = await getTranslations("Reports");
+  const tOrder = await getTranslations("OrderPage");
+  const tStaff = await getTranslations("StaffCharges");
   const body = new TextEncoder().encode(
     salesCsv(file.rows, file.currency, {
       columns: columns.map((column) => t(`csv.columns.${column}`)),
       line: (line) => t(`line.${line}`),
       method: (method) => t(`method.${method}`),
+      extra: tOrder("chargeName.staff_charge"),
+      reason: (reason) => tStaff(`reason.${reason}`),
     }),
   );
   const some = query.place || query.method || query.who ? "-filtered" : "";

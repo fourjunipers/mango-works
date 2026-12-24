@@ -47,6 +47,7 @@ VAT is worked out for each payment and rounded. Example: 1,070.00 has 70.00 VAT.
 
 - **"not a sale"**: a deposit, credit written off, or tax withheld. Its amount is not in the sales figure.
 - **"Entered {day}"**: the money moved on one day and was typed on another. It counts on the day it moved.
+- **Extra charge**, with its reason, for example "Payment · Extra charge (Damage)": the money went to a charge that staff added to the order. When only a part of it did, that part's amount stands beside the reason. It is a sale on the day the money came in, or the day it was kept from the deposit, and has no VAT.
 - At the foot are four separate sums. Only **Sales** is the total at the top.
 
 ## Common problems

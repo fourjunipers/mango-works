@@ -169,12 +169,16 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/money-owed.test.ts": 22,
   "tests/db/sales-cash-check.test.ts": 40,
   "tests/db/report-screens.test.ts": 14,
+  // Sales reports 2: timed locally beside fleet-care-saves on 24 Dec 2026 (0.9 s : 21.9 s, 2 tests), scaled to its 21, rounded up.
+  "tests/db/sales-customers.test.ts": 2,
   "tests/db/sales-moves.test.ts": 22,
   "tests/db/sales-one-place.test.ts": 5,
   "tests/db/sales-parity.test.ts": 80,
   "tests/db/sales-rows.test.ts": 80,
   "tests/db/sales-speed.test.ts": 94,
   "tests/db/sales-speed-lists.test.ts": 100,
+  // Sales reports 2: the slower of two local runs of 24 Dec 2026 (13.5 s and 3.2 s, 9 tests; fleet-care-saves 21.9 s), scaled to its 21.
+  "tests/db/sales-staff-charges.test.ts": 13,
   "tests/db/sales-summary.test.ts": 12,
   // Fleet care 5b PR 2: whole file timed locally beside coupon-booked, the slower of the runs (86.9 s : 92.8 s, 17 tests), scaled to its 96.
   "tests/db/save-job-races.test.ts": 90,

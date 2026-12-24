@@ -3193,6 +3193,8 @@ Every line of the section `Reports` in `en.json` and `th.json`. A line used unde
 | `Reports.cashOut.kind.delivery` | Delivery | ค่าส่ง |
 | `Reports.cashOut.kind.unknown` | Another kind | ประเภทอื่น |
 
+A row whose money went to an extra charge puts together words from other sections, `OrderPage.chargeName.staff_charge` and `StaffCharges.reason.*`: "ชำระเงิน · ค่าใช้จ่ายเพิ่มเติม (ความเสียหาย)".
+
 New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/report-help.test.ts`), so a corrected line is corrected in the article too.
 
 | Article (`docs/help/th/…`) | English original |

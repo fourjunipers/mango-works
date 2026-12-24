@@ -6,10 +6,10 @@ import {
   type ReportDb,
   type SalesCursor,
   type SalesFilters,
-  type SalesLine,
   type SalesRow,
 } from "./sales-data";
 import type { SalesMethod } from "./report-query";
+import { lineName, type LineWords } from "./sales-line";
 
 /**
  * The CSV of the Sales page (sales plan, section 4 › CSV export): the list
@@ -94,9 +94,8 @@ export function csvText(text: string): string {
 export type CsvWords = {
   /** The 16 headings, in the order below. */
   columns: string[];
-  line: (line: SalesLine) => string;
   method: (method: SalesMethod) => string;
-};
+} & Omit<LineWords, "amount">;
 
 /** The time of day at a row's own location: "14:05:09". */
 function clocks() {
@@ -136,7 +135,7 @@ export function salesCsv(
       csvText(row.timezone),
       csvText(row.location_name),
       String(row.order_number),
-      csvText(words.line(row.line)),
+      csvText(lineName(row, { ...words, amount })),
       row.method ? csvText(words.method(row.method)) : "",
       amount(row.sales),
       amount(row.deposits),

@@ -57,7 +57,7 @@ const REVIEWED: Record<string, string> = {
   // The reports.
   "platform.sales_summary": "Adds up sales_moves() and nothing else.",
   "platform.sales_rows":
-    "Hands on sales_moves()'s rows, a page at a time; the ledger itself only says where the next row can be. sales-rows.test.ts.",
+    "Hands on sales_moves()'s rows, a page at a time; the ledger itself only says where the next row can be, and the allocations only what extra charge a row's money went to: a name, in no figure. sales-rows.test.ts, sales-staff-charges.test.ts.",
   "platform.sales_cash_check":
     "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
   "platform.money_owed":
@@ -111,7 +111,18 @@ const REVIEWED: Record<string, string> = {
     "Each charge of an order: its total, what is placed, what is open.",
   "platform_private.order_charges_guard":
     "Refuses a change of a charge that holds money.",
-  "platform_private.replace_charges": "Asks whether a charge holds money.",
+  "platform_private.replace_charges":
+    "Asks whether a charge holds money; since 20270101002950 it refuses to replace a staff charge. Writes no ledger row.",
+  // Extra charges typed by staff (20270101002950). Each writes or asks about
+  // a bill; a sale is money that moved, so sales_moves() stays right. What
+  // moves with them is placed by apply_order_credit(), pinned below, whose
+  // only rows are credit_applied: "nothing" in sales_moves().
+  "platform_private.add_staff_charge_core":
+    "Asks order_charge_money() and order_balance() what is open, to answer. Writes a charge, no ledger row. sales-staff-charges.test.ts.",
+  "platform.void_staff_charge":
+    "Answers order_balance(). Voids a charge that holds no money. sales-staff-charges.test.ts.",
+  "platform_private.staff_charge_has_money":
+    "One charge: whether anything but the order's own credit is placed on it, to refuse the void.",
 
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",

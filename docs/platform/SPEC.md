@@ -485,6 +485,7 @@ This is general information, not legal advice. Have a Thai lawyer review the pri
   - **Periods:** today, this week, this month, this year, or own dates (366 days at most), each compared with the one before it up to the same day. A period that isn't over says so; with locations in several time zones a day is over when it is over at all of them.
   - **Filters:** location, method, who recorded it. A filtered page says that it isn't the whole. Under a method, what has no method (deposits kept, the bank's rows, credit written off) is left out and named, never shown as 0.00.
   - **Compare with the cash close:** for one day at one location, every baht of difference between the page and the close is explained from the rows.
+  - **Extra charges typed by staff** are sales like any other money for a rental, on the day the money moves (a kept deposit: the day it is kept), with no VAT. The list and the CSV name them, "Extra charge" with its reason, and how much when it is a part of the payment.
   - **CSV** of the list as filtered: whole, or no file.
   - **Dashboard:** sales today and this month, all locations, from the same read as the Sales page, and each leads to it.
   - **One rule, in one place:** the database's `sales_moves()` decides what each ledger row counts for. The app adds up nothing. A read that fails says so and never shows 0.00. A merged customer's sales stand under the customer who was kept; a deleted customer's stay, with the name.

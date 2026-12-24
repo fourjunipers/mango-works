@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isNotThere } from "./cash-save";
 import { salesMethods } from "./report-query";
+import { staffChargeReasons } from "./staff-charges";
 
 /**
  * The reports' reads (sales plan, section 5): platform.sales_summary(),
@@ -146,6 +147,10 @@ const row = z.object({
   before_vat: whole,
   recorded_by: z.string().nullable(),
   recorded_by_name: z.string().nullable(),
+  /** What of it paid extra charges typed by staff: the row's name (sales-line.ts), in no figure. */
+  extra_charges: z.array(
+    z.object({ reason: z.enum(staffChargeReasons), amount: whole }),
+  ),
 });
 export type SalesRow = z.infer<typeof row>;
 

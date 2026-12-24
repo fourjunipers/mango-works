@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { personIn } from "@/lib/member-name";
 import { answered } from "@/lib/no-answer";
 import { momentText } from "@/lib/report-format";
+import { lineName } from "@/lib/sales-line";
 import type {
   Read,
   ReadProblem,
@@ -45,12 +46,19 @@ function Row({
   manyPlaces: boolean;
 }) {
   const t = useTranslations("Reports");
+  const tOrder = useTranslations("OrderPage");
+  const tStaff = useTranslations("StaffCharges");
   const { money, day, locale } = useReportText();
   const who = usePersonName()(
     personIn(row.recorded_by_name, row.recorded_by !== null),
   );
   const what = [
-    t(`line.${row.line}`),
+    lineName(row, {
+      line: (line) => t(`line.${line}`),
+      extra: tOrder("chargeName.staff_charge"),
+      reason: (reason) => tStaff(`reason.${reason}`),
+      amount: (minor) => money(minor, currency),
+    }),
     // Kept from a deposit: its method, "From a deposit", says it again.
     row.method &&
       row.line !== "kept_from_deposit" &&

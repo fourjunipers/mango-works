@@ -4,7 +4,7 @@ summary: Save every payment of a period as a file for Excel, and what its column
 roles: [owner, manager]
 keywords: [csv, download, export, excel, spreadsheet, accountant, sales list, ดาวน์โหลด, ส่งออก, เอ็กเซล, นักบัญชี, รายการขาย]
 screens: [/[tenant]/reports/sales]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Download the sales list as a CSV file
@@ -26,6 +26,7 @@ The file's name has the first and the last day in it, and "filtered" when a filt
 ## What is in it
 
 - One row for each payment, refund and deposit, with the date and time at its location.
+- **What it was** names the row as the page does. Money that went to a charge staff added says **Extra charge** and its reason.
 - Only the **Sales** column comes to the total on the page. **Deposits**, **Credit kept** and **Tax withheld** have columns of their own.
 - **Entered on** is the day the row was typed.
 - No customer's name or phone. The **Order number** leads to the order.
