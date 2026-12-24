@@ -3350,7 +3350,7 @@ Written by Claude, waiting for Korn. "สัญญาเช่า" is the rental
 | `Settings.agreement.signs.label` | How to type it | วิธีพิมพ์ |
 | `Settings.agreement.signs.heading` | <sign># Fuel</sign> a heading | <sign># น้ำมัน</sign> หัวข้อ |
 | `Settings.agreement.signs.bullet` | <sign>- Helmet</sign> a bullet | <sign>- หมวก</sign> รายการ |
-| `Settings.agreement.signs.number` | <sign>1. Fuel</sign> a numbered line; <sign>4.2</sign> and <sign>a)</sign> work too | <sign>1. น้ำมัน</sign> รายการมีเลข ใช้ <sign>4.2</sign> และ <sign>ก)</sign> ได้ด้วย |
+| `Settings.agreement.signs.number` | <sign>1. Fuel</sign> a numbered line, with a space after the number; <sign>4.2</sign> and <sign>a)</sign> work too | <sign>1. น้ำมัน</sign> รายการมีเลข เว้นวรรคหลังเลขข้อ ใช้ <sign>4.2</sign> และ <sign>ก)</sign> ได้ด้วย |
 | `Settings.agreement.signs.deeper` | <sign>  - Helmet</sign> two spaces in front: one level deeper | <sign>  - หมวก</sign> เว้นวรรคสองครั้งหน้าบรรทัด: ย่อยลงอีกหนึ่งระดับ |
 | `Settings.agreement.signs.bold` | <sign>**Helmet**</sign> bold | <sign>**หมวก**</sign> ตัวหนา |
 | `Settings.agreement.signs.paragraph` | Leave an empty line between paragraphs. | เว้นบรรทัดว่างระหว่างย่อหน้า |

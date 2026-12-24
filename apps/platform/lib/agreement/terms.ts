@@ -11,7 +11,8 @@
  * A plain line directly under a bullet or a numbered line belongs to it,
  * however far it is moved in, until an empty line. Two stars begin bold only
  * in front of a letter, a digit, a currency's sign, a quote or an opening
- * bracket, and never behind a digit: "500 (**)" and "500**" mark a footnote
+ * bracket, and never behind a digit; they end it never directly behind an
+ * opening bracket: "500 (**)" and "500**" mark a footnote
  * and keep their stars.
  *
  * Anything else is letters. Nothing is ever read as HTML: whoever shows a
@@ -38,7 +39,7 @@ const MARK =
 const NUMBER = new RegExp(`^(${MARK.source})\\s+(\\S.*)$`, "i");
 /** A numbered line as far as its words: for a paste (letters.ts). */
 export const numberInFront = new RegExp(`^ *${MARK.source}[ \\t]+`, "i");
-const BOLD = /(?<!\p{Nd})\*\*(?=[\p{L}\p{Nd}\p{Sc}"'\p{Pi}\p{Ps}])(.*?[^\s*])\*\*/gu;
+const BOLD = /(?<!\p{Nd})\*\*(?=[\p{L}\p{Nd}\p{Sc}"'\p{Pi}\p{Ps}])(.*?[^\s*\p{Ps}])\*\*/gu;
 
 function wordsOf(line: string): Words {
   const words: Words = [];

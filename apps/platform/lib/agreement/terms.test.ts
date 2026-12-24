@@ -119,6 +119,16 @@ describe("readTerms()", () => {
       ]);
   });
 
+  it("bold never ends directly behind an opening bracket: a footnote's stars inside it stay", () => {
+    expect(readTerms("**Damage 500 (**)**")).toEqual([
+      { kind: "paragraph", level: 0, lines: [[{ text: "Damage 500 (**)", bold: true }]] },
+    ]);
+    const open = "**Only scooters. See 500 (**)";
+    expect(readTerms(open)).toEqual([
+      { kind: "paragraph", level: 0, lines: [[{ text: open, bold: false }]] },
+    ]);
+  });
+
   it("bold begins with a letter, a digit, a currency's sign, a quote or an opening bracket", () => {
     for (const word of ["word", "คำ", "เงิน", "500", "๕๐๐", "฿500", "$5", '"so"', "“so”", "'so'", "«so»", "(so)", "[so]"])
       expect(readTerms(`(**${word}**)`), word).toEqual([

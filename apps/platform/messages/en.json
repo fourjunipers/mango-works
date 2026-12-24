@@ -784,7 +784,7 @@
         "label": "How to type it",
         "heading": "<sign># Fuel</sign> a heading",
         "bullet": "<sign>- Helmet</sign> a bullet",
-        "number": "<sign>1. Fuel</sign> a numbered line; <sign>4.2</sign> and <sign>a)</sign> work too",
+        "number": "<sign>1. Fuel</sign> a numbered line, with a space after the number; <sign>4.2</sign> and <sign>a)</sign> work too",
         "deeper": "<sign>  - Helmet</sign> two spaces in front: one level deeper",
         "bold": "<sign>**Helmet**</sign> bold",
         "paragraph": "Leave an empty line between paragraphs.",
