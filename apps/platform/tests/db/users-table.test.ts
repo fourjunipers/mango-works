@@ -362,19 +362,24 @@ describe("the keys", () => {
 });
 
 describe("the two reads of auth.users", () => {
-  it("tenant_members() and unit_renewals_set_recorded_by() are their old bodies with auth.users renamed platform.users, and nothing else", () => {
-    // The md5s of the bodies before 20261217000100 (its section 2 checks them too).
+  it("unit_renewals_set_recorded_by() is its old body with auth.users renamed platform.users, and nothing else; tenant_members() reads platform.users (its own body since 20270101003320)", () => {
+    // The md5 of the body before 20261217000100 (its section 2 checks it too).
+    expect(
+      sqlValue(`
+        select prosrc like '%platform.users%' and prosrc not like '%auth.users%'
+        from pg_proc where oid = 'platform.tenant_members(uuid)'::regprocedure;
+      `),
+    ).toBe("t");
     expect(
       sqlValue(`
         select string_agg(p.oid::regprocedure || ' ' || md5(replace(p.prosrc, 'platform.users', 'auth.users')) || ' ' ||
           (p.prosrc like '%platform.users%'), ', ' order by p.oid::regprocedure::text collate "C")
         from pg_proc p
-        where p.oid in ('platform.tenant_members(uuid)'::regprocedure,
-          'platform_private.unit_renewals_set_recorded_by()'::regprocedure);
+        where p.oid = 'platform_private.unit_renewals_set_recorded_by()'::regprocedure;
       `),
     ).toBe(
       // The order is fixed with collate "C", so it never depends on a database's collation.
-      "platform.tenant_members(uuid) 2e0f070372fabc729d67fd6d159c71f0 true, platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true",
+      "platform_private.unit_renewals_set_recorded_by() eba78c99dc475388ce1d5a9aa256f294 true",
     );
   });
 });
@@ -804,7 +809,7 @@ describe("a wipe and booking events (PR 2e)", () => {
   });
 });
 
-describe("platform.tenant_members() answers as before", () => {
+describe("platform.tenant_members() answers an owner as before", () => {
   it("the same rows as the old query on auth.users, also when a profile has no email", async () => {
     const owner = shop.members.owner;
     const staff = shop.members.staff;

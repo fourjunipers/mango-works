@@ -6,7 +6,8 @@
 --  4. Their invitations, their part in the last-owner rule, the shop's mail.
 --  5. platform_private.disable_user(): the lock.
 --  6. platform_private.enable_user(): the way back.
---  7. The end check.
+--  7. platform.tenant_members(): names for everybody, addresses for the desk.
+--  8. The end check.
 --
 -- THE LOCK ALWAYS HOLDS. disable_user() first sets disabled_at, puts the
 -- profile's role back to customer and ends the sessions; then it removes the
@@ -82,6 +83,8 @@ begin
         '2518a4005f48a4ac80c7921e65e2eef1'),
       ('public.protect_last_owner()',
         'a01b8be38621f7c3de0b3676709f089a'),
+      ('platform.tenant_members(uuid)',
+        '9f26726376b88b1f7da720eb29aa9d67'),
       ('platform_private.user_disabled(uuid)',
         '1fc8171d2ae7cc080c3d1e4df776c452'),
       ('platform_private.wipe_user(uuid)',
@@ -118,6 +121,7 @@ where p.oid in (
   'platform_private.assert_can_change(platform.memberships,platform.platform_role)'::regprocedure,
   'platform_private.memberships_keep_an_owner()'::regprocedure,
   'platform_private.outbox_addresses(uuid,text,uuid)'::regprocedure,
+  'platform.tenant_members(uuid)'::regprocedure,
   'public.protect_last_owner()'::regprocedure);
 
 -- 3. A disabled person is on no team ----------------------------------------------------------
@@ -722,7 +726,37 @@ comment on function platform_private.enable_user(uuid) is
 revoke all on function platform_private.enable_user(uuid)
   from public, anon, authenticated, service_role;
 
--- 7. End check --------------------------------------------------------------------------------
+-- 7. The team list ----------------------------------------------------------------------------
+-- As 20261217000100 left it, but a mechanic or a driver gets no address:
+-- email is null for them, and people with no name are ordered by the
+-- membership's id, never by the address. Owners, managers and staff as before.
+create or replace function platform.tenant_members(p_tenant_id uuid)
+returns table (
+  membership_id uuid,
+  user_id uuid,
+  role platform.platform_role,
+  name text,
+  email text,
+  created_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select m.id, m.user_id, m.role, p.name,
+    case when me.sees_email then coalesce(p.email, u.email) end, m.created_at
+  from (
+    select platform_private.my_role(p_tenant_id) in ('owner', 'manager', 'staff') as sees_email
+  ) me
+  join platform.memberships m on m.tenant_id = p_tenant_id
+  join platform.users u on u.id = m.user_id
+  left join public.profiles p on p.id = m.user_id
+  where platform_private.is_member(p_tenant_id)
+  order by m.role, coalesce(p.name, case when me.sees_email then u.email end), m.id;
+$$;
+
+-- 8. End check --------------------------------------------------------------------------------
 do $check$
 declare
   v_bad text;
@@ -731,7 +765,7 @@ begin
   from rights_before b join pg_proc p on p.oid = b.oid
   where (p.proowner, p.proacl::text, p.proconfig, p.prosecdef, p.provolatile)
     is distinct from (b.proowner, b.acl, b.proconfig, b.prosecdef, b.provolatile);
-  if v_bad is not null or (select count(*) from rights_before) <> 12 then
+  if v_bad is not null or (select count(*) from rights_before) <> 13 then
     raise exception 'changed in more than its body: %', v_bad;
   end if;
   select string_agg(p.oid::regprocedure::text, ', ') into v_bad
