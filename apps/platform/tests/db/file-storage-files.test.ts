@@ -352,8 +352,10 @@ describe("start_upload()", () => {
     expect(third.file_id).not.toBe(row.id);
   });
 
-  it("a receipt on a job: not for staff, a mechanic or a driver in this part", async () => {
-    for (const who of [a.members.staff, a.members.mechanic, a.members.driver])
+  // Part 3: a mechanic sees job costs and so adds receipts (file-storage-settings.test.ts holds the whole rule).
+  it("a receipt on a job: not for staff without 'job costs' or a driver", async () => {
+    expect(answerOf(await start(a.members.mechanic, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_found" });
+    for (const who of [a.members.staff, a.members.driver])
       expect(answerOf(await start(who, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_allowed" });
     expect(answerOf(await start(a.members.owner, a, { kind: "maintenance_job", type: "receipt", record: randomUUID() }))).toEqual({ ok: false, reason: "not_found" });
   });
