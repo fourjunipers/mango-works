@@ -1015,9 +1015,9 @@ describe("switching papers on", () => {
     );
     expect(
       sqlValue(
-        `select on_since is null from platform.document_settings where tenant_id = '${closed.id}';`,
+        `select count(*) from platform.document_settings where tenant_id = '${closed.id}';`,
       ),
-    ).toBe("t");
+    ).toBe("0");
     const on = await saveSettings(owner, closed, full);
     expect(on.data).toMatchObject({ ok: true, on: true });
   });
