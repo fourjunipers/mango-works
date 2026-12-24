@@ -56,8 +56,9 @@ async function go(page: Page, path = "sales") {
   await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
 }
 
+/** The Dashboard as soon as it is seen: its sales may still be on their way. */
 async function dashboard(page: Page) {
-  await page.goto(`/${shop.slug}/dashboard`);
+  await page.goto(`/${shop.slug}/dashboard`, { waitUntil: "commit" });
   await expect(main(page).getByRole("heading", { level: 1 })).toBeVisible();
 }
 /** The Dashboard runs off no side, and the card's targets are 44 px tall. */
