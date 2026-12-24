@@ -947,14 +947,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "archived_at": string | null,"cancel_reason": string | null,"canceled_at": string | null,"cancelled_by": string | null,"channel": string,"charge_rules": NonNullable<Json>,"code": string,"coupon_amount": number | null,"coupon_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string | null,"hold_expires_at": string | null,"id": string,"idempotency_key": string | null,"mode": string,"no_show": boolean,"notes": string | null,"number": number | null,"payment_after_archive_at": string | null,"request_status": string | null,"status": string,"tenant_id": string,"unarchived_at": string | null,"updated_at": string
+                    "archived_at": string | null,"cancel_note": string | null,"cancel_reason": string | null,"canceled_at": string | null,"cancelled_by": string | null,"channel": string,"charge_rules": NonNullable<Json>,"code": string,"coupon_amount": number | null,"coupon_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string | null,"hold_expires_at": string | null,"id": string,"idempotency_key": string | null,"mode": string,"no_show": boolean,"notes": string | null,"number": number | null,"payment_after_archive_at": string | null,"request_status": string | null,"status": string,"tenant_id": string,"unarchived_at": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel": string,"charge_rules"?: NonNullable<Json>,"code": string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode": string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status": string,"tenant_id": string,"unarchived_at"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"cancel_note"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel": string,"charge_rules"?: NonNullable<Json>,"code": string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode": string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status": string,"tenant_id": string,"unarchived_at"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel"?: string,"charge_rules"?: NonNullable<Json>,"code"?: string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode"?: string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status"?: string,"tenant_id"?: string,"unarchived_at"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"cancel_note"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel"?: string,"charge_rules"?: NonNullable<Json>,"code"?: string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode"?: string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status"?: string,"tenant_id"?: string,"unarchived_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1969,7 +1969,7 @@ isOneToOne: false
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
 "cancel_order":
-{ Args: { "p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
+{ Args: { "p_cancel_note"?: string,"p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "cancel_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
