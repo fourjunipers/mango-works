@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { signInProvider } from "@mango/db/auth/switch";
-import { securityHeaders } from "./lib/security-headers";
+import { FILE_CONTENT_POLICY, FILE_ROUTE, securityHeaders } from "./lib/security-headers";
 
 // The sign-in switch, checked as the config loads: a wrong value of
 // NEXT_PUBLIC_MW_SIGN_IN fails the build, not the first request (Neon step
@@ -37,6 +37,11 @@ const nextConfig: NextConfig = {
           supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
           development: process.env.NODE_ENV === "development",
         }),
+      },
+      // A stored file: the stricter policy, after the one above (the later wins).
+      {
+        source: FILE_ROUTE,
+        headers: [{ key: "Content-Security-Policy", value: FILE_CONTENT_POLICY }],
       },
     ];
   },

@@ -4,6 +4,7 @@ import type { FilesDb } from "./connect";
 import type { Fetch } from "./google";
 import { driveFor } from "./session";
 import { FILE_MIMES, extensionOf, sniff, type FileMime } from "./sniff";
+import { FILE_CONTENT_POLICY } from "../security-headers";
 import { isOrderTryAgain } from "../try-again";
 
 /**
@@ -104,7 +105,7 @@ export function fileHeaders(opened: { mime: FileMime; name: string; identityDocu
     "content-disposition": `inline; filename="${opened.name}"`,
     "cache-control": opened.identityDocument ? "no-store" : "private, max-age=86400",
     "x-content-type-options": "nosniff",
-    "content-security-policy": "default-src 'none'; sandbox",
+    "content-security-policy": FILE_CONTENT_POLICY,
     "cross-origin-resource-policy": "same-origin",
     "referrer-policy": "no-referrer",
     "x-robots-tag": "noindex",

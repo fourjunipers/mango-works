@@ -1,5 +1,5 @@
 /**
- * File storage part 1 in the built platform app (the building plan, revision
+ * File storage parts 1 and 2 in the built platform app (the building plan, revision
  * 2, sections 4 and 12): its real `npm run build` and `next start` against
  * the local new stack, with Google played by the pretend Drive
  * (testing/pretend-drive.mjs), loaded into `next start` by the harness and
@@ -11,6 +11,9 @@
  * - With all five: the owner connects (the cookie, the return, the token
  *   sealed, the folders), the hourly timer's route wants its password, and
  *   Disconnect sends nothing to Google.
+ * - Part 2: a photo is sent, opened and deleted through the built routes;
+ *   only our own page may open one; the file is in the pretend Drive and
+ *   then gone from it.
  * - Nothing secret is in the server's output, and the pretend Drive is in no
  *   file of the build.
  *
@@ -43,6 +46,10 @@ const run = randomUUID().slice(0, 8);
 const A = { id: randomUUID(), name: `Files A ${run}`, slug: `files-a-${run}` };
 const B = { id: randomUUID(), name: `Files B ${run}`, slug: `files-b-${run}` };
 const OTHER_USER = randomUUID();
+const CUSTOMER = randomUUID();
+/** An invented photo: a JPEG's first bytes, then noise. Never a real document. */
+const PHOTO = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(40_000)]);
+const PRINT = createHash("sha256").update(PHOTO).digest("hex");
 const EMAIL = `built-files-${run}@example.test`;
 const PASSWORD = randomBytes(18).toString("base64url");
 
@@ -66,7 +73,34 @@ const drive = () =>
   JSON.parse(readFileSync(driveFile, "utf8")) as {
     calls: { method: string; path: string }[];
     refreshTokens: Record<string, unknown>;
+    files: Record<string, { bytes?: string; mimeType: string; name: string }>;
   };
+const photosInDrive = () => Object.values(drive().files).filter((f) => f.mimeType === "image/jpeg");
+
+const sendPhoto = (shop: string, more: { origin?: string; cookie?: string; bytes?: Buffer; name?: string } = {}) => {
+  const form = new FormData();
+  form.set("shop", shop);
+  form.set("recordKind", "customer");
+  form.set("recordId", CUSTOMER);
+  form.set("fileType", "passport");
+  form.set("fingerprint", createHash("sha256").update(more.bytes ?? PHOTO).digest("hex"));
+  form.set("file", new Blob([new Uint8Array(more.bytes ?? PHOTO)], { type: "image/jpeg" }), more.name ?? "passport.jpg");
+  return fetch(`${app.origin}/api/files`, {
+    method: "POST",
+    redirect: "manual",
+    headers: { origin: more.origin ?? app.origin, cookie: more.cookie ?? jar.header() },
+    body: form,
+  });
+};
+const openPhoto = (id: string, shop: string, site: string | null = "same-origin") =>
+  fetch(`${app.origin}/api/files/${id}?shop=${shop}`, {
+    redirect: "manual",
+    headers: { cookie: jar.header(), ...(site ? { "sec-fetch-site": site } : {}) },
+  });
+const logLines = async (id: string) =>
+  (await withStackDb((c) => c.query<{ action: string }>("select action from platform.file_access_log where file_id = $1 order by id", [id]))).rows.map((r) => r.action);
+const fileState = async (id: string) =>
+  (await withStackDb((c) => c.query<{ state: string }>("select state from platform.files where id = $1", [id]))).rows[0]?.state;
 
 let proxy: http.Server;
 let app: RunningApp;
@@ -118,6 +152,7 @@ beforeAll(async () => {
         [s.id],
       );
     }
+    await c.query("insert into platform.customers (id, tenant_id, full_name) values ($1, $2, 'Invented Person')", [CUSTOMER, A.id]);
     await c.query("insert into platform.users (id, email) values ($1, $2)", [
       OTHER_USER,
       `built-files-other-${run}@example.test`,
@@ -191,6 +226,12 @@ describe("with a FILES_ setting missing, nothing of file storage is there", () =
       headers: { authorization: `Bearer ${TIMER_PASSWORD}` },
     });
     expect(timer.status).toBe(404);
+    // Part 2.
+    expect((await sendPhoto(A.slug)).status).toBe(404);
+    expect((await openPhoto(randomUUID(), A.slug)).status).toBe(404);
+    expect((await post(`/api/files/${randomUUID()}/delete`, { shop: A.slug }, jar)).status).toBe(404);
+    expect((await post(`/api/files/${randomUUID()}/gone`, { shop: A.slug }, jar)).status).toBe(404);
+    expect((await withStackDb((c) => c.query("select 1 from platform.files where tenant_id = $1", [A.id]))).rows).toEqual([]);
     expect(await connection(A.id)).toBeUndefined();
     expect(jar.names()).not.toContain("mw_drive_connect");
   });
@@ -288,6 +329,76 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({
       checks: { tried: expect.any(Number), ok: expect.any(Number), disconnected: 0, noAnswer: 0, unreadable: 0, failed: false },
+      files: {
+        tried: expect.any(Number),
+        finished: expect.any(Number),
+        failed: expect.any(Number),
+        deleted: expect.any(Number),
+        stillToDelete: expect.any(Number),
+        leftAlone: expect.any(Number),
+        stopped: false,
+      },
+    });
+  });
+
+  describe("a photo (part 2)", () => {
+    let fileId = "";
+
+    it("is refused from another site, signed out, for another shop, and when it is HTML named .jpg", async () => {
+      expect((await sendPhoto(A.slug, { origin: "https://evil.example" })).status).toBe(403);
+      expect((await sendPhoto(A.slug, { cookie: "" })).status).not.toBe(200);
+      expect((await sendPhoto(B.slug)).status).toBe(404);
+      const html = await sendPhoto(A.slug, { bytes: Buffer.from("<html><script>alert(1)</script></html>"), name: "passport.jpg" });
+      expect(html.status).toBe(400);
+      expect(await html.json()).toEqual({ ok: false, reason: "not_a_photo" });
+      expect(photosInDrive()).toEqual([]);
+    });
+
+    it("is sent to the shop's Drive, once, however often it is added", async () => {
+      const sent = await sendPhoto(A.slug);
+      expect(sent.status, await sent.clone().text()).toBe(200);
+      expect(sent.headers.get("cache-control")).toBe("no-store");
+      const body = (await sent.json()) as { ok: boolean; fileId: string };
+      expect(body).toEqual({ ok: true, fileId: expect.any(String) });
+      fileId = body.fileId;
+      expect(await fileState(fileId)).toBe("ready");
+      const again = await sendPhoto(A.slug);
+      expect(await again.json()).toEqual(body);
+      const held = photosInDrive();
+      expect(held.length).toBe(1);
+      expect(Buffer.from(held[0].bytes!, "base64").equals(PHOTO)).toBe(true);
+      expect(held[0].name).toMatch(/^\d{4}-\d{2}-\d{2} passport[.]jpg$/);
+    });
+
+    it("opens only from our own page: the very bytes, never kept, never sniffed; one log line each", async () => {
+      // A picture on another site, a link from one, or the address typed by hand.
+      for (const site of ["cross-site", "same-site", "none", null]) {
+        const refused = await openPhoto(fileId, A.slug, site);
+        expect(refused.status).toBe(403);
+      }
+      expect((await openPhoto(fileId, B.slug)).status).toBe(404);
+      expect(await logLines(fileId)).toEqual([]);
+
+      const opened = await openPhoto(fileId, A.slug);
+      expect(opened.status).toBe(200);
+      expect(opened.headers.get("cache-control")).toBe("no-store");
+      expect(opened.headers.get("content-type")).toBe("image/jpeg");
+      expect(opened.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(opened.headers.get("content-security-policy")).toContain("sandbox");
+      expect(opened.headers.get("content-disposition")).toBe('inline; filename="passport.jpg"');
+      expect(Buffer.from(await opened.arrayBuffer()).equals(PHOTO)).toBe(true);
+      expect(await logLines(fileId)).toEqual(["opened"]);
+    });
+
+    it("deleted by hand: gone from the Drive in the same request, and it opens no more", async () => {
+      expect((await post(`/api/files/${fileId}/delete`, { shop: B.slug }, jar)).status).toBe(404);
+      const done = await post(`/api/files/${fileId}/delete`, { shop: A.slug }, jar);
+      expect(done.status, await done.clone().text()).toBe(200);
+      expect(await done.json()).toEqual({ ok: true, state: "deleted" });
+      expect(await fileState(fileId)).toBe("deleted");
+      expect(photosInDrive()).toEqual([]);
+      expect((await openPhoto(fileId, A.slug)).status).toBe(404);
+      expect(await logLines(fileId)).toEqual(["opened", "deleted"]);
     });
   });
 
@@ -307,6 +418,9 @@ describe("with all five settings, against the pretend Drive", () => {
     const text = output + app.output();
     for (const secret of [DB_SECRET, CLIENT_SECRET, TIMER_PASSWORD, FILES_ENV.FILES_KEYS.slice(3), ...Object.keys(drive().refreshTokens)])
       expect(text.includes(secret), "the output holds a secret").toBe(false);
+    // Nor a run of the photo, as text of any kind.
+    for (const run of [PHOTO.subarray(100, 124).toString("hex"), PHOTO.subarray(99, 135).toString("base64"), PRINT])
+      expect(text.includes(run), "the output holds a photo").toBe(false);
   });
 
   it("the pretend Drive is in no file of the build's output", () => {
