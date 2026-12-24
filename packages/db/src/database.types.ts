@@ -1781,6 +1781,9 @@ isOneToOne: false
 "add_to_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"anonymise_customer":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "archive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -1842,6 +1845,9 @@ isOneToOne: false
                            },
 "confirm_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"correct_check":
+{ Args: { "p_inspection_id": string,"p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "coupon_inputs":
 { Args: { "p_booking_id"?: string,"p_code": string,"p_customer_id"?: string,"p_tenant_id": string }; Returns: Json
@@ -1905,6 +1911,9 @@ isOneToOne: false
                            },
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"merge_customers":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "money_owed":
 { Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
@@ -2118,7 +2127,7 @@ isOneToOne: false
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "set_last_done":
-{ Args: { "p_done_on": string,"p_km": number,"p_task_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
+{ Args: { "p_above_ok"?: boolean,"p_done_on": string,"p_km": number,"p_task_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
 "set_member_role":
 { Args: { "p_membership_id": string,"p_role": Database["platform"]['Enums']["platform_role"] }; Returns: undefined

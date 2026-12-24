@@ -456,10 +456,10 @@ describe("what is saved", () => {
     expect((await scheduleRows(own)).filter((r) => r.task_id === tasks.oil)).toEqual([]);
   });
 
-  it("last done: saved, changed and removed; above the odometer and in the future are refused with nothing written", async () => {
-    const send = (value: object | null) =>
+  it("last done: saved, changed and removed; above the odometer is asked about, then saved with the yes; a day to come is refused with nothing written", async () => {
+    const send = (value: object | null, yes?: { aboveOk: true }) =>
       owner(() =>
-        saveLastDoneAction(shop.slug, { unitId: unit, taskId: tasks.battery, typed: value }),
+        saveLastDoneAction(shop.slug, { unitId: unit, taskId: tasks.battery, typed: value, ...yes }),
       );
     const lines = () => history(unit).filter((l) => l.startsWith(tasks.battery));
     expect(await send({ date: "2026-03-01", reading: "18,000" })).toEqual({ ok: true });
@@ -468,6 +468,8 @@ describe("what is saved", () => {
     expect(await send({ date: "2026-03-02", reading: "20001" })).toEqual({ ok: false, reason: "above_odometer", currentKm: 20000 });
     expect(await send({ date: dayAt("Asia/Bangkok", 2), reading: "1" })).toEqual({ ok: false, reason: "date_in_future" });
     expect(lines()).toEqual([`${tasks.battery} 2026-03-02 18100.0`]);
+    expect(await send({ date: "2026-03-02", reading: "20001" }, { aboveOk: true })).toEqual({ ok: true });
+    expect(lines()).toEqual([`${tasks.battery} 2026-03-02 20001.0`]);
     expect(await send(null)).toEqual({ ok: true });
     expect(lines()).toEqual([]);
   });

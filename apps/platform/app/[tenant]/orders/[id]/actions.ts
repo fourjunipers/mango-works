@@ -6,6 +6,7 @@ import {
   orderCall,
   refused,
   type ActionResult,
+  type Answer,
   type OrderFunction,
 } from "@/lib/order-calls";
 import {
@@ -14,7 +15,7 @@ import {
   readProductOrders,
 } from "@/lib/order-data";
 import type { OtherOrderView } from "@/lib/order-view";
-import { checkRequest, type SentCheck } from "@/lib/handover-checks";
+import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { requireMembership } from "@/lib/session";
 
 /**
@@ -41,14 +42,17 @@ async function run(
   { slug, orderId }: Base,
   fn: OrderFunction,
   args: Record<string, unknown>,
+  /** How the call is sent, where it may take more than one (withYes()). */
+  sent: (
+    call: (more?: Record<string, unknown>) => Promise<Answer>,
+  ) => Promise<Answer> = (call) => call(),
 ): Promise<ActionResult> {
   if (!UUID.test(orderId)) return refused({ ok: false, reason: "not_found" });
   const { membership } = await requireMembership(slug);
   const db = await createClient();
-  const answer = await orderCall(db, fn, {
-    p_tenant_id: membership.tenant.id,
-    ...args,
-  });
+  const answer = await sent((more) =>
+    orderCall(db, fn, { p_tenant_id: membership.tenant.id, ...args, ...more }),
+  );
   revalidatePath(`/${slug}/orders/${orderId}`);
   if (!answer.ok) return refused(answer);
   return { ok: true };
@@ -72,13 +76,14 @@ export async function pickUp(
     checks === null ? [] : Array.isArray(checks) ? checks.map((c) => checkRequest(c, true)) : [null];
   if ((checks !== null && built.length === 0) || built.includes(null))
     return refused({ ok: false, reason: "invalid_request" });
-  return run(base, "pick_up", {
-    p_order_id: base.orderId,
-    p_request:
-      asked || checks
-        ? { ...(asked ? { rental_ids: asked } : null), ...(checks ? { checks: built } : null) }
-        : null,
-  });
+  const rentals = asked ? { rental_ids: asked } : null;
+  if (!checks)
+    return run(base, "pick_up", { p_order_id: base.orderId, p_request: rentals });
+  return run(base, "pick_up", { p_order_id: base.orderId }, (call) =>
+    withYes(checks, built as Record<string, unknown>[], (entries) =>
+      call({ p_request: { ...rentals, checks: entries } }),
+    ),
+  );
 }
 
 export async function revertPickup(base: Base, rentalIds: string[] | null) {
@@ -94,6 +99,23 @@ export async function revertReturn(base: Base, rentalId: string) {
     p_order_id: base.orderId,
     p_rental_id: rentalId,
   });
+}
+
+/**
+ * Correct reading (check-out PR 3): one record of a hand-over replaced, its
+ * reading through the odometer's one writer. Owners and managers: the
+ * database decides.
+ */
+export async function correctReading(base: Base, inspectionId: string, check: SentCheck) {
+  const request = checkRequest(check, false);
+  if (!UUID.test(inspectionId) || !request)
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(
+    base,
+    "correct_check",
+    { p_order_id: base.orderId, p_inspection_id: inspectionId },
+    (call) => withYes([check], [request], ([p_request]) => call({ p_request })),
+  );
 }
 
 export async function archiveOrder(base: Base) {

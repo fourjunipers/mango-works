@@ -117,9 +117,12 @@ export function TotalsCards({
 export function PossibleDuplicatesCard({
   answer,
   slug,
+  customerId,
 }: {
   answer: { ok: true; rows: readonly CustomerDuplicate[] } | CustomerRefusal;
   slug: string;
+  /** Whose profile this is: each of the others can be merged with them. */
+  customerId?: string;
 }) {
   const t = useTranslations("Customers.duplicates");
   if (answer.ok && answer.rows.length === 0) return null;
@@ -128,7 +131,7 @@ export function PossibleDuplicatesCard({
       {answer.ok ? (
         <>
           <p className="mb-2 text-sm text-muted-foreground">{t("profileHelp")}</p>
-          <DuplicateList rows={answer.rows} slug={slug} />
+          <DuplicateList rows={answer.rows} slug={slug} mergeWith={customerId} />
         </>
       ) : (
         <p role="alert" className="text-sm text-destructive">
@@ -162,6 +165,8 @@ export function ChangesCard({
       case "flagSet":
       case "flagReason":
         return t(`changes.${change.kind}`, { reason: change.reason });
+      case "merged":
+        return t("changes.merged", { count: change.orders });
       case "contact":
         return t(`changes.contact.${change.how}`, { field: t(`field.${change.field}`) });
       case "field": {

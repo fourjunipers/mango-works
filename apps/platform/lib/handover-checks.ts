@@ -1,4 +1,4 @@
-import { maxOdometer, parseDistance, toKm, withUnit, type DistanceUnit } from "./distance";
+import { maxOdometer, parseDistance, showsSame, toKm, withUnit, type DistanceUnit } from "./distance";
 import type { RefusalAnswer } from "./order-refusals";
 
 /**
@@ -14,6 +14,10 @@ import type { RefusalAnswer } from "./order-refusals";
 
 /** One hand-over as the database recorded it (platform.inspections). */
 export type CheckRecord = {
+  /** The record's own id, where it can be corrected (the order page). */
+  id?: string;
+  /** Written by Correct reading: `by` is who corrected it. */
+  corrected?: boolean;
   km: number | null;
   /** The reading as typed, in `unit`. */
   typed: number | null;
@@ -38,6 +42,10 @@ export type HandoverVehicle = {
   lastReadingAt: string | null;
   /** Its check-out record (a return's comparison). */
   out: CheckRecord | null;
+  /** What the fields start from (Correct reading: the record's own values). */
+  start?: Pick<CheckEntry, "odometer" | "noReading" | "reason" | "fuel">;
+  /** The record being corrected has a reading (Correct reading). */
+  hadReading?: boolean;
 };
 
 export type HandoverSetup = { unit: DistanceUnit; vehicles: HandoverVehicle[] };
@@ -89,6 +97,8 @@ export const startChecks: ChecksState = {
 };
 
 export type ChecksAction =
+  /** Another vehicle altogether (a swap to another one): nothing typed is kept. */
+  | { type: "reset" }
   | { type: "loading" }
   | { type: "loaded"; setup: HandoverSetup }
   | { type: "loadFailed" }
@@ -127,6 +137,8 @@ export function handoverChecks(
   action: ChecksAction,
 ): ChecksState {
   switch (action.type) {
+    case "reset":
+      return startChecks;
     case "loading":
       return { ...state, phase: "loading" };
     case "loadFailed":
@@ -170,7 +182,7 @@ function loaded(state: ChecksState, setup: HandoverSetup): ChecksState {
     const was = before?.vehicles.find((b) => b.rentalId === v.rentalId);
     const entry = state.entries[v.rentalId];
     if (!entry || (was && was.unitId !== v.unitId)) {
-      entries[v.rentalId] = blank;
+      entries[v.rentalId] = { ...blank, ...v.start };
       continue;
     }
     const otherKm = was !== undefined && was.currentKm !== v.currentKm;
@@ -238,9 +250,18 @@ export function typedReading(entry: CheckEntry): number | null {
   return typeof value === "number" ? value : null;
 }
 
+/** Every reading typed, in km: what the question about all of them names. */
+export function typedReadings(state: ChecksState): number[] {
+  const { setup } = state;
+  return (setup?.vehicles ?? []).flatMap(({ rentalId }) => {
+    const typed = typedReading(entryOf(state, rentalId));
+    return typed === null ? [] : [toKm(typed, setup!.unit)];
+  });
+}
+
 /**
- * Is this vehicle's reading asked about? Lower than its current one, unless
- * the return is dated strictly before its latest reading (the writer's own
+ * Is this vehicle's reading asked about? Lower than its current one (a number
+ * that shows the same is that very reading, showsSame()), unless the return is dated strictly before its latest reading (the writer's own
  * rule: such a reading is only logged). `at` null: now.
  */
 export function lowerAsked(
@@ -252,7 +273,11 @@ export function lowerAsked(
   const entry = entryOf(state, rentalId);
   const typed = typedReading(entry);
   if (!state.setup || !vehicle || typed === null) return false;
-  if (toKm(typed, state.setup.unit) >= vehicle.currentKm) return false;
+  // The record's own reading left as it is (Correct reading): not a new one.
+  if (!entry.asked && entry.odometer === vehicle.start?.odometer) return false;
+  const { unit } = state.setup;
+  const km = toKm(typed, unit);
+  if (km >= vehicle.currentKm || showsSame(km, vehicle.currentKm, unit)) return false;
   return (
     entry.asked ||
     at === null ||
@@ -273,6 +298,55 @@ export function checksReady(state: ChecksState, at: Date | null = null): boolean
   });
 }
 
+/** Correct reading: is anything other than what the record says already? */
+export function changesTheRecord(state: ChecksState): boolean {
+  return (state.setup?.vehicles ?? []).some(({ rentalId, start }) => {
+    if (!start) return true;
+    const entry = entryOf(state, rentalId);
+    if (entry.fuel !== start.fuel || entry.noReading !== start.noReading) return true;
+    return entry.noReading
+      ? entry.reason.trim() !== start.reason
+      : typedReading(entry) !== typedReading({ ...entry, odometer: start.odometer });
+  });
+}
+
+/**
+ * Correct reading: a record's reading is being turned into "No reading". The
+ * vehicle's odometer stays where that reading put it, right or wrong.
+ */
+export function odometerStays(state: ChecksState, rentalId: string): boolean {
+  const vehicle = state.setup?.vehicles.find((v) => v.rentalId === rentalId);
+  return vehicle?.hadReading === true && entryOf(state, rentalId).noReading;
+}
+
+/**
+ * What the fields of Correct reading start from. A reading typed in the unit
+ * the shop has since left is never converted: it is typed again.
+ */
+export function startOf(
+  r: Pick<CheckRecord, "typed" | "unit" | "fuel" | "reason">,
+  unit: DistanceUnit,
+): NonNullable<HandoverVehicle["start"]> {
+  return {
+    odometer: r.typed !== null && r.unit === unit ? String(r.typed) : "",
+    noReading: r.reason !== null,
+    reason: r.reason ?? "",
+    fuel: r.fuel,
+  };
+}
+
+/**
+ * Which of a swap's two vehicles a refusal is about: the database names it
+ * ("check"). Anything else is about both, so neither is a dead end.
+ */
+export function swapRefusalFor(refusal: RefusalAnswer): ("in" | "out")[] {
+  if (refusal.reason === "lower_reading") {
+    if (refusal.check === "check_in") return ["in"];
+    if (refusal.check === "check_out") return ["out"];
+  }
+  return ["in", "out"];
+}
+
 // ------------------------------------------------------------ what is sent
 
 /** One vehicle's entry as the browser sends it: never km, only what was typed. */
@@ -282,6 +356,8 @@ export type SentCheck = {
   unit: DistanceUnit;
   fuel: number | null;
   confirmLower: boolean;
+  /** With a yes: the reading in km that its question named. */
+  confirmedKm?: number;
   reason: string | null;
 };
 
@@ -292,18 +368,19 @@ export function checksToSend(
 ): SentCheck[] | null {
   const { setup } = state;
   if (!setup || setup.vehicles.length === 0) return null;
-  return setup.vehicles.map(({ rentalId }) => {
+  return setup.vehicles.map(({ rentalId, currentKm }) => {
     const entry = entryOf(state, rentalId);
     const odometer = typedReading(entry);
+    // The general question names no reading, so its yes is about none.
+    const general = state.generalAsk && state.generalYes;
+    const ticked = entry.confirmLower && lowerAsked(state, rentalId, at);
     return {
       rentalId,
       odometer,
       unit: setup.unit,
       fuel: entry.fuel,
-      confirmLower:
-        odometer !== null &&
-        ((state.generalAsk && state.generalYes) ||
-          (entry.confirmLower && lowerAsked(state, rentalId, at))),
+      confirmLower: odometer !== null && (general || ticked),
+      ...(ticked && !general ? { confirmedKm: currentKm } : null),
       reason: entry.noReading ? entry.reason.trim() : null,
     };
   });
@@ -357,6 +434,50 @@ export function checkRequest(
     odometer_unit: unit,
     ...(confirmLower ? { confirm_lower: true } : null),
   };
+}
+
+/**
+ * Sends the entries, and passes a yes on only for the reading it was about:
+ * first without it, then, when the database asks about the very reading that
+ * the question named, with it. If the vehicle shows another one by now, the
+ * database's own question comes back and nothing was written. `checks` are
+ * checkRequest()'s, in the order of `sent`. A swap's two are of one rental:
+ * the answer's "check" says which, and `names` has theirs in that order.
+ *
+ * A number that shows the same as the reading asked about (showsSame()) is
+ * that reading, and nobody is asked. The database keeps a hand-over's km to
+ * the number typed, a tenth of a km below, so it is told yes here.
+ */
+export async function withYes<
+  A extends { ok: boolean } & Record<string, unknown>,
+>(
+  sent: SentCheck[],
+  checks: Record<string, unknown>[],
+  send: (checks: Record<string, unknown>[]) => Promise<A>,
+  names?: readonly string[],
+): Promise<A> {
+  const now = checks.map((check, i) => {
+    if (typeof sent[i]!.confirmedKm !== "number") return check;
+    const asks = { ...check };
+    delete asks.confirm_lower;
+    return asks;
+  });
+  for (;;) {
+    const answer = await send([...now]);
+    if (answer.ok || answer.reason !== "lower_reading") return answer;
+    const { current } = answer;
+    const meant = sent.findIndex(
+      (s, i) =>
+        now[i]!.confirm_lower !== true &&
+        s.rentalId === answer.rental_id &&
+        (!names || names[i] === answer.check) &&
+        typeof current === "number" &&
+        ((s.confirmLower && s.confirmedKm === current) ||
+          (s.odometer !== null && showsSame(toKm(s.odometer, s.unit), current, s.unit))),
+    );
+    if (meant < 0) return answer;
+    now[meant] = { ...now[meant], confirm_lower: true };
+  }
 }
 
 const tenth = (value: number) => Math.round(value * 10) / 10;

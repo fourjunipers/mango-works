@@ -6,6 +6,7 @@ import { getWarnings } from "@/lib/care-data";
 import { nameProblem, readWarnings } from "@/lib/care-form";
 import { canCare } from "@/lib/care-permissions";
 import {
+  saveJobCostSetting,
   saveTask,
   saveWarnings,
   type CareAnswer,
@@ -81,6 +82,31 @@ export async function saveWarningsAction(
     (await createClient()) as unknown as CareDb,
     tenant.id,
     read.warnings,
+  );
+  if (answer.ok) revalidatePath(`/${tenant.slug}`, "layout");
+  return answer;
+}
+
+const costShape = z.union([
+  z.strictObject({ track: z.boolean() }),
+  z.strictObject({ staff: z.boolean() }),
+]);
+
+/** One of the two switches about what jobs cost. */
+export async function saveJobCostSettingAction(
+  slug: string,
+  change: unknown,
+): Promise<CareAnswer> {
+  const { membership } = await requireMembership(String(slug));
+  if (!canCare(membership.role, "setup"))
+    return { ok: false, reason: "not_allowed" };
+  const parsed = costShape.safeParse(change);
+  if (!parsed.success) return invalid;
+  const { tenant } = membership;
+  const answer = await saveJobCostSetting(
+    (await createClient()) as unknown as CareDb,
+    tenant.id,
+    parsed.data,
   );
   if (answer.ok) revalidatePath(`/${tenant.slug}`, "layout");
   return answer;

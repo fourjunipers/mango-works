@@ -179,11 +179,25 @@ jobs:
   # web server): every method on both apps, Google and LINE faked inside
   # next start (their token endpoints; the browser's trip is answered by
   # Playwright). No hosted service, no secret. Not a required check yet.
-  built-apps-e2e:
-    name: "Playwright: sign-in on both built apps (new stack)"
+  #
+  # Sharded, 23 Dec 2026: the platform's tests by file (playwright --shard; one
+  # worker and fullyParallel off, so a file never splits), 3 shards, each with
+  # its own stack; Moto Mangos' tests run in the second only. The one job took
+  # 719 s on PR 374's run and 546 s on 51313927858, and the merge and delete
+  # pages add 33 tests: at PR 374's speed the slower of 2 shards predicts about
+  # 700 s, the slowest of 3 about 520 s. The job with the old name is the
+  # summary below, which passes only if every shard succeeded. The shard count
+  # is in this matrix and in the summary's SHARDS_PLAYWRIGHT.
+  built-apps-e2e-shards:
+    name: "Playwright: sign-in on both built apps (new stack) [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+        of: [3]
     env:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
@@ -234,20 +248,64 @@ jobs:
             echo "Chromium's system packages were not installed ($why): going on with what the runner image has."
           fi
         working-directory: apps/platform
-      - name: Platform, built with the switch on, in a browser
-        run: npm run test:e2e:built -w @mango/platform
+      - name: Platform, built with the switch on, in a browser (this shard's files)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
+        run: >-
+          npm run test:e2e:built -w @mango/platform --
+          --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
+      - name: This shard's counts (fails if it ran no test)
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/ci-shards.mjs shard playwright "${{ runner.temp }}/shard-report/report.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: report-built-apps-e2e-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-report/report.json
+          retention-days: 7
+          # A re-run of this shard (Re-run failed jobs) replaces its report
+          # instead of failing on the name or leaving two.
+          overwrite: true
       - name: Moto Mangos, built with the switch on, in a browser
+        if: matrix.shard == 2
         run: npm run test:e2e:built -w @mango/marketplace
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
         with:
-          name: built-apps-e2e-traces
+          name: built-apps-e2e-traces-${{ matrix.shard }}
           path: apps/*/test-results/
           retention-days: 7
       - name: The stack's logs
         if: failure()
         working-directory: packages/db/stack
         run: docker compose logs --no-color
+
+  # Never skipped (if: always()), and green only if every shard's result is
+  # "success" (failed, cancelled or skipped fail it). It prints the platform's
+  # counts summed; Moto Mangos' are in the second shard's log.
+  built-apps-e2e:
+    name: "Playwright: sign-in on both built apps (new stack)"
+    needs: [built-apps-e2e-shards]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        # A shard that wrote no report is caught by the count below.
+        continue-on-error: true
+        with:
+          pattern: report-built-apps-e2e-*
+          path: ${{ runner.temp }}/reports/playwright
+      - name: Every shard succeeded, and the summed counts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:3
+        run: node .github/scripts/ci-shards.mjs summary
 
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
   # test files as the Supabase jobs below, with MW_DB_STACK=new, against the

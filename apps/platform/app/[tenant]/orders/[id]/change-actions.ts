@@ -1,6 +1,6 @@
 "use server";
 
-import { checkRequest, type SentCheck } from "@/lib/handover-checks";
+import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { LeftoverChoice } from "@mango/core/rental-period";
@@ -49,6 +49,7 @@ import {
   confirmReturn,
   confirmSwap,
   earlyReturnPriced,
+  type ConfirmSend,
   type ShownAdd,
   type ShownEarly,
   type ShownReturn,
@@ -324,6 +325,36 @@ const isRefusal = (
   x: Ctx | { ok: false; refusal: RefusalAnswer },
 ): x is { ok: false; refusal: RefusalAnswer } => "refusal" in x;
 
+type Readings<T> = Partial<Record<"check_in" | "check_out", T | null>>;
+/**
+ * How a Confirm with readings beside its price is sent: a yes to "lower than
+ * the current reading" goes only with the reading it was about (withYes()).
+ * `built` are checkRequest()'s, under the names the database takes them by.
+ */
+const sendReadings =
+  (
+    db: Db,
+    sent: Readings<SentCheck>,
+    built: Readings<Record<string, unknown>>,
+  ): ConfirmSend =>
+  (fn, args) => {
+    const names = (["check_in", "check_out"] as const).filter((n) => built[n]);
+    return withYes(
+      names.map((n) => sent[n]!),
+      names.map((n) => built[n]!),
+      (checks) =>
+        orderCall(db, fn, {
+          ...args,
+          p_request: {
+            ...(args.p_request as object),
+            ...Object.fromEntries(names.map((n, i) => [n, checks[i]])),
+          },
+        }),
+      // Only a swap has two, and only its answer names one.
+      "check_out" in built ? names : undefined,
+    );
+  };
+
 function done(slug: string, orderId: string, answer: Answer) {
   revalidatePath(`/${slug}/orders/${orderId}`);
   return answer;
@@ -434,7 +465,7 @@ export async function returnRental(
     reason,
     own,
     figures,
-    (fn, args) => orderCall(o.db, fn, args),
+    sendReadings(o.db, { check_in: check }, { check_in: checkIn }),
     checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);
@@ -581,18 +612,38 @@ export async function swapRental(
   pricedAt: string,
   /** What the preview showed (R-B). */
   shown: ShownSwap,
+  /**
+   * The odometer and fuel of the vehicle coming back ("in") and of the one
+   * going out ("out") (check-out PR 3); null: nothing to read.
+   */
+  checks: { in: SentCheck | null; out: SentCheck | null } = { in: null, out: null },
 ): Promise<ActionResult<{ refundDue: number }>> {
   const clean = swapChoiceOf(choice);
   const P = pricedAtOf(pricedAt);
   const figures = swapShownOf(shown);
   if (!clean || !P || !figures) return bad();
   if (clean.option === "manual" && !clean.manualReason) return bad();
+  const readings = {
+    in: checks?.in ? checkRequest(checks.in, false) : null,
+    out: checks?.out ? checkRequest(checks.out, false) : null,
+  };
+  if ((checks?.in && !readings.in) || (checks?.out && !readings.out)) return bad();
   let answer: Answer = { ok: false, reason: "try_again" };
   for (let attempt = 0; attempt < 2; attempt++) {
     const o = await open(slug, orderId);
     if (isRefusal(o)) return o;
-    const confirmed = await confirmSwap(o.ctx, rentalId, P, clean, figures, (fn, args) =>
-      orderCall(o.db, fn, args),
+    const confirmed = await confirmSwap(
+      o.ctx,
+      rentalId,
+      P,
+      clean,
+      figures,
+      sendReadings(
+        o.db,
+        { check_in: checks?.in, check_out: checks?.out },
+        { check_in: readings.in, check_out: readings.out },
+      ),
+      readings,
     );
     if (!confirmed.sent) {
       if (attempt > 0) done(slug, orderId, confirmed.answer);
@@ -723,11 +774,15 @@ export async function returnEarly(
   pricedAt: string,
   /** What the preview showed (R-B). */
   shown: ShownEarly,
+  /** The vehicle's odometer and fuel (check-out PR 3); null: no vehicle to read. */
+  check: SentCheck | null = null,
 ): Promise<ActionResult<{ refundDue: number }>> {
   const at = instant(returnedAt);
   const price = priceChoiceOf(priceChoice);
   const P = pricedAtOf(pricedAt);
   const figures = earlyShownOf(shown);
+  const checkIn = check === null ? null : checkRequest(check, false);
+  if (check !== null && !checkIn) return bad();
   if (!at || !price || !P || !figures || !["credit", "refund", "no_charge"].includes(leftover))
     return bad();
   const o = await open(slug, orderId);
@@ -740,7 +795,8 @@ export async function returnEarly(
     leftover,
     price,
     figures,
-    (fn, args) => orderCall(o.db, fn, args),
+    sendReadings(o.db, { check_in: check }, { check_in: checkIn }),
+    checkIn,
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;

@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
+import { Button } from "@/components/ui/button";
 import {
   drivenBetween,
   totalDriven,
@@ -12,20 +13,26 @@ import { Plate } from "./bits";
 import { useOrderFormat } from "./format";
 import { useHandoverWords } from "./handover-words";
 
+/** The record "Correct reading" was pressed under. */
+export type Correcting = { inspectionId: string; kind: "out" | "in" };
+
 /**
  * A vehicle rental's Check-out / Check-in block on the order page (check-out
  * PR 2, plan 1.4): one line per vehicle (two after a swap), and the total
  * driven when there is more than one. A record that is not there reads "No
- * reading", as one with nothing in it does.
+ * reading", as one with nothing in it does. `onCorrect`: an owner or a
+ * manager gets "Correct reading" under each record there is (check-out PR 3).
  */
 export function HandoverBlock({
   lines,
   currency,
   timeZone,
+  onCorrect,
 }: {
   lines: HandoverLine[];
   currency: string;
   timeZone: string;
+  onCorrect?: (record: Correcting) => void;
 }) {
   const t = useTranslations("HandoverChecks");
   const words = useHandoverWords();
@@ -46,10 +53,24 @@ export function HandoverBlock({
               </p>
             )}
             <div className="grid gap-x-6 gap-y-2 sm:grid-cols-3">
-              <Side label={t("checkOut")} record={l.out} currency={currency} timeZone={timeZone} />
+              <Side
+                label={t("checkOut")}
+                record={l.out}
+                plate={l.plate}
+                currency={currency}
+                timeZone={timeZone}
+                onCorrect={onCorrect && ((inspectionId) => onCorrect({ inspectionId, kind: "out" }))}
+              />
               {l.returned && (
                 <>
-                  <Side label={t("checkIn")} record={l.in} currency={currency} timeZone={timeZone} />
+                  <Side
+                    label={t("checkIn")}
+                    record={l.in}
+                    plate={l.plate}
+                    currency={currency}
+                    timeZone={timeZone}
+                    onCorrect={onCorrect && ((inspectionId) => onCorrect({ inspectionId, kind: "in" }))}
+                  />
                   <p data-testid="driven">
                     <span className="block text-xs text-muted-foreground">{t("driven")}</span>
                     <span className="font-medium tabular-nums">
@@ -75,13 +96,17 @@ export function HandoverBlock({
 function Side({
   label,
   record: r,
+  plate,
   currency,
   timeZone,
+  onCorrect,
 }: {
   label: string;
   record: CheckRecord | null;
+  plate: string | null;
   currency: string;
   timeZone: string;
+  onCorrect?: (inspectionId: string) => void;
 }) {
   const t = useTranslations("HandoverChecks");
   const words = useHandoverWords();
@@ -100,11 +125,23 @@ function Side({
       )}
       {r && (
         <span className="block text-xs break-words text-muted-foreground">
-          {t("whoWhen", {
+          {t(r.corrected ? "correctedWhoWhen" : "whoWhen", {
             who: r.by === null ? t("formerMember") : (person(r.by) ?? ""),
             when: f.short(r.at),
           })}
         </span>
+      )}
+      {r?.id && onCorrect && (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-1 h-11 sm:h-8"
+          data-testid="correct-reading"
+          aria-label={[t("correct"), label, plate].filter(Boolean).join(", ")}
+          onClick={() => onCorrect(r.id!)}
+        >
+          {t("correct")}
+        </Button>
       )}
     </div>
   );

@@ -6,7 +6,8 @@ import { createClient } from "@mango/db/platform-server";
 import { CustomersClosed } from "@/components/customer/closed";
 import { PageHeader } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
-import { canSeeCustomers, noQuery } from "@/lib/customers";
+import { wasDeleted } from "@/lib/customer-delete-data";
+import { canSeeCustomers, isCustomerId, noQuery } from "@/lib/customers";
 import { readCustomerList } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
 import { CustomerList } from "./customer-list";
@@ -22,13 +23,23 @@ export async function generateMetadata(): Promise<Metadata> {
  * nothing is read. A database without the customer functions yet says that
  * the page is not available yet.
  */
-export default async function CustomersPage({ params }: PageProps<"/[tenant]/customers">) {
-  const { tenant: slug } = await params;
+export default async function CustomersPage({
+  params,
+  searchParams,
+}: PageProps<"/[tenant]/customers">) {
+  const [{ tenant: slug }, { deleted }] = await Promise.all([params, searchParams]);
   const { membership } = await requireMembership(slug);
   const [t, locale] = await Promise.all([getTranslations("Customers"), getLocale()]);
   const answer = canSeeCustomers(membership.role)
     ? await readCustomerList(await createClient(), membership.tenant.id, noQuery, null, locale)
     : ({ ok: false, reason: "not_allowed" } as const);
+  // After a delete the address names who it was; that they were deleted is
+  // the database's word, never the address's.
+  const gone =
+    answer.ok &&
+    typeof deleted === "string" &&
+    isCustomerId(deleted) &&
+    (await wasDeleted(await createClient(), membership.tenant.id, deleted));
   return (
     <>
       <PageHeader
@@ -45,6 +56,15 @@ export default async function CustomersPage({ params }: PageProps<"/[tenant]/cus
           )
         }
       />
+      {gone && (
+        <p
+          role="status"
+          data-testid="customer-deleted"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("delete.done")}
+        </p>
+      )}
       {answer.ok ? (
         <CustomerList slug={slug} first={answer} />
       ) : (

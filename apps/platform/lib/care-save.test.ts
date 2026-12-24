@@ -49,6 +49,14 @@ describe("last done", () => {
       currentKm: 9000,
     });
   });
+  it("the yes to it is sent only when it was given", async () => {
+    const { rpc, client } = db({ data: { ok: true } }, { data: { ok: true } });
+    const done = { on: "2035-03-01", km: 9500 };
+    await saveLastDone(client, ids, done, "km");
+    expect(rpc.mock.calls[0]![1]).not.toHaveProperty("p_above_ok");
+    await saveLastDone(client, ids, done, "km", true);
+    expect(rpc.mock.calls[1]![1]).toMatchObject({ p_km: 9500, p_above_ok: true });
+  });
   it("in miles, the very reading on show is taken though it converts a hair above", async () => {
     const { rpc, client } = db(
       { data: { ok: false, reason: "above_odometer", current: 100.2 } },

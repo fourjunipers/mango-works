@@ -249,11 +249,11 @@ describe("the reading: the plan's table, today being the 22nd there", () => {
       typed: 13_500,
       asks: {
         reason: "above_odometer",
-        answers: [],
+        answers: ["log_only"],
         earlier: 13_000,
         later: 13_120,
       },
-      then: {},
+      then: { log_only: { at: "end", bike: 13_120 } },
     },
     {
       n: 12,
@@ -643,10 +643,15 @@ describe("the reading: the plan's longer examples", () => {
     expect(kmOf(latest)).toBe(13_050);
   });
 
-  it("Q (fault 1): a vehicle added without its km: an old job is above_odometer until today's reading is saved, then it asks and saves", async () => {
+  it("Q (fault 1): a vehicle added without its km: an old job is asked about, and saved with the yes; the vehicle's own reading stays 0 until one is typed", async () => {
     const unit = await newBike(0);
     setLog(shop.id, unit, [{ km: 0, at: d20() }]);
-    await no(log(unit, 12_500, -12), "above_odometer");
+    expect(await no(log(unit, 12_500, -12), "above_odometer")).toMatchObject({
+      current: 0,
+      answers: ["log_only"],
+    });
+    await ok(log(unit, 12_500, -12, { lower_answer: "log_only" }));
+    expect(kmOf(unit)).toBe(0);
     await reading(shop.id, unit, 13_000);
     await no(log(unit, 12_500, -12), "above_later_reading");
     await ok(log(unit, 12_500, -12, { lower_answer: "log_only" }));
@@ -744,16 +749,26 @@ describe("the reading: the plan's longer examples", () => {
     expect(kmOf(unit)).toBe(13_120);
   });
 
-  it("a speedometer that was replaced, a known limit: 30,000, then 50 confirmed: last week's 29,900 is above_odometer", async () => {
+  it("a speedometer that was replaced: 30,000, then 50 confirmed: last week's 29,900 is asked about, and saved with the yes; the vehicle stays at 50", async () => {
     const unit = await newBike(30_000);
     setLog(shop.id, unit, [{ km: 30_000, at: on(midday, -3, "10:00") }]);
     await reading(shop.id, unit, 50, { confirm: true });
     await unchanged(shop.id, async () =>
       expect(await no(log(unit, 29_900, -7), "above_odometer")).toMatchObject({
         current: 50,
-        answers: [],
+        answers: ["log_only"],
       }),
     );
+    // The other answers are not open: it asks again.
+    for (const answer of ["odometer_wrong", "earlier_today"])
+      await no(log(unit, 29_900, -7, { lower_answer: answer }), "above_odometer");
+    const saved = await ok(log(unit, 29_900, -7, { lower_answer: "log_only" }));
+    expect(saved).toMatchObject({ moved: false, current_odometer_km: 50 });
+    expect(kmOf(unit)).toBe(50);
+    expect(logOf(unit).filter((r) => r.live).map((r) => r.km)).toEqual([50, 29_900]);
+    // And the biggest number there is.
+    await ok(log(unit, 99_999_999.9, -7, { lower_answer: "log_only" }));
+    expect(kmOf(unit)).toBe(50);
   });
 });
 
