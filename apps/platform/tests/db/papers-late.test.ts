@@ -8,6 +8,8 @@
  *     made now;
  *   - the reason follows what the refund was put on, before the order's
  *     status of today;
+ *   - a deposit's return slip says what is held when it is made, so the
+ *     slips are right in the order of their numbers;
  *   - a shop that is no longer registered for VAT makes no credit note on an
  *     old tax invoice: it stays missing and says why (the question is
  *     Korn's; a wrong paper is worse than a missing one).
@@ -226,4 +228,35 @@ describe("a shop that is no longer registered for VAT", () => {
     expect(await press(plain, back)).toMatchObject({ ok: true });
     expect((await drawn(plain, order, back)).kind).toBe("credit_note");
   }, 120_000);
+});
+
+describe("a deposit's return slip made late", () => {
+  it("a return slip made after a later return's: each says what is held when it is made, in the order of the numbers", async () => {
+    const tenant = await the();
+    const order = await makeOrder(tenant);
+    const deposit = async (kind: string, amount: number, from?: string) =>
+      taken(
+        await ledger(service, "record_deposit", tenant, {
+          order_id: order,
+          kind,
+          amount,
+          method: "cash",
+          source: "system",
+          received_at: next(),
+          ...(from ? { deposit_source_id: from } : {}),
+        }),
+      ).payment_id as string;
+    const inn = await deposit("deposit_in", 300000);
+    unprintable(tenant, order);
+    const first = await deposit("deposit_out", 100000, inn);
+    printable(order);
+    const second = await deposit("deposit_out", 50000, inn);
+    expect(await stands(tenant, order, first)).toBe("missing");
+    expect(await press(tenant, first)).toMatchObject({ ok: true });
+    const slips = [await drawn(tenant, order, second), await drawn(tenant, order, first)];
+    expect(slips.map((p) => p.content)).toMatchObject([
+      { deposit_held_after: 150000, deposit_return: { taken: 300000, returned_earlier: 100000 } },
+      { deposit_held_after: 150000, deposit_return: { taken: 300000, returned_earlier: 50000 } },
+    ]);
+  }, 60_000);
 });
