@@ -152,6 +152,8 @@ export const setLastDone = (
   taskId: string | null,
   doneOn: string | null,
   km: number | null,
+  /** The yes to "above the odometer"; left out, it isn't sent. */
+  aboveOk?: boolean | null,
 ) =>
   call(db, "set_last_done", {
     p_tenant_id: tenantId,
@@ -159,6 +161,7 @@ export const setLastDone = (
     p_task_id: taskId,
     p_done_on: doneOn,
     p_km: km,
+    ...(aboveOk === undefined ? {} : { p_above_ok: aboveOk }),
   });
 
 export const saveTask = (db: Db, tenantId: string, task: unknown) =>

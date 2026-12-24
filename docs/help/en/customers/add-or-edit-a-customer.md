@@ -45,6 +45,8 @@ If only the name is the same, the box says **"Check before you save. You can sti
 
 Only the fields you changed are saved. **Possible duplicates** is only a warning when editing.
 
+If one person is in the list twice, see [Merge two customers](merge-two-customers.md). To erase a customer's details, see [Delete a customer](delete-a-customer.md).
+
 ## Common problems
 
 - **"Type a name."**, **"Check the email address."**, **"This is too long."**, **"A tag can have 40 characters at most."** or **"A customer can have 20 tags at most."** Fix the field.

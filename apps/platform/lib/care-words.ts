@@ -98,11 +98,25 @@ export function countedWords(
   unit: DistanceUnit,
   locale: string,
 ): string {
-  return t(`counted.${from.kind}`, {
+  // After a change of the odometer the day and the km are of two moments.
+  const key = !from.odometer_changed
+    ? from.kind
+    : from.kind === "start"
+      ? "start_changed"
+      : "done_changed";
+  return t(`counted.${key}`, {
     date: dayWords(from.on, locale),
     distance: formatDistance(from.km, unit, locale),
   });
 }
+
+/**
+ * The same words where a screen says them only when the odometer was changed
+ * since (a line of the due list, an item of the Dashboard); else null.
+ */
+export const changedWords = (
+  ...of: Parameters<typeof countedWords>
+): string | null => (of[1].odometer_changed ? countedWords(...of) : null);
 
 const rank: Record<ServiceStateName, number> = {
   overdue: 0,

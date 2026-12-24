@@ -1,8 +1,10 @@
 import "server-only";
+import { headers } from "next/headers";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
 import { supabaseUrl } from "../env";
 import { createClient } from "../server";
 import { checkedSession, type CheckedSession } from "./checked";
+import { secureCookie } from "./secure-cookie";
 import { errorCode, signOutNotConfirmed, type OwnCookies } from "./sign-out";
 import { onBetterAuth } from "./switch";
 import type { SignInOutcome, SignOutResult, SignedInUser } from "./types";
@@ -224,7 +226,7 @@ export async function signOut({
   } catch (error) {
     code = errorCode(error);
   }
-  return signOutNotConfirmed(code, supabaseCookies());
+  return signOutNotConfirmed(code, await supabaseCookies());
 }
 
 /**
@@ -232,19 +234,20 @@ export async function signOut({
  * of the project's host>-auth-token, split into .0, .1, … when long) and
  * sets it. Null when the project's address isn't set.
  */
-function supabaseCookies(): OwnCookies | null {
+async function supabaseCookies(): Promise<OwnCookies | null> {
   let name: string;
   try {
     name = `sb-${new URL(supabaseUrl()).hostname.split(".")[0]}-auth-token`;
   } catch {
     return null;
   }
+  const secure = secureCookie({ headers: await headers() });
   return {
     isOwn: (cookie) =>
       cookie === name ||
       (cookie.startsWith(`${name}.`) &&
         /^\d+$/.test(cookie.slice(name.length + 1))),
-    options: () => ({ path: "/", sameSite: "lax", httpOnly: false }),
+    options: () => ({ path: "/", sameSite: "lax", httpOnly: false, ...secure }),
   };
 }
 

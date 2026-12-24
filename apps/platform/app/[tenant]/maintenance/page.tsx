@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Search } from "lucide-react";
+import { DueServices } from "@/components/care/due-services";
 import { QrScanner } from "@/components/fleet/qr-scanner";
 import { matchesUnit, UnitRow } from "@/components/fleet/unit-bits";
 import { inputClass } from "@/components/form";
@@ -16,6 +17,7 @@ import {
 } from "@/lib/fleet-data";
 import { renewalsDueNow } from "@/lib/renewals";
 import { dateInZone } from "@/lib/shop-time";
+import { unitPath } from "@/lib/unit-path";
 import { cn } from "@/lib/utils";
 
 /** Matches listed before the page asks for a narrower search. */
@@ -30,10 +32,10 @@ export async function generateMetadata(): Promise<Metadata> {
  * Maintenance tab (SPEC › Staff app 4): find a bike by plate, frame or engine number,
  * or scan its QR sticker with the camera button beside the search (or with
  * the phone's own camera app: the sticker is a link). The
- * bike page has the odometer, status and downtime. The search also reads a
- * bike's notes. The due list shows the tax and insurance renewals due or
- * expired across the fleet, as the Dashboard lists them; service tasks join
- * it in a later update.
+ * bike page has the odometer, status and downtime; a mechanic's result opens
+ * the bike card (lib/unit-path.ts). The search also reads a bike's notes. The
+ * due list shows the services due (fleet care 7), then the tax and insurance
+ * renewals due or expired across the fleet, as the Dashboard lists them.
  */
 export default async function MaintenancePage({
   params,
@@ -41,15 +43,17 @@ export default async function MaintenancePage({
 }: PageProps<"/[tenant]/maintenance">) {
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "maintenance");
-  const { tenant } = membership;
-  const [t, tCommon, locale, fleet, renewals, reminders] = await Promise.all([
-    getTranslations("Maintenance"),
-    getTranslations("Common"),
-    getLocale(),
-    getFleet(tenant.id),
-    getFleetRenewals(tenant.id),
-    getReminderSettings(tenant.id),
-  ]);
+  const { tenant, role } = membership;
+  const [t, tDue, tCommon, locale, fleet, renewals, reminders] =
+    await Promise.all([
+      getTranslations("Maintenance"),
+      getTranslations("FleetDue"),
+      getTranslations("Common"),
+      getLocale(),
+      getFleet(tenant.id),
+      getFleetRenewals(tenant.id),
+      getReminderSettings(tenant.id),
+    ]);
   const plate = typeof query.plate === "string" ? query.plate.trim() : "";
   const all = fleet.flatMap((model) =>
     model.units.map((unit) => ({ unit, modelName: model.name })),
@@ -71,7 +75,7 @@ export default async function MaintenancePage({
   return (
     <>
       <PageHeader title={t("title")} />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <section aria-labelledby="find-bike" className="space-y-3">
           <h2 id="find-bike" className="text-lg font-semibold">
             {t("searchLabel")}
@@ -107,7 +111,9 @@ export default async function MaintenancePage({
             </p>
           )}
           {shown.length > maintenanceLimit && (
-            <p className="text-sm text-muted-foreground">{t("showingFirst", { count: maintenanceLimit })}</p>
+            <p className="text-sm text-muted-foreground">
+              {t("showingFirst", { count: maintenanceLimit })}
+            </p>
           )}
           {shown.length > 0 && (
             <ul className="divide-y overflow-hidden rounded-lg border bg-card">
@@ -115,7 +121,7 @@ export default async function MaintenancePage({
                 <UnitRow
                   key={unit.id}
                   unit={unit}
-                  href={`/${slug}/fleet/units/${unit.id}`}
+                  href={unitPath(slug, role, unit.id)}
                   distanceUnit={tenant.distanceUnit}
                   locale={locale}
                   detail={modelName}
@@ -134,6 +140,19 @@ export default async function MaintenancePage({
           <h2 id="due-list" className="text-lg font-semibold">
             {t("due")}
           </h2>
+          <section aria-labelledby="due-services" data-testid="due-services">
+            <h3 id="due-services" className="mb-2 font-medium">
+              {tDue("title")}
+            </h3>
+            <DueServices
+              slug={slug}
+              tenant={tenant}
+              role={role}
+              query={query}
+              now={new Date()}
+              plate={plate}
+            />
+          </section>
           <DueRenewals
             slug={slug}
             today={dateInZone(new Date(), tenant.timezone)}

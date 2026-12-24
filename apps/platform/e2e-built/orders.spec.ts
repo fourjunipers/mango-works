@@ -12,8 +12,9 @@
 // made is taken away after.
 import { randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, ownClientAddress } from "./steps";
+import { address, ownClientAddress } from "./steps";
 
 // Each step waits on the server (pricing, the order functions).
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -91,18 +92,12 @@ test.afterAll(async () => {
 });
 
 /**
- * A staff member of the shop: signed up, verified and signed in through the
- * app (its platform user is made then), then given the membership.
+ * A staff member of the shop: signed in through the app (its platform user is
+ * made then), then given the membership.
  */
-async function signInAsStaff(page: Page, origin: string) {
+async function signInAsStaff(page: Page) {
   await page.goto("/login");
-  const up = await page.request.post("/auth/api/sign-up/email", {
-    headers: { origin },
-    data: { email: EMAIL, password: PASSWORD, name: "Built Staff" },
-  });
-  expect(up.status()).toBe(200);
-  await page.goto((await lastMail(EMAIL)).url);
-  await page.goto("/login");
+  await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Built Staff" });
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -123,11 +118,10 @@ async function signInAsStaff(page: Page, origin: string) {
 test("staff: the orders list, a new order, opened from the list, a rental cancelled (create_order and cancel_rental through platform_server)", async ({
   page,
   context,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
   await ownClientAddress(context);
-  await signInAsStaff(page, baseURL!);
+  await signInAsStaff(page);
 
   // The orders list, read through the user's own token: none yet.
   await page.goto(`/${SHOP.slug}/orders`);

@@ -30,7 +30,7 @@ Who can do this: owners, managers and staff. In **Swap vehicle**, the **Manual a
 7. Tick **Put the old vehicle into repair (breakdown)** if it is broken.
 8. Read the price: **New vehicle, rest of the period**, **Unused part of the old vehicle** and **Swap charge**. A long rental also shows the later months priced again, and a **Total**. Press **Swap**. The History shows **Vehicle swapped**.
 
-If a reading is lower than that vehicle's current one, the dialog asks **"Are you sure? This is lower than the current reading ({current})."** beside it. Check the number, tick **Yes, this reading is right** and press **Swap** again.
+If a reading is lower than that vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** beside it. Check the number, tick **Yes, this reading is right** and press **Swap** again.
 
 The swap is made at the moment the price was worked out, which is now. If you confirm more than 30 minutes later, the dialog asks you to press **Price again** first. The ways the shop offers, and the one picked first, are set in Shop settings › Orders under **Swapping a vehicle mid-rental**.
 

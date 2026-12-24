@@ -157,6 +157,17 @@ export const refusalReasons = [
   // preview priced it (issue 234 R-B; the app checks by its clock, the
   // database by its own): the dialog offers Price again
   "stale_price",
+  // Extra charges typed by staff (20270101002950)
+  "not_picked_up",
+  "order_canceled",
+  "unit_not_on_order",
+  "invalid_amount",
+  "note_needed",
+  "key_reused",
+  "has_payments",
+  "not_rented",
+  "ask_owner_or_manager",
+  "handover_changed",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
@@ -234,7 +245,7 @@ export function refusalWords(
   const values: Record<string, string | number> = {};
   if (typeof answer.late_from === "string")
     values.time = format.time(answer.late_from);
-  for (const key of ["open", "left", "amount", "owed"] as const) {
+  for (const key of ["open", "left", "amount", "owed", "max"] as const) {
     const v = answer[key];
     if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
       values[key] = format.money(Number(v));
@@ -249,11 +260,22 @@ export function refusalWords(
 /** Where a refusal is shown, when the reason alone doesn't say what happened. */
 export type RefusalContext = {
   /** The action refused, where it has words of its own (issue 233). */
-  action?: "cancel_rental" | "swap_coupon" | "change_dates";
+  action?:
+    | "cancel_rental"
+    | "swap_coupon"
+    | "change_dates"
+    // Extra charges: on the order page, taken off there, and by the vehicle alone
+    | "add_charge"
+    | "void_charge"
+    | "unit_charge";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
   /** The order's status: only a draft or a held order can take its coupon off. */
   status?: string;
+  /** Said on the page, after the sheet that sent it was closed: its key is gone. */
+  closed?: boolean;
+  /** The mechanic's sheet: the new hand-over isn't on screen. */
+  unread?: boolean;
 };
 
 /** The channels whose orders `settle_order_hold()` cancels when the hold runs out. */
@@ -268,7 +290,7 @@ export function isOnlineChannel(channel: string): boolean {
  */
 export function refusalMessageKey(
   reason: RefusalReason,
-  { action, online, status }: RefusalContext = {},
+  { action, online, status, closed, unread }: RefusalContext = {},
 ) {
   if (reason === "hold_expired") {
     if (action === "cancel_rental")
@@ -288,6 +310,18 @@ export function refusalMessageKey(
     (status === "draft" || status === "held")
   )
     return "coupon_not_valid_dates";
+  if (reason === "no_answer") {
+    if (action === "add_charge")
+      return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
+    if (action === "unit_charge") return "no_answer_unit_charge";
+  }
+  if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
+  // The mechanic has no order to look at.
+  if (action === "unit_charge") {
+    if (reason === "handover_changed" && unread) return "handover_changed_unread";
+    if (reason === "key_reused") return "key_reused_unit_charge";
+    if (reason === "not_found") return "not_found_unit_charge";
+  }
   return reason;
 }
 

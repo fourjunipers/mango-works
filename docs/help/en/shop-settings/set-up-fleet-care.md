@@ -4,7 +4,7 @@ summary: Choose your shop's service tasks and their order, add your own, and set
 roles: [owner, manager]
 keywords: [fleet care, service tasks, maintenance tasks, oil change, tyres, brakes, warning, due soon, archive task, ดูแลรถ, รายการเช็กระยะ, เปลี่ยนน้ำมันเครื่อง, ใกล้ถึงกำหนด, ตั้งค่าการเตือน]
 screens: [/[tenant]/settings/fleet-care]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Set the service tasks and when a warning starts
@@ -35,6 +35,12 @@ The built-in tasks are **Oil change**, **Front tyre**, **Rear tyre**, **Brakes**
 3. Press **Save**.
 
 A task shows **Due soon** this long before it is due. A new shop starts with 300 km and 7 days. **"0 means no warning."** One schedule can have its own warning instead.
+
+## Choose whether jobs have a cost
+
+Under **What jobs cost**, tick **Track what jobs cost** to keep parts and labour on maintenance jobs. **"Staff can see job costs"** lets staff see and enter them too. Each switch is saved at once. Owners, managers and mechanics always see costs while they are tracked; drivers never do.
+
+**"With this off, no job shows a cost or asks for one. Costs already saved are kept, and show again when you switch it on."**
 
 ## Common problems
 

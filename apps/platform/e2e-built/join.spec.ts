@@ -15,8 +15,9 @@ import {
   type Page,
   type Request,
 } from "@playwright/test";
+import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, lastMail, lineSub, ownClientAddress, playProvider, refuseProvider } from "./steps";
+import { address, lineSub, ownClientAddress, playProvider, refuseProvider } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const test = baseTest.extend({});
@@ -35,21 +36,17 @@ type Person = { id: string; email: string; state: Awaited<ReturnType<BrowserCont
 let owner: Person;
 const people: string[] = [];
 
-/** Someone with an email and a password, signed up, verified and signed in through the app. */
+/** Someone with an email and a password, signed in through the app. */
 async function person(browser: Browser, baseURL: string, what: string): Promise<Person> {
   const email = address(`join-${what}`);
   const context = await browser.newContext({ baseURL });
   await ownClientAddress(context);
   const headers = { origin: baseURL };
-  const data = { email, password: PASSWORD, name: `Built ${what}` };
-  expect((await context.request.post("/auth/api/sign-up/email", { headers, data })).status()).toBe(200);
-  await context.request.get((await lastMail(email)).url);
+  const data = { email, password: PASSWORD };
+  const id = await addPasswordUser({ ...data, name: `Built ${what}` });
   expect((await context.request.post("/auth/api/sign-in/email", { headers, data })).status()).toBe(200);
   const state = await context.storageState();
   await context.close();
-  const id = await withLocalStackDb(async (c) =>
-    (await c.query<{ id: string }>(`select id from better_auth."user" where email = $1`, [email])).rows[0].id,
-  );
   people.push(id);
   return { id, email, state };
 }
@@ -313,7 +310,7 @@ test.describe("joining", () => {
 });
 
 test.describe("every way back to /join", () => {
-  test("cancelled, and a LINE email that belongs to a Google account: the same address and the same words", async ({ page, browser, baseURL }) => {
+  test("cancelled, and an unverified Google email that belongs to another account: the same address and the same words; LINE naming it is a person of its own", async ({ page, browser, baseURL }) => {
     const email = address("join-match");
     const other = await browserOf(browser, baseURL!);
     const first = await other.newPage();
@@ -331,18 +328,19 @@ test.describe("every way back to /join", () => {
     const cancelled = await page.locator("main").innerText();
     await stop();
 
-    await playProvider(page, "line", { sub: lineSub("jm"), email });
-    await line(page).click();
+    await playProvider(page, "google", { sub: lineSub("jm"), email, email_verified: false });
+    await google(page).click();
     await page.waitForURL(/\/auth\/|\/join/);
     await expect(page.getByText(CANT)).toBeVisible();
     await expect(page).toHaveURL(/\/join\?error=signin#?$/);
     expect(await page.locator("main").innerText()).toBe(cancelled);
 
     // The same way as before works, and the invitation is still there.
-    await playProvider(page, "google", { sub: lineSub("jg2"), email: address("join-fresh"), email_verified: true });
-    await google(page).click();
+    await playProvider(page, "line", { sub: lineSub("jl"), email });
+    await line(page).click();
     await nowOpen(page, ONE);
     await expect(page).toHaveURL(/\/join$/);
+    await expect(page.getByText(email)).toHaveCount(0);
   });
 
   test("Use another account: this device only; Google shows its account list, LINE gets nothing extra", async ({ browser, baseURL }) => {

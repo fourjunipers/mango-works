@@ -4,7 +4,7 @@ summary: Read the Security deposit box on an order, take the deposit, and give i
 roles: [owner, manager, staff]
 keywords: [security deposit, deposit, take deposit, give back deposit, keep deposit, hand back, hold, bond, deposit not taken, เงินมัดจำ, มัดจำ, รับเงินมัดจำ, คืนเงินมัดจำ, หักเงินมัดจำ, คืนหรือหักมัดจำ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-24
 ---
 
 # Take, give back or keep a security deposit
@@ -31,11 +31,11 @@ The deposit shows as **Charged**, **Taken as money**. The History shows **Deposi
 When the deposit is **Charged**, the box has **Give back or keep**.
 
 1. Press **Give back or keep**. The dialog **Security deposit** says how much is held and since when. It works on the oldest deposit taken as money that still has something left, which on an order with deposits for several vehicles may not be the one in the row you pressed it from.
-2. Under **What happens to it** choose **Give it back** or **Keep it (in part or whole)**. The **Amount** starts at all that is left.
-3. For **Give it back**, choose **Paid by** (**Cash**, **Transfer** or **Other**). For **Keep it**, the dialog says **"What is kept becomes a payment on the order's open charges."** Use it only for what the order still has open.
+2. Under **What happens to it** choose **Give it back** or **Keep it (in part or whole)**. The **Amount** starts at all that is left. When you open it with **Keep it from the deposit** on an [extra charge](add-an-extra-charge.md), it starts at what is open on that charge.
+3. For **Give it back**, choose **Paid by** (**Cash**, **Transfer** or **Other**). For **Keep it**, the dialog says **"What is kept becomes a payment on the order's open charges."** Use it only for what the order still has open. Kept money pays the oldest open charge first.
 4. Press **Give back** or **Keep**.
 
-Once the deposit is given back or kept, the status changes to **Refunded {date}** or **Kept {date}** and the box doesn't offer **Give back or keep** again, so use the whole amount that is left. The History shows **Deposit given back** or **Deposit kept**. An order can't be archived while a deposit is held.
+Once the deposit is given back or kept, the status changes to **Refunded {date}** or **Kept {date}** and the box doesn't offer **Give back or keep** again, so use the whole amount that is left. While something is left, an unpaid extra charge still has **Keep it from the deposit**, which opens the same dialog. The History shows **Deposit given back** or **Deposit kept**. An order can't be archived while a deposit is held.
 
 ## When the deposit is more than the order asks
 

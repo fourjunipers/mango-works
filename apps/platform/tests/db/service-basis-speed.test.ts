@@ -23,24 +23,48 @@
  * database's own container. The API's 8-second limit is set as well, so a
  * general plan fails here at once and not after minutes.
  *
- * TWO figures are asserted: 2,000 vehicles and 6 tasks (12,000 pairs) under
- * 300 ms, and 150 vehicles under 75 ms. 2,000 vehicles with 8 tasks and each
- * answer's size are recorded and printed, not asserted (Mark, 22 Dec 2026).
+ * And the same two shops with every vehicle's odometer changed to 0 after all
+ * of that (20270101002920: such a vehicle's distance counts from the reading
+ * that brought it below), with six readings since and one typed late: written
+ * inside the measuring transaction and rolled back with it.
+ *
+ * And a shop as it gets older: 150 vehicles with 1,000 readings each, first
+ * with nothing changed, then with one vehicle in ten once corrected. Two of
+ * the six tasks were never done, so every vehicle is asked whether its
+ * odometer was ever lowered (odometer_readings_unit_superseded).
+ *
+ * Asserted: 2,000 vehicles and 6 tasks (12,000 pairs) under 300 ms, 450 ms
+ * with every odometer changed (CHANGED_TARGET_MS says why), and 150 vehicles
+ * under 75 ms in every state. 2,000 vehicles with 8 tasks and each answer's
+ * size are recorded and printed, not asserted (Mark, 22 Dec 2026).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { BANGKOK_SHOP } from "./fleet-care";
 
 const TARGET_MS = 300;
+/**
+ * 2,000 vehicles with EVERY odometer changed to a lower one, and only that
+ * state (agreed 23 Dec 2026). Each such vehicle's log is read whole, about
+ * 50 readings, to find where its distance starts again: 310 to 351 ms
+ * measured, where the same shop with none changed takes 152 to 186. A whole
+ * fleet with new odometers at once does not happen: with 100 or 500 of the
+ * 2,000 changed it is about 240 ms. Under 300 ms would take a more
+ * complicated function, which is not worth it.
+ */
+const CHANGED_TARGET_MS = 450;
 /** 150 vehicles: 10 to 30 ms with a plan for the call, 88 to 339 ms with the general one. */
 const SMALL_TARGET_MS = 75;
 /** Calls on the connection before the timed ones: past the five after which a plan may be kept. */
 const CALLS_BEFORE = 10;
 const JOBS = 40;
 const SMALL_SHOPS = 60;
+/** Readings a vehicle in the shop that has been open for long. */
+const OLD_READINGS = 1000;
 
 let small: TestTenant;
 let large: TestTenant;
+let old: TestTenant;
 /** The small shops' ids, made and removed by SQL: nobody signs in to them. */
 let others: string[] = [];
 const figures: string[] = [];
@@ -169,15 +193,72 @@ function addTwoTasks(t: TestTenant) {
   if (done.failed) throw new Error(done.failed);
 }
 
+/**
+ * Every vehicle of the shop changed to 0 five days ago, as write_odometer()
+ * leaves it: the 41 readings above superseded, the 0 a correction, six
+ * readings since (the last is the vehicle's), and one of a past day typed late.
+ */
+const changedToZero = (t: TestTenant) => `
+  set local session_replication_role = replica;
+  create temp table s_new on commit drop as
+    select u.id as unit_id, gen_random_uuid() as id
+    from platform.units u where u.tenant_id = '${t.id}';
+  insert into platform.odometer_readings (id, tenant_id, unit_id, km, source, at, is_correction)
+    select id, '${t.id}', unit_id, 0, 'manual', now() - interval '5 days', true from s_new;
+  update platform.odometer_readings r set superseded_by = n.id
+    from s_new n where r.unit_id = n.unit_id and r.km > 0;
+  insert into platform.odometer_readings (tenant_id, unit_id, km, source, at)
+    select '${t.id}', unit_id, k * 120, 'manual', now() - interval '5 days' + k * interval '12 hours'
+    from s_new cross join generate_series(1, 6) k order by k;
+  insert into platform.odometer_readings (tenant_id, unit_id, km, source, at)
+    select '${t.id}', unit_id, 400, 'manual', now() - interval '6 days' from s_new;
+  update platform.units set current_odometer_km = 720 where tenant_id = '${t.id}';
+  set local session_replication_role = origin;
+  analyze platform.odometer_readings; analyze platform.units;`;
+
+/** The rest of OLD_READINGS for every vehicle, one about every hour until now, 1 km apart. */
+const manyReadings = (t: TestTenant) => {
+  const more = OLD_READINGS - (JOBS + 1);
+  return `
+  begin;
+  set local session_replication_role = replica;
+  insert into platform.odometer_readings (tenant_id, unit_id, km, source, at)
+    select '${t.id}', u.id, u.current_odometer_km + k, 'manual',
+      now() - (${more} - k) * interval '55 minutes'
+    from platform.units u cross join generate_series(1, ${more}) k
+    where u.tenant_id = '${t.id}' order by k, u.id;
+  update platform.units set current_odometer_km = current_odometer_km + ${more}
+    where tenant_id = '${t.id}';
+  commit;`;
+};
+
+/** One vehicle in ten corrected 100 km downwards, as write_odometer() leaves it. */
+const oneInTenCorrected = (t: TestTenant) => `
+  set local session_replication_role = replica;
+  create temp table s_new on commit drop as
+    select id as unit_id, gen_random_uuid() as id, current_odometer_km - 100 as km
+    from (select u.*, row_number() over (order by u.plate) as n
+      from platform.units u where u.tenant_id = '${t.id}') u
+    where n % 10 = 0;
+  insert into platform.odometer_readings (id, tenant_id, unit_id, km, source, at, is_correction)
+    select id, '${t.id}', unit_id, km, 'manual', now(), true from s_new;
+  update platform.odometer_readings r set superseded_by = n.id
+    from s_new n where r.unit_id = n.unit_id and r.km > n.km;
+  update platform.units u set current_odometer_km = n.km from s_new n where u.id = n.unit_id;
+  set local session_replication_role = origin;
+  analyze platform.odometer_readings; analyze platform.units;`;
+
 const median = (xs: number[]) =>
   [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
 
 /**
  * The whole shop's basis as its owner: CALLS_BEFORE calls, then 5 timed, on
  * one connection. Answers the 5 timings (ms), the answer's size in bytes and
- * how many vehicles and vehicle-task pairs it carries.
+ * how many vehicles and vehicle-task pairs it carries, and how many of those
+ * count from a changed odometer. `first`: SQL run before, as the owner, and
+ * undone with the transaction.
  */
-function timed(t: TestTenant) {
+function timed(t: TestTenant, first = "") {
   const claims = JSON.stringify({
     sub: t.members.owner.id,
     role: "authenticated",
@@ -186,18 +267,21 @@ function timed(t: TestTenant) {
   const run = sql(
     [
       "begin;",
+      first,
       `select set_config('request.jwt.claims', '${claims}', true);`,
       "set local role authenticated;",
       "set local statement_timeout = '8s';",
       `select 'shape ' || octet_length(b::text) || ' ' || jsonb_array_length(b -> 'units') || ' ' ||
          (select coalesce(sum(jsonb_array_length(u -> 'tasks')), 0) from jsonb_array_elements(b -> 'units') u)
-         || ' ' || (b ->> 'ok')
+         || ' ' || (b ->> 'ok') || ' ' ||
+         (select count(*) from jsonb_array_elements(b -> 'units') u cross join jsonb_array_elements(u -> 'tasks') t
+          where t -> 'counted_from' @> '{"km": 0, "odometer_changed": true}')
        from (select ${call} as b) x;`,
       ...Array.from({ length: CALLS_BEFORE }, () => `select length((${call})::text);`),
       "\\timing on",
       ...Array.from({ length: 5 }, () => `select length((${call})::text);`),
       "\\timing off",
-      "commit;",
+      first ? "rollback;" : "commit;",
     ].join("\n"),
   );
   if (run.failed) throw new Error(run.failed);
@@ -205,7 +289,7 @@ function timed(t: TestTenant) {
     Number(m[1]),
   );
   expect(times).toHaveLength(5);
-  const shape = /shape (\d+) (\d+) (\d+) (\w+)/.exec(run.out);
+  const shape = /shape (\d+) (\d+) (\d+) (\w+) (\d+)/.exec(run.out);
   expect(shape, run.out).not.toBeNull();
   return {
     times,
@@ -213,6 +297,7 @@ function timed(t: TestTenant) {
     units: Number(shape![2]),
     pairs: Number(shape![3]),
     ok: shape![4],
+    changed: Number(shape![5]),
   };
 }
 
@@ -223,11 +308,14 @@ function record(what: string, r: ReturnType<typeof timed>) {
 }
 
 beforeAll(async () => {
-  [small, large] = await Promise.all([
+  [small, large, old] = await Promise.all([
     createTenant("care-speed-150", BANGKOK_SHOP),
     createTenant("care-speed-2000", BANGKOK_SHOP),
+    createTenant("care-speed-old", BANGKOK_SHOP),
   ]);
-  const done = sql([seedSql(small, 150), seedSql(large, 2000)].join("\n"));
+  const done = sql(
+    [seedSql(small, 150), seedSql(large, 2000), seedSql(old, 150), manyReadings(old)].join("\n"),
+  );
   if (done.failed) throw new Error(done.failed);
   addSmallShops();
   analyzeAll();
@@ -235,13 +323,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   console.log(
-    `service_basis for a whole shop, median of 5 after ${CALLS_BEFORE} calls on one connection (asserted: 2,000 vehicles and 6 tasks under ${TARGET_MS} ms, 150 vehicles under ${SMALL_TARGET_MS} ms):\n` +
+    `service_basis for a whole shop, median of 5 after ${CALLS_BEFORE} calls on one connection (asserted: 2,000 vehicles and 6 tasks under ${TARGET_MS} ms, ${CHANGED_TARGET_MS} with every odometer changed, 150 vehicles under ${SMALL_TARGET_MS} ms):\n` +
       figures.join("\n"),
   );
   // Kept for looking at query plans by hand: BASIS_SPEED_KEEP=1 (local only).
   if (!process.env.BASIS_SPEED_KEEP) {
     removeSmallShops();
-    await Promise.all([deleteTenant(small), deleteTenant(large)]);
+    await Promise.all([deleteTenant(small), deleteTenant(large), deleteTenant(old)]);
   }
 }, 300_000);
 
@@ -277,6 +365,38 @@ describe("service_basis on a whole shop", () => {
     expect(r).toMatchObject({ ok: "true", units: 2000, pairs: 12000 });
     record("2,000 vehicles, 6 tasks", r);
     expect(median(r.times)).toBeLessThan(TARGET_MS);
+  });
+
+  it(`every odometer changed to 0, 150 vehicles: all 900 pairs count from the 0, in under ${SMALL_TARGET_MS} ms`, () => {
+    const r = timed(small, changedToZero(small));
+    record("150 vehicles, 6 tasks, every odometer changed", r);
+    expect(r).toMatchObject({ ok: "true", units: 150, pairs: 900, changed: 900 });
+    expect(median(r.times)).toBeLessThan(SMALL_TARGET_MS);
+  });
+
+  it(`every odometer changed to 0, 2,000 vehicles: all 12,000 pairs count from the 0, in under ${CHANGED_TARGET_MS} ms`, () => {
+    const r = timed(large, changedToZero(large));
+    record("2,000 vehicles, 6 tasks, every odometer changed", r);
+    expect(r).toMatchObject({ ok: "true", units: 2000, pairs: 12000, changed: 12000 });
+    expect(median(r.times)).toBeLessThan(CHANGED_TARGET_MS);
+  });
+
+  it(`150 vehicles with ${OLD_READINGS} readings each, nothing changed: all 900 pairs, in under ${SMALL_TARGET_MS} ms`, () => {
+    expect(
+      sql(`select count(*) || ' readings' from platform.odometer_readings where tenant_id = '${old.id}';`)
+        .out,
+    ).toBe(`${150 * OLD_READINGS} readings`);
+    const r = timed(old);
+    record(`150 vehicles, 6 tasks, ${OLD_READINGS} readings each`, r);
+    expect(r).toMatchObject({ ok: "true", units: 150, pairs: 900 });
+    expect(median(r.times)).toBeLessThan(SMALL_TARGET_MS);
+  });
+
+  it(`the same with one vehicle in ten once corrected: in under ${SMALL_TARGET_MS} ms`, () => {
+    const r = timed(old, oneInTenCorrected(old));
+    record(`150 vehicles, 6 tasks, ${OLD_READINGS} readings each, one in ten corrected`, r);
+    expect(r).toMatchObject({ ok: "true", units: 150, pairs: 900 });
+    expect(median(r.times)).toBeLessThan(SMALL_TARGET_MS);
   });
 
   it("what the 12,000 pairs count from: 8,000 from a job, 4,000 from the start", () => {

@@ -10,7 +10,8 @@ newest applied one, and a timestamp is used in one folder only.
 First file: point 7's Neon-only step (PR 2f), `20261220000100_platform_server_grants.sql`:
 the 14 price-writing functions leave `authenticated` and go to `platform_server`.
 It was the test setup's `platform-server-grants.sql` in PR 2e, moved here unchanged
-apart from its header, the 3-second lock timeout and the column check in its end check. How-to:
+apart from its header, the 3-second lock timeout and the column check in its end check.
+**Running it again by hand fails since `20270101002960`** (nothing kept): its end check allows `platform_server` the first 14 only, and it now holds 16; run the sixth file instead. How-to:
 [`docs/platform/migration-runner.md`](../../docs/platform/migration-runner.md).
 
 Second file: step 4.2's Neon-only step, `20261221000200_platform_better_auth_grants.sql`:
@@ -39,3 +40,8 @@ tables (the earlier checks passed a table with SELECT only), that schema `better
 `account`, `session`, `user` and `verification`, that no `pg_default_acl` entry is made by or names the
 role, and that the role's attributes are `bootstrap.sql`'s (login, noinherit; no superuser, createrole,
 createdb, replication or bypassrls). It then restates the fourth file's whole check.
+
+Sixth file: extra charges typed by staff, `20270101002960_platform_staff_charge_grants.sql`:
+`platform.add_staff_charge()` and `platform.add_unit_charge()` take an amount from the caller, so they
+leave `authenticated` and go to `platform_server`, as the 14 of the first file did. Its end check
+restates the first file's for all 16, and that nobody else holds the two.

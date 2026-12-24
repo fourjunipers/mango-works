@@ -4,6 +4,7 @@ import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { PageHeader, PlannedCard } from "@/components/page";
 import { CashCard } from "@/components/cash/cash-card";
+import { SalesCard } from "@/components/reports/sales-card";
 import { MotoMangosMark } from "@/components/brand/moto-mangos-mark";
 import { RefreshButton } from "@/components/refresh-button";
 import { canManageFleet } from "@/lib/roles";
@@ -17,6 +18,11 @@ import {
 import { getOverdueAlerts } from "@/lib/overdue-alerts-data";
 import { overdueItems } from "@/lib/overdue-alerts";
 import { canBooking } from "@/lib/booking-permissions";
+import { canCare } from "@/lib/care-permissions";
+import { changedWords, stateWords, taskName } from "@/lib/care-words";
+import { getShopBasis } from "@/lib/due-data";
+import { lateOrder, serviceDay, vehicleStates } from "@/lib/due-list";
+import { unitPath } from "@/lib/unit-path";
 import { Chip } from "@/components/order/bits";
 import { getTodayBoard } from "@/lib/today-board-data";
 import { getPlaces } from "@/lib/order-list-data";
@@ -27,11 +33,7 @@ import {
   type BoardItem,
   type RiskReason,
 } from "@/lib/today-board";
-import {
-  parseIsoDate,
-  renewalsDueNow,
-  renewalWindowEnd,
-} from "@/lib/renewals";
+import { parseIsoDate, renewalsDueNow, renewalWindowEnd } from "@/lib/renewals";
 import {
   buildBoard,
   dashboardTabs,
@@ -53,13 +55,15 @@ import { DashboardTabs, type DashboardTabView } from "./dashboard-tabs";
 /**
  * Sections whose items are built: an empty one is good news ("Nothing
  * due."), not "arrives later". Pickups, returns, late returns and missed
- * pickups from the Today board (Phase 3 stage 10); renewals (Phase 1a).
+ * pickups from the Today board (Phase 3 stage 10); renewals (Phase 1a);
+ * services (fleet care 7).
  */
 const builtSections = new Set<string>([
   "pickups",
   "returns",
   "overdueBikes",
   "missed",
+  "servicesDue",
   "renewalsDue",
   "overdueMaintenance",
 ]);
@@ -83,7 +87,9 @@ export default async function DashboardPage({
 }: PageProps<"/[tenant]/dashboard">) {
   const [{ tenant: slug }, query] = await Promise.all([params, searchParams]);
   const { membership } = await requireTab(slug, "dashboard");
-  const { tenant } = membership;
+  const { tenant, role } = membership;
+  // Drivers see no fleet care: no services, and no card for them.
+  const care = canCare(role, "read");
   const [
     t,
     tFleet,
@@ -94,6 +100,9 @@ export default async function DashboardPage({
     overdue,
     todayBoard,
     places,
+    tCare,
+    tDue,
+    basis,
   ] = await Promise.all([
     getTranslations("Dashboard"),
     getTranslations("Fleet"),
@@ -104,7 +113,12 @@ export default async function DashboardPage({
     getOverdueAlerts(tenant.id),
     getTodayBoard(tenant.id),
     getPlaces(tenant.id),
+    getTranslations("FleetCare"),
+    getTranslations("FleetDue"),
+    care ? getShopBasis(tenant.id) : null,
   ]);
+  // A failed read is said on the cards it is missing from: never "Nothing due".
+  const servicesFailed = care && !basis;
   // Owners, managers and staff open orders; mechanics and drivers see units
   // and dates only (the read leaves the customer out for them), and an item
   // opens its vehicle instead.
@@ -141,6 +155,57 @@ export default async function DashboardPage({
     title: `${bikes.get(renewal.unit_id)?.plate ?? tFleet("noPlate")} · ${tFleet(`renewals.kind.${renewal.kind}`)}`,
     href: `/${slug}/fleet/units/${renewal.unit_id}`,
   }));
+  // Services (fleet care 7): one item per vehicle, on its most urgent day at
+  // its own place (serviceDay()), naming every task of it that is due.
+  const productOf = new Map(
+    fleet.flatMap((model) =>
+      model.units.map((unit) => [unit.id, model.name] as const),
+    ),
+  );
+  const vehicles = basis ? vehicleStates(basis, now) : [];
+  // Late lists them as the due list does; a renewal stands by its date.
+  const late = lateOrder(
+    vehicles,
+    new Map([...bikes].map(([id, unit]) => [id, unit.plate] as const)),
+  );
+  const serviceItems: DashboardItem[] = vehicles.flatMap((vehicle) => {
+    const day = serviceDay(vehicle);
+    if (!day) return [];
+    return [
+      {
+        id: `service-${vehicle.unitId}`,
+        kind: "service" as const,
+        place: {
+          tab: day.tab,
+          section:
+            day.tab === "late"
+              ? ("overdueMaintenance" as const)
+              : ("servicesDue" as const),
+        },
+        date: day.date ? parseIsoDate(day.date) : undefined,
+        late: late.get(vehicle.unitId),
+        title: [
+          bikes.get(vehicle.unitId)?.plate ?? tFleet("noPlate"),
+          productOf.get(vehicle.unitId),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        when: [
+          ...day.tasks.flatMap((task) => [
+            tCare("vehicle.line", {
+              task: taskName(tCare, task),
+              state: stateWords(tCare, task.state, tenant.distanceUnit, locale),
+            }),
+            changedWords(tCare, task.countedFrom, tenant.distanceUnit, locale),
+          ]),
+          vehicle.outUntil !== null && tDue("out"),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        href: unitPath(slug, role, vehicle.unitId),
+      },
+    ];
+  });
   // The Today board (Phase 3 stage 10): pickups and returns in each tab,
   // late returns and missed pickups under Late, judged against now by
   // today_board(); a late return past the grace says how many days late
@@ -212,7 +277,10 @@ export default async function DashboardPage({
     return unit ? `/${slug}/fleet/units/${unit.unit_id}` : "";
   }
   const atRisk = todayBoard ? atRiskPickups(todayBoard) : [];
-  const board = buildBoard([...orderItems, ...renewalItems], today);
+  const board = buildBoard(
+    [...orderItems, ...serviceItems, ...renewalItems],
+    today,
+  );
 
   const shortDate = (date: CalendarDate) =>
     new Intl.DateTimeFormat(locale, {
@@ -253,11 +321,19 @@ export default async function DashboardPage({
           <p className="mb-3 text-sm text-muted-foreground">{when[key]}</p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {sectionsByTab[key].map(({ section }) => {
+              if (section === "servicesDue" && !care) return null;
               const list = sections[section] ?? [];
               const title = t(`sections.${section}`);
+              const failed =
+                servicesFailed &&
+                (section === "servicesDue" ||
+                  section === "overdueMaintenance") ? (
+                  <p role="alert" className="mt-2 text-sm">
+                    {tDue("failed")}
+                  </p>
+                ) : null;
               // A built section (builtSections) that is empty says "Nothing
-              // due.". Overdue services join the same Late section in Phase
-              // 1b, so that card keeps a line for services.
+              // due.", unless the services in it could not be read.
               if (list.length === 0 && builtSections.has(section))
                 return (
                   <section
@@ -266,12 +342,9 @@ export default async function DashboardPage({
                     className="rounded-lg border bg-card p-4"
                   >
                     <h3 className="font-medium">{title}</h3>
-                    <p className="mt-2 text-sm text-muted-foreground">
-                      {t("noRenewals")}
-                    </p>
-                    {section === "overdueMaintenance" && (
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {t("overdueServicesLater")}
+                    {failed ?? (
+                      <p className="mt-2 text-sm text-muted-foreground">
+                        {t("noRenewals")}
                       </p>
                     )}
                   </section>
@@ -298,6 +371,7 @@ export default async function DashboardPage({
                         {t("renewalsRange", { to: shortDate(renewalEnd) })}
                       </p>
                     )}
+                  {failed}
                   <ul className="mt-2 divide-y">
                     {list.map((item) => {
                       const body = (
@@ -394,6 +468,7 @@ export default async function DashboardPage({
         }
       />
       <CashCard tenant={tenant} role={membership.role} places={places} />
+      <SalesCard tenant={tenant} role={role} />
       {reviews.length > 0 && (
         <section
           aria-labelledby="moto-mangos-news"

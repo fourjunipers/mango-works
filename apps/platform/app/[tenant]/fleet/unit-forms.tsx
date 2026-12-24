@@ -12,6 +12,7 @@ import {
 } from "@/components/action-form";
 import { parseDistance } from "@/lib/distance";
 import { renewalKinds, unitStatuses, workStatuses } from "@/lib/fleet";
+import { shownDetails, type UnitFormValues } from "@/lib/unit-form-values";
 import {
   addDowntime,
   addRenewal,
@@ -24,6 +25,23 @@ import {
 } from "./actions";
 
 type Option = { value: string; label: string };
+/** The number a save would write, as the server reads the box. */
+const typedReading = (data: FormData) =>
+  String(parseDistance(String(data.get("odometer") ?? "")));
+
+/**
+ * The question when the record is not what the page showed: the reading of
+ * now as the action answered it (askAboutReading()), and the number sent.
+ */
+function useChangedQuestion() {
+  const t = useTranslations("Fleet.unit");
+  return (now: Record<string, string | number>, sent: FormData) =>
+    t("odometerChangedConfirm", {
+      current: String(now.current),
+      unit: String(now.unit),
+      typed: typedReading(sent),
+    });
+}
 
 /**
  * Whether the reading typed is lower than the one on record. Both are read
@@ -42,23 +60,6 @@ function isLowerReading(
     reading < onRecord
   );
 }
-
-export type UnitFormValues = {
-  id?: string;
-  /** When the bike was last changed, as loaded: a save from an older form is refused. */
-  updated_at?: string;
-  model_choice: string;
-  location_id: string;
-  plate: string;
-  plate_pending: boolean;
-  frame_number: string;
-  engine_number: string;
-  colour: string;
-  model_year: string;
-  /** In the shop's distance unit. */
-  odometer: string;
-  notes: string;
-};
 
 /**
  * A vehicle's details: owners and managers. Its product is one dropdown, A
@@ -84,6 +85,11 @@ export function UnitForm({
   upcomingBookings?: number;
 }) {
   const t = useTranslations("Fleet.unit");
+  const changedQuestion = useChangedQuestion();
+  // Each box has its own stored value as its key: when that changes under an
+  // open page (somebody else's save, a job), the box is drawn anew. So one
+  // nobody touched never sends an old value back, and what was typed in the
+  // others stays.
   return (
     <ActionForm
       action={saveUnit}
@@ -96,9 +102,14 @@ export function UnitForm({
               upcoming_bookings: String(upcomingBookings),
               // What the odometer box showed: an untouched box is not a reading.
               odometer_shown: values.odometer,
+              // And the rest: a save from an older page goes on when only
+              // the odometer moved since.
+              details_shown: shownDetails(values),
             }
           : {}),
       }}
+      steady
+      askText={changedQuestion}
       confirmIf={(data) => {
         if (!values.id) return undefined;
         const questions: string[] = [];
@@ -123,11 +134,13 @@ export function UnitForm({
         if (isLowerReading(data.get("odometer"), values.odometer)) {
           questions.push(
             t("odometerLowerConfirm", {
+              typed: typedReading(data),
               current: values.odometer,
               unit: distanceUnit,
             }),
           );
           // Sent only if the person says yes: a "no" sends nothing at all.
+          // It is about the reading of `updated_at`: a later one asks again.
           data.set("confirm_lower", "1");
         }
         return questions.length > 0 ? questions.join("\n\n") : undefined;
@@ -136,6 +149,7 @@ export function UnitForm({
       <div className="grid gap-5 md:grid-cols-2">
         <div>
           <SelectInput
+            key={`model_choice ${values.model_choice}`}
             name="model_choice"
             label={t("model")}
             help={t("modelHelp")}
@@ -151,6 +165,7 @@ export function UnitForm({
           </Link>
         </div>
         <TextInput
+          key={`model_year ${values.model_year}`}
           name="model_year"
           label={t("modelYear")}
           help={t("modelYearHelp")}
@@ -159,6 +174,7 @@ export function UnitForm({
           defaultValue={values.model_year}
         />
         <TextInput
+          key={`odometer ${values.odometer}`}
           name="odometer"
           label={t("odometer", { unit: distanceUnit })}
           help={values.id ? t("odometerHelp") : undefined}
@@ -168,36 +184,42 @@ export function UnitForm({
         />
         <div className="space-y-2">
           <TextInput
+            key={`plate ${values.plate}`}
             name="plate"
             label={t("plate")}
             maxLength={30}
             defaultValue={values.plate}
           />
           <CheckboxInput
+            key={`plate_pending ${values.plate_pending}`}
             name="plate_pending"
             label={t("platePending")}
             defaultChecked={values.plate_pending}
           />
         </div>
         <TextInput
+          key={`colour ${values.colour}`}
           name="colour"
           label={t("colour")}
           maxLength={40}
           defaultValue={values.colour}
         />
         <TextInput
+          key={`frame_number ${values.frame_number}`}
           name="frame_number"
           label={t("frameNumber")}
           maxLength={40}
           defaultValue={values.frame_number}
         />
         <TextInput
+          key={`engine_number ${values.engine_number}`}
           name="engine_number"
           label={t("engineNumber")}
           maxLength={40}
           defaultValue={values.engine_number}
         />
         <SelectInput
+          key={`location_id ${values.location_id}`}
           name="location_id"
           label={t("location")}
           required
@@ -206,6 +228,7 @@ export function UnitForm({
         />
       </div>
       <TextArea
+        key={`notes ${values.notes}`}
         name="notes"
         label={t("notes")}
         maxLength={2000}
@@ -225,28 +248,43 @@ export function OdometerForm({
   id,
   odometer,
   distanceUnit,
+  onOk,
 }: {
   slug: string;
   id: string;
   odometer: string;
   distanceUnit: string;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet.unit");
+  const changedQuestion = useChangedQuestion();
   return (
     <ActionForm
       action={updateOdometer}
-      hidden={{ slug, id }}
+      onOk={onOk}
+      hidden={{ slug, id, odometer_shown: odometer }}
+      steady
+      askText={(now, sent) => {
+        sent.set("confirm_about", String(now.current));
+        return changedQuestion(now, sent);
+      }}
       confirmIf={(data) => {
         if (!isLowerReading(data.get("odometer"), odometer)) return undefined;
         // Sent only if the person says yes: a "no" sends nothing at all.
+        // With the reading the yes is about: at another one it asks again.
         data.set("confirm_lower", "1");
+        data.set("confirm_about", odometer);
         return t("odometerLowerConfirm", {
+          typed: typedReading(data),
           current: odometer,
           unit: distanceUnit,
         });
       }}
     >
       <TextInput
+        // As in UnitForm: the box follows the reading on record.
+        key={odometer}
         name="odometer"
         label={t("odometer", { unit: distanceUnit })}
         inputMode="decimal"
@@ -267,11 +305,14 @@ export function StatusForm({
   id,
   status,
   canRetireOrSell,
+  onOk,
 }: {
   slug: string;
   id: string;
   status: string;
   canRetireOrSell: boolean;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet");
   // Staff and mechanics move a vehicle only between active and maintenance
@@ -287,6 +328,7 @@ export function StatusForm({
   return (
     <ActionForm
       action={setUnitStatus}
+      onOk={onOk}
       hidden={{ slug, id, was: status }}
       // Retiring or selling takes the vehicle out of the fleet: ask first,
       // saying what will happen.
@@ -427,16 +469,20 @@ export function RenewalForm({
   id,
   currency,
   showCost,
+  onOk,
 }: {
   slug: string;
   id: string;
   currency: string;
   showCost: boolean;
+  /** After a save, e.g. to close the sheet it is in. */
+  onOk?: () => void;
 }) {
   const t = useTranslations("Fleet.renewals");
   return (
     <ActionForm
       action={addRenewal}
+      onOk={onOk}
       hidden={{ slug, id }}
       submitLabel={t("add")}
     >

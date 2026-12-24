@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import type { Database } from "./database.types";
+import { secureCookie } from "./auth/secure-cookie";
 import { onBetterAuth } from "./auth/switch";
 import { supabaseAnonKey, supabaseUrl } from "./env";
 
@@ -22,12 +23,14 @@ export async function createClient() {
   if (onBetterAuth())
     return (await import("./data-api/session")).sessionPlatformClient();
   const cookieStore = await cookies();
+  const cookieOptions = secureCookie({ headers: await headers() });
 
   return createServerClient<Database, "platform">(
     supabaseUrl(),
     supabaseAnonKey(),
     {
       db: { schema: "platform" },
+      cookieOptions,
       cookies: {
         getAll() {
           return cookieStore.getAll();

@@ -4,7 +4,7 @@ summary: Search, filter, sort and reorder the Fleet list to find a vehicle by pr
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [find vehicle, search plate, fleet list, filter, sort, reorder, sold vehicles, retired vehicles, available, ค้นหารถ, รถทั้งหมด, ทะเบียน, เลขตัวถัง, กรอง, เรียงลำดับ]
 screens: [/[tenant]/fleet, /[tenant]/maintenance]
-updated: 2026-11-26
+updated: 2026-12-24
 ---
 
 # Find a vehicle in your fleet
@@ -12,6 +12,8 @@ updated: 2026-11-26
 **Fleet** shows one line per product, with how many vehicles it has and how many are available now ("3 vehicles · 2 available"). A line opens to list its vehicles: plate, odometer, status, year and, with more than one location, the location. Tap a vehicle to open its page.
 
 Who can do this: everyone in the shop (owners, managers, staff, mechanics and drivers) can see and search the Fleet. Only owners and managers can reorder it. The **Maintenance** tab search is for everyone except drivers.
+
+A wrench marker on a vehicle says a service is **Overdue**, **Service due** or **Due soon** (not shown to drivers): see [See which vehicles are due for service](../maintenance/see-services-due.md).
 
 ## Search
 
@@ -42,7 +44,7 @@ The search, filters and sort are kept in the page address, so you can bookmark a
 
 ## On a phone
 
-On the **Maintenance** tab, type a plate, frame or engine number in **Find a vehicle** (the box says "Plate, frame or engine number") and press **Search**, or press **Scan QR** to scan the vehicle's sticker: see [Scan a vehicle's QR sticker](scan-a-qr-sticker.md). With nothing typed, Maintenance lists the vehicles in **Maintenance** status. **See the whole fleet** opens **Fleet**.
+On the **Maintenance** tab, type a plate, frame or engine number in **Find a vehicle** (the box says "Plate, frame or engine number, or a note") and press **Search**, or press **Scan QR** to scan the vehicle's sticker: see [Scan a vehicle's QR sticker](scan-a-qr-sticker.md). With nothing typed, Maintenance lists the vehicles in **Maintenance** status. **See the whole fleet** opens **Fleet**.
 
 ## Common problems
 

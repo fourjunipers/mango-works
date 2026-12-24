@@ -34,6 +34,8 @@ Owners and managers also see **Possible duplicates** and **Changes** on a custom
 - **Totals**: completed rentals, and for each currency **Orders**, **Charged**, **Paid**, **Owed** and **Credit**. Drafts are left out. Deposits are not counted.
 - **Notes**, if there are any.
 - **Rental history**: the customer's orders.
+- **Possible duplicates** (owners and managers): press **Merge** if two records are one person. See [Merge two customers](merge-two-customers.md).
+- At the bottom, **Delete customer** (the owner only). See [Delete a customer](delete-a-customer.md).
 
 ## Common problems
 

@@ -1,0 +1,58 @@
+/**
+ * A call whose answer never came back (review of the extra charges, B3):
+ * the database client then gives an error without a code, and nobody knows
+ * whether it was saved. The screens say that ("no_answer"), never "Nothing
+ * was changed" (server_error).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ rpc: vi.fn(), writer: vi.fn() }));
+vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@mango/db/price-writer", () => ({ createPriceWriter: state.writer }));
+
+const { orderCall } = await import("./order-calls");
+const db = { rpc: state.rpc } as unknown as Parameters<typeof orderCall>[0];
+/** One through the member's own client, one through the price writer. */
+const both = ["record_payment", "add_staff_charge"] as const;
+
+beforeEach(() => {
+  state.rpc.mockReset();
+  state.writer.mockReset().mockResolvedValue({ rpc: state.rpc });
+});
+
+describe("orderCall(): no answer came back", () => {
+  it.each(both)("%s: an error without a code is no_answer, and what was typed is in no log", async (fn) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const code of ["", undefined]) {
+      state.rpc.mockResolvedValue({
+        data: null,
+        error: { code, message: "TypeError: fetch failed (Left mirror)" },
+      });
+      expect(await orderCall(db, fn, {})).toEqual({ ok: false, reason: "no_answer" });
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Left mirror");
+    log.mockRestore();
+  });
+
+  it.each(both)("%s: an error the database gave stays what it was", async (fn) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [code, message, reason] of [
+      ["XX000", "boom", "server_error"],
+      ["PGRST202", "no such function", "server_error"],
+      ["55P03", "x", "try_again"],
+      ["22023", "invalid_request", "invalid_request"],
+    ]) {
+      state.rpc.mockResolvedValue({ data: null, error: { code, message } });
+      expect(await orderCall(db, fn, {}), code).toEqual({ ok: false, reason });
+    }
+    log.mockRestore();
+  });
+
+  it("the price writer couldn't be made: nothing was sent, so server_error stays", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.writer.mockRejectedValue(new Error("no setting"));
+    expect(await orderCall(db, "add_staff_charge", {})).toEqual({ ok: false, reason: "server_error" });
+    expect(state.rpc).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+});

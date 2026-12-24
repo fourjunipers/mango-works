@@ -25,6 +25,7 @@ import {
   odometerStays,
   startChecks,
   typedReading,
+  typedReadings,
   type CheckRecord,
   type ChecksAction,
   type ChecksState,
@@ -114,6 +115,7 @@ export function HandoverCheckFields({
   compared?: boolean;
 }) {
   const t = useTranslations("HandoverChecks");
+  const locale = useLocale();
   const { phase, setup, unitChanged } = state;
   const heading = title ?? t(kind === "out" ? "checkOut" : "checkIn");
   if (phase === "ready" && setup?.vehicles.length === 0 && !state.vehiclesChanged)
@@ -165,7 +167,11 @@ export function HandoverCheckFields({
       {state.generalAsk && (
         <Question
           testId="lower-general"
-          words={t("lowerGeneral")}
+          words={t("lowerGeneral", {
+            typed: typedReadings(state)
+              .map((km) => formatDistance(km, setup!.unit, locale))
+              .join(", "),
+          })}
           yes={t("lowerGeneralYes")}
           checked={state.generalYes}
           onChange={(yes) => dispatch({ type: "general", yes })}
@@ -245,7 +251,10 @@ function VehicleFields({
           {typing === 0 && lowerAsked(state, v.rentalId, at) && (
             <Question
               testId="lower-reading"
-              words={t("lower", { current: last })}
+              words={t("lower", {
+                typed: formatDistance(toKm(typedReading(entry)!, unit), unit, locale),
+                current: last,
+              })}
               yes={t("lowerYes")}
               checked={entry.confirmLower}
               onChange={(confirmLower) => edit({ confirmLower })}

@@ -22,13 +22,7 @@ import { serviceStatesFromBasis } from "@/lib/service-basis";
 import type { TenantSummary } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { LastDoneButton, OwnScheduleButton } from "./service-actions";
-
-const badge = {
-  overdue: "bg-destructive/10 text-destructive",
-  due: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  due_soon: "bg-highlight text-highlight-foreground",
-  fine: "bg-muted text-muted-foreground",
-} as const;
+import { StateBadge } from "./state-badge";
 
 /**
  * What is due on one vehicle (docs/phase-1b-plan.md §4.1): every task with
@@ -90,7 +84,11 @@ export async function ServiceSection({
     ([taskId, row]) => row.enabled && byId.get(taskId)?.archived === false,
   );
   const distanceUnit = tenant.distanceUnit;
-  const own = (task: { id: string; code: string | null; name: string | null }) => (
+  const own = (task: {
+    id: string;
+    code: string | null;
+    name: string | null;
+  }) => (
     <OwnScheduleButton
       slug={slug}
       unitId={unit.id}
@@ -120,7 +118,10 @@ export async function ServiceSection({
           {setup && !productHasSchedule && (
             <Link
               href={`/${slug}/products/${unit.product_id}?tab=service`}
-              className={cn(buttonVariants({ variant: "outline" }), "h-11 px-4")}
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "h-11 px-4",
+              )}
             >
               {t("vehicle.setSchedule")}
             </Link>
@@ -140,14 +141,7 @@ export async function ServiceSection({
                       state: stateWords(t, row.state, distanceUnit, locale),
                     })}
                   </p>
-                  <span
-                    className={cn(
-                      "inline-flex shrink-0 rounded-full px-2 py-0.5 text-xs font-medium",
-                      badge[row.state.state],
-                    )}
-                  >
-                    {t(`state.${row.state.state}`)}
-                  </span>
+                  <StateBadge state={row.state.state} />
                 </div>
                 <p className="text-sm text-muted-foreground">
                   {everyWords(t, schedule, distanceUnit, locale)}

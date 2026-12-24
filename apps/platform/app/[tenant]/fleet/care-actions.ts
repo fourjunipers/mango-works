@@ -39,7 +39,7 @@ const db = async () => (await createClient()) as unknown as CareDb;
 function refresh(slug: string) {
   revalidatePath(`/${slug}/fleet`, "layout");
   revalidatePath(`/${slug}/products`, "layout");
-  revalidatePath(`/${slug}/maintenance`);
+  revalidatePath(`/${slug}/maintenance`, "layout");
   revalidatePath(`/${slug}/dashboard`);
 }
 
@@ -146,6 +146,8 @@ const lastDoneShape = z.strictObject({
   taskId: z.uuid(),
   /** Null removes the entry. */
   typed: z.strictObject({ date: box, reading: box }).nullable(),
+  /** The yes to "that is more than the odometer shows". */
+  aboveOk: z.literal(true).optional(),
 });
 
 export async function saveLastDoneAction(
@@ -156,7 +158,7 @@ export async function saveLastDoneAction(
   if (!canCare(role, "last_done")) return notAllowed;
   const parsed = lastDoneShape.safeParse(change);
   if (!parsed.success) return invalid;
-  const { unitId, taskId, typed } = parsed.data;
+  const { unitId, taskId, typed, aboveOk } = parsed.data;
   let done: { on: string; km: number } | null = null;
   if (typed) {
     const saved = await getLastDone(tenant.id, unitId);
@@ -173,6 +175,7 @@ export async function saveLastDoneAction(
     { tenantId: tenant.id, unitId, taskId },
     done,
     tenant.distanceUnit,
+    aboveOk,
   );
   if (answer.ok) refresh(tenant.slug);
   return answer;
@@ -191,8 +194,7 @@ export async function correctRenewalAction(
 ): Promise<FormState> {
   const field = (name: string) => String(formData.get(name) ?? "").trim();
   const { tenant, role } = await member(field("slug"));
-  if (!canWorkOnUnits(role))
-    return { errors: { form: "refusal.not_allowed" } };
+  if (!canWorkOnUnits(role)) return { errors: { form: "refusal.not_allowed" } };
   const id = z.uuid().safeParse(field("renewal"));
   if (!id.success) return { errors: { form: "refusal.invalid" } };
   const parsed = renewalSchema.safeParse({

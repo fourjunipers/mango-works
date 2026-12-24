@@ -4,7 +4,7 @@ summary: Read a vehicle's Service section, enter when a task was last done, and 
 roles: [owner, manager, staff, mechanic]
 keywords: [service due, overdue, due soon, last done, own schedule, odometer, maintenance, เช็กระยะ, ถึงกำหนด, เลยกำหนด, ใกล้ถึงกำหนด, ทำครั้งล่าสุด, รอบเฉพาะของรถ]
 screens: [/[tenant]/fleet/units/[id]]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # See what service a vehicle needs
@@ -27,6 +27,12 @@ Each vehicle's page has a **Service** section. It lists every task with a schedu
    - **Overdue**: past it.
 3. Under it you see how often it is due, and what it is counted from: the last job, **Last done**, or the start of the schedule.
 
+Jobs are recorded under **Maintenance** on the same page: see [Log or start a maintenance job](../maintenance/log-a-job.md). For every vehicle at once, see [See which vehicles are due for service](../maintenance/see-services-due.md).
+
+## After a new odometer
+
+When the odometer now shows less than the reading a task was counted from, such as after a new one was set to 0, the distance counts from the new reading. The line under the task then says **"Distance counts from {distance} since the odometer was changed."** The days still count from the last job or the start of the schedule. You don't have to enter **Last done** again.
+
 While the vehicle is out you see **"Out on a rental. The odometer is from pickup, so the distances may be further along."**
 
 A sold, retired or lost vehicle shows **"This vehicle is not in use, so no service is due."**
@@ -39,7 +45,7 @@ With no schedule, you see **"Nothing is due here until a service schedule is sav
 2. Type the **Date** and **Odometer then (km)** (or **(mi)**).
 3. Press **Save**.
 
-The reading can't be above the vehicle's odometer now. The date can't be in the future. If the odometer is out of date, [update it](update-odometer.md) first.
+If the reading is above the vehicle's odometer now, you are asked first: check the number, then press **Save it anyway**. The vehicle's odometer stays as it is; if it is out of date, [update it](update-odometer.md). The date can't be in the future.
 
 To delete the entry, open **Last done**, press **Remove this entry** and confirm. The task is then counted from the last job, or from the start of the schedule.
 
@@ -55,7 +61,7 @@ To drop it, press **Back to the product's schedule** and confirm. If the product
 ## Common problems
 
 - **"No service task is switched on for this vehicle."** The product has a schedule, but nothing is on for this vehicle.
-- **"That is above this vehicle's odometer now ({current}). Nothing was saved. Check the reading, or update the odometer first."**
+- **"{typed} is more than the odometer shows now ({current}). Save it anyway?"** Press **Save it anyway** if the number is right. Nothing is saved until you do.
 - **"That day has not come yet. Nothing was saved. Choose today or an earlier date."**
 - **"Enter a real date, from the year 2000 on."**
 - **"Enter a distance, such as 3000."**

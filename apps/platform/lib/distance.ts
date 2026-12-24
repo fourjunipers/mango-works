@@ -21,6 +21,15 @@ export function toKm(value: number, unit: DistanceUnit): number {
   return Math.round(km * 10) / 10;
 }
 
+/**
+ * Whether two readings, in km, show as the same number in the shop's unit.
+ * In miles they can be a tenth of a km apart: 100.0 km shows as 62.1 mi, and
+ * 62.1 mi typed is 99.9 km. Such a number is the reading on show: every
+ * odometer box asks nothing about it.
+ */
+export const showsSame = (a: number, b: number, unit: DistanceUnit) =>
+  fromKm(a, unit) === fromKm(b, unit);
+
 /** The highest odometer reading a box takes, in the shop's unit. */
 export const maxOdometer = 9_999_999;
 

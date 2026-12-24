@@ -1,6 +1,6 @@
 /**
  * Passwords (step 4.3; Mark, 11 Dec 2026): a hash of bcrypt's shape is
- * checked by bcryptjs (passwords copied from Supabase), anything else by
+ * checked by bcryptjs (as the seed and the tests write one), anything else by
  * Better Auth's scrypt; a malformed `$2` hash is refused, never thrown; new
  * passwords are always scrypt.
  */
@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GOTRUE_HASH, GOTRUE_PASSWORD } from "./gotrue-hash.fixture";
 import { BCRYPT_HASH, passwordOptions, verifyStoredPassword } from "./password";
 
-describe("a bcrypt hash made by Supabase's GoTrue (a password copied from Supabase)", () => {
+describe("a bcrypt hash made by Supabase's GoTrue", () => {
   it("has bcrypt's shape", () => {
     expect(GOTRUE_HASH).toMatch(BCRYPT_HASH);
   });
