@@ -4,7 +4,7 @@ import type { FilesDb } from "./connect";
 import type { Drive, DriveFile } from "./drive";
 import type { Fetch } from "./google";
 import { driveFor, topFolderReadable } from "./session";
-import { MAX_FILE_BYTES, extensionOf, sniff, type FileMime } from "./sniff";
+import { MAX_FILE_BYTES, carriesCameraData, extensionOf, sniff, type FileMime } from "./sniff";
 import { runDriveChecks } from "./work";
 import { isOrderTryAgain } from "../try-again";
 
@@ -13,7 +13,9 @@ import { isOrderTryAgain } from "../try-again";
  * section 3, "Sending a photo"). The bytes are in this request's memory
  * only: never in a table, a log, an error or a cache.
  *
- * 1. What the file is, from its first bytes; its size; its checksum.
+ * 1. What the file is, from its first bytes; its size; its checksum. A
+ *    picture that still carries camera data (EXIF, XMP) is refused: our page
+ *    redraws every photo, so the place where it was taken never gets here.
  * 2. start_upload(), as the person, with the secret: the role, the record,
  *    the row (or the row of the same photo), the sealed token, the folder.
  * 3. Google reserves an id; it is noted on the row BEFORE sending, and the
@@ -47,6 +49,8 @@ export type Sent =
         /** Not one of our four kinds of file, empty, or more than 4 MB. */
         | "not_a_photo"
         | "too_big"
+        /** A picture that still carries EXIF or XMP: our page redraws every photo, so it is not from our page. */
+        | "not_redrawn"
         | "bad_input"
         | "not_allowed"
         | "not_found"
@@ -130,6 +134,8 @@ export async function sendFile(
   if (bytes.length > MAX_FILE_BYTES) return { ok: false, reason: "too_big" };
   const mime = sniff(bytes);
   if (!mime) return { ok: false, reason: "not_a_photo" };
+  // "The place where it was taken never reaches Drive."
+  if (carriesCameraData(bytes, mime)) return { ok: false, reason: "not_redrawn" };
   const sha256 = createHash("sha256").update(bytes).digest("hex");
 
   // Twice at most: a shop whose folders are not made yet gets them first; a

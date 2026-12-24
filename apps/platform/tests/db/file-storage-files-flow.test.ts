@@ -166,6 +166,20 @@ describe("sending", () => {
     expect(pretend.calls()).toEqual([]);
   });
 
+  it("a JPEG that still carries where it was taken (EXIF) is refused before anything is written or sent: our page redraws every photo", async () => {
+    const rows = filesOf(a).length;
+    pretend.clearCalls();
+    const place = [0xff, 0xe1, 0, 22, ...new TextEncoder().encode("Exif"), 0, 0, ...new TextEncoder().encode("GPS 13.7563N..")];
+    const plain = photo();
+    const withPlace = new Uint8Array(plain.length + place.length);
+    withPlace.set(plain.subarray(0, 2));
+    withPlace.set(place, 2);
+    withPlace.set(plain.subarray(2), 2 + place.length);
+    expect(await send({ bytes: withPlace })).toEqual({ ok: false, reason: "not_redrawn" });
+    expect(filesOf(a).length).toBe(rows);
+    expect(pretend.calls()).toEqual([]);
+  });
+
   it("a mechanic and another shop's owner send nothing, and Google is not asked", async () => {
     pretend.clearCalls();
     expect(await send({}, a.members.mechanic)).toEqual({ ok: false, reason: "not_allowed" });
@@ -619,10 +633,23 @@ describe("a photo deleted while it is still being sent", () => {
 
 // The cure of 24 Dec 2026: each send keeps its own type.
 describe("the same photo sent once as JPEG and once as PNG", () => {
+  /** A made-up PNG, shaped as one: the first bytes, a header chunk, one chunk of random data, the end. */
   const png = (size = 25_000) => {
-    const bytes = photo(size);
-    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    return bytes;
+    const chunk = (type: string, body: Uint8Array) => {
+      const out = new Uint8Array(12 + body.length);
+      new DataView(out.buffer).setUint32(0, body.length);
+      out.set(new TextEncoder().encode(type), 4);
+      out.set(body, 8);
+      return out;
+    };
+    return new Uint8Array(
+      Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        chunk("IHDR", new Uint8Array(13)),
+        chunk("IDAT", photo(size)),
+        chunk("IEND", new Uint8Array()),
+      ]),
+    );
   };
   it("whichever arrives is a good photo, opens under its own type, and nothing is removed as 'checks failed'", async () => {
     const record = await createCustomer(a.id);

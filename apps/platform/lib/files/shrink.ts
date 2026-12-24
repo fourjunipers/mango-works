@@ -2,8 +2,9 @@ import { MAX_FILE_BYTES, sniff } from "./sniff";
 
 /**
  * The shrinker, in the browser (the building plan, revision 2, section 3):
- * "The browser shrinks the photo: longest edge 2048, JPEG", and works out
- * the fingerprint of the ORIGINAL, by which a photo sent twice is known as
+ * "The browser shrinks the photo: longest edge 2048, JPEG. This also removes
+ * the place where it was taken", and works out the fingerprint of the
+ * ORIGINAL, by which a photo sent twice is known as
  * the same one whatever the shrinking made of it.
  *
  * No Node and no server code in here: it runs on the page. The drawing is
@@ -87,7 +88,8 @@ export type Picture = {
 
 export type Shrunk =
   | { ok: true; bytes: Uint8Array; fingerprint: string }
-  | { ok: false; reason: "not_a_photo" | "too_big" };
+  /** cant_redraw: this browser can't read or redraw the photo. It is never sent as it is. */
+  | { ok: false; reason: "not_a_photo" | "too_big" | "cant_redraw" };
 
 /** Tried in this order until the result fits: [longest edge, JPEG quality]. */
 const STEPS: [number, number][] = [
@@ -106,15 +108,18 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
   if (mime === "application/pdf")
     return original.length <= MAX_FILE_BYTES ? { ok: true, bytes: original, fingerprint } : { ok: false, reason: "too_big" };
 
+  // EVERY picture is redrawn, a small JPEG too: what is sent is the canvas's
+  // own JPEG, never the file as it was chosen, so the place where it was
+  // taken (EXIF) and everything else a camera writes into a photo never
+  // reaches our server or the shop's Drive. A photo this browser can't
+  // redraw is refused in words.
   let picture: Picture;
   try {
     picture = await decode(original);
   } catch {
-    return { ok: false, reason: "not_a_photo" };
+    return { ok: false, reason: "cant_redraw" };
   }
-  // Already a JPEG, small enough in both senses: as it is.
-  if (mime === "image/jpeg" && original.length <= 1_000_000 && Math.max(picture.width, picture.height) <= LONGEST_EDGE)
-    return { ok: true, bytes: original, fingerprint };
+  if (!(picture.width > 0) || !(picture.height > 0)) return { ok: false, reason: "cant_redraw" };
 
   for (const [longest, quality] of STEPS) {
     const { width, height } = targetSize(picture.width, picture.height, longest);
@@ -122,12 +127,17 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
     try {
       bytes = await picture.encode(width, height, quality);
     } catch {
-      return { ok: false, reason: "not_a_photo" };
+      return { ok: false, reason: "cant_redraw" };
     }
-    if (bytes.length <= MAX_FILE_BYTES && sniff(bytes) === "image/jpeg") return { ok: true, bytes, fingerprint };
+    // The canvas must have made a JPEG of its own: not nothing, not another
+    // kind of file, and not the photo it was given.
+    if (sniff(bytes) !== "image/jpeg" || sameBytes(bytes, original)) return { ok: false, reason: "cant_redraw" };
+    if (bytes.length <= MAX_FILE_BYTES) return { ok: true, bytes, fingerprint };
   }
   return { ok: false, reason: "too_big" };
 }
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a === b || (a.length === b.length && a.every((byte, i) => byte === b[i]));
 
 /** The browser's own decoder and canvas. A photo's turn (EXIF) is applied by the browser. */
 export async function browserPicture(bytes: Uint8Array): Promise<Picture> {

@@ -48,7 +48,11 @@ const B = { id: randomUUID(), name: `Files B ${run}`, slug: `files-b-${run}` };
 const OTHER_USER = randomUUID();
 const CUSTOMER = randomUUID();
 /** An invented photo: a JPEG's first bytes, then noise. Never a real document. */
-const PHOTO = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(40_000)]);
+const PHOTO = Buffer.concat([
+  // As a canvas makes a JPEG: the first bytes, a JFIF segment, the start of the picture's data.
+  Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xda, 0, 2]),
+  randomBytes(40_000).map((b) => (b === 0xff ? 0xfe : b)),
+]);
 const PRINT = createHash("sha256").update(PHOTO).digest("hex");
 const EMAIL = `built-files-${run}@example.test`;
 const PASSWORD = randomBytes(18).toString("base64url");

@@ -46,9 +46,14 @@ export async function connectShop(pretend: Pretend, shop: TestTenant, who: Who) 
   if (checked.ok !== 1) throw new Error(`check: ${JSON.stringify(checked)}`);
 }
 
-/** A made-up photo: a JPEG's first bytes, then random ones. No picture of anything. */
+/**
+ * A made-up photo, shaped as a canvas makes a JPEG: the first bytes, a JFIF
+ * segment, the start of the picture's data, then random bytes (none of them
+ * FF, as in a real picture's data). No picture of anything.
+ */
+const JPEG_HEAD = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xda, 0, 2]);
 export const photo = (size = 20_000) =>
-  new Uint8Array(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0]), randomBytes(size - 11)]));
+  new Uint8Array(Buffer.concat([JPEG_HEAD, randomBytes(size - JPEG_HEAD.length).map((b) => (b === 0xff ? 0xfe : b))]));
 export const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 /** The fingerprint the browser works out of the original photo. */
 export const fingerprint = () => randomBytes(32).toString("hex");

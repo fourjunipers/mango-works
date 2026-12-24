@@ -91,6 +91,7 @@ export function statusOf(reason: string): number {
       return 404;
     case "bad_input":
     case "not_a_photo":
+    case "not_redrawn":
       return 400;
     case "too_big":
       return 413;
