@@ -146,3 +146,125 @@ describe("the browser's own redraw", () => {
     expect(got).toMatchObject({ sentHasExif: false, sentHasPlace: false, sentStartsAsJpeg: true, width: 2048, height: 1536 });
   });
 });
+
+// The second look (24 Dec 2026), cure 3. Safari on an iPhone may write an
+// EXIF part into the JPEG its canvas makes; no Chromium does, so here the
+// real canvas's JPEG gets one put in before our shrinker sees it.
+const WITH_CANVAS_EXIF = String.raw`async ([w, h, turn, place]) => {
+  const { shrinkPhoto, browserPicture } = await import("https://shrink.test/shrink.js");
+  const text = (bytes) => Array.from(bytes, (b) => String.fromCharCode(b)).join("");
+  const exif = (orientation, more) => {
+    const body = [
+      ...new TextEncoder().encode("Exif"), 0, 0,
+      0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+      0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, orientation, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00,
+      ...new TextEncoder().encode(more),
+    ];
+    return [0xff, 0xe1, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body];
+  };
+  const withPart = (jpeg, part) => {
+    const out = new Uint8Array(jpeg.length + part.length);
+    out.set(jpeg.subarray(0, 2));
+    out.set(part, 2);
+    out.set(jpeg.subarray(2), 2 + part.length);
+    return out;
+  };
+  // The photo as chosen: w by h in its bytes, lying on its side when turn is 6.
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#135";
+  context.fillRect(0, 0, w, h);
+  context.fillStyle = "#fc3";
+  context.fillRect(0, 0, w / 2, h / 2);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  const original = withPart(new Uint8Array(await blob.arrayBuffer()), exif(turn, "GPSLatitude 13.7563 N"));
+
+  // A canvas as Safari's may be: its JPEG carries an EXIF part of its own.
+  let canvasMade = null;
+  const likeSafari = async (bytes) => {
+    const picture = await browserPicture(bytes);
+    return {
+      ...picture,
+      encode: async (width, height, quality) => {
+        canvasMade = withPart(await picture.encode(width, height, quality), exif(1, place ? "GPSLatitude 13.7563 N" : ""));
+        return canvasMade;
+      },
+    };
+  };
+  const done = await shrinkPhoto(original, likeSafari);
+  if (!done.ok) return { ok: false, reason: done.reason };
+  // "The picture still opens": the browser reads what would be sent.
+  const out = await createImageBitmap(new Blob([done.bytes]));
+  const seen = document.createElement("canvas");
+  seen.width = out.width;
+  seen.height = out.height;
+  seen.getContext("2d").drawImage(out, 0, 0);
+  const corner = (x, y) => Array.from(seen.getContext("2d").getImageData(x, y, 1, 1).data.slice(0, 3));
+  return {
+    ok: true,
+    canvasHadExif: text(canvasMade).includes("Exif"),
+    canvasHadPlace: text(canvasMade).includes("13.7563"),
+    sentHasExif: text(done.bytes).includes("Exif"),
+    sentHasPlace: text(done.bytes).includes("13.7563") || text(done.bytes).includes("GPS"),
+    sentHasApp1: (() => {
+      for (let at = 2; at + 4 <= done.bytes.length && done.bytes[at] === 0xff; ) {
+        if (done.bytes[at + 1] === 0xe1) return true;
+        if (done.bytes[at + 1] === 0xda) return false;
+        at += 2 + ((done.bytes[at + 2] << 8) | done.bytes[at + 3]);
+      }
+      return true;
+    })(),
+    shorterBy: canvasMade.length - done.bytes.length,
+    width: out.width,
+    height: out.height,
+    // Which corner is the bright one, in what is sent.
+    bright: ["topLeft", "topRight", "bottomRight", "bottomLeft"][
+      [corner(5, 5), corner(out.width - 5, 5), corner(out.width - 5, out.height - 5), corner(5, out.height - 5)].findIndex((c) => c[0] > 180)
+    ],
+  };
+}`;
+
+type FromSafari =
+  | { ok: false; reason: string }
+  | {
+      ok: true;
+      canvasHadExif: boolean;
+      canvasHadPlace: boolean;
+      sentHasExif: boolean;
+      sentHasPlace: boolean;
+      sentHasApp1: boolean;
+      shorterBy: number;
+      width: number;
+      height: number;
+      bright: string;
+    };
+
+const fromSafari = (width: number, height: number, turn: number, place: boolean) =>
+  page.evaluate(`(${WITH_CANVAS_EXIF})([${width}, ${height}, ${turn}, ${place}])`) as Promise<FromSafari>;
+
+describe("a canvas that writes an EXIF part into its own JPEG (Safari on an iPhone)", () => {
+  it.each([
+    ["without a place", false],
+    ["with a place", true],
+  ])("an EXIF part %s: the photo is sent, nothing of the part is left, and the picture still opens", async (_name, place) => {
+    if (!browser) return;
+    const got = await fromSafari(400, 300, 1, place);
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.canvasHadExif).toBe(true);
+    expect(got.canvasHadPlace).toBe(place);
+    expect(got).toMatchObject({ sentHasExif: false, sentHasPlace: false, sentHasApp1: false, width: 400, height: 300, bright: "topLeft" });
+    expect(got.shorterBy).toBeGreaterThan(20);
+  });
+
+  it("a photo taken sideways is stored upright, and without the part", async () => {
+    if (!browser) return;
+    // 400 by 300 in its bytes, and its EXIF says: turn it a quarter (6).
+    const got = await fromSafari(400, 300, 6, true);
+    if (!got.ok) throw new Error(got.reason);
+    // Upright: 300 by 400, and the corner that was top left is top right.
+    expect(got).toMatchObject({ sentHasExif: false, sentHasApp1: false, width: 300, height: 400, bright: "topRight" });
+  });
+});

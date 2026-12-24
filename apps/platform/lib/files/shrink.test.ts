@@ -1,13 +1,34 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { MAX_FILE_BYTES, sniff } from "./sniff";
+import { MAX_FILE_BYTES, carriesCameraData, sniff } from "./sniff";
 import { fingerprintOf, shrinkPhoto, targetSize, type Picture } from "./shrink";
 
+/** A JPEG by its parts, as a canvas makes one: the first bytes, a JFIF segment, the start of the picture's data. */
+const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+const SCAN = [0xff, 0xda, 0, 2];
 const jpeg = (size: number) => {
   const bytes = new Uint8Array(size);
-  bytes.set([0xff, 0xd8, 0xff, 0xe0]);
+  bytes.set([...JPEG_HEAD, ...SCAN].slice(0, size));
   return bytes;
 };
+const segment = (marker: number, body: number[]) => [0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body];
+const ascii = (text: string) => [...new TextEncoder().encode(text)];
+/** An EXIF part: a TIFF header, one directory that says how the picture is turned, then `more`. */
+const exifPart = (turn: number | null, more = "") =>
+  segment(0xe1, [
+    ...ascii("Exif\0\0"),
+    ...[0x49, 0x49, 0x2a, 0, 8, 0, 0, 0],
+    ...(turn === null ? [0, 0] : [1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, turn, 0, 0, 0]),
+    ...[0, 0, 0, 0],
+    ...ascii(more),
+  ]);
+/** A canvas that gives back exactly these bytes. */
+const canvasGiving = (bytes: number[]) => async (): Promise<Picture> => ({
+  width: 800,
+  height: 600,
+  encode: async () => new Uint8Array(bytes),
+});
+const DATA = [1, 2, 3, 4, 5, 0xff, 0x00, 6, 0xff, 0xd9];
 /** A stand-in for the browser's canvas: says what it was asked, gives back a JPEG of a chosen size. */
 const picture = (width: number, height: number, sizeAt: (quality: number, w: number) => number) => {
   const asked: { width: number; height: number; quality: number }[] = [];
@@ -156,5 +177,55 @@ describe("sniff: what a file is, by its first bytes", () => {
     expect(sniff(new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBeNull();
     expect(sniff(new TextEncoder().encode("GIF89a"))).toBeNull();
     expect(sniff(new Uint8Array())).toBeNull();
+  });
+});
+
+// The second look (24 Dec 2026), cure 3: Safari on an iPhone may write an EXIF
+// part into the JPEG its canvas makes. The server refuses a picture with one;
+// so the shrinker takes every such part out before anything is sent.
+describe("shrinkPhoto: a canvas that writes an EXIF part into its own JPEG", () => {
+  const plain = [...JPEG_HEAD, ...SCAN, ...DATA];
+
+  it.each([
+    ["without a place", exifPart(1)],
+    ["with a place", exifPart(1, "GPSLatitude 13.7563 N GPSLongitude 100.5018 E")],
+    ["with no word on turning", exifPart(null, "GPS 13.7563")],
+  ])("an EXIF part %s: it is sent, and nothing of the part is left", async (_name, part) => {
+    const made = [...JPEG_HEAD.slice(0, 2), ...part, ...JPEG_HEAD.slice(2), ...SCAN, ...DATA];
+    expect(carriesCameraData(new Uint8Array(made), "image/jpeg")).toBe(true);
+    const done = await shrinkPhoto(jpeg(50_000), canvasGiving(made));
+    if (!done.ok) throw new Error(done.reason);
+    // Exactly the canvas's picture without that part: the server takes it.
+    expect([...done.bytes]).toEqual(plain);
+    expect(carriesCameraData(done.bytes, "image/jpeg")).toBe(false);
+    const sent = Buffer.from(done.bytes).toString("latin1");
+    expect(sent).not.toContain("Exif");
+    expect(sent).not.toContain("13.7563");
+  });
+
+  it("several parts, EXIF and XMP, between the other segments: all are taken out", async () => {
+    const xmp = segment(0xe1, ascii("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"));
+    const made = [...JPEG_HEAD.slice(0, 2), ...exifPart(1, "GPS"), ...JPEG_HEAD.slice(2), ...xmp, ...SCAN, ...DATA];
+    const done = await shrinkPhoto(jpeg(50_000), canvasGiving(made));
+    if (!done.ok) throw new Error(done.reason);
+    expect([...done.bytes]).toEqual(plain);
+  });
+
+  it("a canvas's JPEG without such a part is sent as the canvas made it", async () => {
+    const done = await shrinkPhoto(jpeg(50_000), canvasGiving(plain));
+    if (!done.ok) throw new Error(done.reason);
+    expect([...done.bytes]).toEqual(plain);
+  });
+
+  it("a part that says the picture is turned: refused in words, never stored sideways", async () => {
+    for (const turn of [3, 6, 8]) {
+      const made = [...JPEG_HEAD.slice(0, 2), ...exifPart(turn), ...JPEG_HEAD.slice(2), ...SCAN, ...DATA];
+      expect(await shrinkPhoto(jpeg(50_000), canvasGiving(made))).toEqual({ ok: false, reason: "cant_redraw" });
+    }
+  });
+
+  it("a JPEG whose parts can't be followed is refused in words", async () => {
+    const made = [...JPEG_HEAD.slice(0, 2), 0xff, 0xe1, 0xff, 0xff, 1, 2, 3];
+    expect(await shrinkPhoto(jpeg(50_000), canvasGiving(made))).toEqual({ ok: false, reason: "cant_redraw" });
   });
 });

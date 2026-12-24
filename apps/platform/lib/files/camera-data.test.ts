@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carriesCameraData } from "./sniff";
+import { carriesCameraData, withoutCameraData } from "./sniff";
 
 /**
  * "The place where it was taken never reaches Drive": our page redraws every
@@ -67,5 +67,43 @@ describe("carriesCameraData", () => {
 
   it("a PDF is not a picture: it stays as it is", () => {
     expect(carriesCameraData(new Uint8Array(text("%PDF-1.7 Exif GPS")), "application/pdf")).toBe(false);
+  });
+});
+
+// Cure 3 of the second look: the shrinker takes these parts out of what a
+// canvas made (shrink.ts). For all three kinds of picture.
+describe("withoutCameraData", () => {
+  const exif = jpegSegment(0xe1, [...text("Exif\0\0"), ...text("GPS 13.7563N")]);
+
+  it("a JPEG: every APP1 part goes, the rest stays byte for byte", () => {
+    const plain = jpeg(JFIF, QUANT);
+    expect(withoutCameraData(jpeg(exif, JFIF, exif, QUANT), "image/jpeg")).toEqual({ bytes: plain, turn: null });
+    expect(withoutCameraData(plain, "image/jpeg")).toEqual({ bytes: plain, turn: null });
+  });
+
+  it("a JPEG: how the part said the picture is turned is handed on", () => {
+    const turned = jpegSegment(0xe1, [...text("Exif\0\0"), 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+    expect(withoutCameraData(jpeg(turned, JFIF), "image/jpeg")).toEqual({ bytes: jpeg(JFIF), turn: 6 });
+  });
+
+  it("a JPEG whose parts can't be followed: null", () => {
+    expect(withoutCameraData(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0xff, 0xff, 1, 2, 3]), "image/jpeg")).toBeNull();
+    expect(withoutCameraData(new Uint8Array([0xff, 0xd8, 0xff]), "image/jpeg")).toBeNull();
+  });
+
+  it("a PNG: eXIf and the text chunks go", () => {
+    const plain = png(IHDR, pngChunk("IDAT", [1, 2, 3]));
+    const made = png(IHDR, pngChunk("eXIf", text("GPS")), pngChunk("tEXt", [1]), pngChunk("IDAT", [1, 2, 3]), pngChunk("iTXt", [2]), pngChunk("zTXt", [3]));
+    expect(withoutCameraData(made, "image/png")).toEqual({ bytes: plain, turn: null });
+    expect(withoutCameraData(png(IHDR).subarray(0, 20), "image/png")).toBeNull();
+  });
+
+  it("a WebP: the EXIF and XMP chunks go, the length in front is right again, and the header says so", () => {
+    const made = webp(riffChunk("VP8X", [0x0c, 0, 0, 0, 1, 0, 0, 1, 0, 0]), riffChunk("VP8 ", [1, 2, 3]), riffChunk("EXIF", text("GPS")), riffChunk("XMP ", text("<x/>")));
+    const plain = webp(riffChunk("VP8X", [0x00, 0, 0, 0, 1, 0, 0, 1, 0, 0]), riffChunk("VP8 ", [1, 2, 3]));
+    const got = withoutCameraData(made, "image/webp");
+    expect(got).toEqual({ bytes: plain, turn: null });
+    expect(carriesCameraData(got!.bytes, "image/webp")).toBe(false);
+    expect(withoutCameraData(webp(riffChunk("VP8 ", [1, 2, 3])).subarray(0, 14), "image/webp")).toBeNull();
   });
 });
