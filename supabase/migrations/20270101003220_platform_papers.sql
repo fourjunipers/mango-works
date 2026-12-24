@@ -1261,7 +1261,10 @@ begin
       perform platform_private.papers_make(new.tenant_id, new.order_id, v_ids, null);
     end if;
   exception
-    when others then
+    -- "others" does not take a cancel, so it is named: a cancel that lands
+    -- while the paper waits must not undo the payment either. (At a commit
+    -- Postgres runs no statement timeout; the 2 seconds above are the clock.)
+    when query_canceled or others then
       -- The payment stays. The paper is missing, which is worked out
       -- (papers_missing()), not written down here.
       perform set_config('platform.paper_failed', new.order_id::text, true);

@@ -166,4 +166,48 @@ describe("a paper that fails never takes the payment with it", () => {
     expect((await paperOf(called.data!.payment_id!)).number).toBe(before);
     expect(brokenChecks(shop)).toEqual([]);
   }, 60_000);
+
+  it("a cancel lands while the paper waits: the payment is still saved, without a paper", async () => {
+    // Postgres does not run the statement timeout while a commit fires its
+    // deferred triggers, so the paper's own 2 seconds are the only clock
+    // there. A cancel can still land inside the paper's block (an operator,
+    // or a statement that fires the trigger early, as here: it gets 1
+    // second, less than the paper's 2). It must not take the payment along.
+    const before = nextNumber(shop, "TI", year);
+    const marker = "pg_sleep(5.0303)";
+    const holder = sqlBackground(`
+      begin;
+      select next_number from platform.document_counters
+      where tenant_id = '${shop.id}' and kind = 'TI' and year = ${year} for update;
+      select ${marker};
+      commit;
+    `);
+    await holding(marker, holder);
+    const order = await orderOwing(300);
+    const request = JSON.stringify({
+      order_id: order,
+      amount: thb(300),
+      method: "transfer",
+      source: "system",
+      received_at: new Date().toISOString(),
+    });
+    const payer = await sqlBackground(`
+      set statement_timeout = '1s';
+      begin;
+      select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+      select platform_private.record_payment('${shop.id}', '${request}'::jsonb, false, null)
+        ->> 'ok';
+      set constraints all immediate;
+      commit;
+    `);
+    await holder;
+    expect(payer.failed).toBe("");
+    const rows = await payments(order);
+    expect(rows.map((r) => [r.kind, r.amount])).toEqual([["payment", thb(300)]]);
+    expect(await papersOf(rows[0].id)).toEqual([]);
+    expect(nextNumber(shop, "TI", year)).toBe(before);
+    taken(await makeMissing(shop.members.staff.db, shop, rows[0].id));
+    expect((await paperOf(rows[0].id)).number).toBe(before);
+    expect(brokenChecks(shop)).toEqual([]);
+  }, 60_000);
 });
