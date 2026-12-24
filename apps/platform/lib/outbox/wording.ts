@@ -8,7 +8,7 @@
 import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import th from "@/messages/th.json";
-import type { ClaimedMessage } from "./types";
+import type { StartedMessage } from "./types";
 
 export type Worded = { subject: string; text: string; html: string };
 
@@ -45,8 +45,10 @@ function assemble(subject: string, paragraphs: string[]): Worded {
   };
 }
 
-/** Words one claimed message. Throws for a kind it does not know. */
-export function wordMessage(message: ClaimedMessage): Worded {
+/** Words one message. Throws for a kind it does not know. */
+export function wordMessage(
+  message: Pick<StartedMessage, "kind" | "payload" | "shop_name" | "language">,
+): Worded {
   const language = emailLanguage(message.language);
   const t = createTranslator({
     locale: language,

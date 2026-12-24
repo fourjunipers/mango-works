@@ -1,4 +1,6 @@
 /** /api/papers/sample: off unless asked for, invented papers only. */
+import { globSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "./route";
 
@@ -20,6 +22,26 @@ describe("/api/papers/sample", () => {
       vi.stubEnv("PAPERS_ENVIRONMENT", name);
       expect((await ask()).status, name).toBe(404);
     }
+  });
+
+  it("no file that sets up a deployed site or its build switches it on", () => {
+    const repo = join(import.meta.dirname, "../../../../../..");
+    const files = globSync(
+      [
+        "apps/*/netlify.toml",
+        "apps/*/next.config.ts",
+        "apps/*/package.json",
+        "apps/*/.env*",
+        "package.json",
+        ".github/workflows/*.yml",
+      ],
+      { cwd: repo },
+    ).filter((f) => !f.endsWith(".local"));
+    expect(files.length).toBeGreaterThanOrEqual(8);
+    for (const file of files)
+      expect(readFileSync(join(repo, file), "utf8"), file).not.toMatch(
+        /^(?!\s*#).*PAPERS_SAMPLE_ROUTE\s*[=:]\s*["']?on/m,
+      );
   });
 
   it("sends one sample as a PDF nobody stores", async () => {

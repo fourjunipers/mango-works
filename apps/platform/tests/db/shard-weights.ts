@@ -136,6 +136,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/order-status-races.test.ts": 60,
   "tests/db/order-status.test.ts": 29,
   "tests/db/orders.test.ts": 31,
+  // Part 3.1: timed locally in one sitting with 28 listed files (26.3 s and 83.1 s), scaled by their median ratio of
+  // CI to local time, 0.75 (renewal-queue's too: 23.9 s for its 18).
+  "tests/db/outbox-faults-races.test.ts": 20,
+  "tests/db/outbox-faults.test.ts": 62,
   // Papers 1.R and 1.2 (20270101003210, ...3220): whole files timed locally on 24 Dec 2026 in one sitting with fourteen files that
   // have a CI time (616 s there, 472 s in CI), scaled by 0.77, until a CI run is read.
   "tests/db/papers-credit-notes.test.ts": 22,
@@ -143,7 +147,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/papers-first.test.ts": 25,
   "tests/db/papers-late.test.ts": 6,
   "tests/db/papers-lines.test.ts": 14,
-  "tests/db/papers-races.test.ts": 6,
+  "tests/db/papers-races.test.ts": 11,
   "tests/db/papers-reversed.test.ts": 5,
   "tests/db/papers.test.ts": 60,
   "tests/db/refund-rule.test.ts": 65,
