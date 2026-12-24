@@ -10,6 +10,14 @@ export const paperHref = (slug: string, id: string, print = false) =>
   `/${slug}/papers/${id}/pdf${print ? "?print=1" : ""}`;
 
 /**
+ * Two quick clicks open one tab: the second would lie over the first with a
+ * COPY, and the original underneath.
+ */
+export const oneTab = (e: { detail: number; preventDefault: () => void }) => {
+  if (e.detail > 1) e.preventDefault();
+};
+
+/**
  * Show and Print. Both open the paper in a new tab, so the page stays where
  * it was; Print's asks the browser to print it at once. A browser that
  * doesn't (most phones) shows the paper, to be printed or shared from there.
@@ -33,6 +41,7 @@ export function PaperLinks({ slug, id, code }: { slug: string; id: string; code:
         href={paperHref(slug, id, true)}
         target="_blank"
         rel="noopener"
+        onClick={oneTab}
         aria-label={`${t("printOf", { code })} (${t("newTab")})`}
       >
         <Printer aria-hidden className="size-4" />

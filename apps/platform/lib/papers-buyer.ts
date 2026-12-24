@@ -85,10 +85,12 @@ export async function saveOrderBuyer(
   db: Client,
   tenantId: string,
   orderId: string,
-  get: (box: string) => string,
+  box: (box: string) => string,
 ): Promise<SaveBuyerAnswer> {
-  for (const [box, most] of [["name", 200], ["address", 500], ["tax_id", 40]] as const)
-    if (get(box).trim().length > most) return no(box, "tooLong");
+  // The browser sends a line end as two signs; the database counts one.
+  const get = (name: string) => box(name).replaceAll("\r\n", "\n");
+  for (const [name, most] of [["name", 200], ["address", 500], ["tax_id", 40]] as const)
+    if (get(name).trim().length > most) return no(name, "tooLong");
   let branch: string | null = get("branch") || null;
   if (branch === "branch") {
     branch = get("branch_number").trim();

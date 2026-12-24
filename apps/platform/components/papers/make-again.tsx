@@ -10,15 +10,18 @@ import { inputClass } from "@/components/form";
 import { OrderSheet } from "@/components/order/sheet";
 import { Button } from "@/components/ui/button";
 import { answered } from "@/lib/no-answer";
+import type { PaperKindCode } from "@/lib/papers-kinds";
 import type { AgainAnswer, PaperTo } from "@/lib/papers-buyer";
 import { PaperToLines } from "./buyer-form";
-import { PaperLinks, paperHref } from "./paper-links";
+import { oneTab, PaperLinks, paperHref } from "./paper-links";
 
-type Paper = { id: string; code: string };
+type Paper = { id: string; code: string; kind: PaperKindCode; canceled: boolean };
 
 /**
  * "Make the paper again", owner and manager: it shows who the new one will
- * be made out to and sends exactly that. NOT YET TRIED ON THE DATABASE: see
+ * be made out to and sends exactly that. An invoice or a receipt only; the
+ * others follow theirs. "Print the original again" is there for every kind,
+ * and nothing at all for a canceled one. NOT YET TRIED ON THE DATABASE: see
  * lib/papers-buyer.ts.
  */
 export function MakeAgain({ slug, papers, to }: { slug: string; papers: Paper[]; to: PaperTo }) {
@@ -29,6 +32,8 @@ export function MakeAgain({ slug, papers, to }: { slug: string; papers: Paper[];
   const [answer, setAnswer] = useState<AgainAnswer | null>(null);
   const [pending, setPending] = useState(false);
   const close = () => setPaper(null);
+  const good = papers.filter((p) => !p.canceled);
+  if (good.length === 0 && !answer) return null;
   return (
     <Panel title={t("title")} intro={t("help")}>
       <div className="space-y-3 text-sm">
@@ -48,29 +53,32 @@ export function MakeAgain({ slug, papers, to }: { slug: string; papers: Paper[];
           </FocusedAlert>
         )}
         <ul className="divide-y">
-          {papers.map((p) => (
+          {good.map((p) => (
             <li key={p.id} data-testid="again-paper" className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
               <span className="font-medium tabular-nums">{p.code}</span>
               <a
                 href={`${paperHref(slug, p.id)}?print=original`}
                 target="_blank"
                 rel="noopener"
+                onClick={oneTab}
                 className="inline-flex min-h-11 items-center underline underline-offset-4"
               >
                 {t("original")}
               </a>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 px-3"
-                onClick={() => {
-                  setAnswer(null);
-                  setReason("");
-                  setPaper(p);
-                }}
-              >
-                {t("button")}
-              </Button>
+              {(p.kind === "TI" || p.kind === "RC") && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 px-3"
+                  onClick={() => {
+                    setAnswer(null);
+                    setReason("");
+                    setPaper(p);
+                  }}
+                >
+                  {t("button")}
+                </Button>
+              )}
             </li>
           ))}
         </ul>

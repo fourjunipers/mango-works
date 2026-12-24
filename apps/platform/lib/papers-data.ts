@@ -245,12 +245,13 @@ export type PaymentPaper = {
   state: (typeof states)[number];
   /** The kind it has, or would get when it is missing. */
   kind: PaperKindCode | null;
-  paper: { id: string; code: string } | null;
+  paper: { id: string; code: string; canceled: boolean } | null;
 };
 
 const orderAnswer = z.object({
   ok: z.literal(true),
   on: z.boolean(),
+  documents: z.array(z.object({ document_id: z.string(), status: z.string() })),
   payments: z.array(
     z.object({
       payment_id: z.string(),
@@ -276,6 +277,9 @@ export async function orderPapers(
     orderAnswer,
   );
   if (read.kind !== "ready") return read;
+  const canceled = new Set(
+    read.data.documents.filter((d) => d.status === "canceled").map((d) => d.document_id),
+  );
   return {
     kind: "ready",
     data: !read.data.on
@@ -286,7 +290,10 @@ export async function orderPapers(
           amount: p.amount,
           state: p.paper,
           kind: p.kind,
-          paper: p.document_id && p.code ? { id: p.document_id, code: p.code } : null,
+          paper:
+            p.document_id && p.code
+              ? { id: p.document_id, code: p.code, canceled: canceled.has(p.document_id) }
+              : null,
         })),
   };
 }

@@ -20,6 +20,7 @@ const draw = (node: ReactNode) =>
       {node}
     </NextIntlClientProvider>,
   );
+const made = (id: string, kind: "TI" | "RC" | "CN" | "RF" | "DP" | "DR", canceled = false) => ({ id, code: `${kind}-1`, kind, canceled });
 const buyer: OrderBuyer = {
   customer_id: "c1",
   saved: null,
@@ -47,8 +48,19 @@ describe("Paper to", () => {
     expect(draw(<PaperToLines to={{ ...buyer.paper_to, branch: "00002" }} />)).toContain("Branch 00002");
   });
   it("a paper made already: again, or its original once more", () => {
-    const html = draw(<MakeAgain slug="bsr" papers={[{ id: "d1", code: "TI-1" }]} to={buyer.paper_to} />);
+    const html = draw(<MakeAgain slug="bsr" papers={[made("d1", "TI")]} to={buyer.paper_to} />);
     expect(html).toContain("Make the paper again");
     expect(html).toContain('href="/bsr/papers/d1/pdf?print=original"');
+  });
+  it("the original once more for every kind of paper, never for a canceled one; made again only an invoice or a receipt", () => {
+    for (const kind of ["CN", "RF", "DP", "DR"] as const) {
+      const html = draw(<MakeAgain slug="bsr" papers={[made("d1", kind)]} to={buyer.paper_to} />);
+      expect(html, kind).toContain("?print=original");
+      expect(html, kind).not.toContain("<button");
+    }
+    const html = draw(<MakeAgain slug="bsr" papers={[made("d1", "TI", true), made("d2", "DP")]} to={buyer.paper_to} />);
+    expect(html).not.toContain("d1/pdf");
+    expect(html).toContain("d2/pdf");
+    expect(draw(<MakeAgain slug="bsr" papers={[made("d1", "TI", true)]} to={buyer.paper_to} />)).toBe("");
   });
 });

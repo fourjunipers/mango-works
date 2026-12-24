@@ -43,7 +43,7 @@ export default async function PaperToPage({
   const number = String(found.data?.number ?? "");
   const made =
     papers.kind === "ready"
-      ? papers.data.flatMap((p) => (p.paper && (p.kind === "TI" || p.kind === "RC") ? [p.paper] : []))
+      ? papers.data.flatMap((p) => (p.paper && p.kind ? [{ ...p.paper, kind: p.kind }] : []))
       : [];
   return (
     <>

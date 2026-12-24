@@ -65,6 +65,14 @@ describe("Paper to", () => {
     });
   });
 
+  it("a line end counts as one letter, as the database counts it, and is sent as one", async () => {
+    // 498 letters on 4 lines; the browser sends each line end as two.
+    const address = ["a".repeat(120), "b".repeat(120), "c".repeat(120), "d".repeat(135)].join("\r\n");
+    expect(await saveOrderBuyer(db({ ok: true }), "t", "o", boxes({ address }))).toEqual({ ok: true });
+    expect(asked[0]).toMatchObject(["save_order_buyer", { p_buyer: { address: address.replaceAll("\r\n", "\n") } }]);
+    expect(await saveOrderBuyer(db({ ok: true }), "t", "o", boxes({ address: `${address}xyz` }))).toMatchObject({ errors: { address: "errors.tooLong" } });
+  });
+
   it("busy is try again; no code is no answer; a wrong branch asks nothing", async () => {
     expect(await saveOrderBuyer(db(null, "55P03"), "t", "o", boxes())).toMatchObject({ errors: { form: "errors.tryAgain" } });
     expect(await saveOrderBuyer(db(null, null), "t", "o", boxes())).toMatchObject({ errors: { form: "errors.noAnswer" } });
