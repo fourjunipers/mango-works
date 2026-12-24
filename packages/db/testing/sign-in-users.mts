@@ -8,9 +8,9 @@
  *
  *   no password  an email-link sign-up, followed: the user, verified, and a
  *                session (no password hashing, so it is quick)
- *   a password   an email sign-up, its verification link followed, then a
- *                password sign-in: a user who can sign in to the app with
- *                that password (the seed's demo users)
+ *   a password   an account that brings its password (password-user.ts),
+ *                then a password sign-in: a user who can sign in to the app
+ *                with that password (the seed's demo users)
  *
  * Test code only (the booking boundary test): it reads the stack's address
  * and better_auth_login's local password. Mail is kept here and never sent.
@@ -20,6 +20,7 @@ import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { createInstance, type BetterAuthInstance } from "../src/auth/better-auth/instance.ts";
 import type { MailTransport } from "../src/auth/better-auth/mail.ts";
+import { addPasswordUser } from "./password-user.ts";
 import { memberToken, newStack, priceWriterFetch, withStackDb } from "./stack.mts";
 
 /** The test instance's own origin: links in its (kept) mail point here. */
@@ -152,12 +153,7 @@ export async function createSignInUser(
     };
     id = answer.user?.id;
   } else {
-    await m.instance.api.signUpEmail({
-      body: { email, password: input.password, name: input.name },
-      headers: headers(),
-    });
-    const verified = await m.instance.handler(new Request(linkTo(m, email), { headers: headers() }));
-    if (verified.status >= 400) throw new Error(`Verifying ${email} failed (${verified.status})`);
+    await addPasswordUser({ email, password: input.password, name: input.name }, env);
     const answer = await m.instance.api.signInEmail({
       body: { email, password: input.password },
       headers: headers(),

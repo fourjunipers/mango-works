@@ -1,9 +1,10 @@
 /**
  * Passwords (neon-move-plan.md §8b.9 row 4.3; Mark, 11 Dec 2026).
  *
- * Passwords copied from Supabase at the cutover are bcrypt hashes made by
- * GoTrue (`$2a$10$…`), and must still check. So the check is routed by the
- * stored hash's shape:
+ * Only the demo and test accounts have one: the seed and the tests write it,
+ * as a bcrypt hash (testing/password-user.ts), and none is copied from
+ * Supabase at the move (Mark, 24 Dec 2026). The check is routed by the stored
+ * hash's shape:
  *   - a hash of bcrypt's exact shape goes to bcryptjs's compare (verify
  *     only: nothing here ever makes a bcrypt hash);
  *   - any other string starting `$2` is a malformed bcrypt hash: refused

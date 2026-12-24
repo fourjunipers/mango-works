@@ -4,10 +4,10 @@
 // of tables (schema better_auth) in the stack's own database, as
 // better_auth_login.
 //
-//   - A sign-up in each app makes one user each.
+//   - A new account in each app (by email link) makes one user each.
 //   - The same person in both apps is one user: one Better Auth user, one
-//     platform.users row, one profile; sign-ups of one address in both at
-//     once make one user too.
+//     platform.users row, one profile; email links for one new address
+//     followed in both at once make one user too.
 //   - Moto Mangos' session-create after-hook sets the admin role
 //     (platform_private.sync_admin_role(), migration 20261223000100); the
 //     platform's instance has no such hook.
@@ -18,6 +18,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { addPasswordUser } from "../testing/password-user.ts";
 import { migrate, stackUrl, withClient } from "./helpers.mts";
 
 vi.mock("server-only", () => ({}));
@@ -135,20 +136,20 @@ async function call(app: App, path: string, body?: unknown) {
   return { status: response.status, json, cookies };
 }
 
-const signUp = (app: App, email: string) =>
-  call(app, "/sign-up/email", { email, password: PASSWORD, name: "Two Apps" });
+/** Asks for an email link in an app; following it makes or finds the account. */
+async function emailLink(app: App, email: string) {
+  mail.clearCapturedMail();
+  const asked = await call(app, "/sign-in/magic-link", { email, callbackURL: "/auth/confirm" });
+  expect(asked.status).toBe(200);
+  const sent = mail.capturedMail().filter((m) => m.to === email).at(-1);
+  if (!sent) throw new Error(`no mail to ${email}`);
+  const link = new URL(sent.url);
+  expect(link.origin).toBe(app.base);
+  return () => call(app, `/magic-link/verify?token=${link.searchParams.get("token")}`);
+}
 
 const signIn = (app: App, email: string) =>
   call(app, "/sign-in/email", { email, password: PASSWORD });
-
-/** Follows the last verification link mailed to an address through the app that sent it. */
-async function verify(app: App, email: string) {
-  const sent = mail.capturedMail().filter((m) => m.to === email).at(-1);
-  if (!sent) throw new Error(`no mail to ${email}`);
-  expect(new URL(sent.url).origin).toBe(app.base);
-  const response = await app.instance.handler(new Request(sent.url, { headers: { origin: app.base } }));
-  expect(response.status).toBeLessThan(400);
-}
 
 async function rowsFor(email: string) {
   const [counts] = await owner<{ ba: string; ours: string; profiles: string }>(
@@ -163,64 +164,54 @@ async function rowsFor(email: string) {
 const roleOf = async (id: string) =>
   (await owner<{ role: string }>("select role from public.profiles where id = $1", [id]))[0]?.role;
 
-async function verifiedIn(app: App, what: string) {
+/** An account that brought its password: either app signs it in. */
+async function verified(what: string) {
   const email = emailFor(what);
-  const up = await signUp(app, email);
-  expect(up.status).toBe(200);
-  await verify(app, email);
-  const [row] = await owner<{ id: string }>(`select id from better_auth."user" where email = $1`, [email]);
-  made.add(row.id);
-  return { email, id: row.id };
+  const id = await addPasswordUser({ email, password: PASSWORD });
+  made.add(id);
+  return { email, id };
 }
 
 describe("two apps, one set of tables (point 10, T4)", () => {
-  it("a sign-up in each app makes one user each, and each app's session cookie has its own name", async () => {
-    const a = await verifiedIn(platform, "each-platform");
-    const b = await verifiedIn(moto, "each-moto");
-    expect(a.id).not.toBe(b.id);
-
-    // Our row and the profile are made by the link, at the first session.
-    const inPlatform = await signIn(platform, a.email);
-    const inMoto = await signIn(moto, b.email);
+  it("an email link in each app makes one user each, and each app's session cookie has its own name", async () => {
+    const [a, b] = [emailFor("each-platform"), emailFor("each-moto")];
+    const inPlatform = await (await emailLink(platform, a))();
+    const inMoto = await (await emailLink(moto, b))();
     expect([inPlatform.status, inMoto.status]).toEqual([200, 200]);
-    for (const email of [a.email, b.email]) expect(await rowsFor(email)).toEqual({ ba: 1, ours: 1, profiles: 1 });
+    expect(inPlatform.json?.user?.id).not.toBe(inMoto.json?.user?.id);
+    for (const email of [a, b]) expect(await rowsFor(email)).toEqual({ ba: 1, ours: 1, profiles: 1 });
     expect(inPlatform.cookies.some((c) => c.startsWith("mw-platform."))).toBe(true);
     expect(inPlatform.cookies.some((c) => c.startsWith("moto-mangos."))).toBe(false);
     expect(inMoto.cookies.some((c) => c.startsWith("moto-mangos."))).toBe(true);
     expect(inMoto.cookies.some((c) => c.startsWith("mw-platform."))).toBe(false);
   });
 
-  it("the same person signing up in both apps is one user: one Better Auth user, one users row, one profile, the same id in each app", async () => {
-    const person = await verifiedIn(platform, "same");
-    const again = await signUp(moto, person.email);
-    expect(again.json?.token ?? null).toBeNull();
-    expect((await rowsFor(person.email)).ba).toBe(1);
-
-    const inPlatform = await signIn(platform, person.email);
-    const inMoto = await signIn(moto, person.email);
-    expect(inPlatform.json?.user?.id).toBe(person.id);
-    expect(inMoto.json?.user?.id).toBe(person.id);
-    expect(await rowsFor(person.email)).toEqual({ ba: 1, ours: 1, profiles: 1 });
+  it("the same person in both apps is one user: one Better Auth user, one users row, one profile, the same id in each app", async () => {
+    const email = emailFor("same");
+    const inPlatform = await (await emailLink(platform, email))();
+    const inMoto = await (await emailLink(moto, email))();
+    const id = inPlatform.json!.user!.id;
+    expect(inMoto.json?.user?.id).toBe(id);
+    expect(await rowsFor(email)).toEqual({ ba: 1, ours: 1, profiles: 1 });
     const sessions = await owner<{ n: string }>(
       `select count(*) as n from better_auth."session" where "userId" = $1`,
-      [person.id],
+      [id],
     );
     expect(Number(sessions[0].n)).toBe(2);
   });
 
-  it("the same address signing up in both apps at once makes one user", async () => {
+  it("email links for one new address followed in both apps at once make one user", async () => {
     const email = emailFor("at-once");
-    const answers = await Promise.all([signUp(platform, email), signUp(moto, email)]);
+    const follow = [await emailLink(platform, email), await emailLink(moto, email)];
+    const answers = await Promise.all(follow.map((f) => f()));
     expect(answers.some((a) => a.status === 200)).toBe(true);
-    expect(await rowsFor(email)).toEqual({ ba: 1, ours: 0, profiles: 0 });
-    const [row] = await owner<{ id: string }>(`select id from better_auth."user" where email = $1`, [email]);
-    made.add(row.id);
+    expect(await rowsFor(email)).toEqual({ ba: 1, ours: 1, profiles: 1 });
   });
 });
 
 describe("the admin role at sign-in (step 4.4): Moto Mangos' hook only", () => {
   it("a listed, verified person becomes admin when signing in to Moto Mangos; signing in to the platform leaves the role alone", async () => {
-    const person = await verifiedIn(moto, "admin");
+    const person = await verified("admin");
     listed.add(person.email);
 
     expect((await signIn(platform, person.email)).status).toBe(200);
@@ -237,20 +228,16 @@ describe("the admin role at sign-in (step 4.4): Moto Mangos' hook only", () => {
     expect(await roleOf(person.id)).toBe("customer");
   });
 
-  it("a sign-up's first session gets the role too (the hook runs after the link has committed)", async () => {
+  it("a new account's first session gets the role too (the hook runs after the link has committed)", async () => {
     const email = emailFor("first");
     listed.add(email);
-    const up = await signUp(moto, email);
-    expect(up.status).toBe(200);
-    await verify(moto, email);
-    const first = await signIn(moto, email);
+    const first = await (await emailLink(moto, email))();
     expect(first.status).toBe(200);
-    made.add(first.json!.user!.id);
     expect(await roleOf(first.json!.user!.id)).toBe("admin");
   });
 
   it("never fails the sign-in when the function fails: the sign-in succeeds, the log has the code and not the email, the role is unchanged", async () => {
-    const person = await verifiedIn(moto, "fails");
+    const person = await verified("fails");
     // A first session makes the profile (not listed yet: stays customer).
     expect((await signIn(moto, person.email)).status).toBe(200);
     listed.add(person.email);

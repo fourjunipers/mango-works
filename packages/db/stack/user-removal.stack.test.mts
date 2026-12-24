@@ -25,6 +25,7 @@ import {
   vi,
 } from "vitest";
 import { SCHEMA_FINGERPRINT_SQL, waitForRestReady } from "../testing/stack.mts";
+import { addPasswordUser } from "../testing/password-user.ts";
 import { migrate, restAdminUrl, restUrl, stackUrl, withClient } from "./helpers.mts";
 
 // ---------------------------------------------------------------- the jar
@@ -186,31 +187,14 @@ afterEach(() => {
 const owner = <T extends pg.QueryResultRow>(text: string, values: unknown[] = []) =>
   withClient(stackUrl(), async (c) => (await c.query<T>(text, values)).rows);
 
-async function signUp(email: string, password = PASSWORD) {
-  const response = await fetch(`/auth/api/sign-up/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password, name: "Test Person" }),
-  });
-  const [row] = await owner<{ id: string }>(`select id from better_auth."user" where email = $1`, [email]);
-  if (row) made.push(row.id);
-  return { response, id: row?.id };
-}
-
-async function followMail(to: string) {
-  const sent = mail.capturedMail().filter((m) => m.to === to).at(-1);
-  if (!sent) throw new Error(`no mail to ${to}`);
-  return auth.handler(new Request(sent.url, { headers: { origin: BASE } }));
-}
-
 /** A verified user, signed in by password: the jar holds their session and its cache. */
 async function signedIn(what: string) {
   const email = emailFor(what);
-  const { id } = await signUp(email);
-  expect((await followMail(email)).status).toBeLessThan(400);
+  const id = await addPasswordUser({ email, password: PASSWORD });
+  made.push(id);
   expect(await browser.signInWithPassword({ email, password: PASSWORD })).toEqual({ ok: true });
-  expect(await helper.getSessionUser()).toEqual({ id: id!, email });
-  return { email, id: id! };
+  expect(await helper.getSessionUser()).toEqual({ id, email });
+  return { email, id };
 }
 
 /** The removal script's own function, on the stack's owner connection. */
@@ -235,13 +219,13 @@ function pastTheCookieCache() {
   vi.setSystemTime(later);
 }
 
-/** A change of email: a sensitive route, which reads the session from the database. */
-const changeEmail = (to: string) =>
+/** A change of password: a sensitive route, which reads the session from the database. */
+const changePassword = () =>
   auth.handler(
-    new Request(`${BASE}/auth/api/change-email`, {
+    new Request(`${BASE}/auth/api/change-password`, {
       method: "POST",
       headers: { origin: BASE, "content-type": "application/json", cookie: cookieHeader() },
-      body: JSON.stringify({ newEmail: to, callbackURL: "/" }),
+      body: JSON.stringify({ currentPassword: PASSWORD, newPassword: "another good password" }),
     }),
   );
 
@@ -295,7 +279,7 @@ describe("a disabled user (the removal script's disable)", () => {
     await expect(helper.requireFreshSession()).rejects.toThrow(helper.FreshSessionRequired);
     jar.clear();
     for (const [k, v] of cookies) jar.set(k, v);
-    expect((await changeEmail(emailFor("disable-new"))).status).toBe(401);
+    expect((await changePassword()).status).toBe(401);
     const written = await writeOwnProfile(token, a.id);
     expect(written.status).toBe(403);
     expect(((await written.json()) as { code?: string }).code).toBe("42501");
