@@ -15,7 +15,7 @@
  *   platform_private.paper_footer_fits()   the three lines a footer may take
  */
 import { currencyExponent } from "@mango/core/currency";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { parsePaper } from "../../lib/papers/check";
 import { limits, type Paper as DrawnPaper } from "../../lib/papers/content";
 import { currencyDecimals } from "../../lib/papers/decimals";
@@ -412,6 +412,40 @@ describe("every paper the trigger writes can be read and drawn", () => {
       earlier: [],
     });
   }, 240_000);
+
+  it("a card's hold kept beside a deposit in hand: the return slip counts as kept only what came out of the deposit in hand", async () => {
+    // 3,000.00 in hand and a hold of 2,000.00 on a card. The rental is paid
+    // from the card's hold; the 3,000.00 go back whole. The slip says: taken
+    // 3,000.00, kept nothing, held afterwards 0.00.
+    const both = await shop("drawn-hold", {
+      country: "TH",
+      currency: "THB",
+      locale: "th-TH",
+      timezone: "Asia/Bangkok",
+    });
+    const order = await makeOrder(both);
+    await addCharge(both, order, { total: 200000, groups: [[700, 200000]] });
+    const inHand = await deposit(both, order, "deposit_in", 300000, { received_at: T1 });
+    const onCard = await deposit(both, order, "deposit_hold", 200000, { method: "card" });
+    await deposit(both, order, "deposit_capture", 200000, {
+      deposit_source_id: onCard.payment_id,
+    });
+    await deposit(both, order, "deposit_out", 300000, {
+      deposit_source_id: inHand.payment_id,
+      received_at: T3,
+    });
+    const all = await Promise.all((await papers(order)).map((p) => drawn(both, p.id)));
+    expect(all.map((p) => p.kind)).toEqual([
+      "deposit_slip",
+      "tax_invoice",
+      "deposit_return_slip",
+    ]);
+    expect(all[2].content).toMatchObject({
+      deposit_held_after: 0,
+      deposit_return: { taken: 300000, kept: [], returned_earlier: 0 },
+    });
+    expect(brokenChecks(both)).toEqual([]);
+  }, 120_000);
 });
 
 describe("the database's checks of a paper are the drawing's", () => {

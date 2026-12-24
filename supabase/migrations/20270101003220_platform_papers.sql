@@ -1029,6 +1029,26 @@ $function$;
 revoke all on function platform_private.paper_corrects(uuid, uuid, text)
   from public, anon, authenticated, service_role;
 
+-- Whether a capture took its money from a deposit the shop holds in hand (a
+-- deposit_in row, which has a deposit slip), not from a hold on a card.
+create function platform_private.paper_from_cash_deposit(p_tenant_id uuid, p_capture_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from platform.payments c
+    join platform.payments s on s.tenant_id = c.tenant_id and s.id = c.deposit_source_id
+    where c.tenant_id = p_tenant_id and c.id = p_capture_id
+      and c.kind = 'deposit_capture' and s.kind = 'deposit_in');
+$function$;
+
+revoke all on function platform_private.paper_from_cash_deposit(uuid, uuid)
+  from public, anon, authenticated, service_role;
+
 -- THE FROZEN CONTENT of the paper of one ledger row (MONEY), in the shape
 -- apps/platform/lib/papers/content.ts says (PaperContent, version 1): every
 -- key is there, what does not apply is null, no text is blank. Reads only.
@@ -1356,8 +1376,9 @@ begin
     where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
       and p.kind in ('deposit_in', 'deposit_out')
       and (p.id = v_row.id or p.created_at <= v_row.created_at);
-    -- What was kept: the payments made from the deposit, by the charge each
-    -- paid; kept money on no charge stands by itself.
+    -- What was kept: the payments made from a deposit that was taken (not
+    -- from a card's hold, which no slip was ever written for), by the charge
+    -- each paid; kept money on no charge stands by itself.
     select coalesce(jsonb_agg(jsonb_build_object(
         'charge', k.sort, 'title', null, 'amount', k.amount) order by k.seq), '[]'::jsonb),
       coalesce(sum(k.amount), 0)
@@ -1375,7 +1396,8 @@ begin
         on a.tenant_id = p.tenant_id and a.payment_id = p.id and a.reason = 'receipt'
       join platform.order_charges c on c.tenant_id = a.tenant_id and c.id = a.charge_id
       where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-        and p.kind = 'payment' and p.capture_id is not null
+        and p.kind = 'payment'
+        and platform_private.paper_from_cash_deposit(p_tenant_id, p.capture_id)
         and p.created_at <= v_row.created_at
       group by c.id, c.kind, c.seq
       having sum(a.amount) > 0
@@ -1388,11 +1410,13 @@ begin
           join platform.payment_allocations a
             on a.tenant_id = p2.tenant_id and a.payment_id = p2.id and a.reason = 'receipt'
           where p2.tenant_id = p_tenant_id and p2.order_id = v_row.order_id
-            and p2.kind = 'payment' and p2.capture_id is not null
+            and p2.kind = 'payment'
+            and platform_private.paper_from_cash_deposit(p_tenant_id, p2.capture_id)
             and p2.created_at <= v_row.created_at), 0))::bigint as rest
         from platform.payments p
         where p.tenant_id = p_tenant_id and p.order_id = v_row.order_id
-          and p.kind = 'payment' and p.capture_id is not null
+          and p.kind = 'payment'
+          and platform_private.paper_from_cash_deposit(p_tenant_id, p.capture_id)
           and p.created_at <= v_row.created_at
       ) r
       where r.rest > 0
@@ -2480,6 +2504,8 @@ begin
         array[]::text[]),
       ('platform_private.paper_corrects(uuid,uuid,text)', array['search_path=""'], true, 's',
         array[]::text[]),
+      ('platform_private.paper_from_cash_deposit(uuid,uuid)', array['search_path=""'], true,
+        's', array[]::text[]),
       ('platform_private.document_settings_guard()', array['search_path=""'], true, 'v',
         array[]::text[]),
       ('platform_private.documents_guard()', array['search_path=""'], true, 'v',
