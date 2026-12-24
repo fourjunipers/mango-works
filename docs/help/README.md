@@ -2,7 +2,7 @@
 
 Plain-language help for shops using the platform (`apps/platform`). The support assistant searches these first and will later write an AI answer from them (docs/platform/SPEC.md › Support assistant and support chat). They are written so search alone answers most questions.
 
-English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phase 3 stage 12 articles and the Customers and Cash drawer articles below. All are drafts waiting for Korn's review (`docs/platform/thai-review-products.md` lists the earlier ones); the rest follow after it.
+English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phase 3 stage 12 articles and the Customers, Cash drawer and Reports articles below. All are drafts waiting for Korn's review (`docs/platform/thai-review-products.md` lists the earlier ones); the rest follow after it.
 
 ## Index
 
@@ -12,7 +12,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Dashboard (`en/dashboard`)
 
-- [Read the dashboard](en/dashboard/read-the-dashboard.md): Today, Tomorrow, Upcoming, Late, Refresh
+- [Read the dashboard](en/dashboard/read-the-dashboard.md): Today, Tomorrow, Upcoming, Late, Refresh, the sales card
 - [Read the Today board: pickups, returns and late vehicles](en/dashboard/today-board.md): Bookings at risk, what mechanics and drivers see
 - [What each dashboard section means](en/dashboard/dashboard-sections.md): tax and insurance renewals, sections still to come
 - [See Moto Mangos review news on the dashboard](en/dashboard/moto-mangos-reviews.md) (owners and managers)
@@ -32,6 +32,14 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Close the day](en/cash/close-the-day.md): count, difference, note
 - [Reopen today's close](en/cash/reopen-todays-close.md)
 - [Look at past closes](en/cash/past-closes.md)
+
+### Reports (`en/reports`, owners and managers)
+
+- [Read the Sales page](en/reports/read-the-sales-page.md): what counts as a sale, periods, filters
+- [Compare a day's sales with the cash close](en/reports/compare-with-the-cash-close.md): why the two can differ
+- [Download the sales list as a CSV file](en/reports/download-sales-as-csv.md)
+- [See who still owes money](en/reports/money-owed.md): due now, due later, credit, deposits held
+- [See where the drawer's money goes](en/reports/cash-paid-out.md): cash paid out, by kind and by day
 
 ### Maintenance (`en/maintenance`)
 
@@ -215,6 +223,11 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
 - [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
 - [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)
+- [อ่านหน้ายอดขาย](th/reports/read-the-sales-page.md)
+- [เทียบยอดขายของวันกับการปิดยอดเงินสด](th/reports/compare-with-the-cash-close.md)
+- [ดาวน์โหลดรายการขายเป็นไฟล์ CSV](th/reports/download-sales-as-csv.md)
+- [ดูว่าใครยังค้างชำระ](th/reports/money-owed.md)
+- [ดูว่าเงินในลิ้นชักจ่ายไปกับอะไร](th/reports/cash-paid-out.md)
 
 ### Not covered yet
 

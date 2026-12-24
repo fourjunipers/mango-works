@@ -4,7 +4,7 @@ summary: What the sales figure counts, how periods are compared, and how to filt
 roles: [owner, manager]
 keywords: [sales, report, revenue, income, vat, period, compare, last month, deposit, filter, ยอดขาย, รายงาน, รายได้, เทียบเดือน, ช่วงเวลา, เงินมัดจำ, ตัวกรอง]
 screens: [/[tenant]/reports/sales]
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Read the Sales page
@@ -17,7 +17,7 @@ Owners and managers. Nobody else has the link, and the address answers them "Pag
 
 ## Steps
 
-1. Open **Reports**: in the sidebar on a computer, on "You and this device" on a phone.
+1. Open **Reports**: in the sidebar on a computer, on "You and this device" on a phone. Or tap **Today** or **This month** on the Dashboard's **Sales** card.
 2. Choose **Today**, **This week**, **This month** or **This year**. For other dates press **Own dates**, choose the **First day** and the **Last day**, and press **Show**. 366 days at most.
 3. Read **Sales** at the top, then **VAT in it**, **Before VAT** and **Orders that paid**.
 4. **By method** shows what was received and refunded by cash, card and so on. Money kept from a deposit, and money the bank took back, have lines of their own. The lines come to the sales figure.

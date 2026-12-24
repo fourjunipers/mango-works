@@ -1,8 +1,7 @@
 /**
  * The help articles of the reports (sales plan, merge 2), in English and
- * Thai: held to the rules of help-articles.test.ts, in a file of their own
- * while other work holds that one. The README's index is checked there once
- * these are in its list.
+ * Thai: what help-articles.test.ts does not ask of every article. The
+ * README's index, and the row in "What each role can do", are here and there.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -73,5 +72,18 @@ describe("the reports' help", () => {
       expect(drawer).toContain(lang === "en" ? "A close on or after {day}" : "การปิดยอดในวันที่ {day}");
       expect(drawer).toContain(lang === "en" ? "made by {day}" : "ปิดยอดครั้งแรกภายในวันที่ {day}");
     }
+  });
+  it("What each role can do has the reports, for owners and managers only", () => {
+    for (const [lang, row] of [
+      ["en", "| **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |"],
+      ["th", "| **รายงาน** (ดู [อ่านหน้ายอดขาย](../reports/read-the-sales-page.md)) และ **ยอดขาย** ในภาพรวม | ได้ | ได้ | ไม่ได้ | ไม่ได้ | ไม่ได้ |"],
+    ])
+      expect(read(`${lang}/team/what-each-role-can-do.md`)).toContain(row);
+  });
+  it("the Dashboard's article names the two figures and what they lead to", () => {
+    const text = read("en/dashboard/read-the-dashboard.md");
+    expect(text).toContain("**Sales** card");
+    expect(text).toContain("../reports/read-the-sales-page.md");
+    expect(text).toContain(en.Reports.card.failed);
   });
 });

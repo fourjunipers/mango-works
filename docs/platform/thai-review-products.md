@@ -2994,3 +2994,212 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `team/change-a-role.md` | `docs/help/en/team/change-a-role.md` |
 | `team/what-each-role-can-do.md` | `docs/help/en/team/what-each-role-can-do.md` |
 | `account/sign-in.md` | `docs/help/en/account/sign-in.md` |
+
+## Sales reports: the screens, the Dashboard's sales and the help articles (24 Dec 2026)
+
+Every line of the section `Reports` in `en.json` and `th.json`. A line used under several keys is listed once. Claude's translations: for Korn's check. Words chosen: ยอดขาย (sales), รายงาน (reports), เงินมัดจำ (deposit), ปิดยอด (cash close), เงินค้างชำระ (money owed), as on the Cash and order screens.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Reports.title`, `Reports.menu` | Reports | รายงาน |
+| `Reports.card.failed` | This figure could not be read. | อ่านตัวเลขนี้ไม่ได้ |
+| `Reports.tabs.sales`, `Reports.sales.total`, `Reports.byMethod.total`, `Reports.list.sales`, `Reports.csv.columns.sales` | Sales | ยอดขาย |
+| `Reports.tabs.owed`, `Reports.owed.title` | Money owed | เงินค้างชำระ |
+| `Reports.tabs.cash-out`, `Reports.cashOut.title`, `Reports.cashOut.total` | Cash paid out | เงินสดจ่ายออก |
+| `Reports.tryAgain` | Try again | ลองอีกครั้ง |
+| `Reports.trying` | Trying again… | กำลังลองอีกครั้ง… |
+| `Reports.problem.failed` | These figures could not be read. Nothing is shown, because it might be wrong. | อ่านตัวเลขเหล่านี้ไม่ได้ จึงไม่แสดงตัวเลข เพราะอาจไม่ถูกต้อง |
+| `Reports.problem.unavailable` | This report is not available yet. It arrives with the next update of this shop's data. | รายงานนี้ยังใช้งานไม่ได้ จะใช้ได้เมื่อข้อมูลของร้านได้รับการอัปเดตครั้งถัดไป |
+| `Reports.problem.invalid` | This report can't be shown with these dates or filters. | แสดงรายงานตามวันที่หรือตัวกรองเหล่านี้ไม่ได้ |
+| `Reports.problem.not_allowed` | Only owners and managers can see the reports. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ดูรายงานได้ |
+| `Reports.problem.not_found` | That location is not one of this shop's. | ไม่พบสาขานี้ในร้านนี้ |
+| `Reports.problem.remainder` | The comparison with the cash close could not be made for this day, so no figure is shown. | เทียบกับการปิดยอดเงินสดของวันนี้ไม่ได้ จึงไม่แสดงตัวเลข |
+| `Reports.problem.filter` | The address of this page has a filter that can't be read, so nothing is shown. | ที่อยู่ของหน้านี้มีตัวกรองที่อ่านไม่ได้ จึงไม่แสดงตัวเลข |
+| `Reports.problem.clear` | Show all of today | แสดงทั้งหมดของวันนี้ |
+| `Reports.problem.clearOwed` | Show the whole shop | แสดงทั้งร้าน |
+| `Reports.period.label` | Period | ช่วงเวลา |
+| `Reports.period.today` | Today | วันนี้ |
+| `Reports.period.week` | This week | สัปดาห์นี้ |
+| `Reports.period.month` | This month | เดือนนี้ |
+| `Reports.period.year` | This year | ปีนี้ |
+| `Reports.period.own` | Own dates | กำหนดเอง |
+| `Reports.period.range` | {from} to {to} | {from} ถึง {to} |
+| `Reports.period.unfinished.today`, `Reports.compare.note.today` | not finished: today is still running | ยังไม่ครบ: วันนี้ยังไม่จบ |
+| `Reports.period.unfinished.elsewhere`, `Reports.compare.note.elsewhere` | not finished: the last day is still running at one of the locations | ยังไม่ครบ: วันสุดท้ายยังไม่จบในบางสาขา |
+| `Reports.period.unfinished.ahead`, `Reports.compare.note.ahead` | not finished: it ends after today | ยังไม่ครบ: สิ้นสุดหลังวันนี้ |
+| `Reports.period.withNote` | {range}, {note} | {range} {note} |
+| `Reports.period.from` | First day | วันแรก |
+| `Reports.period.to` | Last day | วันสุดท้าย |
+| `Reports.period.show`, `Reports.filters.apply` | Show | แสดง |
+| `Reports.period.problem.missing` | Choose the first and the last day. | เลือกวันแรกและวันสุดท้าย |
+| `Reports.period.problem.invalid` | One of the dates is not a date this report can show. | มีวันที่ที่รายงานนี้แสดงไม่ได้ |
+| `Reports.period.problem.order` | The last day is before the first day. | วันสุดท้ายอยู่ก่อนวันแรก |
+| `Reports.period.problem.tooLong` | Choose 366 days at most. | เลือกได้ไม่เกิน 366 วัน |
+| `Reports.compare.with` | Compared with {range} | เทียบกับ {range} |
+| `Reports.compare.note.wholeDay` | with the whole of {day} | รวม {day} ทั้งวัน |
+| `Reports.compare.note.wholeDays` | with all of its days | ครบทุกวัน |
+| `Reports.compare.change` | Change | เปลี่ยนแปลง |
+| `Reports.compare.plus` | +{amount} | +{amount} |
+| `Reports.compare.percent` | {amount} ({percent}) | {amount} ({percent}) |
+| `Reports.filters.open` | Filters | ตัวกรอง |
+| `Reports.filters.count` | Filters ({count}) | ตัวกรอง ({count}) |
+| `Reports.filters.place`, `Reports.csv.columns.place` | Location | สาขา |
+| `Reports.filters.anyPlace` | All locations | ทุกสาขา |
+| `Reports.filters.method`, `Reports.csv.columns.method` | Method | วิธีชำระเงิน |
+| `Reports.filters.anyMethod` | All methods | ทุกวิธี |
+| `Reports.filters.who`, `Reports.csv.columns.who` | Recorded by | บันทึกโดย |
+| `Reports.filters.anyone` | Everyone | ทุกคน |
+| `Reports.filters.noPeople` | The team list could not be read, so this filter can't be chosen now. | อ่านรายชื่อทีมไม่ได้ จึงเลือกตัวกรองนี้ไม่ได้ในขณะนี้ |
+| `Reports.filters.clear` | Clear filters | ล้างตัวกรอง |
+| `Reports.filters.on` | Filtered: {filters}. This is not the whole of the shop's sales. | กรองตาม: {filters} ตัวเลขนี้ไม่ใช่ยอดขายทั้งหมดของร้าน |
+| `Reports.filters.onOwed` | Filtered: {filters}. This is not the whole shop. | กรองตาม: {filters} ตัวเลขนี้ไม่ใช่ของทั้งร้าน |
+| `Reports.filters.recordedBy` | recorded by {who} | บันทึกโดย {who} |
+| `Reports.filters.someone` | someone who is not in the team list | ผู้ที่ไม่อยู่ในรายชื่อทีม |
+| `Reports.filters.methodNote` | Rows without a method are left out: deposits the shop kept, money taken back or returned by the bank, and credit written off. | ไม่รวมรายการที่ไม่มีวิธีชำระเงิน ได้แก่ เงินมัดจำที่ร้านเก็บไว้ เงินที่ธนาคารดึงกลับหรือส่งคืน และเครดิตที่ตัดทิ้ง |
+| `Reports.method.cash` | Cash | เงินสด |
+| `Reports.method.transfer` | Transfer | โอนเงิน |
+| `Reports.method.card` | Card | บัตร |
+| `Reports.method.promptpay` | PromptPay | พร้อมเพย์ |
+| `Reports.method.deposit` | From a deposit | หักจากเงินมัดจำ |
+| `Reports.method.other`, `Reports.cashOut.kind.other` | Other | อื่น ๆ |
+| `Reports.method.none` | No method | ไม่ระบุวิธี |
+| `Reports.sales.help` | Money received for rentals, less money given back, on the day it moved. VAT is included. Deposits are not sales. | เงินที่ได้รับจากการเช่า หักเงินที่คืนลูกค้า นับในวันที่รับหรือคืนเงิน รวม VAT แล้ว เงินมัดจำไม่ใช่ยอดขาย |
+| `Reports.sales.vat` | VAT in it | VAT ในยอดนี้ |
+| `Reports.sales.beforeVat`, `Reports.csv.columns.beforeVat` | Before VAT | ก่อน VAT |
+| `Reports.sales.ordersPaid` | Orders that paid | ออเดอร์ที่ชำระเงิน |
+| `Reports.byMethod.title` | By method | ตามวิธีชำระเงิน |
+| `Reports.byMethod.none` | No payment and no refund in this period. | ไม่มีการชำระเงินหรือคืนเงินในช่วงนี้ |
+| `Reports.byMethod.moved` | Received {received} · Refunded {refunded} | รับ {received} · คืน {refunded} |
+| `Reports.byMethod.fromDeposits` | Kept from deposits | หักจากเงินมัดจำ |
+| `Reports.byMethod.fromHolds` | Kept from card holds | หักจากวงเงินบัตรที่กันไว้ |
+| `Reports.byMethod.bank` | Taken back or returned by the bank | ธนาคารดึงกลับหรือส่งคืน |
+| `Reports.byMethod.bankMoved` | Taken back {taken} · Returned {returned} | ดึงกลับ {taken} · ส่งคืน {returned} |
+| `Reports.deposits.title` | Deposits, not sales | เงินมัดจำ ไม่ใช่ยอดขาย |
+| `Reports.deposits.taken` | Taken | รับมัดจำ |
+| `Reports.deposits.given_back` | Given back | คืนมัดจำ |
+| `Reports.deposits.returned` | Returned by the bank | ธนาคารส่งคืน |
+| `Reports.deposits.kept` | Kept by the shop | ร้านเก็บไว้ |
+| `Reports.deposits.moved` | Taken {taken} · Given back {back} | รับ {taken} · คืน {back} |
+| `Reports.other.title` | Beside the sales | นอกเหนือจากยอดขาย |
+| `Reports.other.credit`, `Reports.list.credit`, `Reports.csv.columns.credit` | Credit kept | เครดิตที่ร้านเก็บไว้ |
+| `Reports.other.creditHelp` | Credit of customers that was written off. Its money was already counted as a sale when it was paid. | เครดิตของลูกค้าที่ตัดทิ้ง เงินส่วนนี้นับเป็นยอดขายแล้วในวันที่ชำระ |
+| `Reports.other.tax`, `Reports.list.tax`, `Reports.line.tax_withheld`, `Reports.csv.columns.tax` | Tax withheld | ภาษีหัก ณ ที่จ่าย |
+| `Reports.other.taxHelp` | Kept back by a company for the tax office. Not money received. | บริษัทหักไว้เพื่อนำส่งสรรพากร ไม่ใช่เงินที่ร้านได้รับ |
+| `Reports.days.title`, `Reports.cashOut.byDay` | Day by day | รายวัน |
+| `Reports.days.months` | Month by month | รายเดือน |
+| `Reports.days.none` | Nothing was recorded in this period. | ไม่มีรายการในช่วงนี้ |
+| `Reports.days.leftOut` | Days with nothing recorded are left out. | ไม่แสดงวันที่ไม่มีรายการ |
+| `Reports.days.leftOutMonths` | Months with nothing recorded are left out. | ไม่แสดงเดือนที่ไม่มีรายการ |
+| `Reports.days.rows` | {count, plural, one {# row} other {# rows}} | {count, plural, other {# รายการ}} |
+| `Reports.cash.title` | Compare with the cash close | เทียบกับการปิดยอดเงินสด |
+| `Reports.cash.oneDay` | Open one day to compare its cash with the cash close. | เปิดดูทีละวันเพื่อเทียบเงินสดกับการปิดยอด |
+| `Reports.cash.place` | Location to compare | สาขาที่ต้องการเทียบ |
+| `Reports.cash.about` | {place}, {day} | {place} {day} |
+| `Reports.cash.sales` | Cash from sales | เงินสดจากยอดขาย |
+| `Reports.cash.deposits` | Cash deposits | เงินมัดจำเป็นเงินสด |
+| `Reports.cash.page` | This report | รายงานนี้ |
+| `Reports.cash.close` | The cash close | การปิดยอดเงินสด |
+| `Reports.cash.difference` | Difference | ส่วนต่าง |
+| `Reports.cash.noClose` | This day has not been closed. | วันนี้ยังไม่ได้ปิดยอด |
+| `Reports.cash.same` | The two agree. | ยอดตรงกัน |
+| `Reports.cash.openClose` | Open this close | เปิดการปิดยอดนี้ |
+| `Reports.cash.never` | Opening float, cash paid out, cash collected, cash taken out at closing and the counted difference are not part of this comparison. | การเทียบนี้ไม่รวมเงินทอนตั้งต้น เงินสดจ่ายออก เงินสดที่เก็บออกไป เงินที่นำออกตอนปิดยอด และส่วนต่างจากการนับเงิน |
+| `Reports.cash.rows` | {count, plural, one {Show # payment} other {Show # payments}} | {count, plural, other {แสดง # รายการ}} |
+| `Reports.cash.order`, `Reports.list.order` | Order #{number} | ออเดอร์ #{number} |
+| `Reports.cash.sentence.before_first_close` | {amount} is from before the first close. No close counts it. | {amount} มาจากก่อนการปิดยอดครั้งแรก การปิดยอดจะไม่นับยอดนี้ |
+| `Reports.cash.sentence.not_counted_next` | {amount} is not counted yet. The next close counts it. | {amount} ยังไม่ได้นับ การปิดยอดครั้งถัดไปจะนับยอดนี้ |
+| `Reports.cash.sentence.not_counted_on` | {amount} is not counted yet. A close on or after {day} counts it. | {amount} ยังไม่ได้นับ การปิดยอดในวันที่ {day} หรือหลังจากนั้นจะนับยอดนี้ |
+| `Reports.cash.sentence.not_counted_today` | {amount} is not counted yet. It is counted only if the first close is made today. | {amount} ยังไม่ได้นับ จะนับก็ต่อเมื่อปิดยอดครั้งแรกภายในวันนี้ |
+| `Reports.cash.sentence.not_counted_by` | {amount} is not counted yet. It is counted only if the first close is made by {day}, and then by a close on or after that day. | {amount} ยังไม่ได้นับ จะนับก็ต่อเมื่อปิดยอดครั้งแรกภายในวันที่ {day} แล้วจะนับในการปิดยอดของวันนั้นหรือหลังจากนั้น |
+| `Reports.cash.sentence.counted_in_other_close` | {amount} was counted in the close of {day}, {place}. | {amount} นับไปแล้วในการปิดยอดของวันที่ {day} สาขา{place} |
+| `Reports.cash.sentence.also_from_other_day` | This close also counted {amount} from {day}. | การปิดยอดนี้นับรวม {amount} ของวันที่ {day} ด้วย |
+| `Reports.cash.sentence.also_from_other_place` | This close also counted {amount}. It now belongs to {place}. | การปิดยอดนี้นับรวม {amount} ด้วย ตอนนี้ยอดนี้เป็นของสาขา{place} |
+| `Reports.list.title` | Every payment | รายการทั้งหมด |
+| `Reports.list.only` | Only payments received from {from} to {to}. | เฉพาะรายการที่รับเงินตั้งแต่ {from} ถึง {to} |
+| `Reports.list.onlyDay` | Only payments received on {day}. | เฉพาะรายการที่รับเงินวันที่ {day} |
+| `Reports.list.none` | No payments in this period. | ไม่มีรายการในช่วงนี้ |
+| `Reports.list.noCustomer` | No customer | ไม่มีลูกค้า |
+| `Reports.list.notASale` | not a sale | ไม่ใช่ยอดขาย |
+| `Reports.list.entered` | Entered {day} | บันทึกเมื่อ {day} |
+| `Reports.list.shown` | {shown} of {count} shown | แสดง {shown} จาก {count} รายการ |
+| `Reports.list.more` | Show 50 more | แสดงอีก 50 รายการ |
+| `Reports.list.loading` | Loading… | กำลังโหลด… |
+| `Reports.list.moreFailed` | The next rows could not be read. The rows above are still right. | อ่านรายการถัดไปไม่ได้ รายการด้านบนยังถูกต้อง |
+| `Reports.list.noAnswer` | No answer came in time. The rows above are still right. Try again. | ไม่ได้รับคำตอบภายในเวลาที่กำหนด รายการด้านบนยังถูกต้อง กรุณาลองอีกครั้ง |
+| `Reports.list.changed` | The figures changed while this list was read. Refresh the page. | ตัวเลขมีการเปลี่ยนแปลงระหว่างที่อ่านรายการ รีเฟรชหน้านี้ |
+| `Reports.list.sums` | All {count, plural, one {# row} other {# rows}} of this period | รวมทั้ง {count, plural, other {# รายการ}} ของช่วงนี้ |
+| `Reports.list.sumsHelp` | Separate sums. Only Sales is the total at the top. | ผลรวมแต่ละยอดแยกกัน เฉพาะยอดขายเท่านั้นที่ตรงกับยอดด้านบน |
+| `Reports.list.noSums` | The sums could not be read. | อ่านผลรวมไม่ได้ |
+| `Reports.list.deposits`, `Reports.csv.columns.deposits` | Deposits | เงินมัดจำ |
+| `Reports.list.depositsWithout` | Without deposits the shop kept or the bank returned. | ไม่รวมเงินมัดจำที่ร้านเก็บไว้หรือที่ธนาคารส่งคืน |
+| `Reports.line.payment` | Payment | ชำระเงิน |
+| `Reports.line.kept_from_deposit` | Kept from the deposit | หักจากเงินมัดจำ |
+| `Reports.line.kept_from_hold` | Kept from the card hold | หักจากวงเงินบัตรที่กันไว้ |
+| `Reports.line.refund` | Refund | คืนเงิน |
+| `Reports.line.chargeback` | Taken back by the bank | ธนาคารดึงเงินกลับ |
+| `Reports.line.refund_returned` | Refund that came back | เงินคืนที่ถูกส่งกลับมา |
+| `Reports.line.chargeback_returned` | Returned by the bank | ธนาคารส่งเงินคืน |
+| `Reports.line.deposit_taken` | Deposit taken | รับเงินมัดจำ |
+| `Reports.line.deposit_given_back` | Deposit given back | คืนเงินมัดจำ |
+| `Reports.line.deposit_returned` | Deposit that came back | เงินมัดจำที่ถูกส่งกลับมา |
+| `Reports.line.deposit_kept` | Taken out of the deposit | ตัดออกจากเงินมัดจำ |
+| `Reports.line.credit_written_off` | Credit written off | ตัดเครดิตทิ้ง |
+| `Reports.line.write_off_reversed` | Write-off undone | ยกเลิกการตัดเครดิต |
+| `Reports.csv.button` | Download CSV | ดาวน์โหลด CSV |
+| `Reports.csv.working` | Making the file… | กำลังสร้างไฟล์… |
+| `Reports.csv.done` | The file is complete: {count, plural, one {# row} other {# rows}}. | ไฟล์ครบถ้วน: {count, plural, other {# รายการ}} |
+| `Reports.csv.changed` | The figures changed. Try again. | ตัวเลขมีการเปลี่ยนแปลง กรุณาลองอีกครั้ง |
+| `Reports.csv.failed` | The file could not be made. Nothing was downloaded. Try again. Choose a shorter period if it fails again. | สร้างไฟล์ไม่ได้ ยังไม่มีการดาวน์โหลด กรุณาลองอีกครั้ง ถ้ายังไม่ได้ ให้เลือกช่วงเวลาให้สั้นลง |
+| `Reports.csv.noAnswer` | No answer came in time. Nothing was downloaded. Try again. Choose a shorter period if it happens again. | ไม่ได้รับคำตอบภายในเวลาที่กำหนด ยังไม่มีการดาวน์โหลด กรุณาลองอีกครั้ง ถ้ายังไม่ได้ ให้เลือกช่วงเวลาให้สั้นลง |
+| `Reports.csv.not_allowed` | Only owners and managers of this shop can download this. Nothing was downloaded. | เฉพาะเจ้าของร้านและผู้จัดการของร้านนี้เท่านั้นที่ดาวน์โหลดได้ ยังไม่มีการดาวน์โหลด |
+| `Reports.csv.signIn` | Please sign in again. Nothing was downloaded. | กรุณาเข้าสู่ระบบอีกครั้ง ยังไม่มีการดาวน์โหลด |
+| `Reports.csv.columns.date` | Date | วันที่ |
+| `Reports.csv.columns.time` | Time | เวลา |
+| `Reports.csv.columns.zone` | Time zone | เขตเวลา |
+| `Reports.csv.columns.order` | Order number | เลขออเดอร์ |
+| `Reports.csv.columns.line` | What it was | รายการ |
+| `Reports.csv.columns.vat` | VAT | VAT |
+| `Reports.csv.columns.currency` | Currency | สกุลเงิน |
+| `Reports.csv.columns.entered` | Entered on | วันที่บันทึก |
+| `Reports.owed.intro` | What customers still have to pay, and what the shop holds of theirs. | เงินที่ลูกค้ายังต้องชำระ และเงินของลูกค้าที่ร้านถืออยู่ |
+| `Reports.owed.asOf` | As of {when} | ข้อมูล ณ {when} |
+| `Reports.owed.customersOwe` | Customers owe | ลูกค้าค้างชำระ |
+| `Reports.owed.shopHolds` | The shop holds | ร้านถืออยู่ |
+| `Reports.owed.due_now` | Due now | ต้องชำระตอนนี้ |
+| `Reports.owed.due_later` | Due later | ชำระภายหลัง |
+| `Reports.owed.credit` | Credit of customers | เครดิตของลูกค้า |
+| `Reports.owed.deposits_held` | Deposits held | เงินมัดจำที่ถืออยู่ |
+| `Reports.owed.orders` | {count, plural, one {# order} other {# orders}} | {count, plural, other {# ออเดอร์}} |
+| `Reports.owed.holds` | An order on hold counts as due until its hold runs out. Drafts and requests nobody has answered owe nothing. Credit and deposits are of every order, canceled ones too. | ออเดอร์ที่จองชั่วคราวนับเป็นยอดที่ต้องชำระจนกว่าจะหมดเวลา ร่างและคำขอที่ยังไม่ได้ตอบไม่มียอดค้าง เครดิตและเงินมัดจำรวมทุกออเดอร์ รวมถึงที่ยกเลิกแล้ว |
+| `Reports.owed.list` | Orders | ออเดอร์ |
+| `Reports.owed.none` | No order owes anything, and the shop holds no credit or deposit. | ไม่มีออเดอร์ค้างชำระ และร้านไม่ได้ถือเครดิตหรือเงินมัดจำ |
+| `Reports.owed.noneHere` | There are no orders on this page of the list. | ไม่มีออเดอร์ในหน้านี้ของรายการ |
+| `Reports.owed.first` | Back to the first page | กลับไปหน้าแรก |
+| `Reports.owed.since` | since {day} | ตั้งแต่ {day} |
+| `Reports.owed.next` | next on {day} | ครั้งถัดไป {day} |
+| `Reports.owed.page` | Page {page} of {pages} | หน้า {page} จาก {pages} |
+| `Reports.owed.older` | Next page | หน้าถัดไป |
+| `Reports.owed.newer` | Previous page | หน้าก่อนหน้า |
+| `Reports.owed.pages` | Pages | หน้า |
+| `Reports.cashOut.intro` | Cash taken from the drawer to pay for something. Entries that were voided are left out. | เงินสดจากลิ้นชักที่ใช้จ่ายค่าของหรือบริการ ไม่รวมรายการที่ยกเลิก |
+| `Reports.cashOut.count` | {count, plural, one {# entry} other {# entries}} | {count, plural, other {# รายการ}} |
+| `Reports.cashOut.byKind` | By kind | ตามประเภท |
+| `Reports.cashOut.none` | No cash was paid out in this period. | ไม่มีเงินสดจ่ายออกในช่วงนี้ |
+| `Reports.cashOut.note` | Only cash from the drawer. The same bill may also be typed as a repair's cost, so never take this off a profit. | เฉพาะเงินสดจากลิ้นชัก บิลเดียวกันอาจถูกใส่เป็นค่าซ่อมด้วย จึงห้ามนำยอดนี้ไปหักจากกำไร |
+| `Reports.cashOut.kind.fuel` | Fuel | น้ำมัน |
+| `Reports.cashOut.kind.parts` | Parts | อะไหล่ |
+| `Reports.cashOut.kind.supplies` | Supplies | ของใช้ |
+| `Reports.cashOut.kind.repair` | Repair | ค่าซ่อม |
+| `Reports.cashOut.kind.delivery` | Delivery | ค่าส่ง |
+| `Reports.cashOut.kind.unknown` | Another kind | ประเภทอื่น |
+
+New Thai help articles (Claude's translations), each mirroring the English one at the same path. They quote `th.json` word for word (`apps/platform/tests/report-help.test.ts`), so a corrected line is corrected in the article too.
+
+| Article (`docs/help/th/…`) | English original |
+| --- | --- |
+| `reports/read-the-sales-page.md` | `docs/help/en/reports/read-the-sales-page.md` |
+| `reports/compare-with-the-cash-close.md` | `docs/help/en/reports/compare-with-the-cash-close.md` |
+| `reports/download-sales-as-csv.md` | `docs/help/en/reports/download-sales-as-csv.md` |
+| `reports/money-owed.md` | `docs/help/en/reports/money-owed.md` |
+| `reports/cash-paid-out.md` | `docs/help/en/reports/cash-paid-out.md` |
+| `team/what-each-role-can-do.md` (one new row, **รายงาน**) | `docs/help/en/team/what-each-role-can-do.md` |
