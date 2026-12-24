@@ -2102,6 +2102,9 @@ isOneToOne: false
 "move_unit":
 { Args: { "p_details"?: Json,"p_expected_bookings"?: number,"p_expected_updated_at"?: string,"p_location_id": string,"p_product_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
+"next_pickups":
+{ Args: { "p_items": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "open_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },

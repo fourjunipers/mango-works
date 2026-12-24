@@ -26,7 +26,8 @@ import {
   type Db,
   type TestTenant,
 } from "./helpers";
-import { customer, order, service, vehicle, type Answer } from "./order-status";
+import { answer as answered, customer, order, service, vehicle, type Answer } from "./order-status";
+import { extendRental, extension } from "./rental-changes";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -324,6 +325,7 @@ describe("late, or in repair: never offered online, whatever the time between", 
         p_tenant_id: shop.id,
         p_order_id: made.orderId,
         p_rental_id: made.rentalIds[0],
+        p_request: { waive_reason: "Flat tyre" },
       }),
     ).toMatchObject({ ok: true });
     await service.from("products").update({ buffer_after_minutes: DAY }).eq("id", bike.id).throwOnError();
@@ -416,40 +418,14 @@ describe("the line for staff: Next pickup of this bike", () => {
   });
 });
 
-/** An extension with a charge of its own, as the app sends one. */
-async function extend(orderId: string, rentalId: string, product: string, was: Date, end: Date) {
-  return call(staff(), "extend_rental", {
-    p_tenant_id: shop.id,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: {
+const extend = (orderId: string, rentalId: string, product: string, was: Date, end: Date) =>
+  answered(
+    extendRental(staff(), shop, orderId, rentalId, {
       was_ends_at: was.toISOString(),
       ends_at: end.toISOString(),
-      charges: [
-        {
-          kind: "period",
-          due_at: was.toISOString(),
-          priced_at: new Date().toISOString(),
-          total: 100,
-          tax_total: 0,
-          rate_groups: [],
-          snapshot: { non_taxable: 100 },
-          lines: [
-            {
-              rental: 0,
-              kind: "period",
-              product_id: product,
-              product_type: "vehicle",
-              period_start: was.toISOString(),
-              period_end: end.toISOString(),
-              amount: 100,
-            },
-          ],
-        },
-      ],
-    },
-  });
-}
+      charges: extension(product, was, end, 100),
+    }),
+  );
 
 describe("Extend", () => {
   it("into the time between: goes; into the next rental: refused", async () => {
@@ -680,8 +656,8 @@ describe("the settings a shop has stored when the migration runs", () => {
       .join(",")}]::uuid[], p.id)) from platform.products p where p.id in (${Object.values(models)
       .map((m) => `'${m.id}'`)
       .join(",")});`;
-    const run = (before: string, after: string) =>
-      sql(`begin;
+    const run = (before: string, after: string) => {
+      const ran = sql(`begin;
         update platform.tenants set buffer_before_minutes = ${before}, buffer_after_minutes = ${after} where id = '${shop.id}';
         ${set(models.after.id, "null", "300")}
         ${set(models.before.id, "60", "null")}
@@ -691,15 +667,12 @@ describe("the settings a shop has stored when the migration runs", () => {
         select coalesce(buffer_before_minutes::text, '-') || '/' || coalesce(buffer_after_minutes::text, '-') from platform.tenants where id = '${shop.id}';
         ${read}
         rollback;`);
+      expect(ran.failed).toBe("");
+      return ran.out.split("\n").filter((line) => line.includes("/"));
+    };
     // The shop: 2 hours before, 24 after. Shop, then none, after, before, both, zero.
-    expect(run("120", "1440")).toEqual({
-      out: "-/1560\n-/- -/420 -/1500 -/360 -/0",
-      failed: "",
-    });
+    expect(run("120", "1440")).toEqual(["-/1560", "-/- -/420 -/1500 -/360 -/0"]);
     // A shop with only "after": nothing changes but the models with a "before".
-    expect(run("null", "1440")).toEqual({
-      out: "-/1440\n-/- -/300 -/1500 -/360 -/0",
-      failed: "",
-    });
+    expect(run("null", "1440")).toEqual(["-/1440", "-/- -/300 -/1500 -/360 -/0"]);
   });
 });
