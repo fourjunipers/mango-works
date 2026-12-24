@@ -384,6 +384,7 @@ export type SalesRow = Figures & {
   before_vat: number;
   recorded_by: string | null;
   recorded_by_name: string | null;
+  extra_charges: { reason: string; amount: number }[];
 };
 export type Cursor = { at: string; id: string };
 

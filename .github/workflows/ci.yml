@@ -333,7 +333,7 @@ jobs:
   # job spent a median 88 s outside its files, and the files' slowest times
   # add up to 4,565 s, so 10 shards predict 9m06s and 11 predict 8m25s; 12
   # since 24 Dec 2026: with the extra charges' and the sales reports' files the
-  # weights predict 10m49s for the slowest of 11 and 10m02s of 12). The
+  # weights predict 10m30s for the slowest of 11 and 9m45s of 12). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -486,8 +486,8 @@ jobs:
   # stack less well, and with them 7 shards predict 9m16s and 8 predict
   # 8m30s, a job spending a median 136 s outside its files;
   # 9 since 24 Dec 2026: on PR 378 the slowest of 8 took 11m41s, the limit being
-  # 12m; with the sales reports' files the weights predict 15m07s for the slowest
-  # of 8 and 13m41s of 9;
+  # 12m, where the weights predict 14m05s; with the sales reports' files they
+  # predict 13m18s for the slowest of 9, by the same ratio about 11m02s;
   # split by recorded duration as above) and Playwright by test (playwright --shard, 3 shards since
   # 23 Dec 2026: the slower of 2 took 10m22s to 10m54s that day, the limit being 12m), each
   # entry with its own Supabase. Playwright needs only the demo seed, not

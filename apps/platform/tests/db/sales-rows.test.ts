@@ -443,6 +443,8 @@ describe("every kind of row, under every filter", () => {
       before_vat: 18692,
       recorded_by: staffId,
       recorded_by_name: name === "null" ? null : name,
+      // sales-staff-charges.test.ts has the rows with one.
+      extra_charges: [],
     });
   });
 

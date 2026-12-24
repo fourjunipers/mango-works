@@ -54,7 +54,7 @@ const list = async (day: string, bike: Bike) =>
   (await rowsOf(shop, on(day))).rows
     .filter((r) => r.order_id === bike.orderId)
     .reverse()
-    .map((r) => [r.line, r.amount, (r as unknown as { extra_charges: unknown }).extra_charges]);
+    .map((r) => [r.line, r.amount, r.extra_charges]);
 const file = async (day: string, m: typeof en = en) => {
   const got = await exportSales(asReportDb(shop.members.owner.db), shop.id, on(day));
   if (got.kind !== "ready") throw new Error(got.kind);
