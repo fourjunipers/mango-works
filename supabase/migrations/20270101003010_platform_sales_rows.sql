@@ -45,7 +45,7 @@ begin
       ('platform_private.cash_location(uuid,uuid)', '7462187fb940958a2b381c7636cc2780'),
       ('platform_private.cash_moves(uuid,uuid,boolean,timestamp with time zone)',
         '5bf3ce64c2df4a7e6397dc2285414a90'),
-      ('platform_private.sales_moves(uuid,date,date,uuid)', 'f8db74d70cbecafe8d0cf1920f29a4fb')
+      ('platform_private.sales_moves(uuid,date,date,uuid)', 'fda64c5b570c391ee78dd8f3e8419d4b')
     ) as t(name, md5)
   loop
     v_md5 := null;

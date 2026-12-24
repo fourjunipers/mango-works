@@ -386,11 +386,11 @@ describe("the rules sales_moves() repeats", () => {
 const SALES_MOVES = sqlValue(
   "select regexp_replace(prosrc, '--[^\\n]*', '', 'g') from pg_proc where oid = to_regprocedure('platform_private.sales_moves(uuid,date,date,uuid)');",
 );
-/** The kinds a `case <what>.kind` names, the nth such case of the function. */
+/** The kinds a `case <what>` names, the nth such case of the function. */
 const casesOn = (what: string) =>
   [
     ...SALES_MOVES.matchAll(
-      new RegExp(`case ${what}\\.kind\\s([\\s\\S]*?)\\selse\\s`, "g"),
+      new RegExp(`case ${what}\\s([\\s\\S]*?)\\selse\\s`, "g"),
     ),
   ].map((m) => m[1]);
 const quoted = (text: string) =>
@@ -468,7 +468,7 @@ describe("every kind of ledger row is decided", () => {
       "deposit_out",
       "refund",
     ]);
-    const reversals = casesOn("about").find((text) =>
+    const reversals = casesOn("d\\.about").find((text) =>
       text.includes("refund_returned"),
     )!;
     expect(

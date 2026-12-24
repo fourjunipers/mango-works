@@ -230,7 +230,25 @@ as $function$
   -- plan Postgres picks. (Not "materialized", which does the same and writes
   -- a year's rows to disk on the way.)
   days as (
-    select x.*
+    select x.*,
+      -- The kind of the row this one is about: what a reversal undoes, what a
+      -- capture draws on, and for a kept deposit's payment what its capture
+      -- drew on. Looked up only for those three, which are few.
+      case
+        when x.kind in ('reversal', 'deposit_capture') then (
+          select a.kind
+          from platform.payments a
+          where a.tenant_id = p_tenant_id
+            and a.id = case x.kind
+              when 'reversal' then x.reverses_payment_id
+              else x.deposit_source_id
+            end)
+        when x.kind = 'payment' and x.capture_id is not null then (
+          select a.kind
+          from platform.payments c
+          join platform.payments a on a.tenant_id = p_tenant_id and a.id = c.deposit_source_id
+          where c.tenant_id = p_tenant_id and c.id = x.capture_id)
+      end as about
     from (
       -- cash_business_date()'s one expression, written here and not called: a
       -- function with settings of its own is called once per row, and with it a
@@ -251,10 +269,10 @@ as $function$
         when 'payment' then
           case
             when d.capture_id is null then 'payment'
-            when drawn.kind = 'deposit_in' then 'kept_from_deposit'
-            when drawn.kind = 'deposit_hold' then 'kept_from_hold'
+            when d.about = 'deposit_in' then 'kept_from_deposit'
+            when d.about = 'deposit_hold' then 'kept_from_hold'
             else platform_private.sales_unknown(
-              'a payment kept from ' || coalesce(drawn.kind, 'nothing'))
+              'a payment kept from ' || coalesce(d.about, 'nothing'))
           end
         when 'refund' then 'refund'
         when 'chargeback' then 'chargeback'
@@ -263,20 +281,20 @@ as $function$
         when 'deposit_in' then 'deposit_taken'
         when 'deposit_out' then 'deposit_given_back'
         when 'deposit_capture' then
-          case about.kind
+          case d.about
             when 'deposit_in' then 'deposit_kept'
             when 'deposit_hold' then 'nothing'
             else platform_private.sales_unknown(
-              'a capture from ' || coalesce(about.kind, 'nothing'))
+              'a capture from ' || coalesce(d.about, 'nothing'))
           end
         when 'reversal' then
-          case about.kind
+          case d.about
             when 'refund' then 'refund_returned'
             when 'chargeback' then 'chargeback_returned'
             when 'deposit_out' then 'deposit_returned'
             when 'credit_write_off' then 'write_off_reversed'
             else platform_private.sales_unknown(
-              'a reversal of ' || coalesce(about.kind, 'nothing'))
+              'a reversal of ' || coalesce(d.about, 'nothing'))
           end
         when 'credit_applied' then 'nothing'
         when 'deposit_hold' then 'nothing'
@@ -284,19 +302,6 @@ as $function$
         else platform_private.sales_unknown('the kind ' || d.kind)
       end as line
     from days d
-    -- The row this one is about: what a reversal undoes, what a capture
-    -- draws on, and for a kept deposit's payment its capture; then what that
-    -- capture drew on.
-    left join platform.payments about
-      on about.tenant_id = p_tenant_id
-      and about.id = case d.kind
-        when 'reversal' then d.reverses_payment_id
-        when 'deposit_capture' then d.deposit_source_id
-        when 'payment' then d.capture_id
-      end
-    left join platform.payments drawn
-      on drawn.tenant_id = p_tenant_id
-      and drawn.id = case when d.kind = 'payment' then about.deposit_source_id end
   )
   select n.id, n.order_id, n.day, n.location_id, n.received_at, n.created_at, n.line, n.method,
     n.amount * r.sales, n.amount * r.deposits, n.amount * r.credit_kept,
