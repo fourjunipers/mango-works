@@ -320,9 +320,12 @@ after insert or update on platform.staff_charges
 for each row execute function platform_private.staff_charges_audit();
 
 -- 4. The hand-over of a bike ----------------------------------------------------------------------
--- The bike's hand-over that is out now, else the last that came back (a bike
--- swapped out came back at the swap); on one order when it is named. No row:
--- the bike never left (on that order). since: when it went out (at the swap,
+-- The bike's hand-over that is out now, else the last that went out; on one
+-- order when it is named. The last by the start of its block, never by the
+-- time it came back: staff can change that one (revert_return(),
+-- edit_return_time()), and nothing moves the start of a block once its rental
+-- was picked up. Blocks of one bike never overlap, so no two start together.
+-- No row: the bike never left (on that order). since: when it went out (at the swap,
 -- for a bike that was swapped in), or came back. A read: no lock.
 create function platform_private.unit_handover(
   p_tenant_id uuid,
@@ -352,8 +355,7 @@ as $function$
   where b.tenant_id = p_tenant_id and b.unit_id = p_unit_id
     and r.product_type = 'vehicle' and r.state in ('out', 'returned')
     and (p_order_id is null or r.booking_id = p_order_id)
-  order by (r.state = 'out') desc, coalesce(r.swapped_at, n.returned_at) desc nulls last,
-    r.created_at desc, r.id
+  order by (r.state = 'out') desc, lower(b.period) desc, r.id
   limit 1;
 $function$;
 
