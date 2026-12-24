@@ -199,24 +199,18 @@ as $function$
       and p.received_at >= (p_from - 2)::timestamp at time zone 'UTC'
       and p.received_at < (p_to + 3)::timestamp at time zone 'UTC'
   ),
-  orders as materialized (
-    select distinct m.order_id from ledger m
-  ),
   -- Where each order belongs, as cash_location() says it, for all of them at
   -- once: the first rental's location, else the shop's default.
-  first_rentals as materialized (
-    select distinct on (n.order_id) n.order_id, n.location_id
-    from platform.rentals n
-    where n.tenant_id = p_tenant_id
-      and n.order_id in (select o.order_id from orders o)
-    order by n.order_id, n.position, n.id
-  ),
   places as materialized (
-    select o.order_id, l.id as location_id,
+    select f.order_id, l.id as location_id,
       coalesce(l.timezone, platform_private.sales_unknown('an order with no location'))
         as timezone
-    from orders o
-    left join first_rentals f on f.order_id = o.order_id
+    from (
+      select distinct on (o.order_id) o.order_id, n.location_id
+      from (select distinct m.order_id from ledger m) o
+      left join platform.rentals n on n.tenant_id = p_tenant_id and n.order_id = o.order_id
+      order by o.order_id, n.position, n.id
+    ) f
     left join platform.locations l
       on l.tenant_id = p_tenant_id
       and l.id = coalesce(f.location_id,
