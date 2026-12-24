@@ -16,6 +16,7 @@ import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { depositSourcesOf } from "@/lib/order-page";
+import { readSavedCounts } from "@/lib/saved-counts-data";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -73,7 +74,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, savedCounts] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -81,6 +82,8 @@ export default async function OrderPage({
     readHandoverLines(tenantId, id, membership.role),
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
+    // Of a draft's lines, and of an order saved short: what is free now.
+    readSavedCounts(tenantId, read),
   ]);
   return (
     <OrderPageClient
@@ -89,6 +92,7 @@ export default async function OrderPage({
       order={withStaffCharges(order, extra.rows, history)}
       chargeBikes={read.order.status === "booked" ? extra.bikes : []}
       archiveDays={archiveDays}
+      savedCounts={savedCounts}
       customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}

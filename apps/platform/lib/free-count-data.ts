@@ -9,6 +9,7 @@ import {
   namedTwice,
   reasonsFor,
   type CountLine,
+  type Dates,
   type FreeRow,
   type Keeper,
   type LineFree,
@@ -47,13 +48,18 @@ export async function readFreeCounts(
     nextDates?: { pickupAt: string; returnAt: string };
     /** A saved order: never in its own way. */
     exceptOrderId?: string;
+    /**
+     * The lines are what a saved order still waits for: availability() has
+     * them in its answer already, so they are put back first.
+     */
+    ownWaiting?: boolean;
   } = {},
 ): Promise<CountAnswer> {
   const all = options.nextDates
     ? linesWithNext(lines, options.nextDates)
     : { lines: [...lines], next: [] };
   const [rows, shop] = await Promise.all([
-    readRows(db, tenantId, locationId, all.lines),
+    readRows(db, tenantId, locationId, all.lines, options.ownWaiting ? lines : []),
     db.from("tenants").select("allow_overbooking").eq("id", tenantId),
   ]);
   if (shop.error) throw shop.error;
@@ -100,6 +106,7 @@ async function readRows(
   tenantId: string,
   locationId: string,
   lines: readonly CountLine[],
+  waiting: readonly CountLine[],
 ): Promise<Map<string, FreeRow>> {
   const asks = asksFor(lines);
   const slices = Array.from({ length: Math.ceil(asks.length / ITEMS) }, (_, n) =>
@@ -120,9 +127,34 @@ async function readRows(
   );
   const rows = answers.flatMap(({ data, error }) => {
     if (error) throw error;
-    return data as unknown as FreeRow[];
+    return data as unknown as AvailabilityRow[];
   });
-  return new Map(asks.map((a, n) => [askKey(a), rows[n]]));
+  return new Map(
+    asks.map((a, n) => [
+      askKey(a),
+      { ...rows[n], available: putBack(a, rows[n], waiting) },
+    ]),
+  );
+}
+
+type AvailabilityRow = FreeRow & { free: number | null; shortage_demand: number };
+
+/** What is available once these lines, which wait for vehicles themselves, are left out. */
+export function putBack(
+  ask: Dates,
+  row: Pick<AvailabilityRow, "available" | "free" | "shortage_demand">,
+  waiting: readonly CountLine[],
+): number | null {
+  if (row.available === null || row.free === null) return row.available;
+  const own = waiting
+    .filter(
+      (l) =>
+        l.productId === ask.productId &&
+        Date.parse(l.pickupAt) < Date.parse(ask.returnAt) &&
+        Date.parse(ask.pickupAt) < Date.parse(l.returnAt),
+    )
+    .reduce((sum, l) => sum + l.quantity, 0);
+  return Math.max(row.free - Math.max(row.shortage_demand - own, 0), 0);
 }
 
 type ReservationRow = {

@@ -1771,6 +1771,64 @@ describe("issue 119: Reserve and Hold of a draft", () => {
     });
   }
 
+  for (const how of ["reserve", "hold"] as const)
+    it(`${how}: refused as taken: the order in the way of that line is named, a canceled rental not counted among the lines`, async () => {
+      repriced({});
+      const second = "00000000-0000-4000-8000-0000000000d7";
+      state.other = {
+        id: "00000000-0000-4000-8000-0000000000a7",
+        parent_rental_id: null,
+        product_id: second,
+        product_type: "vehicle",
+        status: "draft",
+        starts_at: "2026-12-07T02:30:00.000Z",
+        ends_at: "2026-12-08T02:30:00.000Z",
+        picked_up_at: null,
+        returned_at: null,
+      };
+      state.productOrders = [
+        {
+          order_id: "o-other",
+          number: 1038,
+          pickup_at: "2026-12-06T03:00:00.000Z",
+          return_at: "2026-12-09T03:00:00.000Z",
+          units: [{ unit_id: "00000000-0000-4000-8000-0000000000e2" }],
+        },
+      ];
+      try {
+        for (const [status, line] of [
+          ["draft", 1],
+          ["canceled", 0],
+        ] as const) {
+          state.rentalStatus = status;
+          for (const reason of ["unavailable", "unit_taken"]) {
+            state.call.mockResolvedValue({ ok: false, reason, line });
+            expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject({
+              ok: false,
+              refusal: { reason },
+              overlap: { orderId: "o-other", number: 1038 },
+            });
+            expect(state.productOrdersAsked.at(-1)).toEqual([
+              "t1",
+              second,
+              "2026-12-07T02:30:00.000Z",
+              "2026-12-08T02:30:00.000Z",
+              ORDER,
+            ]);
+          }
+        }
+        // Another refusal asks nothing.
+        state.productOrdersAsked.length = 0;
+        state.call.mockResolvedValue({ ok: false, reason: "customer_needed" });
+        await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN);
+        expect(state.productOrdersAsked).toEqual([]);
+      } finally {
+        state.other = null;
+        state.rentalStatus = "booked";
+        state.productOrders = [];
+      }
+    });
+
   it("how, the status shown and the figures shown are required: anything else is invalid_request before anything is priced or sent", async () => {
     const reserveOrHold = actions.reserveOrHold as (...args: unknown[]) => ReturnType<typeof actions.reserveOrHold>;
     const bad = refusedWith("invalid_request");

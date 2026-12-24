@@ -21,6 +21,8 @@ import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
+import { DraftNote, RentalCounts } from "@/components/order/rental-count";
+import type { SavedCount } from "@/lib/saved-counts-data";
 import {
   AmountField,
   field,
@@ -148,6 +150,7 @@ export function OrderPageClient({
   order,
   chargeBikes,
   archiveDays,
+  savedCounts,
   customerProfile,
   renewals,
   handovers,
@@ -164,6 +167,8 @@ export function OrderPageClient({
   chargeBikes: ChargeBike[];
   /** An archived order: after how many days a settled one is archived by itself. */
   archiveDays: number | null;
+  /** What is free now for a draft's lines, and for what an order saved short waits for. */
+  savedCounts: SavedCount[];
   /** The customer's profile and "Do not rent"; null when it can't be read. */
   customerProfile: CustomerCardProfile | null;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
@@ -385,6 +390,7 @@ export function OrderPageClient({
                 {t("hold.ranOut")}
               </p>
             )}
+            {read.order.status === "draft" && <DraftNote />}
             {pending && (
               <p role="status" className="sr-only">
                 {t("working")}
@@ -393,17 +399,20 @@ export function OrderPageClient({
           </>
         }
         rentalBelow={(rental) => (
-          <HandoverBlock
-            lines={handovers.filter((l) => l.rentalId === rental.id)}
-            currency={order.currency}
-            timeZone={order.timeZone}
-            onCorrect={
-              // A canceled or an archived order is left as it is, as the database has it.
-              mayCorrect && read.order.status === "booked"
-                ? (record) => setDialog({ kind: "correct", record })
-                : undefined
-            }
-          />
+          <>
+            <RentalCounts counts={savedCounts} rentalId={rental.id} timeZone={order.timeZone} />
+            <HandoverBlock
+              lines={handovers.filter((l) => l.rentalId === rental.id)}
+              currency={order.currency}
+              timeZone={order.timeZone}
+              onCorrect={
+                // A canceled or an archived order is left as it is, as the database has it.
+                mayCorrect && read.order.status === "booked"
+                  ? (record) => setDialog({ kind: "correct", record })
+                  : undefined
+              }
+            />
+          </>
         )}
         asideEnd={
           <HistoryCard

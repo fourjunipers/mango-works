@@ -1197,7 +1197,25 @@ export async function reserveOrHold(
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;
   done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
+    // The database numbers the draft's lines as it reads them: its rentals
+    // by position, the canceled ones left out. The order in the way is named.
+    const lines = o.ctx.rentals.filter((r) => r.status !== "canceled");
+    const line = typeof answer.line === "number" ? lines[answer.line] : undefined;
+    if (line)
+      return refused(
+        answer,
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          line.product_id,
+          new Date(line.starts_at),
+          new Date(line.ends_at),
+        ),
+      );
+  }
+  return refused(answer);
 }
 
 // ------------------------------------------------------------ add products

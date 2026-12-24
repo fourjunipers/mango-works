@@ -4258,6 +4258,10 @@
     "one": "One",
     "repair": "{who} is in repair.",
     "repairUntil": "{who} is in repair until {time}.",
-    "repairMany": "{count} are in repair."
+    "repairMany": "{count} are in repair.",
+    "draft": "This draft holds no vehicle: others can still book it. Each line says how many are free now.",
+    "still": "Still {count} short.",
+    "freeNow": "{count} free now.",
+    "freeNowSet": "{count} free now: set it with “Change bike”."
   }
 }
