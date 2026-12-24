@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { ChevronDown, FileUp, Plus, Printer, Search } from "lucide-react";
+import { ServiceMark } from "@/components/care/state-badge";
 import { SortableRows } from "@/components/fleet/drag-reorder";
 import { EditPencil } from "@/components/fleet/edit-pencil";
 import { ListReturn } from "@/components/fleet/list-return";
@@ -20,6 +21,9 @@ import { Field, inputClass } from "@/components/form";
 import { PageHeader } from "@/components/page";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { requireArea } from "@/lib/access";
+import { canCare } from "@/lib/care-permissions";
+import { getShopBasis } from "@/lib/due-data";
+import { vehicleStates, worstDue } from "@/lib/due-list";
 import { unitStatuses } from "@/lib/fleet";
 import {
   getBlockedUnitIds,
@@ -71,19 +75,40 @@ export default async function FleetPage({
   const { membership } = await requireArea(slug, "fleet");
   const { tenant, role } = membership;
   const manage = canManageFleet(role);
-  const [t, tCommon, tLists, locale, fleet, locations, blocked, everyProduct] =
-    await Promise.all([
-      getTranslations("Fleet"),
-      getTranslations("Common"),
-      getTranslations("Lists"),
-      getLocale(),
-      getFleet(tenant.id),
-      getLocations(tenant.id),
-      getBlockedUnitIds(tenant.id, new Date()),
-      // The one order Fleet shares with the Products list covers every
-      // product, general ones included.
-      getProductOrder(tenant.id),
-    ]);
+  // Drivers see no fleet care (issue 337).
+  const care = canCare(role, "read");
+  const [
+    t,
+    tCommon,
+    tLists,
+    locale,
+    fleet,
+    locations,
+    blocked,
+    everyProduct,
+    basis,
+    tDue,
+  ] = await Promise.all([
+    getTranslations("Fleet"),
+    getTranslations("Common"),
+    getTranslations("Lists"),
+    getLocale(),
+    getFleet(tenant.id),
+    getLocations(tenant.id),
+    getBlockedUnitIds(tenant.id, new Date()),
+    // The one order Fleet shares with the Products list covers every
+    // product, general ones included.
+    getProductOrder(tenant.id),
+    care ? getShopBasis(tenant.id) : null,
+    getTranslations("FleetDue"),
+  ]);
+  /** The worst service state of each vehicle that has something due. */
+  const marks = new Map(
+    (basis ? vehicleStates(basis, new Date()) : []).flatMap((vehicle) => {
+      const state = worstDue(vehicle);
+      return state ? [[vehicle.unitId, state] as const] : [];
+    }),
+  );
 
   const view = parseFleetList(query);
   const sort = parseListSort(query);
@@ -425,6 +450,13 @@ export default async function FleetPage({
 
       <FilterChips chips={chips} />
 
+      {/* No marker may mean that nothing is due only when it was read. */}
+      {care && !basis && (
+        <p role="alert" className="mb-3 rounded-lg border bg-card p-3 text-sm">
+          {tDue("failed")}
+        </p>
+      )}
+
       {fleet.length === 0 ? (
         <p className="rounded-lg border bg-card p-5 text-muted-foreground">
           {t("empty")}
@@ -544,6 +576,11 @@ export default async function FleetPage({
                                 href={`${base}/units/${unit.id}`}
                                 distanceUnit={tenant.distanceUnit}
                                 locale={locale}
+                                mark={
+                                  marks.has(unit.id) && (
+                                    <ServiceMark state={marks.get(unit.id)!} />
+                                  )
+                                }
                                 detail={
                                   [
                                     unit.model_year,

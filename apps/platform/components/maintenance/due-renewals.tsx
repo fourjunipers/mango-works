@@ -15,8 +15,8 @@ export type DueRenewal = {
 /**
  * Maintenance › Due and overdue: the tax and insurance renewals due or
  * expired across the fleet, in the order given (renewalsDueNow(): soonest
- * expiry first, as on the Dashboard), each opening its vehicle. Service
- * tasks join this list in a later update; each kind is its own list here.
+ * expiry first, as on the Dashboard), each opening its vehicle. The
+ * services due are their own list above it (components/care/due-services).
  */
 export function DueRenewals({
   slug,
@@ -51,7 +51,8 @@ export function DueRenewals({
                 >
                   <span className="min-w-0">
                     <span className="block [overflow-wrap:anywhere]">
-                      {item.plate ?? tFleet("noPlate")} · {t(`kind.${item.kind}`)}
+                      {item.plate ?? tFleet("noPlate")} ·{" "}
+                      {t(`kind.${item.kind}`)}
                     </span>
                     <span
                       className={

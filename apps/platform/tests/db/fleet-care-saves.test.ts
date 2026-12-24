@@ -345,6 +345,7 @@ describe("set_last_done: each refusal, alone", () => {
       task: string | null;
       on: string | null;
       km: number | null;
+      aboveOk: boolean | null;
     }>,
   ) =>
     setLastDone(
@@ -354,6 +355,7 @@ describe("set_last_done: each refusal, alone", () => {
       args.task === undefined ? tasks.oil : args.task,
       args.on === undefined ? "2026-03-01" : args.on,
       args.km === undefined ? 10000 : args.km,
+      args.aboveOk,
     );
 
   beforeAll(async () => {
@@ -493,17 +495,60 @@ describe("set_last_done: each refusal, alone", () => {
     await ok(set({ unit: late, on: dayAt("Pacific/Pago_Pago") }));
   });
 
-  it("a km above the vehicle's reading is answered above_odometer with the reading, and nothing is written; the reading itself is taken", async () => {
+  it("a km above the vehicle's reading is answered above_odometer with the reading, and nothing is written, until the yes comes with it; the reading itself is taken", async () => {
     const mine = await vehicle({ current_odometer_km: 12700 });
-    const { answer, error } = await set({ unit: mine, km: 12700.1 });
-    expect(error).toBeNull();
-    expect(answer).toEqual({
-      ok: false,
-      reason: "above_odometer",
-      current: 12700,
-    });
-    expect(history(mine)).toEqual([]);
+    // Left out, no, and null: each asks.
+    for (const aboveOk of [undefined, false, null]) {
+      const { answer, error } = await set({ unit: mine, km: 12700.1, aboveOk });
+      expect(error).toBeNull();
+      expect(answer).toEqual({
+        ok: false,
+        reason: "above_odometer",
+        current: 12700,
+      });
+      expect(history(mine)).toEqual([]);
+    }
     await ok(set({ unit: mine, km: 12700 }));
+    // With the yes it replaces the entry, and nothing else moves.
+    const readings = () =>
+      sqlValue(`select count(*) || ' ' || (select current_odometer_km from platform.units where id = '${mine}')
+        from platform.odometer_readings where unit_id = '${mine}';`);
+    const before = readings();
+    expect(await ok(set({ unit: mine, km: 12700.1, aboveOk: true }))).toMatchObject({ replaced: true });
+    expect(history(mine)).toEqual([`${tasks.oil} 2026-03-01 12700.1`]);
+    await ok(set({ unit: mine, km: 99_999_999.9, aboveOk: true }));
+    expect(history(mine)).toEqual([`${tasks.oil} 2026-03-01 99999999.9`]);
+    expect(readings()).toBe(before);
+  });
+
+  it("the yes is about the reading alone: a bad km, a day to come and another shop's vehicle are refused with it too", async () => {
+    await refused(set({ km: 100_000_000, aboveOk: true }), "invalid_request", "22023");
+    await refused(set({ on: dayAt("Asia/Bangkok", 1), aboveOk: true }), "date_in_future", "P0001");
+    await refused(set({ unit: otherUnit, aboveOk: true }), "unit_not_found", "P0001");
+  });
+
+  it("last done at 15,000 on a vehicle at 13,000, every 3,000 km: due at 18,000, and the km count once the vehicle is past 15,000", async () => {
+    const mine = await vehicle({ current_odometer_km: 13_000 });
+    await ok(set({ unit: mine, km: 15_000, aboveOk: true }));
+    await ok(
+      saveSchedule(service, shop.id, {
+        unit_id: mine,
+        tasks: [{ task_id: tasks.oil, enabled: true, every_km: 3000 }],
+      }),
+    );
+    const state = async () =>
+      serviceStatesFromBasis(await basisOf(service, shop.id, [mine]), new Date())[0]!.state;
+    expect(await state()).toMatchObject({ state: "fine", dueKm: 18_000 });
+    const drive = async (km: number) => {
+      const { error } = await service.rpc("record_odometer", {
+        p_tenant_id: shop.id, p_unit_id: mine, p_km: km,
+      });
+      if (error) throw new Error(error.message);
+    };
+    await drive(15_500);
+    expect(await state()).toMatchObject({ state: "fine", kmLeft: 2_500 });
+    await drive(18_000);
+    expect(await state()).toMatchObject({ state: "due", kmLeft: 0 });
   });
 });
 

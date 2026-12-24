@@ -77,7 +77,10 @@ test("scanning a sticker opens that bike; another code is refused", async ({
     page,
     `https://old-address.example.com${new URL(sticker!).pathname}`,
   );
-  await expect(page).toHaveURL(bikeUrl);
+  // A mechanic's sticker opens the bike card.
+  await expect(page).toHaveURL(
+    bikeUrl.replace("/fleet/units/", "/maintenance/units/"),
+  );
   await expect(page.getByRole("heading", { name: "DEMO-006" })).toBeVisible();
 });
 
