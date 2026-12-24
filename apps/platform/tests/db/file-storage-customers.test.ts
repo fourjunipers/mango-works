@@ -125,6 +125,9 @@ async function ready(shop: TestTenant, customer: string, p: Photo = {}) {
 const merge = async (keep: string, gone: string, more: Record<string, unknown> = {}) =>
   callMerge(a.members.owner.db, a, await mergeRequest(keep, gone, more));
 const remove = async (id: string) => callDelete(a.members.owner.db, a, await deleteRequest(id));
+/** Two customers who differ in nothing a merge could lose but what the test gives them. */
+const sameName = (...ids: string[]) =>
+  sqlValue(`update platform.customers set full_name = 'Same Name' where id in (${ids.map((id) => `'${id}'`).join(", ")}) returning 1;`);
 const logOf = (fileId: string) =>
   sqlValue(`select coalesce(string_agg(l.user_id || ' ' || l.action, ',' order by l.id), '') from platform.file_access_log l where l.file_id = '${fileId}';`);
 
@@ -270,7 +273,7 @@ describe("the number is in no list, picker, duplicate check or customer_view() a
         set local role authenticated;
         select platform.customer_view('${a.id}', '${id}')::text;
         select platform.customer_list('${a.id}', '{}'::jsonb)::text;
-        select platform.customer_list('${a.id}', '{"search":"Read"}'::jsonb)::text;
+        select platform.customer_list('${a.id}', '{"q":"Read"}'::jsonb)::text;
         select platform.customer_orders('${a.id}', '${id}', '{}'::jsonb)::text;
         select platform.customer_duplicates('${a.id}', '{"full_name":"Read Me","phone":"+66811112222"}'::jsonb)::text;
         commit;`);
@@ -284,11 +287,11 @@ describe("the number is in no list, picker, duplicate check or customer_view() a
 
   it("no function but the four of this migration and the table's own trigger names the column", async () => {
     const naming = sqlValue(
-      `select coalesce(string_agg(p.oid::regprocedure::text, ', ' order by p.oid::regprocedure::text), '')
+      `select coalesce(string_agg(p.oid::regprocedure::text, ', '), '')
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname in ('public', 'platform', 'platform_private') and p.prosrc like '%passport_number%';`,
     );
-    expect(naming).toBe(
+    expect(naming.split(", ").sort()).toEqual(
       [
         "platform.anonymise_customer(uuid,jsonb)",
         "platform.merge_customers(uuid,jsonb)",
@@ -296,7 +299,7 @@ describe("the number is in no list, picker, duplicate check or customer_view() a
         "platform_private.customers_audit()",
         "platform_private.customers_passport_number()",
         "rekey_passport_numbers(text,text,jsonb,uuid,integer)",
-      ].join(", "),
+      ].sort(),
     );
     // And none hands out a customer's whole row: to_jsonb(row) would carry the column along.
     const whole = sqlValue(
@@ -360,8 +363,8 @@ describe("merge_customers() and the number", () => {
   it("both have one and the fingerprints differ: 'passport_number' is in details_lost, last, and nothing is written; accepted, the kept one's stays", async () => {
     const keep = await withNumber(a);
     const gone = await withNumber(a);
-    sqlValue(`update platform.customers set phone = '111' where id = '${keep.id}' returning 1;`);
-    sqlValue(`update platform.customers set phone = '222' where id = '${gone.id}' returning 1;`);
+    sqlValue(`update platform.customers set phone = '111', full_name = 'Same Name' where id = '${keep.id}' returning 1;`);
+    sqlValue(`update platform.customers set phone = '222', full_name = 'Same Name' where id = '${gone.id}' returning 1;`);
     const asked = await merge(keep.id, gone.id, { accept_lost: false });
     expect(asked.data).toEqual({ ok: false, reason: "details_lost", fields: ["phone", "passport_number"] });
     expect(numberOf(gone.id)).toBe(gone.stored);
@@ -375,15 +378,19 @@ describe("merge_customers() and the number", () => {
     const gone = await withNumber(a, locked(a, "AB123456C"));
     expect(fingerprintIn(keep.stored)).toBe(fingerprintIn(gone.stored));
     expect(keep.stored).not.toBe(gone.stored);
+    sameName(keep.id, gone.id);
     expect((await merge(keep.id, gone.id, { accept_lost: false })).data).toMatchObject({ ok: true });
     expect(numberOf(keep.id)).toBe(keep.stored);
   });
 
   it("only one has a number: nothing is lost", async () => {
-    const keep = await withNumber(a);
-    expect((await merge(keep.id, await person(a), { accept_lost: false })).data).toMatchObject({ ok: true });
-    const from = await withNumber(a);
-    expect((await merge(await person(a), from.id, { accept_lost: false })).data).toMatchObject({ ok: true });
+    const [keep, without] = [await withNumber(a), await person(a)];
+    sameName(keep.id, without);
+    expect((await merge(keep.id, without, { accept_lost: false })).data).toMatchObject({ ok: true });
+    const [from, empty] = [await withNumber(a), await person(a)];
+    sameName(from.id, empty);
+    expect((await merge(empty, from.id, { accept_lost: false })).data).toMatchObject({ ok: true });
+    expect(numberOf(empty)).toBe(from.stored);
   });
 });
 
@@ -582,8 +589,8 @@ describe("anonymise_customer(), the number and the photos", () => {
 
 describe("no file is added to a merged or deleted customer", () => {
   const insert = (customer: string) =>
-    sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by)
-         values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}');`).failed;
+    sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at)
+         values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now());`).failed;
 
   it("not by the send's own function, and not by a row written straight into the table", async () => {
     const [keep, merged, deleted] = [await person(a), await person(a), await person(a)];
@@ -619,8 +626,8 @@ describe("no file is added to a merged or deleted customer", () => {
   it("a receipt's row is not asked about any customer", async () => {
     const job = randomUUID();
     expect(
-      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by)
-           values ('${a.id}', 'maintenance_job', '${job}', 'receipt', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}');`).failed,
+      sql(`insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, last_send_at, created_by, created_at)
+           values ('${a.id}', 'maintenance_job', '${job}', 'receipt', 'image/jpeg', 'uploading', now(), '${a.members.owner.id}', now());`).failed,
     ).toBe("");
   });
 });
@@ -841,15 +848,20 @@ describe("the mark that silences the history during a key change", () => {
         expect(tried.error).not.toBeNull();
       }
     }
-    // Every set_config() in a function of an offered schema names its setting as a fixed text.
+    // Every set_config() in a function of ours names its setting as a fixed
+    // text. One trigger builds a name: always 'platform.charge_batch_' and
+    // an order's id, so never this mark.
     expect(
       sqlValue(
         `select coalesce(string_agg(p.oid::regprocedure::text, ', '), '')
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
          where n.nspname in ('public', 'platform', 'platform_private')
-           and regexp_replace(p.prosrc, 'set_config[(]''[a-z_.]+''', '', 'g') like '%set_config(%';`,
+           and regexp_replace(p.prosrc, 'set_config[(][[:space:]]*''[a-z_.]+''', '', 'g') like '%set_config(%';`,
       ),
-    ).toBe("");
+    ).toBe("platform_private.order_charges_batch()");
+    expect(
+      sqlValue(`select count(*) from pg_proc p where p.proname = 'order_charges_batch' and p.prosrc like '%v_key constant text := ''platform.charge_batch\_'' || replace(new.order_id::text%';`),
+    ).toBe("1");
   });
 
   it("with the mark, anything more than the number still writes history and moves updated_at; so does the mark of another customer, a number filled or cleared, and a mark that is spent", async () => {

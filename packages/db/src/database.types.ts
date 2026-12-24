@@ -329,14 +329,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
+                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"passport_number": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"passport_number"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"passport_number"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2874,6 +2874,9 @@ isOneToOne: true
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string
+                           },
+"rekey_passport_numbers":
+{ Args: { "p_after": string,"p_key_id": string,"p_limit": number,"p_secret": string,"p_written": Json }; Returns: Json
                            },
 "rental_days":
 { Args: { "p_end": string,"p_start": string }; Returns: number

@@ -20,7 +20,8 @@
     "seed:staging": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/seed.mts --staging",
     "seed:new-stack": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local --env-file-if-exists=../../.env.local tests/new-stack/seed.mts",
     "load:bsr-pricing": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/load-bsr-pricing.mts",
-    "drive-sitting": "node --import ./scripts/ts-resolve.mjs scripts/drive-sitting.mts"
+    "drive-sitting": "node --import ./scripts/ts-resolve.mjs scripts/drive-sitting.mts",
+    "rekey-passport-numbers": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.rekey scripts/rekey-passport-numbers.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
