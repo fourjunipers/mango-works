@@ -19,6 +19,8 @@
 --     needs a note (note_needed, with what was left).
 -- 6. platform.canceled_orders_holding(): the canceled orders that still have
 --     a deposit held or credit left. Owners and managers.
+-- 7. The service role can no longer delete a row of platform.order_charges: a
+--     charge is voided.
 --
 -- Every re-created function starts from its newest body, which the guard below
 -- compares. docs/platform/money-fixes-functions.md lists what changed in each.
@@ -2696,7 +2698,10 @@ revoke all on function platform.canceled_orders_holding(uuid)
   from public, anon, authenticated, service_role;
 grant execute on function platform.canceled_orders_holding(uuid) to authenticated;
 
--- 7. The end check --------------------------------------------------------------------------------
+-- 7. A charge is voided, never deleted ------------------------------------------------------------
+revoke delete on platform.order_charges from service_role;
+
+-- 8. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -2729,6 +2734,9 @@ begin
         where a.grantee <> p.proowner) = array['authenticated'])
   then
     raise exception 'money-fixes: canceled_orders_holding() is not a stable definer, pinned, the members'' alone';
+  end if;
+  if has_table_privilege('service_role', 'platform.order_charges', 'delete') then
+    raise exception 'money-fixes: the service role can still delete a charge';
   end if;
 end;
 $check$;

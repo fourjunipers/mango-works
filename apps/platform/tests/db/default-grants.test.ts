@@ -1058,7 +1058,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     "order_lines",
   ];
 
-  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate", () => {
+  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate, and without deleting a charge (20270101003300)", () => {
     const migrations = migrationsText();
     for (const table of [...readable, "order_counters"]) {
       const rows = lines(`
@@ -1073,7 +1073,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
         table === "order_counters"
           ? "authenticated none"
           : "authenticated select",
-        "service_role delete,insert,references,select,trigger,update",
+        table === "order_charges"
+          ? "service_role insert,references,select,trigger,update"
+          : "service_role delete,insert,references,select,trigger,update",
       ]);
       expect(migrations, table).toMatch(
         new RegExp(
@@ -2305,9 +2307,9 @@ describe("sales reports 1: the roles, the rows and the summary (20270101003000),
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.canceled_orders_holding false true false false | true s search_path=""',
       'platform.cash_out_by_kind false true false false | true s search_path=""',
       'platform.money_owed false true false false | true s search_path=""',
-      'platform.canceled_orders_holding false true false false | true s search_path=""',
       'platform.sales_cash_check false true false false | true s search_path=""',
       'platform.sales_rows false true false false | true s search_path=""',
       'platform.sales_summary false true false false | true s search_path=""',

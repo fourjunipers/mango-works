@@ -1711,11 +1711,8 @@ describe("a shop's currency is held by its orders and charges (S8)", () => {
         ).currency,
       ).toBe("USD");
 
-      await service
-        .from("order_charges")
-        .delete()
-        .eq("id", charge.id)
-        .throwOnError();
+      // A charge is voided, never deleted: here the database's owner clears it.
+      expect(sql(`delete from platform.order_charges where id = '${charge.id}';`).failed).toBeFalsy();
       await service.from("orders").delete().eq("id", order.id).throwOnError();
       const after = await change(shop.members.owner.db, "EUR");
       expect(after.error).toBeNull();
