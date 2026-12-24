@@ -40,6 +40,7 @@ import {
   oneRequest,
   safe,
   sendAfterMove,
+  sendUnderDeletedId,
   timings,
   type Result,
 } from "./drive-sitting/steps.ts";
@@ -130,6 +131,14 @@ const QUESTIONS: Record<string, { label: string; hint: string; run: () => Promis
     run: async () => {
       await refresh();
       return timings(sitting);
+    },
+  },
+  q6: {
+    label: "6. Does Drive accept a send under an id that was deleted?",
+    hint: "After question 1. Sends a made-up file, deletes it, and sends again under the same id.",
+    run: async () => {
+      await refresh();
+      return sendUnderDeletedId(sitting);
     },
   },
   end: {

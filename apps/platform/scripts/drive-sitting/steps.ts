@@ -330,3 +330,49 @@ export async function cleanUp(s: Sitting): Promise<Result> {
     removed_file_status: gone ? s.lastStatus : 0,
   });
 }
+
+/**
+ * Question 6 (added 24 Dec 2026): does Drive accept a send under an id whose
+ * file was deleted? If it does, a second send of a photo that is still on
+ * its way can bring a deleted passport back; the database therefore closes
+ * no row until 5 minutes after its last send, whatever the answer is here.
+ */
+export async function sendUnderDeletedId(s: Sitting): Promise<Result> {
+  if (!s.accessToken) return safe({ connected: false });
+  if (!s.folderId) return safe({ connected: true, needs_question_1: true });
+  const d = api(s);
+  const reserved = await d.reserveId();
+  if (!reserved.ok) return safe({ id_reserved: false, reserve_answer: reserved.reason, status: s.lastStatus });
+  const send = () =>
+    d.upload({
+      id: reserved.value,
+      name: "2026-12-24 passport.jpg",
+      mime: "image/jpeg",
+      folderId: s.folderId!,
+      bytes: madeUpPhoto(50_000),
+      labels: { mw_file: "sitting-6" },
+    });
+  const first = await send();
+  if (!first.ok) return safe({ first_send: first.reason, status: s.lastStatus });
+  const removed = await d.remove(reserved.value);
+  if (!removed.ok) {
+    s.made.push(reserved.value);
+    return safe({ first_send: "ok", removed: removed.reason, status: s.lastStatus });
+  }
+  const second = await send();
+  const secondStatus = s.lastStatus;
+  let left = false;
+  if (second.ok) {
+    const again = await d.remove(reserved.value);
+    left = !again.ok;
+    if (left) s.made.push(reserved.value);
+  }
+  return safe({
+    first_send: "ok",
+    removed: "ok",
+    second_send: word(second),
+    second_status: secondStatus,
+    drive_accepts_a_deleted_id: second.ok,
+    left_behind: left,
+  });
+}

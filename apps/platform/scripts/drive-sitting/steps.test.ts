@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { exchangeCode } from "@/lib/files/google";
 import { codeFor, createPretendDrive, newVerifier, person, testConfig } from "@/tests/files-test-kit";
-import { cleanUp, newSitting, oneRequest, safe, timings } from "./steps";
+import { cleanUp, newSitting, oneRequest, safe, sendUnderDeletedId, timings } from "./steps";
 
 async function connected() {
   const pretend = createPretendDrive();
@@ -75,6 +75,31 @@ describe("the steps", () => {
       second_status: 409,
       second_refused_with_409: true,
     });
+  });
+
+  it("question 6: is a send under an id that was deleted accepted? Both answers, and nothing is left behind", async () => {
+    const { pretend, who, sitting } = await connected();
+    expect(await sendUnderDeletedId(sitting)).toEqual({ connected: true, needs_question_1: true });
+    await oneRequest(sitting);
+    const before = pretend.fileIds(who.sub).length;
+    expect(await sendUnderDeletedId(sitting)).toEqual({
+      first_send: "ok",
+      removed: "ok",
+      second_send: "refused",
+      second_status: 400,
+      drive_accepts_a_deleted_id: false,
+      left_behind: false,
+    });
+    pretend.setFault("acceptDeletedIds", true);
+    expect(await sendUnderDeletedId(sitting)).toEqual({
+      first_send: "ok",
+      removed: "ok",
+      second_send: "ok",
+      second_status: 200,
+      drive_accepts_a_deleted_id: true,
+      left_behind: false,
+    });
+    expect(pretend.fileIds(who.sub).length).toBe(before);
   });
 
   it("question 5 gives numbers, and the end removes everything the sitting made", async () => {
