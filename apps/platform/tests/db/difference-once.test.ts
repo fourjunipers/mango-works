@@ -33,7 +33,10 @@ import {
 } from "./order-status";
 
 let shop: TestTenant;
-const day = (n: number) => minutes(n * 24 * 60);
+// One reading of the clock for the whole file: a rental's two ends never fall
+// a millisecond apart (order-status.ts, between()).
+const now = Date.now();
+const day = (n: number) => minutes(n * 24 * 60, now);
 
 beforeAll(async () => {
   shop = await createTenant("difference-once");
@@ -279,7 +282,7 @@ describe("a difference left out of the list", () => {
 
   it("the difference a return early stored must be named by the next change of dates", async () => {
     const bike = await vehicle(shop, 3);
-    const from = minutes(-60 * 24);
+    const from = day(-1);
     const b = await order(
       shop,
       [

@@ -298,7 +298,7 @@ export async function placeOrder(
       shown,
     });
   } catch (error) {
-    const refusal = errorRefusal(error, "create_order");
+    const refusal = errorRefusal(error, "book a new order");
     return refused({ ...refusal, ...(await customerSince(m, draft, refusal.reason)) });
   }
   if (answer.ok) {
