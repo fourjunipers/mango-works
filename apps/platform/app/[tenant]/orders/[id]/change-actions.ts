@@ -64,6 +64,7 @@ import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
+import { readNextPickups } from "@/lib/next-pickup";
 import { nowSent, swapChoicesFor } from "@/lib/order-change-rules";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
@@ -321,6 +322,26 @@ async function open(
   return { db, tenantId: membership.tenant.id, ctx: ctx as ChangeContext };
 }
 
+/** "Next pickup of this bike" for rentals of this order at new dates (lib/next-pickup.ts). */
+const nextPickupsFor = (
+  o: Ctx,
+  asked: readonly { rentalId: string; start?: Date; end: Date }[],
+) =>
+  readNextPickups(
+    o.db,
+    o.tenantId,
+    asked.map(({ rentalId, start, end }) => {
+      const from = start ?? o.ctx.rentals.find((r) => r.id === rentalId)?.starts_at;
+      return from
+        ? {
+            rental_id: rentalId,
+            starts_at: new Date(from).toISOString(),
+            ends_at: end.toISOString(),
+          }
+        : null;
+    }),
+  );
+
 const isRefusal = (
   x: Ctx | { ok: false; refusal: RefusalAnswer },
 ): x is { ok: false; refusal: RefusalAnswer } => "refusal" in x;
@@ -480,14 +501,15 @@ export async function previewExtend(
   orderId: string,
   rentalId: string,
   endsAt: string,
-): Promise<ActionResult<{ preview: ExtensionPreview }>> {
+): Promise<ActionResult<{ preview: ExtensionPreview; nextPickup: string | null }>> {
   const end = instant(endsAt);
   if (!end) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await extensionFor(o.ctx, rentalId, end);
   if (!built.ok) return refused(built);
-  return { ok: true, preview: built.preview };
+  const [nextPickup] = await nextPickupsFor(o, [{ rentalId, end }]);
+  return { ok: true, preview: built.preview, nextPickup };
 }
 
 export async function extendRental(
@@ -948,6 +970,8 @@ export async function previewChangeDates(
     couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
+    /** By rental: when its bike's next booking begins, if close behind the new return. */
+    nextPickups: Record<string, string | null>;
   }>
 > {
   const dates = datesOf(asked);
@@ -957,8 +981,11 @@ export async function previewChangeDates(
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
   if (!built.ok) return refused(built);
+  const asks = [...dates].map(([rentalId, d]) => ({ rentalId, ...d }));
+  const next = await nextPickupsFor(o, asks);
   return {
     ok: true,
+    nextPickups: Object.fromEntries(asks.map((a, i) => [a.rentalId, next[i]])),
     total: built.repriced.total,
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,

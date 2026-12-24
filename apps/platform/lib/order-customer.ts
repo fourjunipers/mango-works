@@ -1,10 +1,11 @@
-import { isOnlineChannel } from "./order-refusals";
 import type { OrderStatus } from "./order-view";
 
 /**
  * Whether the order page offers "Add customer": only an order that has none
  * (one who is there is never changed or taken off: Mark, 24 Dec 2026), made
- * by staff, and not closed or still asked for. addOrderCustomer() and
+ * by staff or on the shop's own booking page (staff change those like any
+ * other; Moto Mangos' and the api's stay theirs), and not closed or still
+ * asked for. addOrderCustomer() and
  * save_order() check again.
  */
 export function mayAddCustomer(order: {
@@ -14,7 +15,7 @@ export function mayAddCustomer(order: {
 }): boolean {
   return (
     order.customer === null &&
-    !isOnlineChannel(order.channel) &&
+    !["marketplace", "api"].includes(order.channel) &&
     !["canceled", "archived", "requested"].includes(order.status)
   );
 }

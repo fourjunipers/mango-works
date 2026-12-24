@@ -13,7 +13,10 @@ describe("mayAddCustomer(): only an order without a customer, before it is close
   it("a customer is there: never", () => {
     expect(mayAddCustomer({ ...order, customer: { id: "c" } })).toBe(false);
   });
-  it.each(["booking_page", "marketplace", "api"])("made online (%s): no", (channel) => {
+  it("made on the shop's own booking page: yes, staff change it like any other", () => {
+    expect(mayAddCustomer({ ...order, channel: "booking_page" })).toBe(true);
+  });
+  it.each(["marketplace", "api"])("made online by another (%s): no", (channel) => {
     expect(mayAddCustomer({ ...order, channel })).toBe(false);
   });
 });

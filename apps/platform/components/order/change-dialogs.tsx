@@ -89,6 +89,7 @@ import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
+import { NextPickup } from "./next-pickup";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
 
@@ -826,7 +827,7 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
   // Issue 234: a Confirm refused total_changed (a price, season or setting
   // changed since the preview) previews again.
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ preview: ExtensionPreview }>(
+  const preview = usePreview<{ preview: ExtensionPreview; nextPickup: string | null }>(
     later ? () => previewExtend(p.slug, p.order.id, p.rental.id, end) : null,
     [end, round],
   );
@@ -862,6 +863,7 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
           )}
         </div>
       )}
+      <NextPickup at={preview.value?.nextPickup} timeZone={p.order.timeZone} />
       <PreviewRefusal p={preview} order={p.order} />
       <Footer
         label={t("extend.confirm")}
@@ -1799,6 +1801,7 @@ function DatesBody(p: Inner) {
     couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
+    nextPickups: Record<string, string | null>;
   }>(
     asked.length > 0 && valid && specialsValid
       ? () => previewChangeDates(p.slug, p.order.id, asked, sentSpecials)
@@ -1833,6 +1836,7 @@ function DatesBody(p: Inner) {
               }
             />
           </div>
+          <NextPickup at={x?.nextPickups[r.id]} timeZone={p.order.timeZone} />
           {i === 0 && editable.length > 1 && (
             <Button
               type="button"

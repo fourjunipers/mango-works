@@ -1661,7 +1661,8 @@ declare
   v_location_id uuid;
   v_unit_id uuid;
   v_rental_id uuid;
-  v_quantity bigint;
+  v_nth bigint;
+  v_not uuid[];
   v_start timestamptz;
   v_end timestamptz;
   v_period tstzrange;
@@ -1683,15 +1684,16 @@ begin
   end if;
 
   -- Each item: the dates, and either a rental on an order ("rental_id":
-  -- Extend, Change dates), or a model at a place, with the bike when staff
-  -- named one ("unit_id") or how many they want ("quantity", else 1).
+  -- Extend, Change dates), or a model at a place: with the bike when staff
+  -- named one ("unit_id"), else the first, second ... bike an order would get
+  -- ("nth", else 1), leaving out those its other lines name ("not_unit_ids").
   for v_item in select e.value from jsonb_array_elements(p_items) with ordinality e(value, ord) order by e.ord loop
     if jsonb_typeof(v_item) <> 'object' then
       raise exception 'invalid_request' using errcode = '22023';
     end if;
     for v_key in select jsonb_object_keys(v_item) loop
-      if v_key not in ('product_id', 'location_id', 'starts_at', 'ends_at', 'unit_id', 'quantity',
-        'rental_id')
+      if v_key not in ('product_id', 'location_id', 'starts_at', 'ends_at', 'unit_id', 'nth',
+        'not_unit_ids', 'rental_id')
       then
         raise exception 'invalid_request' using errcode = '22023';
       end if;
@@ -1700,11 +1702,26 @@ begin
     v_product_id := platform_private.json_uuid(v_item, 'product_id', 'invalid_request');
     v_location_id := platform_private.json_uuid(v_item, 'location_id', 'invalid_request');
     v_unit_id := platform_private.json_uuid(v_item, 'unit_id', 'invalid_request');
-    v_quantity := coalesce(platform_private.json_whole(v_item, 'quantity', 'invalid_request'), 1);
+    v_nth := coalesce(platform_private.json_whole(v_item, 'nth', 'invalid_request'), 1);
+    v_not := '{}';
+    if v_item ? 'not_unit_ids' then
+      if jsonb_typeof(v_item -> 'not_unit_ids') <> 'array'
+        or jsonb_array_length(v_item -> 'not_unit_ids') > 200
+      then
+        raise exception 'invalid_request' using errcode = '22023';
+      end if;
+      select coalesce(array_agg(platform_private.json_uuid(
+        jsonb_build_object('id', e.value), 'id', 'invalid_request')), '{}')
+      into v_not
+      from jsonb_array_elements(v_item -> 'not_unit_ids') e;
+      if array_position(v_not, null) is not null then
+        raise exception 'invalid_request' using errcode = '22023';
+      end if;
+    end if;
     v_start := platform_private.json_time(v_item, 'starts_at', 'invalid_request');
     v_end := platform_private.json_time(v_item, 'ends_at', 'invalid_request');
     if v_start is null or v_end is null or v_end <= v_start
-      or v_quantity not between 1 and 1000
+      or v_nth not between 1 and 1000
       or (v_rental_id is null) = (v_product_id is null)
       or (v_product_id is null) <> (v_location_id is null)
       or (v_rental_id is not null and v_unit_id is not null)
@@ -1749,7 +1766,7 @@ begin
       select 1 from platform.products p
       where p.id = v_product_id and p.tenant_id = p_tenant_id and p.type = 'vehicle'
     ) then
-      -- The bikes reserve_core() would give, in its own order.
+      -- The bike reserve_core() would give, by its own order.
       v_wide := platform_private.online_window(v_product_id, v_start, v_end);
       select coalesce(array_agg(x.id), '{}') into v_units
       from (
@@ -1765,15 +1782,17 @@ begin
           from platform.unit_blocks b
           where b.unit_id = f.id and lower(b.period) >= upper(v_period)
         ) after on true
+        where f.id <> all (v_not)
         order by (coalesce(before.ends <= lower(v_wide), true)
             and coalesce(after.starts >= upper(v_wide), true)) desc,
           before.ends desc nulls last, after.starts asc nulls last,
           hashtext(f.id::text), f.id
-        limit v_quantity
+        offset v_nth - 1
+        limit 1
       ) x;
     end if;
 
-    -- The next booking of those bikes, when it begins sooner after the
+    -- The next booking of that bike, when it begins sooner after the
     -- return than the time between.
     if cardinality(v_units) > 0 then
       select min(r.starts_at) into v_next

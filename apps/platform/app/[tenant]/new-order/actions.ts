@@ -28,6 +28,7 @@ import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-prob
 import { customerCall } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
+import { newOrderAsks, readNextPickups } from "@/lib/next-pickup";
 import {
   bookAsStaff,
   planStaffBooking,
@@ -323,6 +324,26 @@ export async function placeOrder(
     return refused(refusal, overlapOf(rows, line.unitId));
   }
   return refused(refusal);
+}
+
+/**
+ * "Next pickup of this bike", one answer per line: when the bike the line
+ * names (or would get) goes out again sooner than the time between online
+ * bookings; null, no line on the screen.
+ */
+export async function nextPickupsOf(
+  slug: string,
+  locationId: string,
+  lines: readonly Pick<NewOrderDraft["lines"][number], "productId" | "unitId" | "pickupAt" | "returnAt">[],
+  vehicleIds: readonly string[],
+): Promise<(string | null)[]> {
+  const m = await member(slug);
+  if (!m || lines.length > 200) return [];
+  return readNextPickups(
+    m.db,
+    m.membership.tenant.id,
+    newOrderAsks(lines, new Set(vehicleIds), locationId),
+  );
 }
 
 /** Free counts of the shop's products at a place over the line's dates (search to add). */

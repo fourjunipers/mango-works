@@ -389,6 +389,23 @@ describe("the line for staff: Next pickup of this bike", () => {
     expect(await nextPickup(wanted(bike.id, ...span))).toBe(at("09T09:00").toISOString());
   });
 
+  it("New order with several lines: the second bike it would get, and never one another line names", async () => {
+    // Three bikes: two with a pickup on Tuesday 09:00, one never out.
+    const bike = await rented(DAY, 3, at("09T09:00"), at("12T10:00"));
+    await order(shop, [{ product: bike.id, from: at("09T09:00"), to: at("12T10:00") }]);
+    const base = wanted(bike.id, at("08T10:30"), at("08T18:00"));
+    const taken = sql(
+      `select b.unit_id from platform.unit_blocks b join platform.units u on u.id = b.unit_id where u.product_id = '${bike.id}';`,
+    ).out.split("\n");
+    const spare = bike.units.find((u) => !taken.includes(u))!;
+    const tuesday = at("09T09:00").toISOString();
+    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [] })).toBeNull();
+    expect(await nextPickup({ ...base, nth: 2 })).toBe(tuesday);
+    expect(await nextPickup({ ...base, nth: 1, not_unit_ids: [spare] })).toBe(tuesday);
+    expect(await nextPickup({ ...base, nth: 4 })).toBeNull();
+    await expect(nextPickup({ ...base, not_unit_ids: "x" })).rejects.toThrow("invalid_request");
+  });
+
   it("Extend and Change dates: by the rental, its own booking not counted", async () => {
     const bike = await vehicle(shop, 1, { after: DAY });
     const mine = await order(shop, [{ product: bike.id, from: at("05T10:00"), to: at("07T10:00") }]);

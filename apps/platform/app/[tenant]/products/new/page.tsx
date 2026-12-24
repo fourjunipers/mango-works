@@ -62,9 +62,6 @@ export default async function NewProductPage({
         name: source?.name ?? "",
         description: source?.description ?? "",
         bookable_online: source?.bookable_online ?? false,
-        buffer_before_hours: minutesToHours(
-          source?.buffer_before_minutes ?? null,
-        ),
         buffer_after_hours: minutesToHours(
           source?.buffer_after_minutes ?? null,
         ),
