@@ -3,9 +3,10 @@
 import { createClient } from "@mango/db/platform-server";
 import { canBooking } from "@/lib/booking-permissions";
 import { paymentEngine } from "@/lib/payments/engine";
-import { backFromLink, closeStaleSoon } from "@/lib/payments/link";
+import { backFromLink } from "@/lib/payments/link";
 import type { LinkAsk, LinkMade, LinkStands, OfferAnswer, Refusal } from "@/lib/payments/link-shown";
 import { makeStaffLink, readStaffLink, shownLink, withdrawStaffLink } from "@/lib/payments/link-staff";
+import { closeStaleSoon } from "@/lib/payments/stale-soon";
 import { requireMembership } from "@/lib/session";
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;

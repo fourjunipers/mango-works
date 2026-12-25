@@ -7,7 +7,7 @@ import {
   type Overlap,
   type RefusalAnswer,
 } from "./order-refusals";
-import { closeStaleSoon } from "./payments/link";
+import { closeStaleSoon } from "./payments/stale-soon";
 import { isOrderTryAgain } from "./try-again";
 
 /**

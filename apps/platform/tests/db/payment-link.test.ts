@@ -157,7 +157,8 @@ describe("how long it lives", () => {
 
   it("the order canceled: nothing to pay, its page is closed, and a restored order needs a new link", async () => {
     const { id: product } = await vehicle(shop);
-    const o = await order(shop, [{ product, ...between(DAY, 2 * DAY) }], { charge: 300_000 });
+    const { start: from, end: to } = between(DAY, 2 * DAY);
+    const o = await order(shop, [{ product, from, to }], { charge: 300_000 });
     const { secret } = await link(shop, o.orderId);
     await press(engine, secret);
     const canceled = await cancel(shop.members.staff.db, shop, o.orderId);

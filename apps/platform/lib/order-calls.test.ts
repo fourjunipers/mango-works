@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ rpc: vi.fn(), writer: vi.fn(), stale: vi.fn() }));
-vi.mock("./payments/link", () => ({ closeStaleSoon: state.stale }));
+vi.mock("./payments/stale-soon", () => ({ closeStaleSoon: state.stale }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
 vi.mock("@mango/db/price-writer", () => ({ createPriceWriter: state.writer }));
 

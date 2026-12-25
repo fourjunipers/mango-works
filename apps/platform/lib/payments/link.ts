@@ -1,7 +1,6 @@
 import "server-only";
-import { after } from "next/server";
 import { DoorError, type LinkRow } from "./doors";
-import { paymentEngine, type Engine } from "./engine";
+import { type Engine } from "./engine";
 import { again, lookAtPage } from "./look";
 import { closeOrderPage, openPaymentPage } from "./open";
 
@@ -145,27 +144,3 @@ export async function closeStalePages(
   }
   return closed;
 }
-
-/**
- * The same for one order, once the answer has gone to the staff member's
- * screen. Whatever goes wrong here goes wrong here alone: the timer does it
- * within five minutes.
- */
-export function closeStaleSoon(tenantId: string, orderId: string): void {
-  const engine = paymentEngine();
-  if (!engine) return;
-  try {
-    after(async () => {
-      try {
-        await closeStalePages(engine, { tenantId, orderId });
-      } catch (cause) {
-        failed(cause);
-      }
-    });
-  } catch (cause) {
-    failed(cause);
-  }
-}
-
-const failed = (cause: unknown) =>
-  console.error(`payments: closing a link's page: ${cause instanceof Error ? cause.message : "failed"}`);
