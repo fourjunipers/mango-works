@@ -32,6 +32,20 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: paying when booking (branch `platform/pay-when-booking`, not merged)
+
+On the booking page (part 3), with fourth-join-1 (`2d9d5bd`) merged in. A shop chooses in Settings › Online booking what a customer pays when booking: nothing (what every shop has until it chooses), a percentage, or everything; always of everything on the order without the deposit. Pretend provider only. With "nothing" the page is as before, and its tests are unchanged.
+
+- **The way:** the button "Pay ฿160 and book" holds the bike and opens the payment page (`openPaymentPage()`, `lib/booking-page-pay.ts`). Back from there the page asks `booking_page_standing()` every 3 seconds and shows how it stands: booked, being checked, too late, canceled; or screen 2 again when nothing was paid. No amount comes from the browser.
+- **45 minutes, with no new body of `reserve_core()` or `create_order()`:** `booking_page_order()` lets `create_order()` hold, then sets the hold's end on the order and on its reservation in the same transaction.
+- **A booking is found by the browser's own key only**, for 24 hours. A code alone learns nothing: an unknown key, another shop's and an old one get the same answer.
+- **A second try is a new order with a new key.** The browser sends the earlier key along; the server closes that page and lets that hold go first. If the first was paid after all, the customer sees the first.
+- **Limits where payment is asked** (`booking_page_limits(true)`): 30 days, 1 held booking for a phone number, 3 held and 10 started a day for an internet address, 10 held in a shop.
+- **Database** (`20270101003970`): six bodies of 3900 made again (guarded by fingerprint), two of them with one more argument; two doors for anon with the secret, `public.booking_page_standing()` and `public.stop_booking_page_payment()`. 609 functions, aggregate `c2cf63d02b9c09aafe2ba2237ba0cad3` (counted as in the second join's section), on a new stack from nothing.
+- **What is typed waits in the tab's `sessionStorage`** for at most an hour while the customer is on the payment page, so that "Back" finds screen 2 filled in. It is gone once it is booked. Nothing of the customer is in an address.
+- **At the join with the booking emails:** the email goes out when the order becomes `booked`, so after the payment, by itself. It needs a line "Paid now" and "Rental still to pay", must not say that nothing is paid now, and staff must not be offered a cancel email for an order that was never booked.
+- **Known limits:** a shop that switches its page off while somebody pays: that person sees "Page not found", the booking itself is fine. An account that is ended later: the page takes no booking until the shop chooses "Nothing" (nobody can pay). The page opens only where `BOOKING_ENVIRONMENT` is not the real site, as before.
+
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
 
 Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment books (part 1). Runs with the pretend provider only. **Off** without `PAYMENTS_DB_SECRET`, `PAYMENTS_ENVIRONMENT` and `MW_SITE_URL`, or without a payment account for the shop: nothing on any screen, and the addresses answer 404.
