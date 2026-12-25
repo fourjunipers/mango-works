@@ -47,6 +47,7 @@ import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import { useReadAgain } from "@/lib/use-read-again";
+import { useSuggestedAmount } from "@/components/order/use-suggested-amount";
 import {
   holdRanOut,
   revertChoices,
@@ -59,7 +60,7 @@ import {
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
-import { moneyInputValue, parseMoney } from "@/lib/money";
+import { parseMoney } from "@/lib/money";
 import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -607,7 +608,12 @@ export function OrderPageClient({
       />
       <SettleDepositDialog
         open={dialog?.kind === "deposit_settle"}
-        keep={dialog?.kind === "deposit_settle" ? (dialog.keep ?? null) : null}
+        // The charge as the page has it now, not as it was at the tap.
+        keep={
+          dialog?.kind === "deposit_settle" && dialog.keep
+            ? (order.charges.find((c) => c.id === dialog.keep?.id) ?? dialog.keep)
+            : null
+        }
         currency={order.currency}
         timeZone={order.timeZone}
         sources={depositSources}
@@ -852,9 +858,7 @@ function MoneyForm({
 }) {
   const t = useTranslations("OrderActions.money");
   const f = useOrderFormat(order.currency, order.timeZone);
-  const [amount, setAmount] = useState(() =>
-    suggested > 0 ? moneyInputValue(suggested, order.currency) : "",
-  );
+  const [amount, setAmount] = useSuggestedAmount(suggested, order.currency);
   const [method, setMethod] = useState<Money["method"]>("cash");
   const [note, setNote] = useState("");
   const [paymentId, setPaymentId] = useState("");

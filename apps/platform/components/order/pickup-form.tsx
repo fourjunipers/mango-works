@@ -14,7 +14,8 @@ import {
   type HandoverChecks,
 } from "@/components/order/handover-check-fields";
 import { checksReady, checksToSend, type SentCheck } from "@/lib/handover-checks";
-import { moneyInputValue, parseMoney } from "@/lib/money";
+import { parseMoney } from "@/lib/money";
+import { useSuggestedAmount } from "./use-suggested-amount";
 import {
   depositStatus,
   type OrderView,
@@ -81,9 +82,7 @@ export function PickUpForm({
     }))
     .filter((w) => w.warnings.length > 0);
   const [take, setTake] = useState(true);
-  const [amount, setAmount] = useState(() =>
-    moneyInputValue(depositTotal, order.currency),
-  );
+  const [amount, setAmount] = useSuggestedAmount(depositTotal, order.currency);
   const [method, setMethod] = useState<Money["method"]>("cash");
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
