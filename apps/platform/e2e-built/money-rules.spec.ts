@@ -8,7 +8,7 @@ import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, type People } from "./cash-shop";
 import { SalesShop } from "./sales-shop";
-import { moneyWindow, openMoney } from "../e2e/take-money";
+import { moneyWindow, openMoneyByMenu } from "../e2e/take-money";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -107,7 +107,7 @@ for (const width of [375, 1280])
         const order = await shop.order("Dan Draft", status);
         await shop.charge(order.id, 500, 0);
         await openOrder(page, order.id);
-        await openMoney(page);
+        await openMoneyByMenu(page);
         const notice = page.getByTestId("nothing-reserved");
         if (status === "draft") await expect(notice).toHaveText(words.money.nothingReserved);
         await moneyWindow(page).rental.fill("500");
@@ -130,7 +130,7 @@ for (const width of [375, 1280])
       const { page, errors } = await shop.open(browser, "staff", width);
       await openOrder(page, order.id);
       await expect(page.getByTestId("money-after-hold")).toHaveCount(0);
-      await (await openMoney(page)).rental.fill("3000");
+      await (await openMoneyByMenu(page)).rental.fill("3000");
       await shop.run("update platform.orders set hold_expires_at = now() - interval '1 second' where id = $1", [order.id]);
       await moneyWindow(page).take.click();
       await expect(page.getByText(words.refusal.hold_expired_money)).toBeVisible();

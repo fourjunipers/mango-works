@@ -41,6 +41,15 @@ export async function openMoney(page: Page, part: Part = "rental") {
   return open;
 }
 
+/** The same window by the menu behind the dots, which also opens when nothing is owed. */
+export async function openMoneyByMenu(page: Page) {
+  await page.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Take payment" }).click();
+  const open = moneyWindow(page);
+  await expect(open.dialog.getByRole("heading", { name: "Take payment" })).toBeVisible();
+  return open;
+}
+
 /** Types one press into the open window and presses; waits for no answer. */
 export async function pressMoney(page: Page, press: Press) {
   const open = moneyWindow(page);
