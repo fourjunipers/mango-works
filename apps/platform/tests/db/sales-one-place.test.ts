@@ -396,7 +396,7 @@ const CHECKS: Record<string, string> = {
   payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
   // The mark "typed wrong", only on a refund's or a deposit_out's row, which
   // counts as any other does. undo_payment() (20270101003810) writes it.
-  payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",
+  payments_typed_wrong_check: "79c12593921548b463a14aa71afe600d",
 };
 
 function changedChecks(lines: string[]): string[] {

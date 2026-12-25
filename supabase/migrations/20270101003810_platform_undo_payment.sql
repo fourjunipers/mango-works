@@ -567,15 +567,15 @@ begin
     return 'undo_credit_used';
   end if;
 
-  -- The day, at the order's place; the shop's own zone where it has none.
+  -- The day, at the order's place, as the cash close and Sales have it. No
+  -- place, no day: refused.
   v_place := platform_private.cash_location(p_tenant_id, v_row.order_id);
-  select coalesce(
-      (select l.timezone from platform.locations l
-       where l.tenant_id = p_tenant_id and l.id = v_place), t.timezone)
-    into v_zone
-  from platform.tenants t where t.id = p_tenant_id;
+  select l.timezone into v_zone
+  from platform.locations l where l.tenant_id = p_tenant_id and l.id = v_place;
   v_today := platform_private.cash_business_date(p_now, v_zone);
-  if platform_private.cash_business_date(v_row.received_at, v_zone) is distinct from v_today then
+  if v_today is null
+    or platform_private.cash_business_date(v_row.received_at, v_zone) is distinct from v_today
+  then
     return 'undo_day_over';
   end if;
   -- Cash: counted, by its own id, by any live close. Any other way of paying

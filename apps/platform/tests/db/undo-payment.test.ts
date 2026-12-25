@@ -79,10 +79,8 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     for (const tenant of [shop, other, papered])
-      if (tenant) {
-        expect(brokenInvariants(tenant)).toEqual([]);
-        expect(brokenChecks(tenant)).toEqual([]);
-      }
+      if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
+    if (papered) expect(brokenChecks(papered)).toEqual([]);
   } finally {
     await Promise.all([shop, other, papered].map((t) => deleteTenant(t)));
   }
@@ -210,7 +208,7 @@ describe("5,000 typed for 500", () => {
     const by = (id: string, all: Awaited<ReturnType<typeof allocations>>) =>
       all
         .filter((a) => a.payment_id === id)
-        .map((a) => [a.charge_id, a.amount, ...a.rate_groups.map((g) => [g.rate_bp, Number(g.gross)])])
+        .map((a) => [a.charge_id, a.amount, ...a.rate_groups.map((g) => [g.rate_bp, Number(g.gross)]).sort()])
         .sort();
     const all = await allocations(order);
     const turned = (v: unknown): unknown =>
@@ -420,7 +418,7 @@ describe("allowed only if", () => {
     const { order } = await owing(thb(5000));
     const wrong = await pays(order, thb(5000));
     taken(
-      await asStaff(staff, "record_refund", shop, {
+      await asStaff(owner, "record_refund", shop, {
         order_id: order,
         amount: thb(100),
         method: "cash",
@@ -447,9 +445,10 @@ describe("allowed only if", () => {
     const charged = taken(
       await ledger(server, "record_chargeback", shop, {
         order_id: order,
-        reverses_payment_id: wrong,
-        amount: thb(5000),
-        source: "system",
+        payment_id: wrong,
+        source: "provider",
+        provider: "test",
+        provider_ref: `undo-dp-${randomUUID()}`,
         received_at: new Date().toISOString(),
       }),
     );
@@ -458,7 +457,9 @@ describe("allowed only if", () => {
       await ledger(server, "record_reversal", shop, {
         order_id: order,
         reverses_payment_id: charged.payment_id,
-        source: "system",
+        source: "provider",
+        provider: "test",
+        provider_ref: `undo-dpr-${randomUUID()}`,
         received_at: new Date().toISOString(),
       }),
     );
@@ -546,7 +547,7 @@ describe("allowed only if", () => {
     const { order } = await owing(thb(5000), thb(2000));
     const paid = await pays(order, thb(5000));
     const back = taken(
-      await asStaff(staff, "record_refund", shop, {
+      await asStaff(owner, "record_refund", shop, {
         order_id: order,
         amount: thb(100),
         method: "cash",

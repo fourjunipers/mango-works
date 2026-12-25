@@ -238,7 +238,7 @@ describe("two at the order at the same moment", () => {
       owed_again: thb(4500),
       idempotency_key: randomUUID(),
     })}'::jsonb);`;
-    const refunding = await held(`${as("staff")} ${refund}`, mark("k"));
+    const refunding = await held(`${as("manager")} ${refund}`, mark("k"));
     const undoing = call("owner", undoSql(at.payment, mark("l")));
     await seenWaitingForLock(mark("l"));
     expect(said(await refunding())).toMatchObject({ ok: true });
@@ -250,7 +250,7 @@ describe("two at the order at the same moment", () => {
     const at = await typedWrong();
     const undoing = await held(`${as("owner")} ${undoSql(at.payment)}`, mark("m"));
     const refunding = call(
-      "staff",
+      "manager",
       `select platform.record_refund('${shop.id}', '${JSON.stringify({
         order_id: at.order,
         amount: thb(500),
