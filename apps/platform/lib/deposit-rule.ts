@@ -113,8 +113,6 @@ export type DepositCoverage = {
   parts: {
     amount: number;
     rentals: string[];
-    /** The order's own deposit (per order, a percentage) counts for it too. */
-    order_own: boolean;
     /** Money still in hand that was taken for the same bikes. */
     less: number;
   }[];
@@ -158,7 +156,12 @@ export function depositStateOf(d: DepositRead): DepositState | null {
   };
 }
 
-/** order_deposits()'s "covered", for what the bikes and the order would ask. */
+/**
+ * order_deposits()'s "covered", for what the bikes and the order would ask.
+ * The order's own deposit (per order, a percentage) is no bike's: every part
+ * covers it, also once its own bikes are back or taken off, while any bike is
+ * out or reserved (once none is, the order asks 0 itself).
+ */
 export function coveredBy(
   coverage: DepositCoverage,
   asks: Record<string, number>,
@@ -167,9 +170,7 @@ export function coveredBy(
   let fromParts = 0;
   for (const p of coverage.parts) {
     const most =
-      p.rentals.reduce((sum, id) => sum + (asks[id] ?? 0), 0) +
-      (p.order_own ? orderOwn : 0) -
-      p.less;
+      p.rentals.reduce((sum, id) => sum + (asks[id] ?? 0), 0) + orderOwn - p.less;
     fromParts = Math.max(fromParts, Math.min(fromParts + p.amount, most));
   }
   return coverage.firm + fromParts;

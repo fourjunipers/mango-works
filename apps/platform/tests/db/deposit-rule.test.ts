@@ -1629,34 +1629,35 @@ describe("orders from before the migration get their numbers in it", () => {
   }, 120_000);
 
   it("a hold that has ended counts only for bikes that are still on the order", async () => {
-    const f = await fleet(8);
+    // Bikes of its own for each order, so none takes another one's spare.
+    const [f1, f2, f3, f4] = await Promise.all([fleet(), fleet(), fleet(), fleet()]);
     // 1. A's hold ended, A taken off; B's hold ended as well: B was covered.
-    const replaced = await book(f, [click(f, 0)]);
+    const replaced = await book(f1, [click(f1)]);
     await hold(replaced, 2000, "a");
     await bankReleases(replaced, 2000, "a");
-    await addBike(replaced, f.click.id, CLICK);
+    await addBike(replaced, f1.click.id, CLICK);
     await removeBike(replaced, 0);
     await hold(replaced, 2000, "b");
     await bankReleases(replaced, 2000, "b");
     // 2. One hold for A and B, ended; B taken off, C added and paid in cash,
     // which was kept: A by the hold, C by its own.
-    const mixed = await book(f, [click(f, 1), click(f, 2)]);
+    const mixed = await book(f2, [click(f2, 0), click(f2, 1)]);
     await hold(mixed, 4000, "ab");
     await bankReleases(mixed, 4000, "ab");
-    await addBike(mixed, f.click.id, CLICK);
+    await addBike(mixed, f2.click.id, CLICK);
     await removeBike(mixed, 1);
     await cash(mixed, 2000, "c");
     await keep(mixed, 2000, "c");
     // 3. B is there but came after the hold's end, and never paid.
-    const later = await book(f, [click(f, 3)]);
+    const later = await book(f3, [click(f3)]);
     await hold(later, 2000, "a");
     await bankReleases(later, 2000, "a");
-    await addBike(later, f.click.id, CLICK);
+    await addBike(later, f3.click.id, CLICK);
     // 4. Per order: any bike will do.
-    const perOrder = await book(f, [click(f, 4)], 3000);
+    const perOrder = await book(f4, [click(f4)], 3000);
     await hold(perOrder, 3000, "a");
     await bankReleases(perOrder, 3000, "a");
-    await addBike(perOrder, f.click.id, 0, 0);
+    await addBike(perOrder, f4.click.id, 0, 0);
     await removeBike(perOrder, 0);
 
     const all = [replaced, mixed, later, perOrder];
