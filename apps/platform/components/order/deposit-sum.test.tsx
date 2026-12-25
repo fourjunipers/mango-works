@@ -4,10 +4,10 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
-import { depositToGiveBack, depositWord, type DepositNumbers } from "@/lib/deposit-rule";
+import { depositToGiveBack, depositWord, type DepositNumbers, type DepositState } from "@/lib/deposit-rule";
 import type { DepositPencil } from "@/lib/order-changes";
 import type { DepositSumView } from "@/lib/order-view";
-import { DepositPencilForm } from "./deposit-pencil";
+import { DepositPencilForm, pencilShares } from "./deposit-pencil";
 import { DepositSentence } from "./deposit-sentence";
 import { DepositSum } from "./deposit-sum";
 import { orderFormat } from "./format";
@@ -121,11 +121,28 @@ describe("DepositSum", () => {
   });
 });
 
+const NOW: DepositState = {
+  mode: "bikes",
+  asked: B(7000),
+  covered: 0,
+  inHand: 0,
+  due: B(7000),
+  asks: { r1: B(2000), r2: B(5000) },
+  orderOwn: 0,
+  coverage: { firm: 0, parts: [] },
+};
+/** ฿ taken and still in hand. */
+const inHand = (baht: number): DepositState => ({
+  ...NOW,
+  covered: B(baht),
+  inHand: B(baht),
+  coverage: { firm: B(baht), parts: [] },
+});
 const pencil = (over: Partial<DepositPencil> = {}): DepositPencil => ({
   mode: "bikes",
   ownOffered: true,
   asked: B(7000),
-  taken: 0,
+  now: NOW,
   bikes: [
     { rentalId: "r1", name: "Click", asks: B(2000), own: B(2000) },
     { rentalId: "r2", name: "CB500X", asks: B(5000), own: B(5000) },
@@ -172,8 +189,25 @@ describe("DepositPencilForm", () => {
   });
 
   it("own amount below what was taken: nothing more to pay", () => {
-    const html = form(pencil({ taken: B(2000) }), { mode: "own", amount: "1000" });
+    const html = form(pencil({ now: inHand(2000) }), { mode: "own", amount: "1000" });
     expect(html).toContain(`Deposit ${M(1000)}, ${M(2000)} taken: nothing more to pay.`);
+  });
+
+  it("as set, after a bike change: each bike's deposit of today is shown and sent, not what its lines or the rental say", () => {
+    // Click, ฿2,000 taken, changed to the CB500X; the rental asks what it asks.
+    const one = pencil({
+      asked: B(2000),
+      now: inHand(2000),
+      bikes: [{ rentalId: "r1", name: "CB500X", asks: B(2000), own: B(5000) }],
+    });
+    expect(pencilShares(one, "bikes", null)).toEqual([B(5000)]);
+    expect(form(one)).toContain(`Deposit ${M(5000)}, ${M(2000)} taken: ${M(3000)} more to pay.`);
+    expect(form(pencil())).toContain(`CB500X: ${M(5000)}`);
+    // None is named under "No deposit", under a deposit per order, or by an empty own amount.
+    expect(pencilShares(one, "none", null)).toBeNull();
+    expect(pencilShares({ ...one, ownOffered: false }, "bikes", null)).toBeNull();
+    expect(pencilShares(one, "own", null)).toBeNull();
+    expect(pencilShares(pencil(), "own", B(3500))).toEqual([B(1000), B(2500)]);
   });
 
   it("no deposit: its words", () => {

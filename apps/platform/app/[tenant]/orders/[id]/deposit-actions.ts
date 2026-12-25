@@ -40,7 +40,11 @@ export async function depositPencil(
 
 export type DepositChoice = {
   mode: DepositMode;
-  /** "Own amount": each bike's share, as the window showed it. */
+  /**
+   * What each bike asks, as the window showed it: its share of an own
+   * amount, or under "As set for the bikes" its own deposit of today (left
+   * out where no bike has one).
+   */
   amounts?: { rentalId: string; amount: number }[];
   /** One per opening of the window: a lost answer is sent again with it. */
   key: string;
@@ -60,7 +64,7 @@ export async function setOrderDeposit(
   )
     return bad();
   let amounts: { rental_id: string; amount: number }[] | undefined;
-  if (choice.mode === "own") {
+  if (choice.mode === "own" || (choice.mode === "bikes" && choice.amounts !== undefined)) {
     const sent = choice.amounts;
     if (
       !Array.isArray(sent) ||

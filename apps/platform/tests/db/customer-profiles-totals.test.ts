@@ -155,8 +155,8 @@ const paymentByHand = (
   currency = "THB",
 ) => `
   insert into platform.payments
-    (id, tenant_id, order_id, kind, amount, currency, source, received_at${Object.keys(more).map((k) => `, ${k}`).join("")})
-  values ('${id}', '${shop.id}', '${orderId}', '${kind}', ${amount}, '${currency}', 'system', '${RECEIVED}'${Object.values(more).map((v) => `, '${v}'`).join("")});`;
+    (id, tenant_id, order_id, kind, amount, currency, source, received_at, deposit_covers${Object.keys(more).map((k) => `, ${k}`).join("")})
+  values ('${id}', '${shop.id}', '${orderId}', '${kind}', ${amount}, '${currency}', 'system', '${RECEIVED}', ${kind === "deposit_in" || kind === "deposit_hold" ? amount : "null"}${Object.values(more).map((v) => `, '${v}'`).join("")});`;
 const placeByHand = (orderId: string, paymentId: string, chargeId: string, amount: number, reason = "receipt") => `
   insert into platform.payment_allocations (tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups)
   values ('${shop.id}', '${orderId}', '${paymentId}', '${chargeId}', ${amount}, '${reason}', '[]');`;

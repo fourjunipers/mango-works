@@ -39,7 +39,8 @@ Part D of `one-order-page.md` (section 13). Migration `20270101003745` for now: 
 - **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
 - New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
 - The pencil, `platform.set_order_deposit()`: each bike's own deposit, an own amount (shared over the bikes on the order now), or no deposit. For those who may change a price. History says who and how much.
-- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent.
+- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent; the database works the number out itself and refuses another.
+- After the review: a kept deposit covers its own bike and no later one; ended holds are each measured by themselves; "As set for the bikes" keeps a bike change; every deposit entry carries its "covers" number.
 - On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
 - **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
 

@@ -85,7 +85,8 @@ const orderOf = (customer_id: string, status = "archived") => {
 };
 /** Money on an order that no charge asked for: a credit, or a deposit. */
 const paid = (order_id: string, amount: number, kind = "payment") =>
-  insert("payments", { order_id, kind, method: "cash", amount: amount * 100, currency: "THB", source: "staff", recorded_by: people!.staff.id, received_at: new Date() });
+  insert("payments", { order_id, kind, method: "cash", amount: amount * 100, currency: "THB", source: "staff", recorded_by: people!.staff.id, received_at: new Date(),
+    ...(kind === "deposit_in" ? { deposit_covers: amount * 100 } : {}) });
 /** What an order asks for. */
 const charge = (order_id: string, amount: number, batch = 1) =>
   insert("order_charges", { order_id, kind: "booking", currency: "THB", priced_at: new Date(), total: amount * 100, tax_total: 0, snapshot: {}, batch });

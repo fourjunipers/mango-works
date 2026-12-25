@@ -261,8 +261,9 @@ describe("never a deposit", () => {
     const row = (kind: string, method: string) =>
       sql(`begin;
         insert into platform.payments
-          (tenant_id, order_id, kind, method, amount, currency, source, received_at)
-        values ('${shop.id}', '${order}', '${kind}', '${method}', 1, 'THB', 'system', now());
+          (tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
+        values ('${shop.id}', '${order}', '${kind}', '${method}', 1, 'THB', 'system', now(),
+          ${kind === "payment" ? "null" : 1});
         rollback;`).failed;
     expect(row("deposit_in", "cash")).toBe("");
     expect(row("payment", "terminal")).toBe("");

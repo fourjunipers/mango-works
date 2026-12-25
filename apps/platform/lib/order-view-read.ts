@@ -39,6 +39,7 @@ import { rentalDays } from "@mango/core/rental-days";
 import {
   depositToGiveBack,
   depositWord,
+  type DepositCoverage,
   type DepositMode,
 } from "./deposit-rule";
 import type {
@@ -224,6 +225,8 @@ export type OrderViewRead = {
     due?: number;
     held?: number;
     holds_open?: number;
+    /** What covers which bikes, for a window's sentence (lib/deposit-rule.ts). */
+    coverage?: DepositCoverage;
     taken: {
       mode: "hold" | "charge";
       /** What is still held of it (money or a card hold) to hand back. */

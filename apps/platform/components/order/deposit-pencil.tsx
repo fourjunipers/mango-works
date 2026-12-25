@@ -11,7 +11,11 @@ import { AmountField, Footer } from "./dialog-bits";
 import { useOrderFormat } from "./format";
 import { OrderSheet } from "./sheet";
 
-/** What the pencil sends: the choice, and for an own amount each bike's share as it was shown. */
+/**
+ * What the pencil sends: the choice, and what each bike then asks as it was
+ * shown: its share of an own amount, or under "As set for the bikes" its own
+ * deposit of today, also after a bike change.
+ */
 export type DepositChosen = {
   mode: DepositMode;
   amounts?: { rentalId: string; amount: number }[];
@@ -26,6 +30,23 @@ const refusalWords = (t: PencilT, reason: string) => {
   const key = `refusal.${reason}` as Parameters<PencilT>[0];
   return t.has(key) ? t(key) : t("refusal.other");
 };
+
+/**
+ * What each bike asks under a choice, in the order of `pencil.bikes`: the
+ * figures shown and sent. Null when none is named: "No deposit", an own
+ * amount that is none yet, and "As set" where no bike has a deposit of its
+ * own (a fixed amount per order, a percentage).
+ */
+export function pencilShares(
+  pencil: DepositPencil,
+  mode: DepositMode,
+  amount: number | null,
+): number[] | null {
+  if (!pencil.ownOffered || mode === "none") return null;
+  const own = pencil.bikes.map((b) => b.own);
+  if (mode === "bikes") return own;
+  return amount !== null && amount > 0 ? shareDeposit(amount, own) : null;
+}
 
 /**
  * The pencil's window (the deposit rule, plan 13.5, picture 13): each bike's
@@ -67,10 +88,13 @@ export function DepositPencilForm({
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, currency);
   const valid = mode !== "own" || (minor !== null && minor > 0);
-  const shares =
-    mode === "own" && minor !== null && minor > 0
-      ? shareDeposit(minor, pencil.bikes.map((b) => b.own))
-      : null;
+  const shares = pencilShares(pencil, mode, minor);
+  const after =
+    shares &&
+    depositAfter(pencil.now, {
+      mode,
+      asks: Object.fromEntries(pencil.bikes.map((b, i) => [b.rentalId, shares[i]])),
+    });
   return (
     <form
       onSubmit={(e) => {
@@ -109,7 +133,12 @@ export function DepositPencilForm({
             onChange={setAmount}
             invalid={amount !== "" && !valid}
           />
-          {shares && pencil.bikes.length > 1 && (
+          <p className="text-xs text-muted-foreground">{t("ownHint")}</p>
+        </div>
+      )}
+      {shares && (
+        <div className="mt-2 flex flex-col gap-2">
+          {pencil.bikes.length > 1 && (
             <ul className="text-sm tabular-nums" data-testid="deposit-shares">
               {pencil.bikes.map((b, i) => (
                 <li key={b.rentalId}>
@@ -118,17 +147,7 @@ export function DepositPencilForm({
               ))}
             </ul>
           )}
-          <p className="text-xs text-muted-foreground">{t("ownHint")}</p>
-          {shares && minor !== null && (
-            <DepositSentence
-              testId="pencil-deposit"
-              f={f}
-              after={depositAfter(
-                { mode: "own", asked: minor, covered: pencil.taken, inHand: pencil.taken, due: 0 },
-                0,
-              )}
-            />
-          )}
+          <DepositSentence testId="pencil-deposit" f={f} after={after} />
         </div>
       )}
       {mode === "none" && (

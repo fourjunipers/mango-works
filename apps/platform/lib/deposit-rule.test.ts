@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  coveredBy,
   depositAfter,
   depositToGiveBack,
   depositWord,
   shareDeposit,
   swapDepositMore,
+  type DepositState,
   type DepositWordInput,
 } from "./deposit-rule";
 
@@ -92,16 +94,20 @@ describe("depositToGiveBack(): in hand beyond what is asked", () => {
 });
 
 describe("depositAfter(): the sentence in the swap and Add windows", () => {
-  const now = (asked: number, covered: number, inHand: number) => ({
-    mode: "bikes" as const,
+  /** One rental, "r", that asks it all; nothing the parts could tell apart. */
+  const now = (asked: number, covered: number, inHand: number): DepositState => ({
+    mode: "bikes",
     asked,
     covered,
     inHand,
     due: Math.max(0, asked - Math.max(covered, inHand)),
+    asks: { r: asked },
+    orderOwn: 0,
+    coverage: null,
   });
 
   it("picture 14: \"Deposit ฿5,000, ฿2,000 taken: ฿3,000 more to pay\"", () => {
-    expect(depositAfter(now(2000, 2000, 2000), 3000)).toEqual({
+    expect(depositAfter(now(2000, 2000, 2000), { asks: { r: 5000 } })).toEqual({
       none: false,
       asked: 5000,
       taken: 2000,
@@ -110,18 +116,18 @@ describe("depositAfter(): the sentence in the swap and Add windows", () => {
   });
 
   it("picture 15: a second bike with ฿5,000: asked ฿7,000, ฿5,000 more", () => {
-    expect(depositAfter(now(2000, 2000, 2000), 5000)).toMatchObject({
+    expect(depositAfter(now(2000, 2000, 2000), { added: 5000 })).toMatchObject({
       asked: 7000,
       toPay: 5000,
     });
   });
 
   it("a released hold still counts as taken; a cheaper bike asks nothing more", () => {
-    expect(depositAfter(now(2000, 2000, 0), 3000)).toMatchObject({
+    expect(depositAfter(now(2000, 2000, 0), { asks: { r: 5000 } })).toMatchObject({
       taken: 2000,
       toPay: 3000,
     });
-    expect(depositAfter(now(5000, 5000, 5000), -3000)).toEqual({
+    expect(depositAfter(now(5000, 5000, 5000), { asks: { r: 2000 } })).toEqual({
       none: false,
       asked: 2000,
       taken: 5000,
@@ -131,8 +137,47 @@ describe("depositAfter(): the sentence in the swap and Add windows", () => {
 
   it("\"No deposit on this order\"", () => {
     expect(
-      depositAfter({ ...now(0, 0, 0), mode: "none" }, 5000),
+      depositAfter({ ...now(0, 0, 0), mode: "none" }, { added: 5000 }),
     ).toEqual({ none: true, asked: 0, taken: 0, toPay: 0 });
+  });
+
+  it("a ฿5,000 hold that ran out, the bike changed down and up again: ฿0 to pay", () => {
+    const down: DepositState = {
+      ...now(2000, 2000, 0),
+      coverage: { firm: 0, parts: [{ amount: 5000, rentals: ["r"], order_own: true, less: 0 }] },
+    };
+    expect(depositAfter(down, { asks: { r: 5000 } })).toEqual({
+      none: false,
+      asked: 5000,
+      taken: 5000,
+      toPay: 0,
+    });
+    // An own amount of ฿6,000 there: only the last ฿1,000.
+    expect(depositAfter(down, { mode: "own", asks: { r: 6000 } }).toPay).toBe(1000);
+    // A bike added after it ended brings its own.
+    expect(depositAfter(down, { added: 5000 })).toMatchObject({ taken: 2000, toPay: 5000 });
+  });
+
+  it("parts one after the other; a kept part gives way to money in hand for the same bikes, and never takes from an earlier part", () => {
+    const part = (amount: number, rentals: string[], less = 0) => ({ amount, rentals, order_own: false, less });
+    const asks = { b: 2000, c: 2000 };
+    // A's hold (A is back) and C's: only C's covers (point 2 of the review).
+    expect(coveredBy({ firm: 0, parts: [part(2000, []), part(2000, ["b", "c"])] }, asks, 0)).toBe(2000);
+    // Two holds that both covered B: B once.
+    expect(coveredBy({ firm: 0, parts: [part(2000, ["b"]), part(2000, ["b"])] }, asks, 0)).toBe(2000);
+    // ฿2,000 in hand, ฿2,000 kept for the one that is back (point 3).
+    expect(coveredBy({ firm: 2000, parts: [part(2000, ["b"], 2000)] }, asks, 0)).toBe(2000);
+    expect(coveredBy({ firm: 500, parts: [part(2000, ["b"]), part(100, ["b"], 2000)] }, asks, 0)).toBe(2500);
+  });
+
+  it("a deposit per order: the ended hold covers it while a bike from before is there", () => {
+    const perOrder: DepositState = {
+      ...now(2000, 2000, 0),
+      asks: {},
+      orderOwn: 2000,
+      coverage: { firm: 0, parts: [{ amount: 3000, rentals: ["r"], order_own: true, less: 0 }] },
+    };
+    expect(depositAfter(perOrder, { orderOwnMore: 1000 })).toMatchObject({ asked: 3000, toPay: 0 });
   });
 });
 

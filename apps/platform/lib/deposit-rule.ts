@@ -9,7 +9,10 @@
  * covered, held, holds_open, due, mode; migration 20270101003745). Nothing
  * here works "to pay" out a second time for the order as it is: these are
  * the page's word for the numbers, the sentence a window says before a
- * change is stored, and the pencil's shares. Pure, so they can be tested.
+ * change is stored, and the pencil's shares. That sentence needs the rule on
+ * other figures than the order's: depositAfter() runs it on the parts the
+ * database lists ("coverage"), and tests/db/deposit-rule.test.ts holds the
+ * two to one answer on every row of 13.4. Pure, so they can be tested.
  */
 
 /** The pencil's three choices (orders.deposit_mode). */
@@ -102,16 +105,103 @@ export type DepositAfter = {
   toPay: number;
 };
 
+/** order_deposits()'s "coverage": what covers any bike, and what only some. */
+export type DepositCoverage = {
+  /** Still in hand of what was asked for once: covers any bike. */
+  firm: number;
+  /** Ended holds and kept parts, in time order, each for the rentals named. */
+  parts: {
+    amount: number;
+    rentals: string[];
+    /** The order's own deposit (per order, a percentage) counts for it too. */
+    order_own: boolean;
+    /** Money still in hand that was taken for the same bikes. */
+    less: number;
+  }[];
+};
+
+/** The order's numbers with what they are made of, for a change's sentence. */
+export type DepositState = DepositNumbers & {
+  /** What each rental asks now, by its id; one that asks nothing is left out. */
+  asks: Record<string, number>;
+  /** What the order asks itself (a fixed amount per order, a percentage). */
+  orderOwn: number;
+  /** Null on a read without it: then `covered` is taken as it stands. */
+  coverage: DepositCoverage | null;
+};
+
+/** The part of order_deposits() this file reads (order_view() passes it on whole). */
+export type DepositRead = {
+  mode?: DepositMode;
+  required: { rental_id: string; amount: number }[];
+  order_required: number;
+  required_total: number;
+  covered?: number;
+  due?: number;
+  held?: number;
+  holds_open?: number;
+  coverage?: DepositCoverage;
+};
+
+/** Null on a database from before the rule: no window says a deposit sentence there. */
+export function depositStateOf(d: DepositRead): DepositState | null {
+  if (d.due === undefined || d.covered === undefined) return null;
+  return {
+    mode: d.mode ?? "bikes",
+    asked: d.required_total,
+    covered: d.covered,
+    inHand: (d.held ?? 0) + (d.holds_open ?? 0),
+    due: d.due,
+    asks: Object.fromEntries(d.required.map((r) => [r.rental_id, r.amount])),
+    orderOwn: d.order_required,
+    coverage: d.coverage ?? null,
+  };
+}
+
+/** order_deposits()'s "covered", for what the bikes and the order would ask. */
+export function coveredBy(
+  coverage: DepositCoverage,
+  asks: Record<string, number>,
+  orderOwn: number,
+): number {
+  let fromParts = 0;
+  for (const p of coverage.parts) {
+    const most =
+      p.rentals.reduce((sum, id) => sum + (asks[id] ?? 0), 0) +
+      (p.order_own ? orderOwn : 0) -
+      p.less;
+    fromParts = Math.max(fromParts, Math.min(fromParts + p.amount, most));
+  }
+  return coverage.firm + fromParts;
+}
+
+/** What a change makes the order ask; what is left out stays as it is. */
+export type DepositChange = {
+  /** The pencil's choice after it. */
+  mode?: DepositMode;
+  /** What each rental on the order now asks after it, all of them. */
+  asks?: Record<string, number>;
+  /** What bikes that are added bring. */
+  added?: number;
+  /** What the order's own deposit grows by. */
+  orderOwnMore?: number;
+};
+
 /**
- * The deposit after a change that makes the order ask `more` (below 0: less).
- * The same rule as the database's, on its numbers: what the window shows is
- * what the order page shows once the change is stored.
+ * The deposit after a change, by the database's own rule: what the window
+ * shows is what the order page shows once the change is stored. An ended
+ * hold covers a bike changed for a dearer one again up to all it ever
+ * covered, not only up to what is asked now.
  */
-export function depositAfter(now: DepositNumbers, more: number): DepositAfter {
-  if (now.mode === "none")
+export function depositAfter(now: DepositState, change: DepositChange): DepositAfter {
+  if ((change.mode ?? now.mode) === "none")
     return { none: true, asked: 0, taken: 0, toPay: 0 };
-  const asked = Math.max(0, now.asked + more);
-  const taken = Math.max(now.covered, now.inHand);
+  const asks = change.asks ?? now.asks;
+  const orderOwn = now.orderOwn + (change.orderOwnMore ?? 0);
+  const asked =
+    Object.values(asks).reduce((a, b) => a + b, 0) + orderOwn + (change.added ?? 0);
+  const covered = now.coverage ? coveredBy(now.coverage, asks, orderOwn) : now.covered;
+  const taken = Math.max(covered, now.inHand);
   return { none: false, asked, taken, toPay: Math.max(0, asked - taken) };
 }
 

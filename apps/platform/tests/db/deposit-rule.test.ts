@@ -48,6 +48,7 @@ import {
   serverDeposit,
 } from "./order-reads";
 import { swapUnit } from "./rental-changes";
+import { depositAfter, depositStateOf, type DepositRead } from "@/lib/deposit-rule";
 
 const B = 100;
 const CLICK = 2000;
@@ -73,11 +74,22 @@ beforeAll(async () => {
     }),
   ]);
 }, 120_000);
+beforeAll(() => shopAsks("per_product"));
 afterAll(async () => {
   if (shop) expect(brokenInvariants(shop)).toEqual([]);
   await deleteTenant(shop);
   await deleteTenant(other);
 });
+
+/** The shop's deposit setting: a bike change's own number is read from it. */
+function shopAsks(mode: "per_product" | "fixed_per_order" | "percent_of_order") {
+  const done = sql(`
+    insert into platform.pricing_settings (tenant_id, currency, deposit_mode, deposit_amount, deposit_percent_bp)
+    values ('${shop.id}', 'THB', '${mode}', ${mode === "fixed_per_order" ? 3000 * B : "null"}, ${mode === "percent_of_order" ? 2000 : "null"})
+    on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode,
+      deposit_amount = excluded.deposit_amount, deposit_percent_bp = excluded.deposit_percent_bp;`);
+  if (done.failed) throw new Error(done.failed);
+}
 
 const manager = () => shop.members.manager.db;
 const staff = () => shop.members.staff.db;
@@ -100,6 +112,10 @@ type Order = {
 /** Two products, with `n` units each: the Click and the CB500X. */
 async function fleet(n = 4) {
   const [click, cb] = await Promise.all([vehicle(shop, n), vehicle(shop, n)]);
+  const done = sql(`
+    update platform.products set deposit = ${CLICK * B} where id = '${click.id}';
+    update platform.products set deposit = ${CB * B} where id = '${cb.id}';`);
+  if (done.failed) throw new Error(done.failed);
   return { click, cb };
 }
 type Fleet = Awaited<ReturnType<typeof fleet>>;
@@ -277,6 +293,17 @@ const goesOut = (o: Order) => ok(pickUp(staff(), shop, o.id));
 const comesBack = (o: Order, rental: number) =>
   ok(returnRental(staff(), shop, o.id, o.rentals[rental].id));
 
+const readDeposits = async (o: Order) =>
+  (await orderDeposits(staff(), shop, o.id)) as unknown as DepositRead;
+/** What a window says before a change is what the page says after it. */
+const saysTheSame = async (o: Order, said: { asked: number; toPay: number }) => {
+  const now = await readDeposits(o);
+  expect({ asked: now.required_total, toPay: now.due }, "the window's sentence").toEqual({
+    asked: said.asked,
+    toPay: said.toPay,
+  });
+};
+
 /** A bike change with no price change, sending the deposit's difference. */
 async function changeBike(
   o: Order,
@@ -286,6 +313,10 @@ async function changeBike(
 ) {
   const r = o.rentals[rental];
   const unit = o.spare[toProduct].shift()!;
+  const state = depositStateOf(await readDeposits(o))!;
+  const said = depositAfter(state, {
+    asks: { ...state.asks, [r.id]: (state.asks[r.id] ?? 0) + (moreBaht ?? 0) * B },
+  });
   await ok(
     swapUnit(staff(), shop, o.id, r.id, {
       unit_id: unit,
@@ -296,6 +327,7 @@ async function changeBike(
   );
   r.unit = unit;
   r.product = toProduct;
+  await saysTheSame(o, said);
 }
 
 /** A bike added. `chargeDeposit`: a deposit on the charge and on no line. */
@@ -308,6 +340,10 @@ async function addBike(
   const unit = o.spare[product].shift()!;
   const bike = { product, unit, deposit };
   const perBike = chargeDeposit === null;
+  const said = depositAfter(
+    depositStateOf(await readDeposits(o))!,
+    perBike ? { added: deposit * B } : { orderOwnMore: chargeDeposit * B },
+  );
   const added = await ok(
     addToOrder(staff(), shop, o.id, {
       lines: [
@@ -336,6 +372,7 @@ async function addBike(
   );
   const lines = added.lines as { rental_id: string }[];
   o.rentals.push({ id: lines.at(-1)!.rental_id, unit, product });
+  await saysTheSame(o, said);
 }
 
 const removeBike = (o: Order, rental: number) =>
@@ -399,6 +436,13 @@ async function numbers(o: Order): Promise<Row> {
     open: number;
     balance: number;
   };
+  // The windows work covered out by the page's own rule, on the same parts.
+  const state = depositStateOf(d as unknown as DepositRead)!;
+  expect(depositAfter(state, {}), "the windows' rule").toMatchObject({
+    asked: d.required_total,
+    taken: Math.max(d.covered, d.held + d.holds_open),
+    toPay: d.due,
+  });
   // One number, three readers.
   expect(m.deposit_due, "order_money().deposit_due").toBe(d.due);
   expect(m.deposit_required).toBe(d.required_total);
@@ -696,8 +740,7 @@ const CASES: Case[] = [
         row: "or the Click is changed for it. \"No deposit on this order\"",
         do: async ({ o, f }) => {
           await goesOut(o);
-          // Even an app that sent the bikes' difference: nothing is asked.
-          await changeBike(o, 0, f.cb.id, 3000);
+          await changeBike(o, 0, f.cb.id, 0);
         },
         want: [0, 0, 0, 0],
       },
@@ -738,7 +781,12 @@ const CASES: Case[] = [
         row: "or a dearer bike",
         do: async ({ o, f }) => {
           await goesOut(o);
-          await changeBike(o, 0, f.cb.id, 0);
+          shopAsks("fixed_per_order");
+          try {
+            await changeBike(o, 0, f.cb.id, 0);
+          } finally {
+            shopAsks("per_product");
+          }
         },
         want: [3000, 3000, 3000, 0],
       },
@@ -765,7 +813,12 @@ const CASES: Case[] = [
         do: async ({ o, f }) => {
           await cash(o, 1000, "second");
           await goesOut(o);
-          await changeBike(o, 0, f.cb.id, 0);
+          shopAsks("percent_of_order");
+          try {
+            await changeBike(o, 0, f.cb.id, 0);
+          } finally {
+            shopAsks("per_product");
+          }
         },
         want: [3000, 3000, 3000, 0],
       },
@@ -918,6 +971,139 @@ const CASES: Case[] = [
       },
     ],
   },
+  {
+    name: "18, a kept deposit covers its own bike and no later one",
+    steps: [
+      {
+        row: "Two Clicks, ฿4,000 in cash; one comes back damaged, ฿2,000 kept for it",
+        do: async (c) => {
+          await reserved((f) => [click(f, 0), click(f, 1)])(c);
+          await cash(c.o, 4000);
+          await goesOut(c.o);
+          await comesBack(c.o, 1);
+          await keep(c.o, 2000);
+        },
+        want: [2000, 2000, 2000, 0],
+      },
+      { row: "A third Click is added", do: ({ o, f }) => addBike(o, f.click.id, CLICK), want: [4000, 2000, 2000, 2000] },
+    ],
+  },
+  {
+    name: "18, the damaged one still out",
+    steps: [
+      {
+        row: "Two Clicks out, ฿4,000 in cash, ฿2,000 kept for the damaged one",
+        do: async (c) => {
+          await reserved((f) => [click(f, 0), click(f, 1)])(c);
+          await cash(c.o, 4000);
+          await goesOut(c.o);
+          await keep(c.o, 2000);
+        },
+        want: [4000, 4000, 2000, 0],
+      },
+      { row: "A third Click is added", do: ({ o, f }) => addBike(o, f.click.id, CLICK), want: [6000, 4000, 2000, 2000] },
+      { row: "The damaged one comes back", do: ({ o }) => comesBack(o, 1), want: [4000, 2000, 2000, 2000] },
+    ],
+  },
+  {
+    name: "18, each Click's ฿2,000 paid by itself",
+    steps: [
+      {
+        row: "Two Clicks, ฿2,000 and ฿2,000; one comes back, its ฿2,000 kept",
+        do: async (c) => {
+          await reserved((f) => [click(f, 0), click(f, 1)])(c);
+          await cash(c.o, 2000, "first");
+          await cash(c.o, 2000, "second");
+          await goesOut(c.o);
+          await comesBack(c.o, 0);
+          await keep(c.o, 2000, "first");
+        },
+        want: [2000, 2000, 2000, 0],
+      },
+      { row: "A third Click is added", do: ({ o, f }) => addBike(o, f.click.id, CLICK), want: [4000, 2000, 2000, 2000] },
+    ],
+  },
+  {
+    name: "18, the kept one was there before the second bike",
+    steps: [
+      {
+        row: "Click out, ฿2,000 in cash, all of it kept, the rental runs on",
+        do: async (c) => {
+          await reserved((f) => [click(f)])(c);
+          await cash(c.o, 2000);
+          await goesOut(c.o);
+          await keep(c.o, 2000);
+        },
+        want: [2000, 2000, 0, 0],
+      },
+      { row: "A second Click is added", do: ({ o, f }) => addBike(o, f.click.id, CLICK), want: [4000, 2000, 0, 2000] },
+      { row: "Its ฿2,000 in cash", do: ({ o }) => cash(o, 2000, "second"), want: [4000, 4000, 2000, 0] },
+      { row: "The first comes back", do: ({ o }) => comesBack(o, 0), want: [2000, 2000, 2000, 0] },
+    ],
+  },
+  {
+    name: "18, on a card hold",
+    steps: [
+      {
+        row: "Two Clicks on one hold of ฿4,000; one comes back, ฿2,000 kept, the rest let go",
+        do: async (c) => {
+          await reserved((f) => [click(f, 0), click(f, 1)])(c);
+          await hold(c.o, 4000);
+          await goesOut(c.o);
+          await comesBack(c.o, 1);
+          await serverDeposit(shop, c.o.id, "deposit_capture", 2000 * B, {
+            deposit_source_id: c.o.entries.hold,
+          });
+          await bankReleases(c.o, 2000);
+        },
+        want: [2000, 2000, 0, 0],
+      },
+      { row: "A third Click is added", do: ({ o, f }) => addBike(o, f.click.id, CLICK), want: [4000, 2000, 0, 2000] },
+    ],
+  },
+  {
+    name: "19, ended holds, each against the bikes there before it ended",
+    steps: [
+      {
+        row: "Click A, hold ฿2,000, let go; A comes back; B is added and never paid",
+        do: async (c) => {
+          await reserved((f) => [click(f)])(c);
+          await hold(c.o, 2000, "a");
+          await goesOut(c.o);
+          await bankReleases(c.o, 2000, "a");
+          await addBike(c.o, c.f.click.id, CLICK);
+          await comesBack(c.o, 0);
+        },
+        want: [2000, 0, 0, 2000],
+      },
+      {
+        row: "C is added; a hold of ฿2,000",
+        do: async ({ o, f }) => {
+          await addBike(o, f.click.id, CLICK);
+          await hold(o, 2000, "c");
+        },
+        want: [4000, 2000, 2000, 2000],
+      },
+      { row: "C's hold runs out", do: ({ o }) => runsOut(o, 2000, "c"), want: [4000, 2000, 0, 2000] },
+    ],
+  },
+  {
+    name: "20, a hold that ran out, the bike changed down and up again",
+    steps: [
+      {
+        row: "CB500X, hold ฿5,000, it runs out; changed to a Click",
+        do: async (c) => {
+          await reserved((f) => [cb(f)])(c);
+          await hold(c.o, 5000);
+          await goesOut(c.o);
+          await runsOut(c.o, 5000);
+          await changeBike(c.o, 0, c.f.click.id, -3000);
+        },
+        want: [2000, 2000, 0, 0],
+      },
+      { row: "changed back up", do: ({ o, f }) => changeBike(o, 0, f.cb.id, 3000), want: [5000, 5000, 0, 0] },
+    ],
+  },
 ];
 
 describe("13.4: the cases, step by step (10a: the setting \"Per vehicle\", unless a row says otherwise)", () => {
@@ -1024,7 +1210,30 @@ describe("what an entry covers is written once, by record_deposit()", () => {
          update platform.payments set deposit_covers = 1 where order_id = '${o.id}' and kind = 'deposit_out';`,
       ).failed,
     ).toContain("payments_deposit_covers_check");
+    // And a deposit entry without one.
+    expect(
+      sql(
+        `alter table platform.payments disable trigger payments_append_only;
+         update platform.payments set deposit_covers = null where order_id = '${o.id}' and kind = 'deposit_in';`,
+      ).failed,
+    ).toContain("payments_deposit_covers_check");
     sql(`alter table platform.payments enable trigger payments_append_only;`);
+  }, 60_000);
+
+  it("both parts of record_deposit() together: the terminal is refused and nothing written; cash then covers", async () => {
+    const f = await fleet(1);
+    const o = await book(f, [click(f)]);
+    const byTerminal = await asStaff(staff(), "record_deposit", shop, {
+      order_id: o.id,
+      kind: "deposit_in",
+      amount: 2000 * B,
+      method: "terminal",
+    });
+    expect(byTerminal.error?.message).toContain("invalid_request");
+    expect(await numbers(o)).toEqual([2000, 0, 0, 2000]);
+    await cash(o, 2000);
+    expect(covers(o.entries.cash)).toBe(2000);
+    expect(await numbers(o)).toEqual([2000, 2000, 2000, 0]);
   }, 60_000);
 });
 
@@ -1105,6 +1314,49 @@ describe("set_order_deposit(): the pencil", () => {
     ).toBe("0");
   }, 60_000);
 
+  /** "As set" as the window sends it: each bike's own deposit of today. */
+  const asSet = (o: Order, f: Fleet): Pencil => ({
+    mode: "bikes",
+    amounts: o.rentals.map((r) => ({
+      rental_id: r.id,
+      amount: (r.product === f.cb.id ? CB : CLICK) * B,
+    })),
+  });
+  for (const [how, set] of [
+    ["the window's amounts", asSet],
+    ["no amounts", (): Pencil => ({ mode: "bikes" })],
+  ] as const) {
+    it(`keeps a bike change, "As set" and "No deposit" and back (${how})`, async () => {
+      const g = await fleet(4);
+      const up = await book(g, [click(g)]);
+      await cash(up, 2000);
+      await goesOut(up);
+      await changeBike(up, 0, g.cb.id, 3000);
+      await pencil(up, set(up, g));
+      expect(await numbers(up)).toEqual([5000, 2000, 2000, 3000]);
+      await pencil(up, { mode: "none" });
+      expect(await numbers(up)).toEqual([0, 2000, 2000, 0]);
+      await pencil(up, set(up, g));
+      expect(await numbers(up)).toEqual([5000, 2000, 2000, 3000]);
+
+      const down = await book(g, [cb(g, 1)]);
+      await cash(down, 5000);
+      await goesOut(down);
+      await changeBike(down, 0, g.click.id, -3000);
+      await giveBack(down, 3000);
+      await pencil(down, set(down, g));
+      expect(await numbers(down)).toEqual([2000, 2000, 2000, 0]);
+    }, 120_000);
+  }
+
+  it("an own amount, then \"No deposit\", then \"As set\" with no amounts: the lines' again, not the own amount", async () => {
+    const o = await book(f, [click(f, 5)]);
+    await pencil(o, own(o, [500]));
+    await pencil(o, { mode: "none" });
+    await pencil(o, { mode: "bikes" });
+    expect(await numbers(o)).toEqual([2000, 0, 0, 2000]);
+  }, 60_000);
+
   it("refuses: amounts that do not name the bikes on the order now, an own amount under a deposit per order, a canceled or archived order, a wrong request", async () => {
     const o = await book(f, [click(f, 3), cb(f, 1)]);
     // One bike left out: the order changed since the window was opened.
@@ -1152,6 +1404,41 @@ describe("set_order_deposit(): the pencil", () => {
 // ------------------------------------------------------------------ the swap's key
 
 describe("swap_rental_unit(): \"deposit_more\"", () => {
+  it("only its own number: any other is refused total_changed and nothing is stored", async () => {
+    const f = await fleet(3);
+    const o = await book(f, [click(f)]);
+    await goesOut(o);
+    const send = (more: number, unit = o.spare[f.cb.id][0]) =>
+      swapUnit(staff(), shop, o.id, o.rentals[0].id, {
+        unit_id: unit,
+        was_unit_id: o.rentals[0].unit,
+        same_price: true,
+        deposit_more: more * B,
+      });
+    for (const wrong of [0, -2000, 2999, 9000])
+      expect((await send(wrong)).data, String(wrong)).toMatchObject({ ok: false, reason: "total_changed" });
+    // The same bike again asks no more: ฿3,000 for it is not its number.
+    expect((await send(3000, o.spare[f.click.id][0])).data).toMatchObject({ ok: false, reason: "total_changed" });
+    expect(
+      sql(`select coalesce(n.deposit_asked::text, '-') || ' ' || b.unit_id
+        from platform.rentals n join platform.reservations r on r.rental_id = n.id and r.state = 'out'
+        join platform.unit_blocks b on b.reservation_id = r.id where n.id = '${o.rentals[0].id}';`).out,
+    ).toBe(`- ${o.rentals[0].unit}`);
+    expect(await numbers(o)).toEqual([2000, 0, 0, 2000]);
+    // "No deposit" and a deposit per order: 0 is the one number.
+    await pencil(o, { mode: "none" });
+    expect((await send(3000)).data).toMatchObject({ ok: false, reason: "total_changed" });
+    await pencil(o, { mode: "bikes" });
+    shopAsks("fixed_per_order");
+    try {
+      expect((await send(3000)).data).toMatchObject({ ok: false, reason: "total_changed" });
+    } finally {
+      shopAsks("per_product");
+    }
+    await changeBike(o, 0, f.cb.id, 3000);
+    expect(await numbers(o)).toEqual([5000, 0, 0, 5000]);
+  }, 60_000);
+
   it("absent: what the rental asks stays; not a whole number: refused; never below 0", async () => {
     const f = await fleet(4);
     const o = await book(f, [click(f)]);
@@ -1168,8 +1455,8 @@ describe("swap_rental_unit(): \"deposit_more\"", () => {
       deposit_more: "3000",
     });
     expect(bad.error?.message).toContain("invalid_request");
-    // A cheaper bike can take off no more than was asked.
-    await changeBike(o, 0, f.click.id, -9000);
+    // A cheaper bike can take off no more than was asked: ฿2,000, not ฿3,000.
+    await changeBike(o, 0, f.click.id, -2000);
     expect(await numbers(o)).toEqual([0, 0, 0, 0]);
     await changeBike(o, 0, f.cb.id, 3000);
     expect(await numbers(o)).toEqual([3000, 0, 0, 3000]);
@@ -1199,6 +1486,7 @@ describe("orders from before the migration get their numbers in it", () => {
   };
   const forget = (orderIds: string[]) => {
     const done = sql(`
+      alter table platform.payments drop constraint payments_deposit_covers_check;
       alter table platform.payments disable trigger payments_append_only;
       update platform.payments set deposit_covers = null
         where order_id in (${orderIds.map((id) => `'${id}'`).join(", ")});

@@ -166,9 +166,10 @@ describe("speed: 20,000 orders, 2,000 of them canceled with a payment", () => {
          from generate_series(0, 5) k),
         case when g % 10 < 2 then 'canceled' else 'booked' end, 'walk_in', 'staff', 'THB'
       from generate_series(0, 19999) g;
-      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
       select o.tenant_id, o.id, case when (o.number / 10) % 4 = 0 then 'deposit_in' else 'payment' end,
-        'cash', 107000, 'THB', 'system', now()
+        'cash', 107000, 'THB', 'system', now(),
+        case when (o.number / 10) % 4 = 0 then 107000 end
       from platform.orders o
       where o.tenant_id = '${big.id}' and (o.status = 'booked' or o.number % 10 = 1);`);
     sqlValue("analyze platform.orders; analyze platform.payments;");

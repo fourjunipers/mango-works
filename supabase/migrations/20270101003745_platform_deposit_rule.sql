@@ -13,10 +13,11 @@
 --   Covered   what was taken or held once, as far as it was asked for at
 --             that moment: payments.deposit_covers on each deposit_in and
 --             deposit_hold, written once by record_deposit() under the
---             order's row. Money counts for what is left of it after money
---             given back; an open hold in full; holds that have ended
---             together at most what is asked by the bikes that were on the
---             order before the last of them ended and are still there.
+--             order's row. What is still in hand of an entry counts in
+--             full, money given back not at all. A hold that ended covers
+--             only bikes that were on the order before IT ended and are
+--             still there; a part that was kept, only bikes that were there
+--             when its entry was written.
 --   In hand   money and open card holds the shop has right now (as before).
 --
 -- 1. Three columns: orders.deposit_mode, rentals.deposit_asked,
@@ -27,8 +28,9 @@
 --    order_deposits() and order_money_core() on whole and is not touched.
 -- 3. platform_private.record_deposit(): writes deposit_covers.
 -- 4. platform.swap_rental_unit(): one more key, "deposit_more", the new
---    bike's deposit less the old one's as the swap window showed it, added to
---    what the rental asked (never below 0).
+--    bike's deposit less the old one's as the swap window showed it, taken
+--    only when it is the database's own number too (else total_changed), and
+--    added to what the rental asked (never below 0).
 -- 5. platform.set_order_deposit(): the pencil. New.
 -- 6. platform.order_history(): the pencil's line.
 --
@@ -198,18 +200,16 @@ end;
 $backfill$;
 
 alter table platform.payments enable trigger payments_append_only;
--- backfill:end
 
--- As payments.invoice_left (20270101003210): only a deposit entry carries the
--- number, never more than its amount. record_deposit(), the one writer of a
--- deposit entry, always writes it, and the check at the end of this file
--- finds an entry from before that got none. A row written past the function
--- (a test's fixture) may have none: it covers nothing, and counts only while
--- it is in hand.
+-- Strict: every deposit_in and deposit_hold carries the number, from 0 to its
+-- amount, and no other row does.
 alter table platform.payments
   add constraint payments_deposit_covers_check check (
-    deposit_covers is null
-    or (kind in ('deposit_in', 'deposit_hold') and deposit_covers between 0 and amount));
+    case when kind in ('deposit_in', 'deposit_hold')
+      then deposit_covers is not null and deposit_covers between 0 and amount
+      else deposit_covers is null
+    end);
+-- backfill:end
 
 -- 2. Asked, covered, due --------------------------------------------------------------------------
 -- deposits_required(): as the deposit fixes left it (guard above), with:
@@ -292,19 +292,30 @@ $function$;
 
 -- order_deposits(): as the deposit fixes left it (guard above), with:
 --   taken[].covers  the entry's deposit_covers;
---   covered         money: the smaller of its covers and what is left of it
---                   after money given back (a kept part takes nothing off);
---                   a hold that is open: its covers; holds that have ended
---                   (nothing left of them), together: their covers, but at
---                   most what is asked by the rentals that were put on the
---                   order no later than the last of them ended and still
---                   ask, plus the order's own while such a rental is there
---                   (or the order has no rental at all);
+--   coverage        what covers, in parts, so that a window can say what a
+--                   change would leave to pay by this same rule
+--                   (coveredBy() in apps/platform/lib/deposit-rule.ts):
+--     firm            what is still in hand of the entries, each up to its
+--                     covers: it covers any bike;
+--     parts           what covers only some bikes, in time order: a hold's
+--                     part that ended (let go, or run out), for the rentals
+--                     put on the order no later than IT ended; and a part
+--                     that was kept, money's or a hold's, for the rentals
+--                     there when its entry was written (its own bike, and no
+--                     later one, as if it had been given back). Each names
+--                     those rentals that are still there, whether the
+--                     order's own deposit counts for it (such a rental is
+--                     there, or the order has none at all), and "less": for
+--                     a kept part, the firm money taken for the same bikes,
+--                     which covers them first (the ledger never says which
+--                     bike a deposit was for);
+--   covered         firm, plus the parts one after the other: each adds what
+--                   it can until all of them so far come to what its bikes
+--                   ask, less its "less". Never less than before it;
 --   due             required_total less the larger of covered and what is
 --                   in hand (held + holds_open), never below 0.
--- A hold's end is when its last release or keep was written
--- (payments.created_at), a rental's start on the order rentals.created_at:
--- both the database's clock.
+-- A hold's end is when its last release was written, an entry's and a
+-- rental's start their created_at: all the database's clock.
 create or replace function platform_private.order_deposits(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language sql
@@ -312,14 +323,14 @@ stable
 security definer
 set search_path = ''
 as $function$
-  with undone as (
+  with recursive undone as (
     select v.reverses_payment_id as id
     from platform.payments v
     where v.tenant_id = p_tenant_id and v.order_id = p_order_id and v.kind = 'reversal'
   ),
   sources as (
     select d.id, d.kind, d.amount, d.method, d.received_at, d.created_at,
-      coalesce(d.deposit_covers, 0) as covers,
+      d.deposit_covers as covers,
       platform_private.deposit_left(d.id) as left_now
     from platform.payments d
     where d.tenant_id = p_tenant_id and d.order_id = p_order_id
@@ -348,35 +359,63 @@ as $function$
   asked as (
     select platform_private.deposits_required(p_tenant_id, p_order_id) as j
   ),
-  -- The holds that have ended, together.
-  ended as (
-    select coalesce(sum(s.covers), 0) as covers,
-      max((select max(e.created_at) from events e
-        where e.source_id = s.id and e.kind is not null)) as last_at
+  -- Each entry's covers, split: still in hand; kept; and, of a hold, ended.
+  -- Money given back is in none of them.
+  split as (
+    select s.id, s.kind, s.created_at, s.covers,
+      least(s.covers, s.left_now) as firm,
+      least(s.covers, s.left_now + coalesce((
+        select sum(e.amount) from events e
+        where e.source_id = s.id and e.kind = 'deposit_capture'), 0)) as firm_and_kept,
+      (select max(e.created_at) from events e
+        where e.source_id = s.id and e.kind = 'deposit_release') as ended_at
     from sources s
-    where s.kind = 'deposit_hold' and s.left_now = 0
   ),
-  ended_cap as (
-    select coalesce((
-        select sum((r.value ->> 'amount')::bigint)
-        from asked a
-        cross join lateral jsonb_array_elements(a.j -> 'required') r
-        join platform.rentals n
-          on n.id = (r.value ->> 'rental_id')::uuid and n.tenant_id = p_tenant_id
-        where n.created_at <= e.last_at), 0)
-      + case
-        when exists (
+  limited as (
+    select s.id, 'kept' as part, s.firm_and_kept - s.firm as amount, s.created_at as at,
+      coalesce((
+        select sum(f.firm) from split f
+        where not exists (
           select 1 from platform.rentals n
           where n.tenant_id = p_tenant_id and n.order_id = p_order_id
-            and n.status <> 'canceled' and n.returned_at is null
-            and n.created_at <= e.last_at)
-        or not exists (
-          select 1 from platform.rentals n
-          where n.tenant_id = p_tenant_id and n.order_id = p_order_id)
-        then (select (a.j ->> 'order_required')::bigint from asked a)
-        else 0
-      end as amount
-    from ended e
+            and n.created_at > s.created_at and n.created_at <= f.created_at)), 0) as less
+    from split s
+    union all
+    select s.id, 'ended', s.covers - s.firm_and_kept, s.ended_at, 0
+    from split s
+    where s.kind = 'deposit_hold'
+  ),
+  parts as (
+    select row_number() over (order by l.at, l.part, l.id) as i,
+      l.amount::bigint as amount, l.less::bigint as less, b.rentals,
+      cardinality(b.rentals) > 0 or not exists (
+        select 1 from platform.rentals n
+        where n.tenant_id = p_tenant_id and n.order_id = p_order_id) as order_own
+    from limited l
+    cross join lateral (
+      select coalesce(array_agg(n.id order by n.position, n.id), '{}') as rentals
+      from platform.rentals n
+      where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+        and n.status <> 'canceled' and n.returned_at is null
+        and n.created_at <= l.at) b
+    where l.amount > 0
+  ),
+  capped as (
+    select p.i, p.amount,
+      coalesce((
+        select sum((r.value ->> 'amount')::bigint)
+        from jsonb_array_elements(a.j -> 'required') r
+        where (r.value ->> 'rental_id')::uuid = any (p.rentals)), 0)
+      + case when p.order_own then (a.j ->> 'order_required')::bigint else 0 end
+      - p.less as most
+    from parts p, asked a
+  ),
+  run as (
+    select 0::bigint as i, 0::numeric as so_far
+    union all
+    select c.i, greatest(r.so_far, least(r.so_far + c.amount, c.most))
+    from run r
+    join capped c on c.i = r.i + 1
   ),
   sums as (
     select
@@ -384,18 +423,8 @@ as $function$
         select sum(s.left_now) from sources s where s.kind = 'deposit_in'), 0) as held,
       coalesce((
         select sum(s.left_now) from sources s where s.kind = 'deposit_hold'), 0) as holds_open,
-      coalesce((
-        select sum(greatest(least(
-          s.covers,
-          s.amount - coalesce((
-            select sum(e.amount) from events e
-            where e.source_id = s.id and e.kind = 'deposit_out'), 0)), 0))
-        from sources s where s.kind = 'deposit_in'), 0)
-      + coalesce((
-        select sum(s.covers) from sources s
-        where s.kind = 'deposit_hold' and s.left_now > 0), 0)
-      + coalesce((
-        select least(e.covers, c.amount) from ended e, ended_cap c), 0) as covered
+      coalesce((select sum(s.firm) from split s), 0) as firm,
+      (select max(r.so_far) from run r) as from_parts
   )
   select a.j
     || jsonb_build_object(
@@ -413,11 +442,19 @@ as $function$
             from events e where e.source_id = s.id))
         order by s.received_at, s.created_at, s.id)
       from sources s), '[]'::jsonb),
+    'coverage', jsonb_build_object(
+      'firm', t.firm,
+      'parts', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'amount', p.amount, 'rentals', to_jsonb(p.rentals), 'order_own', p.order_own,
+          'less', p.less) order by p.i)
+        from parts p), '[]'::jsonb)),
     'held', t.held,
     'holds_open', t.holds_open,
-    'covered', t.covered,
+    'covered', t.firm + t.from_parts,
     'due', greatest(
-      (a.j ->> 'required_total')::bigint - greatest(t.covered, t.held + t.holds_open), 0))
+      (a.j ->> 'required_total')::bigint
+        - greatest(t.firm + t.from_parts, t.held + t.holds_open), 0))
   from asked a, sums t;
 $function$;
 
@@ -490,7 +527,8 @@ as $function$
 $function$;
 
 -- 3. record_deposit() writes what the entry covers ----------------------------------------------
--- As the money fixes left it (guard above), with one change: a deposit_in and
+-- As the credit card left it (guard above: no deposit by the bank's
+-- terminal), with one change: a deposit_in and
 -- a deposit_hold get deposit_covers, the smaller of the amount and what was
 -- to pay for the deposit just before it, read under the order's row.
 create or replace function platform_private.record_deposit(p_tenant_id uuid, p_deposit jsonb, p_staff boolean)
@@ -697,7 +735,8 @@ $function$;
 -- As the money fixes left it (guard above), with one change: the key
 -- "deposit_more", a whole number that may be below 0 (a cheaper bike): the
 -- new bike's deposit less the old one's, as the swap window showed it. It is
--- added to what the rental asked (its deposit_asked, or its lines' deposits)
+-- worked out again here, and another number is answered total_changed with
+-- nothing written. It is added to what the rental asked (its deposit_asked, or its lines' deposits)
 -- and the sum, never below 0, is written on the rental under the order's
 -- row. Absent or null: the rental asks what it asked. The history's swap
 -- event carries it.
@@ -779,8 +818,11 @@ declare
   v_current numeric;
   v_checks jsonb := '{}'::jsonb;
   -- The deposit rule: "deposit_more", the new bike's deposit less the old
-  -- one's. Null when the key is absent.
+  -- one's. Null when the key is absent. Then what the rental asks now, and
+  -- the number this change has.
   v_deposit_more bigint;
+  v_deposit_asks bigint;
+  v_deposit_own bigint;
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
@@ -1183,6 +1225,38 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   end if;
+  -- The deposit rule: "deposit_more" is taken only when it is this change's
+  -- own number, read under the order's row: where each bike has a deposit of
+  -- its own ("Per vehicle"; its own, else the shop's amount), the new bike's
+  -- less the old one's, and no more off than the rental asks; 0 under any
+  -- other setting and under "No deposit". Another number: total_changed, as
+  -- the app says of a figure that is not the one shown. Nothing is written
+  -- yet.
+  if v_deposit_more is not null then
+    select case when o.deposit_mode = 'none' then 0 else coalesce(
+        n.deposit_asked,
+        (select sum(l.deposit)
+         from platform.order_lines l
+         join platform.order_charges c
+           on c.id = l.charge_id and c.tenant_id = p_tenant_id and c.status <> 'void'
+         where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = n.id),
+        0) end,
+      case when o.deposit_mode <> 'none' and s.deposit_mode = 'per_product' then
+        coalesce((select p.deposit from platform.products p where p.id = v_unit.product_id),
+          s.deposit_amount, 0)
+        - coalesce((select p.deposit from platform.products p where p.id = v_old.product_id),
+          s.deposit_amount, 0)
+      else 0 end
+    into v_deposit_asks, v_deposit_own
+    from platform.orders o
+    join platform.rentals n on n.id = p_rental_id and n.order_id = o.id
+    left join platform.pricing_settings s on s.tenant_id = p_tenant_id
+    where o.id = p_order_id;
+    v_deposit_own := greatest(v_deposit_own, -v_deposit_asks);
+    if v_deposit_more <> v_deposit_own then
+      return jsonb_build_object('ok', false, 'reason', 'total_changed');
+    end if;
+  end if;
   -- Overdue by now: the end has passed while the call waited.
   if v_rental.ends_at <= clock_timestamp() then
     return jsonb_build_object('ok', false, 'reason', 'rental_overdue');
@@ -1364,22 +1438,12 @@ begin
   -- the charge and the closed period.
   begin
     perform 1 from platform.rentals n where n.id = p_rental_id for no key update;
-    -- The deposit rule: what the rental asked (its own number, or its lines'
-    -- deposits on charges that are not void, read before this call stores a
-    -- charge) plus the difference the window showed, never below 0. From now
-    -- on the number is on the rental, so a later re-price leaves it alone.
-    if v_deposit_more is not null then
+    -- The deposit rule: what the rental asked plus the difference the window
+    -- showed (both checked above, under the order's row). From now on the
+    -- number is on the rental, so a later re-price leaves it alone.
+    if v_deposit_more <> 0 then
       update platform.rentals n
-      set deposit_asked = greatest(
-        coalesce(
-          n.deposit_asked,
-          (select sum(l.deposit)
-           from platform.order_lines l
-           join platform.order_charges c
-             on c.id = l.charge_id and c.tenant_id = p_tenant_id and c.status <> 'void'
-           where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = n.id),
-          0) + v_deposit_more,
-        0)
+      set deposit_asked = v_deposit_asks + v_deposit_more
       where n.id = p_rental_id;
     end if;
     select coalesce(array_agg(r.id order by r.id), '{}') into v_extras
@@ -1762,15 +1826,21 @@ begin
       from unnest(v_ids, v_amounts) x(id, amount)
       where n.id = x.id and n.tenant_id = p_tenant_id and n.order_id = p_order_id;
     end if;
-    if v_mode <> 'none' then
+    if v_mode = 'own' then
       -- What is on the order beside the bikes: nothing under an own amount
-      -- (the amount typed is the amount asked), its lines' again otherwise.
-      update platform.rentals n
-      set deposit_asked = case when v_mode = 'own' then 0 end
+      -- (the amount typed is the amount asked).
+      update platform.rentals n set deposit_asked = 0
       where n.tenant_id = p_tenant_id and n.order_id = p_order_id
         and n.status <> 'canceled' and n.returned_at is null
-        and (not v_has_amounts or n.id <> all (v_ids))
-        and n.deposit_asked is distinct from case when v_mode = 'own' then 0 end;
+        and n.id <> all (v_ids) and n.deposit_asked is distinct from 0;
+    elsif v_was = 'own' then
+      -- An own amount that is left goes: its lines' again, where no amount
+      -- is named. Only then: a number a bike change wrote stays, under "As
+      -- set for the bikes" and under "No deposit" and back.
+      update platform.rentals n set deposit_asked = null
+      where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+        and n.status <> 'canceled' and n.returned_at is null
+        and n.id <> all (v_ids) and n.deposit_asked is not null;
     end if;
 
     v_now := platform_private.order_deposits(p_tenant_id, p_order_id);

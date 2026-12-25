@@ -75,9 +75,10 @@ import {
 } from "@mango/booking/pricing-inputs";
 import {
   depositAfter,
+  depositStateOf,
   swapDepositMore,
   type DepositAfter,
-  type DepositNumbers,
+  type DepositState,
   type DepositMode,
 } from "./deposit-rule";
 import type { Db } from "./order-calls";
@@ -1839,16 +1840,8 @@ export async function changeLateFor(
  */
 export function depositNumbersOf(
   read: ChangeContext["read"],
-): DepositNumbers | null {
-  const d = read.deposits;
-  if (d.due === undefined || d.covered === undefined) return null;
-  return {
-    mode: d.mode ?? "bikes",
-    asked: d.required_total,
-    covered: d.covered,
-    inHand: (d.held ?? 0) + (d.holds_open ?? 0),
-    due: d.due,
-  };
+): DepositState | null {
+  return depositStateOf(read.deposits);
 }
 
 /**
@@ -1879,14 +1872,15 @@ function swapDepositFor(
 ): SwapDeposit | null {
   const numbers = depositNumbersOf(ctx.read);
   if (!numbers) return null;
+  const rentalAsks = numbers.asks[rentalId] ?? 0;
   const more = swapDepositMore({
     mode: numbers.mode,
     perVehicle: depositOf(pricing.settings).mode === "per_product",
     difference: ownDeposit(pricing, newProduct) - ownDeposit(pricing, oldProduct),
-    rentalAsks:
-      ctx.read.deposits.required.find((r) => r.rental_id === rentalId)?.amount ?? 0,
+    rentalAsks,
   });
-  return { ...depositAfter(numbers, more), more };
+  const asks = { ...numbers.asks, [rentalId]: rentalAsks + more };
+  return { ...depositAfter(numbers, { asks }), more };
 }
 
 // ------------------------------------------------------------ swap
@@ -4156,7 +4150,12 @@ export async function additionFor(
     total: Number(booking.total),
     deposit: Number(booking.deposit),
     depositAfter: numbersNow
-      ? depositAfter(numbersNow, Number(booking.deposit))
+      ? depositAfter(
+          numbersNow,
+          depositOf(pricing.settings).mode === "per_product"
+            ? { added: Number(booking.deposit) }
+            : { orderOwnMore: Number(booking.deposit) },
+        )
       : null,
   };
 }
@@ -4173,8 +4172,8 @@ export type DepositPencil = {
   ownOffered: boolean;
   /** What the order asks now. */
   asked: number;
-  /** The larger of covered and in hand. */
-  taken: number;
+  /** The order's numbers, for the sentence under each choice. */
+  now: DepositState;
   /** The bikes on the order now: neither canceled nor back. */
   bikes: {
     rentalId: string;
@@ -4213,7 +4212,7 @@ export async function depositPencilFor(
       on.length > 0 &&
       ctx.read.deposits.order_required === 0,
     asked: numbers.asked,
-    taken: Math.max(numbers.covered, numbers.inHand),
+    now: numbers,
     bikes: on.map((r) => ({
       rentalId: r.id,
       name: shown(r.id)?.current_product_name ?? shown(r.id)?.product_name ?? "",
