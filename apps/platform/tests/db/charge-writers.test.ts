@@ -150,7 +150,7 @@ const REVIEWED: Record<string, Reviewed> = {
     // writes nothing.
     notACall: /platform_private\.replace_charges\([^;]*?, false\)/g,
     reason:
-      "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition or a draft priced again at Reserve or Hold) before its first counted call.",
+      "Stage 5 (20261202000100): voids the charges an edit re-prices that hold no money, and checks the rest under the order's row. Every caller takes the order's row (in reserve_core, inside the attempt for an addition or a draft priced again at Reserve or Hold) before its first counted call. Made again in 20270101003660, from that body: the locks and who calls it are as they were.",
   },
   "platform.void_staff_charge": {
     how: "takes",
@@ -160,7 +160,7 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.restore_order": {
     how: "takes",
     reason:
-      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows.",
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body.",
   },
 };
 
