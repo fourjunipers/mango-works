@@ -940,6 +940,15 @@ const DENIED_WITHOUT_SECRET = [
   "function payment_pages_to_look_at(text,integer) [nulls] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [random] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [shop] => 42501 payments_not_allowed",
+  // The card hold's two (20270101003960), the same way.
+  "function hold_step(text,uuid) [model] => 42501 payments_not_allowed",
+  "function hold_step(text,uuid) [nulls] => 42501 payments_not_allowed",
+  "function hold_step(text,uuid) [random] => 42501 payments_not_allowed",
+  "function hold_step(text,uuid) [shop] => 42501 payments_not_allowed",
+  "function hold_step_done(text,uuid,text) [model] => 42501 payments_not_allowed",
+  "function hold_step_done(text,uuid,text) [nulls] => 42501 payments_not_allowed",
+  "function hold_step_done(text,uuid,text) [random] => 42501 payments_not_allowed",
+  "function hold_step_done(text,uuid,text) [shop] => 42501 payments_not_allowed",
   // The booking page's two doors (20270101003900), the same way.
   "function book_from_page(text,text,jsonb) [model] => 42501 booking_not_allowed",
   "function book_from_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",

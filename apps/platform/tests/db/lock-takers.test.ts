@@ -359,6 +359,10 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "The order's row for key share (what the red line's key takes anyway), then the one page's row for no key update, then the line: the order before the page, as level_payment() takes them. No advisory lock. payment-engine-timer.test.ts.",
   "public.payment_changes_heard":
     "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
+
+  // ---- The card hold (20270101003960). No provider is asked under a lock.
+  "platform.ask_hold_step":
+    "The order's row for no key update, then the page's row for no key update, as level_payment() takes them; then the order's credit (apply_order_credit(), under that row) and the insert of the one step. No advisory lock. hold_step_done() takes the one step's row by its update, with nothing else in hand. card-hold-races.test.ts.",
 };
 
 const LOCKS =
