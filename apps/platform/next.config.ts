@@ -10,6 +10,10 @@ import { DRIVE_RETURN_REFERRER, DRIVE_RETURN_ROUTE, EMAIL_LINK_HEADERS, FILE_CON
 signInProvider(process.env.NEXT_PUBLIC_MW_SIGN_IN);
 
 const nextConfig: NextConfig = {
+  // The build type-checks what the site ships. With every test in it the check
+  // needed more than the 2 GB Netlify's build has (25 Dec 2026); npm run
+  // typecheck, in CI, checks every file (tests/build-typecheck.test.ts).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // Shared workspace packages ship TypeScript source (no build step).
   transpilePackages: ["@mango/booking", "@mango/core", "@mango/db"],
   // The papers' PDF library reads files of its own: run it from

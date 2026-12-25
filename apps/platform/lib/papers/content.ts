@@ -265,6 +265,7 @@ export type PaperLine = {
   charge: ChargeSort | null;
   /** charge: the product's name or the charge's text, that day. Else null. */
   title: string | null;
+  /** Every vehicle the charge was for, "1AB 1234, 2CD 5678"; null: none, or one is not known. */
   plate: string | null;
   starts: LocalTime | null;
   ends: LocalTime | null;

@@ -417,12 +417,16 @@ test("deleting a customer warns of a missing tax paper, and says what issued one
   await expect(warning).toHaveCount(0);
 });
 
-test("Paper to: before its functions are in the database, the page says it isn't open yet", async ({ browser }) => {
+test("Paper to: who the next paper is made out to, and a company's name saved for it; a driver has no such page", async ({ browser }) => {
   const anna = await shop.order("Anna Smith");
   const { page } = await open(browser, "staff", PHONE);
   await go(page, `papers/to/${anna.id}`);
-  await expect(main(page)).toContainText(t.to.notThere);
+  await expect(page.getByTestId("paper-to")).toHaveText("Anna Smith");
   await fits(page);
+  await page.getByLabel(t.to.form.name, { exact: true }).fill("Smith Trading Co., Ltd.");
+  await button(page, t.to.form.save).click();
+  await expect(page.getByTestId("paper-to")).toHaveText("Smith Trading Co., Ltd.");
+  expect(await one("select name as v from platform.order_buyers where order_id = $1", [anna.id])).toBe("Smith Trading Co., Ltd.");
   await missing((await open(browser, "driver", PHONE)).page, `papers/to/${anna.id}`);
 });
 

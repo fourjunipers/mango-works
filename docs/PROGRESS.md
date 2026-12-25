@@ -134,12 +134,14 @@ Migration `20270101003660`; `docs/platform/money-fixes-functions.md` lists each 
 
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
-One branch and one PR for the next three sections: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`) and the papers' screens (`292f982`), on top of lost answers and the agreement text (merged, PR 388 and PR 385) and file storage (PR 387, `91c79ad`, files-16), which merges first. Nothing new is built here.
+One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.
 
 - **Numbers:** `platform_cover_prices` is `20270101003630` and `platform_time_between` is `20270101003640` (they were `3400`, the agreement's number, and `3410`). Their text is the same but for their own number in two column comments.
 - **Settings' menu:** Agreement, Papers (the owner alone), Fleet care, File storage (only while it is switched on). A manager sees all but Papers.
 - **Help, Change rental dates:** step 4 has both changes: the booked price kept, and "Next pickup of this bike".
-- 514 functions, aggregate `394eaf001dbe6ae333dd5a25c862d08c` (the standard check, a new stack from nothing).
+- **Papers buyer** is `20270101003650` (it was `3230`). One line of it is changed: its guard expects file storage's `anonymise_customer()` (`b5d7fab071f1a2a772922285a2c756bf`), which now stands before it and only adds to the older body.
+- **The papers' screens meet papers 1.3 here for the first time.** Print now uses `mark_printed()`: the first is the original, the next ones say COPY. "Paper to" opens for who types its address and saves (tried in the browser); still no page links to it, and papers are off in every shop. **Left, as the papers' screens' notes say:** try "Make the paper again" from the screen, add the link on the order page, turn the "not there" answers into failures.
+- 527 functions, aggregate `abc5034243b70d45f53c1b80f58a55d4` (the standard check, a new stack from nothing); 514 before papers buyer.
 
 ## 25 Dec 2026: papers' screens (branch `platform/papers-screens`, not merged)
 
@@ -192,6 +194,20 @@ App code and `@mango/core` only: no migration, no change to a database function.
   - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
   - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
+
+## 25 Dec 2026: papers 1.3, the buyer, a paper made again, original and copy (branch `platform/papers-buyer`, not merged)
+
+Migration `20270101003650`. Database only: no screen calls it yet, and papers are still switched off for every shop.
+
+- `order_buyer()` and `save_order_buyer()` (owner, manager, staff): who an order's papers are made out to, and "withholds tax". A tax ID is checked for its form only (13 digits in Thailand), never looked up.
+- `reissue_document()` (owner, manager): a tax invoice or receipt made again for the right buyer, its credit notes and refund receipts with it. The old papers keep their numbers and are canceled. Refused once the paper's month is over.
+- `mark_printed()`: the first print is the original, every later one a copy; "Print the original again" for owner and manager, in the history.
+- Another customer on the order clears the buyer; a merge doesn't, and an order's first customer keeps it. "Withholds tax" can't be changed once money was taken. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
+- **Fixed: the wrong plate.** After one of two bikes was canceled, the credit note and a late invoice named only the bike that stays. A paper now names every vehicle its charge was for, after a cancel, a swap or an early return, made at once or late. An invoice for two bikes names both plates (before: none).
+- **Known limit:** a bike canceled before this migration is not remembered: a paper for it made later has no plate.
+- **Standard check** after `20270101003650`: **496 functions, aggregate `a8ab0d57cbabd9871b3d86c2bf12f4ad`**, the same on a local new stack and a local Supabase stack (before: 483, `d5dd6cdb6412eb66c105d92e4cbbfdd4`). 13 new; `paper_charge()`, `paper_roles()` and `papers_make()` re-created.
+- **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
+- **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
@@ -362,6 +378,7 @@ Not merged; on top of PR 388 (lost answers, merged) and PR 385 (agreement terms)
   - `delete_file()` takes no server secret: a signed-in owner, manager or staff member can call it past our server. It only marks the file, and the hourly run removes it.
   - An old key taken out of `FILES_KEYS` too early: the shop's token can't be opened any more, while Settings still says "connected".
   - The photo field on iPhones before iOS 16.4; a deleted shop's "Still to delete" list; the lines for the SPEC.
+- **The platform's build no longer type-checks the tests** (25 Dec 2026). Netlify's build has about 2 GB for the check; with file storage and the agreement together it needed 2.5, and the preview failed with "JavaScript heap out of memory". `next build` now uses `apps/platform/tsconfig.build.json`, what the site ships (1.3 GB); `npm run typecheck` in CI goes on checking every file (`tests/build-typecheck.test.ts`).
 - **Tried with the real Google** (the sitting, `npm run drive-sitting`, 25 Dec 2026): old files open after access was removed and given again; a send under a deleted id is refused (400); the checksum comes every time. Google's page shows the Drive box not ticked, so Settings says to tick it.
 
 ## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)

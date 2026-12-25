@@ -57,15 +57,22 @@ describe("a paper's PDF", () => {
     };
     expect(await raw(true)).toContain("/OpenAction");
     expect(await raw(false)).not.toContain("/OpenAction");
-    // Drawing wrote nothing and made nothing.
-    expect(await shopPapers(shop)).toEqual([paper]);
+    // Drawing made nothing, and wrote nothing but the one print (part 1.3).
+    expect(await shopPapers(shop)).toEqual([
+      { ...paper, first_printed_at: expect.any(String), first_printed_by: shop.members.staff.id },
+    ]);
   });
 
-  it("Show says COPY from the first day; Print doesn't", async () => {
+  it("Show says COPY from the first day; the first Print doesn't, the second does", async () => {
+    // A paper nobody printed yet.
+    const order = await makeOrder(shop);
+    await addCharge(shop, order, { total: 150_000, groups: [[700, 150_000]] });
+    const fresh = await paperOf((await serverPays(shop, order, 150_000)).payment_id);
     const copy = /COPY|สำเนา/;
-    expect(words(await paperPdf(as(shop, "staff"), shop.id, paper.id, plain))).toMatch(copy);
-    // The first print is the original, with part 1.3 and without it.
-    expect(words(await paperPdf(as(shop, "staff"), shop.id, paper.id, { ...plain, print: true }))).not.toMatch(copy);
+    expect(words(await paperPdf(as(shop, "staff"), shop.id, fresh.id, plain))).toMatch(copy);
+    // Show used nothing up: the first print is the original (mark_printed(), part 1.3).
+    expect(words(await paperPdf(as(shop, "staff"), shop.id, fresh.id, { ...plain, print: true }))).not.toMatch(copy);
+    expect(words(await paperPdf(as(shop, "staff"), shop.id, fresh.id, { ...plain, print: true }))).toMatch(copy);
   });
 
   it("mechanics, drivers, another shop and an id that is no paper are all not found", async () => {
