@@ -893,6 +893,19 @@ const DENIED_WITHOUT_SECRET = [
   "function set_drive_id(text,uuid,text) [nulls] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [random] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [shop] => 42501 files_not_allowed",
+  // Payment books' three (20270101003800), the same way.
+  "function level_payment(text,uuid,timestamp with time zone,jsonb) [model] => 42501 payments_not_allowed",
+  "function level_payment(text,uuid,timestamp with time zone,jsonb) [nulls] => 42501 payments_not_allowed",
+  "function level_payment(text,uuid,timestamp with time zone,jsonb) [random] => 42501 payments_not_allowed",
+  "function level_payment(text,uuid,timestamp with time zone,jsonb) [shop] => 42501 payments_not_allowed",
+  "function payment_page(text,uuid) [model] => 42501 payments_not_allowed",
+  "function payment_page(text,uuid) [nulls] => 42501 payments_not_allowed",
+  "function payment_page(text,uuid) [random] => 42501 payments_not_allowed",
+  "function payment_page(text,uuid) [shop] => 42501 payments_not_allowed",
+  "function start_payment_page(text,uuid,jsonb) [model] => 42501 payments_not_allowed",
+  "function start_payment_page(text,uuid,jsonb) [nulls] => 42501 payments_not_allowed",
+  "function start_payment_page(text,uuid,jsonb) [random] => 42501 payments_not_allowed",
+  "function start_payment_page(text,uuid,jsonb) [shop] => 42501 payments_not_allowed",
 ];
 
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {

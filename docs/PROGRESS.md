@@ -109,6 +109,18 @@ Migration `20270101003650`. Database only: no screen calls it yet, and papers ar
 - **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
 - **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
 
+## 25 Dec 2026: Payment books (branch `platform/payments-books`, not merged)
+
+- Part 1 of card payments, database only (`20270101003800`; the last number comes at the join): a shop's account at a provider, our own row for each payment page, the server's three doors (`start_payment_page`, `payment_page`, `level_payment`) behind a secret of their own (`payments` in `server_secrets`), **the one routine that brings the ledger level with what the provider says**, and `payment_red_lines`, what a person has to look at. No provider's code, no screen, no timer. No function that was there before is created again.
+- The lock rules are in the root `CLAUDE.md` ("Payment books"). What isn't ours is not written; money that arrived always is.
+- **Left out, a change of another function each:**
+  - A booking paid in time but heard of after its hold ended is not made again: `reserve_core()` takes only a draft or an order that is still `new`. The payment is credit, with a red line of its own (`heard_too_late`).
+  - Paid twice and the *first* payment refunded at the provider: `record_refund()` refuses it (`refund_credit_first`), for a provider's refund too. A red line with the whole amount.
+- After the review: paid twice over two pages of one order is a red line; a hold, capture, release, chargeback or reversal that the ledger refuses is a red line and no longer blocks later answers; no page for a held order whose hold ends less than ten minutes after the page closes (`hold_too_short`).
+- **Open (part 6b):** a payment by link doesn't confirm a hold that staff made: the routine confirms online orders only.
+- **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
+- `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
+
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
 - An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).
