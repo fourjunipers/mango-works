@@ -272,6 +272,61 @@ describe("changed before the mail left", () => {
   });
 });
 
+describe("the shop's mail and whose details it holds", () => {
+  const marker = { full_name: "Anna Marker", local_address: "Hotel Marker", phone: "+491719999999" };
+  const kept = () =>
+    sqlValue(`select string_agg(x::text, ' ') from platform.notification_outbox x where tenant_id = '${shop.id}';`);
+
+  it("holds only what it prints, and the customer's id", async () => {
+    const { customer } = await booked({ customer: marker });
+    await run();
+    const facts = JSON.parse(sqlValue(`select tried_payload from platform.notification_outbox
+      where tenant_id = '${shop.id}' and kind = 'booking_new';`));
+    expect(Object.keys(facts).sort()).toEqual(
+      ["bikes", "code", "currency", "customer", "extras", "language", "order_id", "order_number", "slug", "timezone", "total"],
+    );
+    expect(facts.customer).toEqual({ id: customer, name: "Anna Marker", phone: "+491719999999", hotel: "Hotel Marker" });
+  });
+
+  it("a payment after a first try in vain doesn't end the second", async () => {
+    const { id } = await booked();
+    const fake = new FakeTransport();
+    fake.failures = 2;
+    await run(later(1_000), fake);
+    await asServer.pay(shop, id, 100, new Date().toISOString());
+    expect((await run(later(HOUR), fake)).sent.map((e) => e.to[0])).toEqual(["shop@example.test"]);
+  });
+
+  it("the order was put on another customer since: the first one's delete erases it, the second one's order stays", async () => {
+    const { id, customer } = await booked({ customer: marker });
+    await run();
+    const next = await person(shop, { full_name: "Next Person" });
+    sqlValue(`update platform.orders set customer_id = '${next}' where id = '${id}';`);
+    expect(kept()).toContain("Marker");
+    expect(await deleteCustomer(shop, customer)).toMatchObject({ ok: true });
+    for (const no of ["Marker", "+491719999999"]) expect(kept()).not.toContain(no);
+  });
+
+  it("merged since, and the order on somebody else: the kept one's delete erases it", async () => {
+    const { id, customer } = await booked({ customer: marker });
+    await run();
+    const next = await person(shop, { full_name: "Next Person" });
+    sqlValue(`update platform.orders set customer_id = '${next}' where id = '${id}';`);
+    const keep = await person(shop, { full_name: "Kept Person" });
+    await mergeInto(shop, keep, customer);
+    expect(kept()).toContain("Marker");
+    expect(await deleteCustomer(shop, keep)).toMatchObject({ ok: true });
+    for (const no of ["Marker", "+491719999999"]) expect(kept()).not.toContain(no);
+  });
+
+  it("another customer's delete leaves it", async () => {
+    await booked({ customer: marker });
+    await run();
+    await deleteCustomer(shop, await person(shop, { full_name: "Next Person" }));
+    expect(kept()).toContain("Marker");
+  });
+});
+
 describe("the sums at pickup", () => {
   const facts = (id: string) =>
     JSON.parse(sqlValue(`select platform_private.booking_mail_facts(m) from platform.notification_outbox m
@@ -320,8 +375,12 @@ describe("two runs at once", () => {
 });
 
 describe("'Booked' that never reached the customer", () => {
-  const failed = async (id: string, db: Db = shop.members.staff.db) => {
-    const { data, error } = await db.rpc("booking_mail_failed", { p_tenant_id: shop.id, p_order_id: id });
+  const failed = async (id: string, db: Db = shop.members.staff.db, since?: Date) => {
+    const { data, error } = await db.rpc("booking_mail_failed", {
+      p_tenant_id: shop.id,
+      p_order_id: id,
+      ...(since ? { p_since: since.toISOString() } : {}),
+    });
     if (error) throw new Error(`${error.code} ${error.message}`);
     return data;
   };
@@ -363,6 +422,23 @@ describe("'Booked' that never reached the customer", () => {
     const sent = await booked();
     await run();
     expect(await failed(sent.id)).toBe(false);
+  });
+
+  it("never tried for 24 hours: said, but not of a booking from before the switch, nor without its moment", async () => {
+    const { id } = await booked();
+    const staff = shop.members.staff.db;
+    const before = later(-HOUR);
+    expect(await failed(id, staff, before)).toBe(false);
+    // Nobody ran the sender: the row only waits.
+    row(id, "stale_after = now() - interval '1 minute'");
+    expect(await failed(id, staff, before)).toBe(true);
+    expect(await failed(id, staff, later(HOUR))).toBe(false);
+    expect(await failed(id)).toBe(false);
+    // The sender came back and found it too old.
+    await run();
+    expect(ends(outbox(shop, "booking_confirmed"))[0]).toContain("expired");
+    expect(await failed(id, staff, before)).toBe(true);
+    expect(await failed(id, staff, later(HOUR))).toBe(false);
   });
 });
 

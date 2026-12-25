@@ -9,6 +9,10 @@ import { siteAddress } from "@mango/db/site-address";
  *                    the sending domain (decision 16). With it off the sender
  *                    returns before it reads the outbox, so nothing reaches a
  *                    transport and every message stays queued "sending off".
+ * EMAIL_SENDING_SINCE  When that was switched on, e.g.
+ *                    2027-01-05T09:00:00+07:00. The order page tells of a
+ *                    "Booked" that was never tried only for bookings made
+ *                    since then. Unset: of none.
  * EMAIL_FROM         The neutral Mango Works sender address (decision 16).
  * OUTBOX_ENVIRONMENT The environment's name in every idempotency key
  *                    (`outbox-<environment>-<id>`), e.g. "live" or
@@ -26,6 +30,8 @@ export type SenderConfig = {
   from: string | null;
   environment: string | null;
   site?: string | null;
+  /** When it was switched on, as an ISO time; null: not known. */
+  since?: string | null;
 };
 
 export function senderConfig(
@@ -39,7 +45,13 @@ export function senderConfig(
       ? environment
       : null,
     site: siteOf(env),
+    since: timeOf(env.EMAIL_SENDING_SINCE),
   };
+}
+
+function timeOf(value: string | undefined): string | null {
+  const time = Date.parse(value ?? "");
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
 function siteOf(env: Record<string, string | undefined>): string | null {
