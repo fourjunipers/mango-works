@@ -45,6 +45,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: Undo a payment (branch `platform/undo-payment`, not merged; stands on `platform/third-join-4`)
+
+Part 2.2 of `documents-and-emails.md`. Migration `20270101003810`.
+
+- **What it does:** an owner or a manager takes back a payment or a deposit that staff typed wrong, whole, on its own business day at its place and before that place's cash close. Balances, drawer, Sales and the deposit's sum are as before it; its paper is canceled, with no credit note, and its number stays used. "Undo" stands on the payment's own row (a deposit's in the Security deposit card), then one question. History says who and when.
+- **`platform.undo_payment()`** writes one row (a refund or a deposit given back, `typed_wrong`), under the order's row and then the place's row, which the cash close takes too. **`platform_private.undo_refusal()`** is the one place that says whether an entry may be undone; `platform.undoable_payments()` asks it for the page.
+- **Refused:** staff; another day; counted by a close (a transfer or a card typed before that day's close as well); refunded, kept or charged back; a kept deposit and what was made from it; a provider's or the server's; money that pays for something else now; an archived order; a refund.
+- **Credit card:** undone in our books only; staff cancel it on the bank's terminal themselves.
+- **Known limit:** a deposit slip printed for a later deposit keeps its "held after" sum, which still holds the undone one.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.

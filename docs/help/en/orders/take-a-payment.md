@@ -2,7 +2,7 @@
 title: Take a payment on an order
 summary: Take the rental and the deposit in one go, or one of them, in cash, by transfer, by credit card on the bank's terminal or another way.
 roles: [owner, manager, staff]
-keywords: [take payment, take deposit, split payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
+keywords: [undo payment, wrong amount, take payment, take deposit, split payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
 screens: [/[tenant]/orders/[id]]
 updated: 2026-12-25
 ---
@@ -43,6 +43,20 @@ You can't take more rental than the order owes: the window says **"At most {amou
 The deposit may be more than what is asked. The window says so in grey: **"{amount} more than asked."**
 
 Money that was paid too much for the rental is not used for the deposit: **"{amount} paid too much is on this order. It does not pay the deposit."**
+
+## If you typed it wrong
+
+An owner or a manager can take it back on the same day, before the cash close.
+
+1. In **Payments**, press **Undo** under the payment. For a deposit, press **Undo** in the **Security deposit** box.
+2. The window asks, for example, **"Take back {amount}, {way}, {time}?"** Press **Undo**.
+3. Record the right amount with **Take payment**.
+
+The payment stays in the list, crossed out and marked **Undone**, and the **History** says who undid it and when. The order, the cash drawer and the sales of the day are as if it had never been typed. Its receipt or tax invoice is canceled.
+
+Rental and deposit taken in one press are undone one by one. For a **Credit card** payment, cancel it on the bank's terminal as well.
+
+There is no **Undo** on a payment of another day, after the cash close, after a refund, on money kept from a deposit, on an online payment, or on an archived order. Give the money back with a refund instead. A refund itself can't be undone.
 
 ## Common problems
 
