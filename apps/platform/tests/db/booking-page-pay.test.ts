@@ -26,7 +26,8 @@ beforeAll(async () => {
   pageOn(shop);
   pageOn(bare);
   takesShare(shop);
-  bike = (await onlineBike(shop, 14)).id;
+  // Some tests book a bike for good; ten more are held at the same time.
+  bike = (await onlineBike(shop, 24)).id;
 }, 180_000);
 beforeEach(() => {
   afresh(shop);
@@ -250,7 +251,7 @@ describe("the limits of held bikes (20)", () => {
   });
 
   it("ten at a time in one shop", async () => {
-    for (let n = 0; n < 10; n++) expect((await payBook(shop, bike)).ok, `number ${n + 1}`).toBe(true);
+    for (let n = 0; n < 10; n++) expect(await payBook(shop, bike), `number ${n + 1}`).toMatchObject({ ok: true });
     expect(await payBook(shop, bike)).toMatchObject({ ok: false, reason: "limit" });
   });
 });
