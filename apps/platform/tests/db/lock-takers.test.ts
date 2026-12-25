@@ -74,8 +74,6 @@ const REVIEWED: Record<string, string> = {
     "The order's row `for no key update` first, with nothing in hand; then the one link's row the same way, read again; then its update. No advisory lock.",
   "platform.withdraw_agreement":
     "The order's row `for no key update` first, with nothing in hand; then the row of the link it was signed with, by its update; then the agreement's own row, by its update. No advisory lock.",
-  "public.sign_agreement_link":
-    "The order's row `for no key update` first, with nothing in hand; then the link's row the same way, read again; then what platform_private.sign_agreement_core() takes (the order's row again, its customer's `for key share`, the agreement's insert); last the link's update. An unknown link takes only the rows of take_try() and clear_old_tries().",
 
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
@@ -352,6 +350,10 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   // ---- Payment books (20270101003760).
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
+
+  // ---- The agreement by link (20270101003840).
+  "public.sign_agreement_link":
+    "The order's row `for no key update` first, with nothing in hand; then the link's row the same way, read again; then what platform_private.sign_agreement_core() takes (the order's row again, its customer's `for key share`, the agreement's insert); last the link's update. An unknown link takes only the rows of take_try() and clear_old_tries().",
 };
 
 const LOCKS =
@@ -412,7 +414,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments)_secret'");
+    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments|agreement)_secret'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",
