@@ -274,7 +274,7 @@ for (const width of WIDTHS) {
     await expect(prices(page, CB)).toHaveCount(1);
     await expect(prices(page, CB)).toContainText("3,300.00");
     await expect(prices(page, CB)).not.toContainText("Canceled");
-    await expect(charges(page)).toContainText(/4,050\.00.*Canceled.*3,300\.00/);
+    await expect(charges(page)).toContainText(/Canceled.*4,050\.00.*3,300\.00/);
     // Other dates, another price: four days for ฿4,400, and still one line.
     await page.getByRole("button", { name: "Change dates", exact: true }).click();
     await sheet(page).getByLabel("Return: Date").first().fill(dayFromNow(7));
@@ -282,7 +282,7 @@ for (const width of WIDTHS) {
     await expect(sheet(page)).toHaveCount(0);
     await expect(prices(page, CB)).toContainText("4,400.00");
     await expect(prices(page, CB)).toHaveCount(1);
-    await expect(charges(page)).toContainText(/3,300\.00.*Canceled.*4,400\.00/);
+    await expect(charges(page)).toContainText(/Canceled.*3,300\.00.*4,400\.00/);
     await expect(total(page)).toContainText("4,400.00");
     expect((await stored(order)).total).toBe(4400);
   });
