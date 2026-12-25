@@ -348,6 +348,10 @@ describe("M10: the email queue, the sender and the archive job", () => {
   const dated = (id: string) => outbox(shop).filter((r) => r.payload.order_id === id && r.recipient === "customer");
   const overdue = async (customer: string) =>
     (await outUntil(shop, minutes(-5), customer)).orderId;
+  // Send needs an address of the shop's for the answer.
+  beforeAll(() => {
+    sqlValue(`update platform.locations set email = 'shop@example.test' where tenant_id = '${shop.id}';`);
+  });
   /** Send pressed for a late rental, with the address on the screen (20270101003930). */
   const press = (id: string, email: string) => {
     const key = sqlValue(`select key from platform_private.late_mails_core('${shop.id}', '${id}', now());`);
