@@ -32,6 +32,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: Prices typed by staff (branch `platform/typed-prices`, not merged; stands on `18e852f`)
+
+Pieces G0 and G1 of `one-order-page.md` (sections 14.9 and 14.5). G2, the pencil on a saved order, is not built.
+
+- **A typed price ends with its vehicle** (`20270101003770`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
+- **A typed price may be higher than the list** (`20270101003780`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
+- **Decisions:** Prorated counts from the price before the typed one. No charge and Manual stay on what was charged. `laterDayOff()` doesn't carry a price above the list: a typed price is carried as the change in force, and a manual swap surcharge must not be.
+- **Deploy order:** each migration before the app. Between `3770` and the app, a swap of a typed price to another model is refused and writes nothing.
+- **Tests:** `typed-price-swap.test.ts`, `typed-price-higher.test.ts` (helpers in `typed-prices.ts`).
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.
