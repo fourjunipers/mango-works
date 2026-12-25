@@ -1,5 +1,5 @@
 /**
- * What a customer is shown and signs (migration 20270101003700,
+ * What a customer is shown and signs (migration 20270101003720,
  * agreement_offer_core()): it says of an order what order_view() says, on
  * the ten orders customer-page.md §14 names and two more. WHOEVER CHANGES ONE OF THE TWO
  * CHANGES THE OTHER. And who may ask, what is refused, what stands in for a

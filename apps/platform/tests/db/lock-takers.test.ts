@@ -64,7 +64,7 @@ const REVIEWED: Record<string, string> = {
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
-  // ---- Signed agreements (20270101003700).
+  // ---- Signed agreements (20270101003720).
   "platform_private.sign_agreement_core":
     "The order's row `for no key update` first, with nothing in hand (class 3.1), then its customer's row `for key share` (3.6), read again; then the agreement's insert, after all of today's classes, whose keys take the shop's, the order's, the version's and the user's rows for key share. No advisory lock. platform.sign_agreement() takes none itself and answers try_again (root CLAUDE.md, Signed agreements).",
 
@@ -185,7 +185,7 @@ const REVIEWED: Record<string, string> = {
     "Never waits. On a first try to another customer than the message names, that customer's row `for key share skip locked` (as the message's own key takes it next), then the one outbox row `for update skip locked`; read again under them. Busy: left for the next run. Customers before outbox rows, as merge_customers() (root CLAUDE.md, the outbox's sender).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
-    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, the history rows of the customer and of those merged into them, and their signed agreements, each once (20270101003700). No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, the history rows of the customer and of those merged into them, and their signed agreements, each once (20270101003720). No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
   // ---- File storage part 4 (20270101003620): the fourth guard
   "platform_private.files_customer_guard":
     "The file's customer `for key share`, then read in a new statement, before a new file's row or a file given to another customer. A send's start (start_upload()) holds that lock already when its insert gets here; the merge holds both customers when it moves a file. A finish, a delete by hand and the sweep change neither the record nor its kind, so they stop before the lock: nothing that holds only a file's row asks for a customer's.",
@@ -302,7 +302,7 @@ const REVIEWED: Record<string, string> = {
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
 
-  // ---- Payment books (20270101003800).
+  // ---- Payment books (20270101003760).
   "platform_private.level_payment":
     "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
 };
@@ -334,7 +334,7 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   "public.rekey_passport_numbers":
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 
-  // ---- Payment books (20270101003800).
+  // ---- Payment books (20270101003760).
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
 };

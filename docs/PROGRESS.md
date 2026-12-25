@@ -45,7 +45,7 @@ One branch for the next seven sections, on top of the night join (its fifth roun
 
 ## 25 Dec 2026: Payment books (branch `platform/payments-books`, not merged)
 
-- Part 1 of card payments, database only (`20270101003800`; the last number comes at the join): a shop's account at a provider, our own row for each payment page, the server's three doors (`start_payment_page`, `payment_page`, `level_payment`) behind a secret of their own (`payments` in `server_secrets`), **the one routine that brings the ledger level with what the provider says**, and `payment_red_lines`, what a person has to look at. No provider's code, no screen, no timer. No function that was there before is created again.
+- Part 1 of card payments, database only (`20270101003760`): a shop's account at a provider, our own row for each payment page, the server's three doors (`start_payment_page`, `payment_page`, `level_payment`) behind a secret of their own (`payments` in `server_secrets`), **the one routine that brings the ledger level with what the provider says**, and `payment_red_lines`, what a person has to look at. No provider's code, no screen, no timer. No function that was there before is created again.
 - The lock rules are in the root `CLAUDE.md` ("Payment books"). What isn't ours is not written; money that arrived always is.
 - **Left out, a change of another function each:**
   - A booking paid in time but heard of after its hold ended is not made again: `reserve_core()` takes only a draft or an order that is still `new`. The payment is credit, with a red line of its own (`heard_too_late`).
@@ -431,7 +431,7 @@ Not merged; on top of A2. No migration, no change to a database function.
 
 ## 25 Dec 2026: rental agreement C1, the signed agreement as a PDF (branch `platform/agreement-pdf`)
 
-Not merged; on top of A2. Migration `20270101003720_platform_agreements_to_clean.sql` (it gets its last number at the join).
+Not merged; on top of A2. Migration `20270101003730_platform_agreements_to_clean.sql`.
 
 - **What it is:** `/[tenant]/orders/[id]/agreement/[agreement]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on the Agreement card of the order.
 - **Drawing 2** (`agreements.drawing`) is `lib/papers/agreement/`, beside the numbered papers' version 1, which `tests/papers/expected-agreements.test.ts` holds letter for letter. **The words are the signing page's own** (`lib/agreement/words/v2.ts`, that branch's file byte for byte), so the paper says what the customer read; what only the paper says is in `words/pdf-v2.ts`, the countries' names in `words/countries-v2.ts`, each held by a hash. The "I have read it" tick of the notice isn't stored, so a signed paper doesn't claim it. A long rental's months are drawn by their dates, whatever order they are stored in. **Once a real agreement is signed, another look or other words are drawing 3.**
@@ -443,7 +443,7 @@ Not merged; on top of A2. Migration `20270101003720_platform_agreements_to_clean
 
 ## 25 Dec 2026: rental agreement A2, the signed agreement in the database (branch `platform/signed-agreement`)
 
-Not merged; on top of file storage's customers part. Migration `20270101003700_platform_signed_agreements.sql` (it gets its last number at the join). No screen, and nothing calls it yet: the customer's page is part B1.
+Not merged; on top of file storage's customers part. Migration `20270101003720_platform_signed_agreements.sql`. No screen, and nothing calls it yet: the customer's page is part B1.
 
 - **What it is:** the table `platform.agreements` (a row exists only once it is signed) and five functions for owners, managers and staff: `agreement_offer()`, `sign_agreement()`, `agreement_view()`, `order_agreements()`, `mark_agreement_checked()`. Their cores in `platform_private` have no role check and are callable by nobody; the link, the PDF and the copy in Drive will use them.
 - **What is signed:** the order's half (shop, bikes, other things, every money line, total, deposit), the version of the terms and the language, the ticked sentences, the cover question with its answer, word for word; beside it name, nationality, phone, email, address and the strokes. Both parts have a hash that can be worked out again from the row alone.

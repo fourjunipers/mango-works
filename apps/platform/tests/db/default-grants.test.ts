@@ -2356,7 +2356,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003700, 20270101003720); the inner parts, rules and guards are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2394,7 +2394,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("agreements (20270101003700): nobody is granted anything on it, the server neither; row level security is on, with one policy that shows nothing", () => {
+  it("agreements (20270101003720): nobody is granted anything on it, the server neither; row level security is on, with one policy that shows nothing", () => {
     expect(
       lines(`
         select r || ' ' || coalesce(string_agg(p, ',' order by p)

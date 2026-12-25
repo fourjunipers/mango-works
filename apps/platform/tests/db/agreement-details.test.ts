@@ -1,5 +1,5 @@
 /**
- * The typed details of a signed agreement (migration 20270101003700,
+ * The typed details of a signed agreement (migration 20270101003720,
  * agreement_details()): one list of values through save_customer() and
  * through ours, every sign that is refused by itself, the comparison with
  * the customer's record, and the strokes. A pure function, asked directly

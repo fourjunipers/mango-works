@@ -85,7 +85,7 @@ const REVIEWED: Record<string, string> = {
   "platform.anonymise_customer":
     "Asks customer_order_money() which orders hold a deposit, owe or have credit, to refuse the delete or have it acknowledged. Writes no ledger row.",
 
-  // Signed agreements (20270101003720): a read that nothing calls yet.
+  // Signed agreements (20270101003730): a read that nothing calls yet.
   "platform_private.agreements_to_clean":
     "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
 
@@ -182,7 +182,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.take_free_parts":
     "Splits what is left of one payment by VAT rate.",
 
-  // Payment books (20270101003800): the routine that brings the ledger level
+  // Payment books (20270101003760): the routine that brings the ledger level
   // with a payment provider. Every row is written by the cores above, so
   // sales_moves() needs no change. None is read by a report.
   "platform_private.provider_row":

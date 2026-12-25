@@ -1,6 +1,6 @@
 /**
  * Signing against what else happens at the same moment (migration
- * 20270101003700): the same key twice; "Delete customer", a merge, a cancel
+ * 20270101003720): the same key twice; "Delete customer", a merge, a cancel
  * and a change of dates, each in both orders; "checked" against the delete;
  * and an order changed, or a bike moved, between two of the offer's reads.
  *

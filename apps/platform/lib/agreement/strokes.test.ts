@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { addPoint, FIELD, startStroke, strokeLimits, strokePath, strokesBox, strokesProblem } from "./strokes";
 
 const sql = readFileSync(
-  new URL("../../../../supabase/migrations/20270101003700_platform_signed_agreements.sql", import.meta.url),
+  new URL("../../../../supabase/migrations/20270101003720_platform_signed_agreements.sql", import.meta.url),
   "utf8",
 );
 

@@ -116,7 +116,7 @@ export function settingsOptions(displayLocale: string) {
  * such a row can't change its currency. On delete all fourteen go with the shop
  * (ten since 20261219000100, the cash close's two since 20270101001500, cash
  * collected's since 20270101001900, the job costs' since 20270101002100,
- * the payment pages' since 20270101003800).
+ * the payment pages' since 20270101003760).
  * Named one by one, not matched
  * by a suffix: another key that merely ends in `_currency_fkey` is not
  * "the currency is fixed". tests/db/payments.test.ts holds this list equal

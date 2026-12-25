@@ -97,7 +97,7 @@ const closedToMembers = new Set([
   // File storage, part 1 (20270101003600): read through their functions alone.
   "files",
   "file_access_log",
-  // Signed agreements (20270101003700): the server is granted nothing either.
+  // Signed agreements (20270101003720): the server is granted nothing either.
   "agreements",
 ]);
 
@@ -573,7 +573,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   sqlValue(`
     insert into platform.file_access_log (tenant_id, file_id, user_id, action)
     values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
-  // Payment books (20270101003800): a red line about a page, as the
+  // Payment books (20270101003760): a red line about a page, as the
   // database's owner (only the routine writes them).
   sqlValue(`
     with account as (

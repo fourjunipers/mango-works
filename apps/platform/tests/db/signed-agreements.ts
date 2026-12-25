@@ -1,6 +1,6 @@
 /**
  * Shared by the signed agreement's tests (migration
- * 20270101003700_platform_signed_agreements): a shop with terms, an order
+ * 20270101003720_platform_signed_agreements): a shop with terms, an order
  * that can be signed, the calls, and a row as it is stored. Shops, people,
  * texts and numbers are made up.
  */

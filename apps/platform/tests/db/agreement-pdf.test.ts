@@ -3,7 +3,7 @@
  * agreement_view() and agreement_offer() answer is what the drawing takes; a
  * signed one is the same bytes whatever changes afterwards; and only owner,
  * manager and staff of that very shop get it. And the cleaning after 24
- * months, which only says what it would do (migration 20270101003720).
+ * months, which only says what it would do (migration 20270101003730).
  * Shops, people and texts are made up.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

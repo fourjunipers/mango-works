@@ -1327,7 +1327,7 @@ begin
     where e.id = s.id
       and (e.before is distinct from s.before or e.after is distinct from s.after);
 
-    -- 6b. What they signed (20270101003700): the signature, the phone, the
+    -- 6b. What they signed (20270101003720): the signature, the phone, the
     -- email and the address go from every agreement of theirs, under the
     -- same marker, each row once. The figures, the name and the hashes stay.
     update platform.agreements a

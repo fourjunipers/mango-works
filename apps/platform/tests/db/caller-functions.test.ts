@@ -898,7 +898,7 @@ const DENIED_WITHOUT_SECRET = [
   "function set_drive_id(text,uuid,text) [nulls] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [random] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [shop] => 42501 files_not_allowed",
-  // Payment books' three (20270101003800), the same way.
+  // Payment books' three (20270101003760), the same way.
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [model] => 42501 payments_not_allowed",
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [nulls] => 42501 payments_not_allowed",
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [random] => 42501 payments_not_allowed",

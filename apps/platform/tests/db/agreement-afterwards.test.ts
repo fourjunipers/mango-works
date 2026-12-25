@@ -1,5 +1,5 @@
 /**
- * After the signature (migration 20270101003700): the guard, "checked", the
+ * After the signature (migration 20270101003720): the guard, "checked", the
  * list and one agreement in full, "Delete customer" along the merges, and
  * the history, which holds no typed word. MARKED words stand for what a
  * customer types; shops and people are made up.

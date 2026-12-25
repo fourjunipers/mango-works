@@ -280,7 +280,7 @@ describe("the feeders keep platform.users equal to auth.users", () => {
 const USER_KEYS = [
   // The rental agreement's texts (20270101003400): who saved the version.
   "platform.agreement_versions.created_by no action",
-  // Signed agreements (20270101003700): who gave it, who checked it.
+  // Signed agreements (20270101003720): who gave it, who checked it.
   "platform.agreements.checked_by no action",
   "platform.agreements.given_by no action",
   "platform.audit_events.actor no action",

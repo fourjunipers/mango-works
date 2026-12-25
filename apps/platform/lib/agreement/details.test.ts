@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { cleanDetail, detailFields, detailLimits, detailProblem } from "./details";
 
 const sql = readFileSync(
-  new URL("../../../../supabase/migrations/20270101003700_platform_signed_agreements.sql", import.meta.url),
+  new URL("../../../../supabase/migrations/20270101003720_platform_signed_agreements.sql", import.meta.url),
   "utf8",
 );
 const char = (...codes: number[]) => String.fromCodePoint(...codes);

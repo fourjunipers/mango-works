@@ -1,5 +1,5 @@
 /**
- * Signing (migration 20270101003700, sign_agreement()): what stops it, what
+ * Signing (migration 20270101003720, sign_agreement()): what stops it, what
  * is stored, word for word and by its hashes, the cover question, and the
  * same key again. The races are in agreement-races.test.ts, what happens
  * afterwards in agreement-afterwards.test.ts.
