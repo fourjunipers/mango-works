@@ -1,7 +1,7 @@
 import "server-only";
 import { namedAccount } from "./client";
-import { PaymentsSetupError } from "./errors";
 import { pretendWorld } from "./pretend";
+import { stripePaymentsFor } from "./stripe";
 import type { PaymentAccount, Payments } from "./types";
 
 export { PaymentsSetupError } from "./errors";
@@ -21,5 +21,5 @@ export * from "./types";
 export function paymentsFor(account: PaymentAccount): Payments {
   const named = namedAccount(account);
   if (named.provider === "pretend") return pretendWorld().paymentsFor(named);
-  throw new PaymentsSetupError("provider_not_built");
+  return stripePaymentsFor(named);
 }

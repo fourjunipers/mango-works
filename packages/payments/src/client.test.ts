@@ -136,10 +136,10 @@ describe("no call without an account", () => {
     );
   });
 
-  it("a provider that isn't built says so", () => {
+  it("a provider that isn't set up on this server says so", () => {
     expect(() =>
       paymentsFor({ provider: "stripe", account: "acct_a" }),
-    ).toThrow(expect.objectContaining({ code: "provider_not_built" }));
+    ).toThrow(expect.objectContaining({ code: "stripe_not_set" }));
   });
 
   it("the account can't be changed afterwards", () => {
