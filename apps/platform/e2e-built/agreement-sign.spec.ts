@@ -4,7 +4,7 @@
 // lost answer is never called "not signed". Every name and text is invented.
 //
 // The shop is made here, as the stack's owner, and taken away after. The
-// tests follow one another on it: the first ones save its terms.
+// first test sees it without terms; before every other one it has them.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
@@ -12,7 +12,6 @@ import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import { address, ownClientAddress } from "./steps";
 
-test.describe.configure({ mode: "serial" });
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 const run = randomUUID().slice(0, 8);
@@ -190,6 +189,11 @@ async function signIn(on: Page) {
   await on.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+const WITHOUT_TERMS = "a shop without terms";
+test.beforeEach(async ({}, info) => {
+  if (version === 0 && !info.title.startsWith(WITHOUT_TERMS)) await saveTerms(TERMS);
+});
+
 test.afterAll(async () => {
   await page?.context().close();
   await withLocalStackDb(async (c) => {
@@ -215,7 +219,7 @@ test.afterAll(async () => {
   });
 });
 
-test("a shop without terms: no word of an agreement on the order; with them, Give; a draft without a plate asks first", async () => {
+test(`${WITHOUT_TERMS}: no word of an agreement on the order; with them, Give; a draft without a plate asks first`, async () => {
   test.setTimeout(90_000);
   const id = await newOrder(await person(), "draft");
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
@@ -282,7 +286,8 @@ test("a Thai device and English terms: every word is English; signed, thanked, a
   // Back goes to where Give was pressed, never to the filled page.
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`${orderAddress(id)}$`));
-  await page.goForward();
+  // Out of the browser's memory the page loads itself anew, so no wait for this one.
+  await page.evaluate(() => void setTimeout(() => window.history.forward()));
   await expect(end()).toBeVisible();
   await expect(box("name")).toHaveCount(0);
 
@@ -326,7 +331,8 @@ test("leaving, reload and closing: asked only when something is typed, and nothi
     await give(id);
     await page.reload();
     await page.goBack();
-    await page.goForward();
+    await expect(card()).toBeVisible();
+    await page.evaluate(() => void setTimeout(() => window.history.forward()));
     await expect(signButton()).toBeVisible();
     expect(asked, "nothing typed").toEqual([]);
 
@@ -477,7 +483,7 @@ test("the other language and new terms: what was typed stays, the rest is empty;
   // Saved again with not a word changed: read again all the same.
   await saveTerms({ ...TERMS, en: { ...TERMS.en, terms: `${TERMS.en.terms}\n\nNew: call us first.` } });
   await signButton().click();
-  await expect(page.getByRole("alert")).toContainText("The shop has new terms. Please read them again.");
+  await expect(sheet()).toContainText("The shop has new terms. Please read them again.");
   await expect(page.getByTestId("agreement-terms")).toContainText("New: call us first.");
   await expect(box("name")).toHaveValue("Anna B. Berg");
   await emptied();

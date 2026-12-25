@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { sendSign } from "@/lib/agreement/answer";
@@ -61,6 +62,12 @@ function SignInAgain() {
 /** "Please give the device back." No detail of the customer stands here. */
 export function Ending({ end, to }: { end: End["kind"]; to: string }) {
   const t = useTranslations("AgreementPage.end");
+  // The filled page's own data still stands in the document's scripts (they
+  // have run): it goes too. No page is loaded for it, so the thanks also
+  // come when the connection drops after Sign.
+  useEffect(() => {
+    for (const script of document.querySelectorAll("script:not([src])")) script.remove();
+  }, []);
   return (
     <div data-testid="agreement-end" data-end={end} className="flex min-h-[80svh] flex-col items-center justify-center gap-6 text-center">
       <div role="status">
