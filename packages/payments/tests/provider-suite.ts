@@ -46,6 +46,8 @@ export type Acts = {
   disputeIsLost(dispute: string): Promise<void>;
   /** The next such call gets no answer; the provider acted, or never did. */
   lineIsCut(call: MovingCall, when: "before" | "after"): Promise<void>;
+  /** The next such call: the provider acts, and its answer makes no sense. */
+  answerIsUnreadable(call: MovingCall): Promise<void>;
   /** A payment in our account that other software made. */
   otherSoftwareIsPaid(): Promise<string>;
   /** Every message sent since the last time, in the order sent. */
@@ -419,6 +421,31 @@ export function providerSuite(
           },
         );
       }
+    });
+
+    describe("an answer nobody can read: not_understood, and it happened once", () => {
+      when(["answerIsUnreadable"], "openPage", async () => {
+        const page = pageFor();
+        await acts.answerIsUnreadable("openPage");
+        expect(await payments.openPage(page)).toEqual(
+          refusal("not_understood"),
+        );
+        const s = good(await payments.openPage(page));
+        expect(good(await payments.openPage(page)).ref).toBe(s.ref);
+      });
+
+      when(["answerIsUnreadable", "pays"], "takeFromHold", async () => {
+        const ref = await held();
+        const take = { key: id("take"), ref, amount: 290000 };
+        await acts.answerIsUnreadable("takeFromHold");
+        expect(await payments.takeFromHold(take)).toEqual(
+          refusal("not_understood"),
+        );
+        expect((await ask(ref)).state).toBe("taken");
+        expect(good(await payments.takeFromHold(take)).payments).toHaveLength(
+          1,
+        );
+      });
     });
 
     describe("a hold", () => {
@@ -844,6 +871,35 @@ export function providerSuite(
             new Date(bench.now() - MINUTE).toISOString(),
           );
           expect(other.ok && other.refs).not.toContain(ref);
+        },
+      );
+
+      when(
+        ["pays", "minutesPass"],
+        "after days without asking: stretch by stretch, nothing left out",
+        async () => {
+          const start = new Date(bench.now()).toISOString();
+          const refs: string[] = [];
+          for (const minutes of [0, 5 * 60, 60, 26 * 60, 3]) {
+            await acts.minutesPass(minutes);
+            refs.push((await paid()).ref);
+          }
+          await acts.minutesPass(7 * 60);
+          const found = new Set<string>();
+          let since = start;
+          let calls = 0;
+          while (Date.parse(since) < bench.now()) {
+            const answer = await payments.changedSince(since);
+            if (!answer.ok) throw new Error(answer.code);
+            const read = Date.parse(answer.until) - Date.parse(since);
+            expect(read).toBeGreaterThan(0);
+            expect(read).toBeLessThanOrEqual(6 * 60 * MINUTE);
+            answer.refs.forEach((ref) => found.add(ref));
+            since = answer.until;
+            calls++;
+          }
+          expect(calls).toBeGreaterThan(5);
+          expect([...found]).toEqual(expect.arrayContaining(refs));
         },
       );
 

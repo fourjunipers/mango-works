@@ -139,9 +139,10 @@ function providerOf(
     try {
       await sendOnce(() => act(intent));
     } catch (error) {
-      const code = refusalOf(error);
+      const code = isFailed(error) ? "invalid_request" : refusalOf(error);
       if (code !== "invalid_request") return refused(code);
-      // Surely nothing happened now; how it stands says why.
+      // Surely nothing happened now; how it stands says why. Still held: a
+      // new key may try again, for Stripe remembers this no with the old one.
       const standing = await read(ref);
       if (!standing.ok) return standing;
       switch (standing.facts.state) {
@@ -187,6 +188,7 @@ function providerOf(
       } catch (error) {
         return refused(notOpened(error, page));
       }
+      if (!ref) return refused("not_understood");
       // The same key hears the first answer again, however old: ask anew.
       return afterwards(() => read(ref));
     },
@@ -238,6 +240,14 @@ function providerOf(
     ...messagesOf(stripe, settings, now),
   };
 }
+
+/**
+ * 402: "The parameters were valid but the request failed." A no, like 400;
+ * nothing there says that money may have moved, as it does for the 500s.
+ * https://docs.stripe.com/error-low-level (read again 25 December 2026)
+ */
+const isFailed = (error: unknown) =>
+  error instanceof Stripe.errors.StripeError && error.statusCode === 402;
 
 /** Is the page closed, for whoever wanted it closed? */
 function closed(standing: Extract<FactsAnswer, { ok: true }>): FactsAnswer {

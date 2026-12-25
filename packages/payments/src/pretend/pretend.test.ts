@@ -350,6 +350,16 @@ describe("§7.4 no answer, and refusals", () => {
     },
   );
 
+  it.each(moving)(
+    "%s: it acted, and its answer can't be read: once, all the same",
+    async (call) => {
+      const ref = await readyFor(call);
+      world.faults.next(call, "unreadable");
+      expect(await calls[call](ref)).toEqual(refusal("not_understood"));
+      expect((await calls[call](ref)).ok).toBe(true);
+    },
+  );
+
   it("a real no is remembered under its key; a new key asks again", async () => {
     const ref = await held();
     const take = (key: string, amount: number) =>

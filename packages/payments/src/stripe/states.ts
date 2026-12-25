@@ -2,7 +2,7 @@
  * Stripe's words into ours: the one table. Read on 25 December 2026, for the
  * API version in calls.ts; the address is beside each part.
  *
- * A word that isn't here throws, and the client answers `no_answer`: never a
+ * A word that isn't here throws, and the answer is `not_understood`: never a
  * guess about money.
  */
 import type { DisputeState, RefundState } from "../types";

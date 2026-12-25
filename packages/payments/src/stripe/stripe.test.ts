@@ -66,6 +66,14 @@ const session = (ref: string) =>
     payment_intent: string;
     payment_status: string;
   };
+/** Odd now, and when it is asked once more. */
+const spoilt = (
+  call: string,
+  spoil: (said: Record<string, unknown>) => void,
+) => {
+  stripe.faults.next(call, { spoil });
+  stripe.faults.next(call, { spoil });
+};
 const sent = (call: string) =>
   stripe.requests.filter((request) => request.call === call);
 
@@ -223,53 +231,62 @@ describe("Stripe's faults", () => {
     ["the currency", "currency"],
   ])("a hole: %s", async (_, field) => {
     const { ref } = await open();
-    stripe.faults.next(READ, { spoil: (said) => delete said[field] });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    spoilt(READ, (said) => delete said[field]);
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 
-  it("a word nobody knows: no_answer", async () => {
+  it("a word nobody knows: not_understood", async () => {
     const { ref } = await open();
-    stripe.faults.next(READ, { spoil: (said) => (said.status = "paused") });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    spoilt(READ, (said) => (said.status = "paused"));
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 
-  it("a list that misses the charge: no_answer, not 'unpaid'", async () => {
+  it("a list that misses the charge: not_understood, not 'unpaid'", async () => {
     const { ref } = await paid();
-    stripe.faults.next("GET /v1/charges", {
-      spoil: (said) => (said.data = []),
-    });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    spoilt("GET /v1/charges", (said) => (said.data = []));
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 
-  it("a list that misses the refused card: no_answer, not 'never tried'", async () => {
+  it("a list that misses the refused card: not_understood, not 'never tried'", async () => {
     const { ref } = await open();
     stripe.customer.isRefused(ref, "declined");
-    stripe.faults.next("GET /v1/charges", {
-      spoil: (said) => (said.data = []),
-    });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    spoilt("GET /v1/charges", (said) => (said.data = []));
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 
-  it("paid in a way we don't know: no_answer, not left out", async () => {
+  it("paid in a way we don't know: not_understood, not left out", async () => {
     const { ref } = await paid();
-    stripe.faults.next("GET /v1/charges", {
-      spoil: (said) => {
-        const [charge] = said.data as Record<string, unknown>[];
-        charge.payment_method_details = { type: "crypto" };
-      },
+    spoilt("GET /v1/charges", (said) => {
+      const [charge] = said.data as Record<string, unknown>[];
+      charge.payment_method_details = { type: "crypto" };
     });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 
-  it("a hold that doesn't say until when: no_answer, never reckoned", async () => {
+  it("a hold that doesn't say until when: not_understood, never reckoned", async () => {
     const ref = await held();
-    stripe.faults.next("GET /v1/charges", {
-      spoil: (said) => {
-        const [charge] = said.data as Record<string, unknown>[];
-        charge.payment_method_details = { type: "card", card: {} };
-      },
+    spoilt("GET /v1/charges", (said) => {
+      const [charge] = said.data as Record<string, unknown>[];
+      charge.payment_method_details = { type: "card", card: {} };
     });
-    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
+  });
+
+  it("odd for a moment only, between two questions: asked once more", async () => {
+    const { ref } = await open({ kind: "hold" });
+    stripe.customer.isRefused(ref, "declined");
+    // The page is read; then the customer's next card is held.
+    stripe.faults.next("GET /v1/charges", {
+      meanwhile: () => stripe.customer.pays(ref, "card"),
+    });
+    expect((await ask(ref)).state).toBe("held");
+  });
+
+  it("opened, but the answer names no page: not_understood", async () => {
+    stripe.faults.next(CREATE, { spoil: (said) => delete said.id });
+    expect(await payments.openPage(pageFor())).toEqual(
+      refusal("not_understood"),
+    );
   });
 });
 
@@ -372,6 +389,73 @@ describe("holds", () => {
     expect(
       await payments.takeFromHold({ key: "take-7", ref, amount: 1 }),
     ).toEqual(refusal("nothing_held"));
+  });
+});
+
+describe("status 402: the parameters were fine, the request failed", () => {
+  it.each([
+    ["taken by somebody else", "already_taken"],
+    ["let go", "already_let_go"],
+    ["ran out", "hold_ended"],
+    ["still held", "invalid_request"],
+  ])("%s: %s", async (how, code) => {
+    const ref = await held();
+    stripe.faults.next(TAKE, {
+      failed: () => {
+        const { payment_intent } = session(ref);
+        if (how === "ran out") stripe.clock.pass(7 * DAY);
+        if (how === "taken by somebody else")
+          stripe.dashboard.takeFromHold(payment_intent, 1000);
+        if (how === "let go") stripe.dashboard.letGoHold(payment_intent);
+      },
+    });
+    const take = { key: `take-402-${how.length}`, ref, amount: 290000 };
+    expect(await payments.takeFromHold(take)).toEqual(refusal(code));
+    if (how !== "still held") return;
+    // Stripe remembers the failure with the key: a new one tries again.
+    expect(await payments.takeFromHold(take)).toEqual(refusal(code));
+    const again = await payments.takeFromHold({ ...take, key: "another" });
+    expect(again).toMatchObject({ ok: true, standing: { state: "taken" } });
+  });
+
+  it("opening a page: we don't know", async () => {
+    stripe.faults.next(CREATE, { failed: () => {} });
+    expect(await payments.openPage(pageFor())).toEqual(refusal("no_answer"));
+  });
+});
+
+/** https://docs.stripe.com/payments/link/checkout-link */
+describe("Link", () => {
+  const byLink = (ref: string) => {
+    const { charge } = chargeUnder(ref);
+    charge.payment_method_details = { type: "link" };
+  };
+  const chargeUnder = (ref: string) => {
+    const { latest_charge } = stripe.find(
+      "payment_intent",
+      session(ref).payment_intent,
+    ).thing as unknown as { latest_charge: string };
+    return {
+      charge: stripe.find("charge", latest_charge).thing as unknown as {
+        payment_method_details: object;
+      },
+    };
+  };
+
+  it("a payment: read as a card's, so that the money is written", async () => {
+    const { ref } = await paid();
+    byLink(ref);
+    expect((await ask(ref)).payments).toMatchObject([
+      { method: "card", amount: 105000 },
+    ]);
+  });
+
+  it("a hold: not understood, held or taken", async () => {
+    const ref = await held();
+    byLink(ref);
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
+    stripe.dashboard.takeFromHold(session(ref).payment_intent, 1000);
+    expect(await payments.standing(ref)).toEqual(refusal("not_understood"));
   });
 });
 

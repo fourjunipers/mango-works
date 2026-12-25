@@ -1,4 +1,4 @@
-import type Stripe from "stripe";
+import Stripe from "stripe";
 import type { Facts } from "../provider";
 import type {
   Dispute,
@@ -15,7 +15,7 @@ import { disputeState, holdEnd, pageWord, refundState } from "./states";
 /**
  * How a page of Stripe's stands, in our words. Everything is read from
  * Stripe at the moment of asking; what doesn't fit together throws, and the
- * client answers `no_answer`.
+ * answer is `not_understood`.
  */
 
 /** Our mark, on the page and on its payment. Without it, it isn't ours. */
@@ -46,6 +46,19 @@ export type Read = { ok: true; facts: Facts; intent: string | null };
 
 /** Reads: one while nobody has begun to pay, four after that. */
 export async function readStanding(
+  ...asked: Parameters<typeof readOnce>
+): Promise<Read | Refusal> {
+  try {
+    return await readOnce(...asked);
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeError) throw error;
+    // It is up to four questions, and the customer may pay between two of
+    // them. What is still odd a moment later isn't understood.
+    return readOnce(...asked);
+  }
+}
+
+async function readOnce(
   stripe: Stripe,
   account: string,
   now: () => number,
@@ -195,6 +208,18 @@ const METHODS: Record<string, Method> = {
   promptpay: "promptpay",
 };
 
+/**
+ * How it was paid. Link can show on a page that allows only cards, and then
+ * the payment can say `link`: a card kept with Stripe. That money arrived, so
+ * it is written as a card's. A hold by Link we don't know: not understood.
+ * https://docs.stripe.com/payments/link/checkout-link (25 December 2026)
+ */
+function methodOf(charge: Stripe.Charge, fromHold: boolean): Method {
+  const type = charge.payment_method_details?.type ?? "";
+  if (type === "link" && !fromHold) return "card";
+  return METHODS[type] ?? hole("the method");
+}
+
 function paymentOf(
   charge: Stripe.Charge,
   { refunds, disputes }: Under,
@@ -204,8 +229,7 @@ function paymentOf(
     ...money(charge.amount_captured, charge.currency),
     ...told,
     ref: charge.id,
-    method:
-      METHODS[charge.payment_method_details?.type ?? ""] ?? hole("the method"),
+    method: methodOf(charge, told.fromHold),
     refunds: refunds
       .filter((refund) => idOf(refund.charge) === charge.id)
       .filter((refund) => !(told.fromHold && isRelease(refund)))

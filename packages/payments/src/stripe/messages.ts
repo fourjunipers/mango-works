@@ -35,6 +35,15 @@ export const EVENTS = [
 const AGE_LIMIT_SECONDS = 300;
 /** https://docs.stripe.com/api/events/list : "going back up to 30 days". */
 const REMEMBERED_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * One call must be done in the client's eight seconds, however long nobody
+ * asked and whatever other software does in the same account. So it reads
+ * one stretch, halved while it holds more than one page of events or too
+ * many payments to look up. Five minutes are always read whole.
+ */
+const STRETCH_AT_MOST = 6 * 60 * 60 * 1000;
+const STRETCH_AT_LEAST = 5 * 60 * 1000;
+const QUESTIONS_AT_MOST = 50;
 /** Questions at once, far below https://docs.stripe.com/rate-limits */
 const AT_ONCE = 10;
 
@@ -101,8 +110,6 @@ export function messagesOf(
 ): Pick<Payments, "readMessage" | "changedSince"> {
   /** The event, when one of our secrets signed exactly this text, lately. */
   function genuine(body: string, headers: Headers): Stripe.Event | null {
-    if (settings.messageSecrets.length === 0)
-      throw new PaymentsSetupError("stripe_message_secret_missing");
     const signature = headers.get("stripe-signature");
     if (!signature) return null;
     for (const secret of settings.messageSecrets)
@@ -116,6 +123,7 @@ export function messagesOf(
           now(),
         );
       } catch (error) {
+        // Signed, and yet no event: thrown, and not understood.
         if (!(error instanceof Stripe.errors.StripeSignatureVerificationError))
           throw error;
       }
@@ -124,58 +132,88 @@ export function messagesOf(
 
   return {
     async readMessage(body, headers) {
-      const event = genuine(body, headers);
-      if (!event) return refused("not_genuine");
-      const about = aboutOf(event);
-      // A test's message on the live site, or the other way round.
-      if (!about || event.livemode !== settings.live)
-        return { ok: true, about: null };
-      if ("page" in about) return { ok: true, about: about.page };
-      return orRefusal(async () => ({
-        ok: true as const,
-        about: await pageOver(stripe, about.payment),
-      }));
-    },
-
-    async changedSince(since) {
-      const from = Date.parse(since);
-      const until = now();
-      if (from < until - REMEMBERED_MS) return refused("too_long_ago");
+      if (settings.messageSecrets.length === 0)
+        throw new PaymentsSetupError("stripe_message_secret_missing");
       return orRefusal(async () => {
-        // https://docs.stripe.com/api/events/list
-        const events = await whole(
-          stripe.events.list({
-            types: [...EVENTS],
-            created: { gte: Math.floor(from / 1000) },
-            limit: 100,
-          }),
-        );
-        const pages = new Map<string, string | null>();
-        const payments = new Set<string>();
-        const refs = new Set<string>();
-        for (const event of events) {
-          const about = aboutOf(event);
-          if (!about) continue;
-          if (about.payment) payments.add(about.payment);
-          if (!("page" in about)) continue;
-          refs.add(about.page);
-          // Named by its page's own event: no question needed.
-          if (about.payment) pages.set(about.payment, about.page);
-        }
-        const unknown = [...payments].filter((payment) => !pages.has(payment));
-        for (let i = 0; i < unknown.length; i += AT_ONCE)
-          for (const ref of await Promise.all(
-            unknown
-              .slice(i, i + AT_ONCE)
-              .map((payment) => pageOver(stripe, payment)),
-          ))
-            if (ref) refs.add(ref);
+        const event = genuine(body, headers);
+        if (!event) return refused("not_genuine");
+        const about = aboutOf(event);
+        // A test's message on the live site, or the other way round.
+        if (!about || event.livemode !== settings.live)
+          return { ok: true as const, about: null };
         return {
           ok: true as const,
-          refs: [...refs],
-          until: new Date(until).toISOString(),
+          about:
+            "page" in about
+              ? about.page
+              : await pageOver(stripe, about.payment),
         };
       });
     },
+
+    async changedSince(since) {
+      const until = now();
+      const from = Math.min(Date.parse(since), until);
+      if (from < until - REMEMBERED_MS) return refused("too_long_ago");
+      return orRefusal(async () => {
+        let length = Math.min(until - from, STRETCH_AT_MOST);
+        for (;;) {
+          const smallest = length / 2 < STRETCH_AT_LEAST;
+          const read = await readStretch(from, from + length, until, smallest);
+          if (read) return read;
+          length /= 2;
+        }
+      });
+    },
   };
+
+  /**
+   * One stretch, or null when it is too much for one call. Stripe's times
+   * are whole seconds and both ends count, so the second in which one ends
+   * and the next begins is read twice, never missed.
+   */
+  async function readStretch(
+    from: number,
+    end: number,
+    current: number,
+    smallest: boolean,
+  ) {
+    const upToNow = end >= current;
+    const lte = Math.floor(end / 1000);
+    // https://docs.stripe.com/api/events/list
+    const list = stripe.events.list({
+      types: [...EVENTS],
+      created: { gte: Math.floor(from / 1000), ...(!upToNow && { lte }) },
+      limit: 100,
+    });
+    // Newest first: half a list would leave out the oldest.
+    if (!smallest && (await list).has_more) return null;
+
+    const pages = new Set<string>();
+    const payments = new Set<string>();
+    const refs = new Set<string>();
+    for (const event of await whole(list)) {
+      const about = aboutOf(event);
+      if (!about) continue;
+      if (about.payment) payments.add(about.payment);
+      if (!("page" in about)) continue;
+      refs.add(about.page);
+      // Named by its page's own event: no question needed.
+      if (about.payment) pages.add(about.payment);
+    }
+    const unknown = [...payments].filter((payment) => !pages.has(payment));
+    if (!smallest && unknown.length > QUESTIONS_AT_MOST) return null;
+    for (let i = 0; i < unknown.length; i += AT_ONCE)
+      for (const ref of await Promise.all(
+        unknown
+          .slice(i, i + AT_ONCE)
+          .map((payment) => pageOver(stripe, payment)),
+      ))
+        if (ref) refs.add(ref);
+    return {
+      ok: true as const,
+      refs: [...refs],
+      until: new Date(upToNow ? current : lte * 1000).toISOString(),
+    };
+  }
 }

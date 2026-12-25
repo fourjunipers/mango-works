@@ -39,6 +39,7 @@ const CANNOT: Partial<Record<Need, string>> = {
   customerDisputes: "needs a test card of its own, paid by hand",
   disputeIsWon: "decided in the Dashboard",
   disputeIsLost: "decided in the Dashboard",
+  answerIsUnreadable: "Stripe's own answers can't be spoilt",
   messages: "Stripe can't reach this computer",
 };
 
@@ -153,6 +154,7 @@ export function testMode({
       customerDisputes: cannotHere,
       disputeIsWon: cannotHere,
       disputeIsLost: cannotHere,
+      answerIsUnreadable: cannotHere,
       messages: cannotHere,
     },
   };

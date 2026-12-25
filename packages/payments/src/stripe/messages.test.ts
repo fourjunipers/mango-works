@@ -133,12 +133,15 @@ describe("is it Stripe's?", () => {
     );
   });
 
-  it("genuine, but no event: no_answer, and nothing gets out", async () => {
+  it("genuine, but no event: not_understood, and nothing gets out", async () => {
     const body = "not json, with Anna Example in it";
     const headers = new Headers({
       "stripe-signature": stripe.sign(body, [SECRET]),
     });
-    expect(await hears({ body, headers })).toEqual(refusal("no_answer"));
+    expect(await hears({ body, headers })).toEqual(refusal("not_understood"));
+    expect(await hears(signed({ object: "event", livemode: false }))).toEqual(
+      refusal("not_understood"),
+    );
   });
 });
 
@@ -277,6 +280,97 @@ describe("what changed since", () => {
     for (let i = 0; i < 40; i++) refs.push(await paid());
     const answer = await payments.changedSince(ago(MINUTE));
     expect(answer.ok && [...answer.refs].sort()).toEqual(refs.sort());
+  });
+
+  const hour = 60 * MINUTE;
+  /** Asks on and on, as the engine does, and counts the questions of each. */
+  async function catchUp(since: string) {
+    const refs = new Set<string>();
+    const reads: number[] = [];
+    const stretches: number[] = [];
+    while (Date.parse(since) < stripe.clock.now()) {
+      stripe.requests.length = 0;
+      const answer = await payments.changedSince(since);
+      if (!answer.ok) throw new Error(answer.code);
+      answer.refs.forEach((ref) => refs.add(ref));
+      reads.push(stripe.requests.length);
+      stretches.push(Date.parse(answer.until) - Date.parse(since));
+      since = answer.until;
+    }
+    return { refs, reads, stretches };
+  }
+
+  it("quiet days: six hours at a time, one question each", async () => {
+    const start = ago(0);
+    stripe.clock.pass(DAY);
+    expect(await catchUp(start)).toEqual({
+      refs: new Set(),
+      reads: [1, 1, 1, 1],
+      stretches: [6 * hour, 6 * hour, 6 * hour, 6 * hour],
+    });
+  });
+
+  it("a change in the very second between two stretches is found", async () => {
+    stripe.clock.pass(300); // The clock isn't at a whole second.
+    const start = ago(0);
+    const refs: string[] = [];
+    for (const step of [6 * hour - 1000, 700, 300, 700, 300]) {
+      stripe.clock.pass(step);
+      refs.push(await paid());
+    }
+    stripe.clock.pass(hour);
+    expect([...(await catchUp(start)).refs].sort()).toEqual(refs.sort());
+  });
+
+  it("days of Booqable's payments: smaller stretches, never too many questions", async () => {
+    const start = ago(0);
+    const refs: string[] = [];
+    for (let i = 0; i < 200; i++) {
+      stripe.clock.pass(6 * MINUTE);
+      stripe.otherSoftwareIsPaid(at.mine.settings.key);
+      if (i % 40 === 0) refs.push(await paid());
+    }
+    const { refs: found, reads, stretches } = await catchUp(start);
+    expect([...found].sort()).toEqual(refs.sort());
+    expect(Math.min(...stretches.slice(0, -1))).toBeLessThan(6 * hour);
+    expect(Math.max(...reads)).toBeLessThanOrEqual(7);
+  });
+
+  it("many refunds, each a question of its own: smaller stretches too", async () => {
+    const pages: string[] = [];
+    for (let i = 0; i < 80; i++) pages.push(await paid());
+    const charges = await Promise.all(pages.map(chargeOf));
+    stripe.clock.pass(DAY);
+    const start = ago(0);
+    for (const charge of charges) {
+      stripe.clock.pass(4 * MINUTE);
+      stripe.dashboard.refund(charge, 1000);
+    }
+    const { refs, reads } = await catchUp(start);
+    expect(refs).toEqual(new Set(pages));
+    expect(Math.max(...reads)).toBeLessThanOrEqual(7 + 50);
+  });
+
+  it("a rush in the smallest stretch is read to its end", async () => {
+    const start = ago(0);
+    stripe.clock.pass(hour);
+    const refs: string[] = [];
+    for (let i = 0; i < 60; i++) refs.push(await paid());
+    stripe.clock.pass(9 * hour);
+    const { refs: found, stretches } = await catchUp(start);
+    expect(found).toEqual(new Set(refs));
+    // Never so small that asking a few minutes back would stand still.
+    expect(Math.min(...stretches.slice(0, -1))).toBeGreaterThanOrEqual(
+      5 * MINUTE,
+    );
+  });
+
+  it("a time to come: nothing yet, and until is now", async () => {
+    expect(await payments.changedSince(ago(-hour))).toEqual({
+      ok: true,
+      refs: [],
+      until: ago(0),
+    });
   });
 
   it("one question fails: no half list", async () => {

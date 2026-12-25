@@ -33,7 +33,9 @@ export const refused = (code: RefusalCode): Refusal => ({ ok: false, code });
  * (read 25 December 2026)
  */
 export function refusalOf(error: unknown): RefusalCode {
-  if (!(error instanceof Stripe.errors.StripeError)) return "no_answer";
+  // Every trouble on the line is an error of the library's. Another one is
+  // ours, from reading an answer that came.
+  if (!(error instanceof Stripe.errors.StripeError)) return "not_understood";
   switch (error.statusCode) {
     case 400:
       return error.rawType === "idempotency_error"
@@ -65,13 +67,14 @@ export async function orRefusal<T>(
 
 /**
  * How it stands after we changed something. The change is made, so whatever
- * goes wrong with this read is `no_answer`, never "nothing happened".
+ * goes wrong with this read never says "nothing happened".
  */
 export async function afterwards(
   read: () => Promise<FactsAnswer>,
 ): Promise<FactsAnswer> {
   const answer = await read();
-  return answer.ok ? answer : refused("no_answer");
+  if (answer.ok || answer.code === "not_understood") return answer;
+  return refused("no_answer");
 }
 
 /**
@@ -94,7 +97,7 @@ export async function sendOnce<T>(send: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Every page of a list. One that never ends is no answer. */
+/** Every page of a list. One that never ends isn't understood. */
 export async function whole<T extends { id: string }>(
   list: Stripe.ApiListPromise<T>,
 ): Promise<T[]> {

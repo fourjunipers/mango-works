@@ -141,6 +141,9 @@ export type Fault =
   /** 401 and 403: https://docs.stripe.com/api/errors */
   | "key_unknown"
   | "key_may_not"
+  /** 402, "the parameters were valid but the request failed" (the same
+   *  pages); what happened just before it may be the reason. */
+  | { failed: () => void }
   | { slow: number }
   /** Something happens in the moment before Stripe acts. */
   | { meanwhile: () => void }
@@ -565,13 +568,14 @@ export function newStandIn({ now: start }: { now: string }) {
         const types = list(params.types);
         // "You may pass up to 20 types", for 30 days back.
         if (types.length > 20) throw invalid("", "types");
-        const from = Math.max(
-          Number((params.created as Params)?.gte ?? 0),
-          seconds(now - 30 * DAY),
-        );
+        const { gte, lte } = (params.created ?? {}) as Params;
+        const from = Math.max(Number(gte ?? 0), seconds(now - 30 * DAY));
         return lists(
           account.events.filter(
-            ({ type, created }) => types.includes(type) && created >= from,
+            ({ type, created }) =>
+              types.includes(type) &&
+              created >= from &&
+              created <= Number(lte ?? Infinity),
           ),
         );
       }
@@ -658,6 +662,10 @@ export function newStandIn({ now: start }: { now: string }) {
         : void setImmediate(done),
     );
     try {
+      if (typeof fault === "object" && "failed" in fault) {
+        fault.failed();
+        throw new Refused(402, { type: "card_error" }, true);
+      }
       const said = structuredClone(
         answer(account, method, url.pathname, params),
       ) as Record<string, unknown>;
@@ -1012,7 +1020,17 @@ export function newStandIn({ now: start }: { now: string }) {
     sign,
     customer: { pays, isRefused, paysSlowly },
     bank: { says: bankSays, refundIs, customerDisputes, disputeIs },
-    dashboard: { refund: dashboardRefund },
+    dashboard: {
+      refund: dashboardRefund,
+      takeFromHold(ref: string, amount: number) {
+        const { account, thing } = find<Intent>("payment_intent", ref);
+        capture(account, thing, { amount_to_capture: String(amount) });
+      },
+      letGoHold(ref: string) {
+        const { account, thing } = find<Intent>("payment_intent", ref);
+        release(account, thing, "requested_by_customer");
+      },
+    },
     otherSoftwareIsPaid,
   };
 }

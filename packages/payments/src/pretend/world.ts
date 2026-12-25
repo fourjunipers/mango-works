@@ -26,6 +26,8 @@ const PAGE_AT_MOST = DAY;
 const KEYS_KEPT = DAY;
 const HOLD_LASTS = 7 * DAY;
 const CHANGES_KEPT = 30 * DAY;
+/** The most that one question about changes reads. */
+const STRETCH = DAY / 4;
 const DISPUTE_ANSWER = 7 * DAY;
 
 /**
@@ -39,6 +41,8 @@ export type Fault =
   /** The same, as an error full of things nobody may read. */
   | "error_before"
   | "error_after"
+  /** It acted, and what it answers can't be read. */
+  | "unreadable"
   /** Refused, and nothing happened. */
   | { refuse: RefusalCode }
   /** This happens in the moment before the provider acts. */
@@ -340,6 +344,7 @@ export function newPretendWorld(options: WorldOptions = {}) {
     const answer = act();
     if (fault === "line_cut_after") return new Promise<never>(() => {});
     if (fault === "error_after") throw dirtyError();
+    if (fault === "unreadable") return refused("not_understood");
     return answer;
   }
 
@@ -462,14 +467,16 @@ export function newPretendWorld(options: WorldOptions = {}) {
         call("changedSince", () => {
           const from = Date.parse(since);
           if (from < now() - CHANGES_KEPT) return refused("too_long_ago");
+          const until = Math.min(from + STRETCH, now());
           const refs = changes
-            .filter(({ at, page }) => at >= from && page.account === account)
+            .filter(({ at }) => at >= from && at <= until)
+            .filter(({ page }) => page.account === account)
             .filter(({ page }) => page.reference !== null)
             .map(({ page }) => page.ref);
           return {
             ok: true as const,
             refs: [...new Set(refs)],
-            until: iso(now()),
+            until: iso(until),
           };
         }),
     };

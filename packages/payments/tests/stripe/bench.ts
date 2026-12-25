@@ -12,6 +12,8 @@ const CALLS: Record<MovingCall, string> = {
   refund: "POST /v1/refunds",
 };
 
+const READ = "GET /v1/checkout/sessions/:id";
+
 /** Two accounts at the stand-in, each with its own key and secret. */
 export function standInBench(answerWithinMs = 500) {
   const stripe = newStandIn({ now: START });
@@ -63,6 +65,16 @@ export function standInBench(answerWithinMs = 500) {
       disputeIsLost: async (dispute) => bank.disputeIs(dispute, "lost"),
       lineIsCut: async (call, when) =>
         stripe.faults.next(CALLS[call], `cut_${when}`),
+      // It acts; then what it says of the page makes no sense, twice.
+      answerIsUnreadable: async (call) => {
+        const spoil = (said: Record<string, unknown>) => delete said.currency;
+        stripe.faults.next(CALLS[call], {
+          meanwhile: () => {
+            stripe.faults.next(READ, { spoil });
+            stripe.faults.next(READ, { spoil });
+          },
+        });
+      },
       otherSoftwareIsPaid: async () =>
         stripe.otherSoftwareIsPaid(mine.settings.key),
       messages: async () => mine.account.post.splice(0),
