@@ -9,7 +9,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import en from "../messages/en.json" with { type: "json" };
-import { makePeople, removePeople, thb, type People } from "./cash-shop";
+import { makePeople, removePeople, thb, type People, type Role } from "./cash-shop";
 import { charge } from "./papers-shop";
 import { SalesShop } from "./sales-shop";
 
@@ -37,12 +37,12 @@ async function go(page: Page, order: string) {
   await page.goto(`/${shop.slug}/orders/${order}`);
   await expect(summary(page)).toBeVisible();
 }
-/** One of the ledger's functions as the shop's staff: the id of the row it wrote. */
-async function byStaff(fn: string, asked: object): Promise<string> {
+/** One of the ledger's functions as a member of the shop: the id of the row it wrote. */
+async function by(who: Role, fn: string, asked: object): Promise<string> {
   return withLocalStackDb(async (c) => {
     await c.query("begin");
     await c.query("select set_config('request.jwt.claims', $1, true)", [
-      JSON.stringify({ role: "authenticated", sub: shop.cash.people.staff.id }),
+      JSON.stringify({ role: "authenticated", sub: shop.cash.people[who].id }),
     ]);
     const { rows } = await c.query<{ a: { ok: boolean; payment_id: string } }>(
       `select platform.${fn}($1, $2::jsonb) as a`,
@@ -56,8 +56,8 @@ async function byStaff(fn: string, asked: object): Promise<string> {
 /** Money typed by a member of staff. */
 const typed = (order: string, kind: "payment" | "deposit_in", baht: number) =>
   kind === "payment"
-    ? byStaff("record_payment", { order_id: order, amount: thb(baht) })
-    : byStaff("record_deposit", { order_id: order, amount: thb(baht), kind });
+    ? by("staff", "record_payment", { order_id: order, amount: thb(baht) })
+    : by("staff", "record_deposit", { order_id: order, amount: thb(baht), kind });
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -78,7 +78,7 @@ for (const width of [375, 1280])
     await shot(page, `row-${width}`);
     await undo(page).click();
     const ask = page.getByRole("dialog");
-    await expect(ask.getByRole("heading")).toHaveText(/^Take back THB 5,000\.00, cash, \d\d:\d\d\?$/);
+    await expect(ask.getByRole("heading")).toHaveText(/^Take back THB\s5,000\.00, cash, \d\d:\d\d\?$/);
     await shot(page, `ask-${width}`);
     // Back sends nothing.
     await ask.getByRole("button", { name: en.OrderActions.back }).click();
@@ -113,7 +113,7 @@ test("a deposit is undone in its own card; staff see no Undo", async ({ browser 
   await go(page, anna.id);
   await page.getByTestId("deposits-undoable").getByRole("button", { name: u.undo }).click();
   const ask = page.getByRole("dialog");
-  await expect(ask.getByRole("heading")).toHaveText(/^Take back the deposit THB 2,000\.00, cash, /);
+  await expect(ask.getByRole("heading")).toHaveText(/^Take back the deposit THB\s2,000\.00, cash, /);
   await ask.getByRole("button", { name: u.undo, exact: true }).click();
   await expect(page.getByTestId("history")).toContainText(en.OrderActions.history.depositUndone);
   await expect(page.getByTestId("deposits-undoable")).toHaveCount(0);
@@ -125,7 +125,7 @@ test("a page left open: a refund came meanwhile, and the page says why it can't 
   const paid = await typed(anna.id, "payment", 5000);
   const { page } = await shop.open(browser, "owner", 375);
   await go(page, anna.id);
-  await byStaff("record_refund", { order_id: anna.id, amount: thb(100), payment_id: paid, owed_again: thb(100) });
+  await by("manager", "record_refund", { order_id: anna.id, amount: thb(100), payment_id: paid, owed_again: thb(100) });
   await undo(page).click();
   await page.getByRole("dialog").getByRole("button", { name: u.undo, exact: true }).click();
   await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "undo_has_refund");
