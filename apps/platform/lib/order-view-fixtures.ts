@@ -160,7 +160,6 @@ export const reservedOrder: OrderView = {
       actions: [
         { action: "pick_up" },
         { action: "change_dates" },
-        { action: "cancel_rental" },
       ],
     },
   ],
@@ -788,7 +787,7 @@ export const motoMangosOrder: OrderView = {
           amount: -8000,
         }),
       ],
-      actions: [{ action: "pick_up" }, { action: "cancel_rental" }],
+      actions: [{ action: "pick_up" }],
     },
   ],
   looseLines: [],

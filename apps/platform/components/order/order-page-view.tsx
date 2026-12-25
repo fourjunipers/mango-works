@@ -19,6 +19,7 @@ import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
 import { useOrderFormat } from "./format";
+import type { LineRemoval } from "./line-remove";
 import { OrderHeader } from "./order-header";
 import { OrderLines, type LineDateEdit } from "./order-lines";
 import { OtherOrdersHoverCard } from "./other-orders";
@@ -139,6 +140,8 @@ export function OrderPageView({
   rentalBelow,
   paperUnder,
   depositPapers,
+  removal,
+  linesNote,
 }: {
   order: OrderView;
   /** The shop's clock. */
@@ -166,6 +169,10 @@ export function OrderPageView({
   /** The papers (components/papers): under each payment, and the deposit slips. */
   paperUnder?: (paymentId: string) => ReactNode;
   depositPapers?: ReactNode;
+  /** The X at the end of the lines; none without it. */
+  removal?: LineRemoval;
+  /** Under the lines: what was just removed. */
+  linesNote?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [canceling, setCanceling] = useState(false);
@@ -220,6 +227,8 @@ export function OrderPageView({
           <OrderLines
             order={order}
             rentalBelow={rentalBelow}
+            removal={removal}
+            note={linesNote}
             dateEdit={
               dateEdit
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }

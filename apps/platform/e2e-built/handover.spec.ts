@@ -870,7 +870,7 @@ test("closed while it was sending: a refusal and a lost answer show at the top o
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
 });
 
-test("Cancel rental waits while a pickup is on its way, and closes only when it was sent", async ({
+test("the X at the end of a line waits while a pickup is on its way, and is sent only then", async ({
   page,
 }) => {
   await signIn(page);
@@ -883,17 +883,15 @@ test("Cancel rental waits while a pickup is on its way, and closes only when it 
   await pickUpButton(dialog).click();
   await close(page);
 
-  await page.getByRole("button", { name: "Cancel rental", exact: true }).last().click();
-  const cancel = dialog.getByTestId("cancel-rental-confirm");
-  // Its figures are asked for once the pickup is answered.
-  await expect(dialog.getByRole("status")).toHaveText("Working out the new total…");
-  await expect(cancel).toBeDisabled();
-  // A press all the same: nothing is sent, and the dialog says so by staying.
-  await cancel.evaluate((b: HTMLButtonElement) => b.click());
-  await expect(dialog).toBeVisible();
+  const remove = page.getByTestId(/^line-remove-/).last();
+  await expect(remove).toHaveAttribute("aria-disabled", "true");
+  // A press all the same: nothing is sent, and the line stays.
+  await remove.evaluate((b: HTMLButtonElement) => b.click());
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
   slow.go();
-  await expect(cancel).toBeEnabled();
-  await cancel.click();
+  await expect(remove).not.toHaveAttribute("aria-disabled", "true");
+  await remove.click();
+  await expect(page.getByTestId("line-removed")).toContainText("removed.");
   await expect(dialog).toBeHidden();
   await expect
     .poll(async () =>

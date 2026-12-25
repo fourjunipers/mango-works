@@ -325,6 +325,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // Cancel order answers it too, and keeps the reason's own words.
+  if (reason === "not_cancellable" && action === "cancel_rental") return "not_cancellable_line";
   // Its figures hold what is owed too: a payment moves them, not only a price.
   if (reason === "total_changed" && action === "cancel_rental") return "total_changed_cancel";
   // Issue 267: Change dates refuses the order's own coupon that no longer
@@ -346,7 +348,8 @@ export function refusalMessageKey(
     if (action === "unit_charge") return "no_answer_unit_charge";
     if (action === "money") return "no_answer_money";
     // Safe to press again as well: canceled already, and nothing is stored.
-    if (action === "cancel_rental" && !closed) return "no_answer_money";
+    // From the X, or its window closed meanwhile: the order is read again.
+    if (action === "cancel_rental") return closed ? "no_answer_cancel_closed" : "no_answer_money";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.

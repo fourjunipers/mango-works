@@ -114,7 +114,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Extend a rental](en/orders/extend-a-rental.md)
 - [Swap a vehicle or change the bike](en/orders/swap-a-vehicle.md)
 - [Change the dates of a rental](en/orders/change-rental-dates.md)
-- [Cancel a rental or an order](en/orders/cancel-a-rental-or-order.md)
+- [Remove a line or cancel an order](en/orders/cancel-a-rental-or-order.md)
 - [Take, give back or keep a security deposit](en/orders/security-deposit.md)
 - [Back to draft, undo, restore and archive](en/orders/undo-archive-and-restore.md): also add products and the History box
 - [Take a payment on an order](en/orders/take-a-payment.md)
@@ -212,7 +212,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ต่อเวลาเช่า](th/orders/extend-a-rental.md)
 - [เปลี่ยนรถ หรือเปลี่ยนคันก่อนรับรถ](th/orders/swap-a-vehicle.md)
 - [เปลี่ยนวันที่ของการเช่า](th/orders/change-rental-dates.md)
-- [ยกเลิกการเช่าหรือยกเลิกออเดอร์](th/orders/cancel-a-rental-or-order.md)
+- [ลบรายการหรือยกเลิกออเดอร์](th/orders/cancel-a-rental-or-order.md)
 - [รับ คืน หรือหักเงินมัดจำ](th/orders/security-deposit.md)
 - [เพิ่มค่าใช้จ่าย](th/orders/add-an-extra-charge.md)
 - [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)

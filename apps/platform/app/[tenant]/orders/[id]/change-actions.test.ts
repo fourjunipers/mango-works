@@ -176,7 +176,9 @@ const viewOf = (paid = 0) => ({
   rentals: [],
   lines: [viewLine(RENTAL, 90000), viewLine(OTHER, 90000)],
   charges: [{ id: CHARGE, status: "open", total: 180000, deposit: 0 }],
-  money: { open: 180000 - paid, credit: 0, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
+  payments: paid ? [{ id: "pay-1" }] : [],
+  deposits: { taken: [] as object[] },
+  money: { open: 180000 - paid, credit: 0, paid, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
 });
 /** The cancel priced: the ฿1,800 replaced by one charge of this much. */
 const cancelPriced = (total: number, over: Record<string, unknown> = {}) => ({
@@ -2011,7 +2013,7 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
 
   it("the preview: the figures, and nothing is sent; Confirm with them is sent", async () => {
     const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
-    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [] });
+    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [], staffCharge: null, depositBack: 0, atOnce: true });
     expect(state.call).not.toHaveBeenCalled();
     expect(await cancel()).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
@@ -2045,6 +2047,47 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
     state.view = viewOf(50000);
     expect(await cancel()).toMatchObject(refusedWith("total_changed"));
     expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the X, with no window: sent while nothing is to be said; a deposit taken since, which no figure shows: refused", async () => {
+    const unasked = () => actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL, true);
+    expect(await unasked()).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledTimes(1);
+    state.view = { ...viewOf(), deposits: { taken: [{ mode: "charge", left: 200000, events: [] }] } };
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+      ok: true,
+      atOnce: false,
+      depositBack: 200000,
+    });
+    expect(await unasked()).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).toHaveBeenCalledTimes(1);
+    // From the window it goes: staff read what it says.
+    expect(await cancel()).toEqual({ ok: true });
+  });
+
+  it("an extra charge typed by staff for the bike that goes: never at once, and the window says it stays", async () => {
+    const was = viewOf();
+    state.view = {
+      ...was,
+      lines: [...was.lines, { ...viewLine(RENTAL, 50000), id: "typed", charge_id: "staff", kind: "manual" }],
+      charges: [...was.charges, { id: "staff", kind: "staff_charge", status: "open", total: 50000, deposit: 0 }],
+      money: {
+        ...was.money,
+        open: 230000,
+        charges: [...was.money.charges, { charge_id: "staff", status: "open", total: 50000, allocated: 0, from_credit: 0 }],
+      },
+    };
+    const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
+    expect(got).toMatchObject({
+      ok: true,
+      atOnce: false,
+      staffCharge: { count: 1, amount: 50000, removable: true },
+      shown: { before: 230000, total: 140000, balance: 140000 },
+    });
+    if (!got.ok) return;
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, got.shown, true)).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await cancel(got.shown)).toEqual({ ok: true });
   });
 
   it("trap 3: a second press after a lost answer: canceled already, nothing priced or sent, and the page is read again", async () => {

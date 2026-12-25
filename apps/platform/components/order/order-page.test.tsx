@@ -290,6 +290,8 @@ describe("the cancel dialogs", () => {
           refused={null}
           said={null}
           holdOpen={false}
+          staffCharge={null}
+          depositBack={0}
           busy={false}
           pending={false}
           onPriceAgain={() => {}}

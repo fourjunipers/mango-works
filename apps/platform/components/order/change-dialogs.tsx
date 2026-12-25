@@ -42,7 +42,6 @@ import {
   checksToSend,
   swapRefusalFor,
 } from "@/lib/handover-checks";
-import type { ShownCancel } from "@/lib/cancel-figures";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ShownDraft } from "@/lib/reserve-at-once";
 import { seenChanges, type ReserveSeen } from "@/lib/reserve-seen";
@@ -74,7 +73,7 @@ import {
   type LateChange,
   type SwapOption,
 } from "@/lib/order-change-rules";
-import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
+import { datesEditable, type OrderView, type RemoveTarget, type RentalView } from "@/lib/order-view";
 import { swapLaterKey, type OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
 import {
@@ -88,6 +87,7 @@ import {
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
+import type { RemovalPreview } from "@/lib/remove-line";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { CancelRentalView } from "./cancel-rental";
@@ -137,6 +137,8 @@ export type ChangeOpen = {
     unitId?: string;
     /** Reserve: what staff saw on the page when they pressed it. */
     shown?: ShownDraft;
+    /** Remove: the line as it was pressed. An extra is no rental of the page's, and what was removed leaves it. */
+    line?: RemoveTarget;
   };
 };
 
@@ -249,7 +251,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   };
   const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
   const title = t(titleKey[kind] as "return.title", {
-    name: rental?.productName ?? "",
+    name: rental?.productName ?? props.open.initial?.line?.name ?? "",
   });
 
   return (
@@ -1938,7 +1940,7 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
   // A Confirm refused status_changed or total_changed prices again, and so
   // does Price again.
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ shown: ShownCancel; extras: string[] }>(
+  const preview = usePreview<RemovalPreview>(
     () => previewCancelRental(p.slug, p.order.id, p.rentalId),
     [round],
   );
@@ -1948,10 +1950,15 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
       order={p.order}
       shown={shown}
       extras={preview.value?.extras ?? []}
+      staffCharge={preview.value?.staffCharge ?? null}
+      depositBack={preview.value?.depositBack ?? 0}
       refused={preview.refusal?.refusal ?? null}
       said={p.refusal?.refusal ?? null}
+      // Several deposits are one entry, on the first bike: then what is asked says it.
       holdOpen={p.order.deposits.some(
-        (d) => d.rentalId === p.rentalId && d.events.at(-1)?.type === "held",
+        (d) =>
+          d.events.at(-1)?.type === "held" &&
+          (d.rentalId === p.rentalId || (shown !== null && shown.deposit.before !== shown.deposit.after)),
       )}
       busy={p.busy}
       pending={p.pending ?? false}

@@ -205,6 +205,8 @@ export async function confirmCancel(
   rentalId: string,
   shown: ShownCancel,
   send: ConfirmSend,
+  /** Sent by the X with no window: refused when there is something to say by now. */
+  unasked = false,
 ): Promise<Confirmed> {
   const built = await cancelFor(ctx, rentalId);
   if (!built.ok) {
@@ -217,6 +219,7 @@ export async function confirmCancel(
   }
   if (built.shown.pricedAs !== shown.pricedAs) return notSent("status_changed");
   if (!sameFigures(shown, built.shown)) return notSent("total_changed");
+  if (unasked && !built.atOnce) return notSent("total_changed");
   const { replace, charges, couponAmount, pricedAs } = built.repriced;
   const answer = await send("cancel_rental", {
     p_tenant_id: ctx.tenantId,

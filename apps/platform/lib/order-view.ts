@@ -93,9 +93,11 @@ export type RentalActionKey =
   /** A returned late rental: its late charge's price, at the same return time (CR3b). */
   | "change_late_charge"
   | "return_early"
-  | "cancel_rental"
   /** Before pickup: assign a bike, or change it for another of the same product. */
   | "assign_unit";
+
+/** What the X at the end of a line takes off the order: a bike with its extras, or one extra. */
+export type RemoveTarget = { rentalId: string; name: string; plate: string | null };
 
 export type RentalAction = {
   action: RentalActionKey;
@@ -223,6 +225,8 @@ export type LineView = {
    * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
    */
   lateHours?: LateHours | null;
+  /** An extra that can be taken off by itself: on its first line that counts. */
+  remove?: RemoveTarget;
 };
 
 /** The hourly part-day of a late charge's line, as its snapshot stored it. */
@@ -261,6 +265,8 @@ export type RentalView = {
   /** The rental's lines, less void ones, as the read adds them up. */
   total: number;
   actions: RentalAction[];
+  /** It can be taken off the order: the X at the end of its line. */
+  remove?: RemoveTarget;
 };
 
 // ------------------------------------------------------------ money

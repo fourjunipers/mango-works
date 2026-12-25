@@ -1,6 +1,7 @@
 import "server-only";
 import { cancelFigures, type ShownCancel } from "./cancel-figures";
 import { readOrderView } from "./order-data";
+import { goesAtOnce, hadMoney, leftBehind, type LeftBehind } from "./remove-line";
 import {
   chargeBatches,
   repriceBooking,
@@ -29,7 +30,14 @@ export async function cancelFor(
   ctx: ChangeContext,
   rentalId: string,
 ): Promise<
-  | Built<{ shown: ShownCancel; repriced: Repriced; /** The names of the extras canceled with it. */ extras: string[] }>
+  | Built<{
+      shown: ShownCancel;
+      repriced: Repriced;
+      /** The names of the extras canceled with it. */
+      extras: string[];
+      /** It may go without a window (lib/remove-line.ts). */
+      atOnce: boolean;
+    } & LeftBehind>
   | BuildRefused
 > {
   const rental = ctx.rentals.find((r) => r.id === rentalId);
@@ -72,11 +80,33 @@ export async function cancelFor(
             ? "returning"
             : "off",
   });
+  // What the charges priced again ask for on no bike, now and after.
+  const replaced = new Set(repriced.replace.map((r) => r.charge_id));
+  const kept = read.lines.filter((l) => !l.void);
+  const sum = (amounts: unknown[]) => amounts.reduce<number>((s, a) => s + Number(a ?? 0), 0);
+  const left = leftBehind(read, cancel, figures.deposit.after);
+  const atOnce = goesAtOnce({
+    figures,
+    hadMoney: hadMoney(read),
+    staffCharge: left.staffCharge !== null,
+    ownDeposit: sum(kept.filter((l) => l.rental_id && cancel.includes(l.rental_id)).map((l) => l.deposit)),
+    loose: {
+      before: sum(kept.filter((l) => l.rental_id === null && replaced.has(l.charge_id)).map((l) => l.amount)),
+      after: sum(
+        (repriced.charges as unknown as readonly { lines: { rental?: unknown; amount: unknown }[] }[])
+          .flatMap((c) => c.lines)
+          .filter((l) => typeof l.rental !== "number")
+          .map((l) => l.amount),
+      ),
+    },
+  });
   const named = new Map(read.rentals.map((r) => [r.id, r.current_product_name ?? r.product_name]));
   return {
     ok: true,
     shown: { pricedAs: repriced.pricedAs, ...figures },
     repriced,
     extras: cancel.filter((id) => id !== rentalId).flatMap((id) => named.get(id) ?? []),
+    atOnce,
+    ...left,
   };
 }

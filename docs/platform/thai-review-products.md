@@ -4072,3 +4072,31 @@ Drafts for Korn. `AgreementPdf` is read by staff. The second table is printed on
 | `erased` | Erased | ลบแล้ว |
 | `erasedOn` | The signature, phone, email and address were erased on ${date}, when the shop deleted this customer's details. | ลายเซ็น โทรศัพท์ อีเมล และที่พัก ถูกลบเมื่อ ${date} เนื่องจากร้านลบข้อมูลของลูกค้ารายนี้ |
 | `signMeans` | ${sign} stands for a letter that can't be printed here. | ${sign} แทนตัวอักษรที่พิมพ์ที่นี่ไม่ได้ |
+
+## The X that removes a line (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `OrderPage.rentalAction.cancel_rental` ("Cancel rental") is gone: the X took its place. The four refusals with an older row above, and the History word, say "remove" now: this row counts. {name} is a bike or a helmet, with its plate.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.lines.remove` | Remove {name} | ลบ {name} |
+| `OrderPage.lines.removed` | {name} removed. | ลบ {name} แล้ว |
+| `OrderActions.refusal.no_answer_cancel_closed` | We couldn't tell whether it was saved: no answer came back. Look at the lines of the order. | ไม่ทราบว่าบันทึกแล้วหรือไม่ เพราะไม่ได้รับคำตอบกลับ โปรดดูรายการในคำสั่งซื้อ |
+| `OrderChanges.cancelRental.title` | Remove {name} | ลบ {name} |
+| `OrderChanges.cancelRental.intro` | Only this line leaves the order; the rest stays. | ลบเฉพาะรายการนี้ ส่วนอื่นของออเดอร์ยังอยู่ |
+| `OrderChanges.cancelRental.extras` | Removed with it: {names}. | ลบไปพร้อมกัน: {names} |
+| `OrderChanges.cancelRental.dearer` | Removing it makes this order {amount} more expensive. | การลบรายการนี้ทำให้ยอดของคำสั่งซื้อเพิ่มขึ้น {amount} |
+| `OrderChanges.cancelRental.noFigures` | The new total couldn't be worked out: no answer came back. Nothing is removed. | คำนวณยอดรวมใหม่ไม่ได้ เพราะไม่ได้รับคำตอบกลับ ยังไม่มีการลบ |
+| `OrderChanges.cancelRental.confirm` | Remove | ลบ |
+| `OrderChanges.cancelRental.holdStays` | The card hold stays open. {amount} is still asked. | การกันวงเงินบัตรจะยังคงอยู่ และยังต้องมีเงินมัดจำ {amount} |
+| `OrderChanges.cancelRental.staffCharge` | {count, plural, one {An extra charge of {amount} for it stays.} other {Extra charges of {amount} for it stay.}} | {count, plural, one {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่} other {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่}} |
+| `OrderChanges.cancelRental.staffChargeRemove` | {count, plural, one {You can remove it under Charges.} other {You can remove them under Charges.}} | {count, plural, other {นำออกได้ที่รายการเรียกเก็บ}} |
+| `OrderChanges.cancelRental.depositBack` | {amount} of the deposit goes back to the customer. Give it back under Security deposit. | ต้องคืนเงินมัดจำ {amount} ให้ลูกค้า คืนได้ที่หัวข้อเงินมัดจำ |
+| `OrderActions.refusal.not_cancellable_line` | This line can't be removed: it is out or returned, or the order is closed. | ลบรายการนี้ไม่ได้ เพราะรับรถแล้ว คืนแล้ว หรือคำสั่งซื้อปิดแล้ว |
+| `OrderActions.refusal.rental_canceled` | This line is removed already. Nothing more was changed. | รายการนี้ถูกลบไปแล้ว ไม่มีการเปลี่ยนแปลงเพิ่มเติม |
+| `OrderActions.refusal.total_changed_cancel` | Something on this order changed after these figures were shown (a price, a coupon or a payment). Nothing was removed: check the new figures, then confirm again. | มีการเปลี่ยนแปลงในคำสั่งซื้อนี้หลังจากที่แสดงยอด (ราคา คูปอง หรือการชำระเงิน) จึงไม่ได้ลบรายการใด โปรดตรวจสอบยอดใหม่แล้วยืนยันอีกครั้ง |
+| `OrderActions.refusal.status_changed_cancel` | The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again. | สถานะของคำสั่งซื้อเปลี่ยนไป (การกันรถอาจหมดเวลา) จึงไม่ได้ลบรายการใด โปรดตรวจสอบคำสั่งซื้อแล้วกดลบอีกครั้ง |
+| `OrderActions.refusal.hold_expired_cancel` | The hold ran out, so nothing was removed. The order is a draft now: remove it again if you still want to. | การกันรถหมดเวลาแล้ว จึงไม่ได้ลบรายการใด คำสั่งซื้อกลับเป็นแบบร่าง หากยังต้องการลบ โปรดกดลบอีกครั้ง |
+| `OrderActions.history.event.cancel_rental` | Removed from the order | ลบออกจากคำสั่งซื้อ |
+
+Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` (its title is now "ลบรายการหรือยกเลิกออเดอร์").

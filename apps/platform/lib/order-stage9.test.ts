@@ -138,9 +138,9 @@ describe("refusals in words", () => {
     // The words of money sent again fit: canceled already stores nothing.
     expect(refusalMessageKey("no_answer", cancel)).toBe("no_answer_money");
     // On the page, its dialog closed: look first, there is nothing to press.
-    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer");
+    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer_cancel_closed");
     for (const m of [en, th])
-      for (const key of ["total_changed_cancel", "rental_canceled"])
+      for (const key of ["total_changed_cancel", "rental_canceled", "no_answer_cancel_closed"])
         expect(m.OrderActions.refusal, key).toHaveProperty(key);
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });
@@ -167,6 +167,26 @@ describe("refusals in words", () => {
       expect(words.hold_expired_money).toBeTruthy();
       expect(words.hold_expired_money_online).toBeTruthy();
     }
+  });
+
+  it("after the X the words say removed, not canceled; Cancel order keeps its own", () => {
+    const x = { action: "cancel_rental" as const };
+    const reasons = ["not_cancellable", "rental_canceled", "total_changed", "status_changed", "hold_expired"] as const;
+    for (const reason of reasons) {
+      const key = refusalMessageKey(reason, x);
+      const words = (m: typeof en) => (m.OrderActions.refusal as Record<string, string>)[key];
+      expect(words(en), reason).toContain("remove");
+      expect(words(en), reason).not.toMatch(/cancel/i);
+      expect(words(th as unknown as typeof en), reason).toContain("ลบ");
+      expect(words(th as unknown as typeof en), reason).not.toContain("ยกเลิก");
+    }
+    // Cancel order answers it too.
+    expect(refusalMessageKey("not_cancellable")).toBe("not_cancellable");
+    expect(en.OrderActions.refusal.not_cancellable).toBe(
+      "This rental can't be canceled: it is out or returned, or the order is closed.",
+    );
+    expect(en.OrderActions.history.event).toMatchObject({ cancel_rental: "Removed from the order", cancel: "Order canceled" });
+    expect(th.OrderActions.history.event.cancel_rental).toBe("ลบออกจากคำสั่งซื้อ");
   });
 
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {

@@ -70,6 +70,21 @@ Part H of the one order page (`one-order-page.md` §20.3). One new read, `platfo
 - **For a later database part: `merge_customers()` takes the choice of the passport number itself, in one step.** Today our server first saves the chosen number on the kept customer and then merges (`sendMerge()`, `lib/customer-merge-data.ts`). If the merge is then refused, the first number is put back; if that fails too, the page says that the number was changed and must be checked. If our server stops in between, or the answer to the save or to the merge is lost, the kept customer can hold the chosen number with nothing merged, and only the lost merge answer tells the person to look.
 - The help pages don't name the documents yet: they wait until file storage is switched on.
 
+## The X that removes a line (branch `platform/remove-line`, 25 Dec 2026, in review)
+
+Part I of the one-page order plan. App code only: no migration; `cancel_rental()` does the work as before.
+
+- **The X** at the end of a line takes the bike, or the helmet, off the order. It replaces "Cancel rental". Who has it: `lib/order-view-read.ts`. None on the only bike, on what is out or returned, or on a held order from the booking page (the rule for those comes with the booking page's join).
+- **At once, or a window**: one function, `goesAtOnce()` in `lib/remove-line.ts`. At once only when no money is or was on the order and nothing changes for what stays; the deposit asked may fall by exactly the line's own. In doubt the window comes. No undo (Mark).
+- **The server judges it again** when the line goes without a window (`confirmCancel(..., unasked)`): money that came in between is refused `total_changed`, and the window opens with the new figures.
+- **No answer**: the page says so and reads the order again. Pressed again, a line that is gone already is no error.
+- **Removed lines** are not on the page of an order that goes on; History has them. Their money still counts in the total.
+- **Old lines** that a new price made void are not under Lines while the bike has a line in force (Mark, 25 Dec 2026); Charges keeps them struck through. A canceled order lists every line.
+- **What stays is said in the window** (`leftBehind()`): a card hold with the deposit still asked, a charge typed by staff for the bike that goes (never at once; afterwards it stands under Other lines), and how much of a deposit taken as money goes back.
+- **Words:** after the X the refusals say "removed", and History says "Removed from the order", for old entries too. Cancel order keeps its own.
+- **Known and accepted:** a deposit or a card hold taken in the same split second as the X goes through without a window. Nothing is lost: the Deposit card shows it.
+- **Known:** a helmet of a bike that is out can't be removed.
+
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 
 Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.
