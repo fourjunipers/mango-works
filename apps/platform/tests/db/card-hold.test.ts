@@ -13,6 +13,7 @@ import { askedAgo, askStep, HELD, type Held, heldOrder, keep, letGo, mayRefund, 
 import { callPublic } from "./files";
 import { anonClient, createTenant, deleteTenant, serviceClient, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, brokenInvariants, ledger, serverPays } from "./ledger";
+import { archiveOrder, cancel } from "./order-status";
 import { openAccount, rowsOf, SECRET, server, sumsOf, withPaymentsSecret } from "./payment-books";
 import { engineOn, newWorld, standingOf, type TestEngine, type World } from "./payment-engine";
 
@@ -217,9 +218,14 @@ describe("asking for a step", () => {
       expect(await asked(request)).toEqual({ ok: false, reason: "not_held", state: "let_go" });
   });
 
-  it("a canceled order's hold can still be let go", async () => {
+  it("a canceled order: its hold stands, it isn't archived while it does, and it can still be let go", async () => {
     const hold = await held();
-    sqlValue(`update platform.orders set status = 'canceled' where id = '${hold.orderId}';`);
+    const { db } = shop.members.owner;
+    expect((await cancel(db, shop, hold.orderId)).data).toMatchObject({ ok: true });
+    expect((await pageOf(hold)).state).toBe("held");
+    expect(sumsOf(hold.orderId)).toEqual([["deposit_hold", HELD]]);
+    const archived = await archiveOrder(db, shop, hold.orderId);
+    expect(archived.data).toEqual({ ok: false, reason: "deposit_held" });
     expect(await asked(letGo(hold))).toMatchObject({ ok: true });
   });
 
