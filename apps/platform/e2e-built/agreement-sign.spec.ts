@@ -685,6 +685,29 @@ test("pictures of every screen, both languages", async () => {
     await look("15-new-terms", false);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
     await page.waitForLoadState("load");
+
+    const inLanguage = async () => {
+      await page.context().addCookies([{ name: localeCookie, value: language, url: new URL(page.url()).origin }]);
+      await page.reload();
+      await expect(card()).toBeVisible();
+    };
+    await page.context().clearCookies({ name: localeCookie });
+    await newOrder(null);
+    await inLanguage();
+    await look("16-order-without-customer");
+    await page.context().clearCookies({ name: localeCookie });
+    await newOrder(await person(), "draft");
+    await inLanguage();
+    await card().getByTestId("give-agreement").click();
+    await look("17-no-plate-chosen");
+    await page.context().clearCookies({ name: localeCookie });
+    await newOrder(await person());
+    await inLanguage();
+    await page.getByTestId("main-action").click();
+    await page.waitForTimeout(1_500);
+    await page.getByTestId("main-action").click();
+    await expect(page.getByTestId("pickup-agreement")).toBeVisible();
+    await look("18-pickup-not-signed", false);
   }
   await page.context().clearCookies({ name: localeCookie });
 });

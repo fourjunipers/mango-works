@@ -68,8 +68,9 @@ export async function readOrderAgreements(tenantId: string, orderId: string): Pr
       readOffer(tenantId, orderId),
       readSigned(tenantId, orderId),
     ]);
-    if (versions.error || !signed.ok) return { read: false };
+    if (versions.error) return { read: false };
     if (versions.data.length === 0) return null;
+    if (!signed.ok) return { read: false };
     return {
       read: true,
       agreements: signed.agreements,
