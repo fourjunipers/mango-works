@@ -3449,7 +3449,13 @@
       "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited.",
       "lastChargedDay": "Nothing is left to charge on this rental: the swap costs nothing now, whichever option you choose. The option sets what later days cost.",
       "laterDays": "A later day for the vehicle (Extend, or a day late):",
-      "laterDay": "{option}: {amount} a day"
+      "laterDay": "{option}: {amount} a day",
+      "typedPrice": {
+        "notCarried": "The price typed for the {name}, {price}, is not carried.",
+        "notCarriedPlain": "The price typed for the {name} is not carried.",
+        "newPrice": "{name}: list price {price}.",
+        "newPricePlain": "The {name} takes its list price."
+      }
     },
     "early": {
       "title": "Return {name} early",

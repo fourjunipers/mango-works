@@ -99,6 +99,7 @@ import { DepositSentence } from "./deposit-sentence";
 import type { DepositAfter } from "@/lib/deposit-rule";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
+import { SwapTypedPrice } from "./swap-typed-price";
 import { NextPickup } from "./next-pickup";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
@@ -1105,6 +1106,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
               {t("swap.lastChargedDay")}
             </p>
           )}
+          <SwapTypedPrice dropped={x.typedPriceDropped} money={p.f.money} />
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
           <Row testId="swap-charge" label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />

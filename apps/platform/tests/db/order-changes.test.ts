@@ -3027,7 +3027,7 @@ describe("a price change kept through a re-price (S1)", () => {
     expect(lines.reduce((s, l) => s + l.amount, 0)).toBe(thb(9000));
   });
 
-  it("a swap re-issues a changed long rental's later months at the change's ratio off the new bike's price, carried, by staff who may not change a price", async () => {
+  it("a swap to another model re-issues a changed long rental's later months at the new bike's list price, nothing carried (one-order-page plan, 14.9), by staff who may not change a price", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const dearer = await vehicle(shop, 2);
     await price(dearer.id, thb(500));
@@ -3035,8 +3035,8 @@ describe("a price change kept through a re-price (S1)", () => {
     const end = new Date(start.getTime() + 75 * DAY);
     // 75 days at ฿300 (฿22,500) changed to ฿5,000: ฿17,500 off, more than
     // the first month holds, so a later month holds part of the change
-    // (an amount change is placed month by month, as on New order), and a
-    // swap re-issuing the later months carries it: 7/9 off.
+    // (an amount change is placed month by month, as on New order). Until
+    // 20270101003770 a swap to another model carried it: 7/9 off.
     const o = await bookChangedByOwner([{ product: bike.id, start, end }], {
       line: 0,
       amount: thb(5_000),
@@ -3060,20 +3060,16 @@ describe("a price change kept through a re-price (S1)", () => {
       p_request: built.request,
     });
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-    const carried = JSON.parse(
+    const later = JSON.parse(
       sql(
-        `select coalesce(json_agg(json_build_object('amount', l.amount, 'days', round(extract(epoch from l.period_end - l.period_start) / 86400), 'by', l.override_by)), '[]')
+        `select coalesce(json_agg(json_build_object('amount', l.amount, 'days', round(extract(epoch from l.period_end - l.period_start) / 86400), 'by', l.override_by, 'carried', l.price_change_carried)), '[]')
          from platform.order_lines l join platform.order_charges c on c.id = l.charge_id
-         where l.order_id = '${o.orderId}' and c.status = 'open' and c.kind = 'period' and l.kind = 'period' and l.price_change_carried;`,
+         where l.order_id = '${o.orderId}' and c.status = 'open' and c.kind = 'period' and l.kind = 'period';`,
       ).out,
-    ) as { amount: number; days: number; by: string }[];
-    expect(carried.length).toBeGreaterThanOrEqual(2);
-    for (const l of carried) {
-      // ฿500 a day, 7/9 off, rounded half up.
-      const base = thb(500) * l.days;
-      expect(l.amount).toBe(base - Math.round((base * 7) / 9));
-      expect(l.by).toBe(shop.members.owner.id);
-    }
+    ) as { amount: number; days: number; by: string | null; carried: boolean }[];
+    expect(later.length).toBeGreaterThanOrEqual(2);
+    for (const l of later)
+      expect(l).toMatchObject({ amount: thb(500) * l.days, by: null, carried: false });
   });
 
   // ---- Mark's decisions, 4 Dec 2026 (re-check of PR 110) ----
@@ -3266,11 +3262,10 @@ describe("a price change kept through a re-price (S1)", () => {
   });
 
   for (const when of ["on day 1", "mid-rental"] as const)
-    it(`decision 3: a swap to a same-priced bike ${when} changes only the vehicle; every charge and the ฿5,000 stay`, async () => {
+    it(`decision 3: a swap to another bike of the same model ${when} changes only the vehicle; every charge and the ฿5,000 stay (another model at the same price no longer: typed-price-swap.test.ts)`, async () => {
       await settings({ deposit_mode: "none", coupons_enabled: false });
-      const twin = await vehicle(shop, 1);
-      await price(twin.id, thb(300));
-      const o = await reviewersRental(when === "on day 1" ? minutes(-60) : minutes(-31 * 24 * 60));
+      const twin = { id: await freshBike(2) };
+      const o = await reviewersRental(when === "on day 1" ? minutes(-60) : minutes(-31 * 24 * 60), twin.id);
       await pickUp(o.orderId);
       const before = sql(
         `select json_agg(json_build_object('id', id, 'total', total, 'status', status) order by id) from platform.order_charges where order_id = '${o.orderId}';`,
@@ -3307,7 +3302,7 @@ describe("a price change kept through a re-price (S1)", () => {
     ["cheaper", 200],
   ] as const)
     for (const keepDiscount of [true, false])
-      it(`decision 4: a ${kind} swap carries the % onto the swap charge and later months (keep-discount ${keepDiscount ? "on" : "off"}), never a free period`, async () => {
+      it(`decision 4, changed by the one-order-page plan (14.9): a ${kind} swap to another model carries nothing: the swap charge and the later months at its list price (keep-discount ${keepDiscount ? "on" : "off"})`, async () => {
         await settings({ deposit_mode: "none", coupons_enabled: false });
         sql(
           `update platform.pricing_settings set swap_keep_discount = ${keepDiscount} where tenant_id = '${shop.id}';`,
@@ -3333,25 +3328,25 @@ describe("a price change kept through a re-price (S1)", () => {
           p_request: built.request,
         });
         expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-        const carried = JSON.parse(
+        const fresh = JSON.parse(
           sql(
-            `select coalesce(json_agg(json_build_object('kind', c.kind, 'amount', l.amount, 'list', l.list_price, 'by', l.override_by)), '[]') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.status <> 'void' and l.price_change_carried;`,
+            `select coalesce(json_agg(json_build_object('kind', c.kind, 'amount', l.amount, 'list', l.list_price, 'by', l.override_by, 'carried', l.price_change_carried)), '[]') from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.status <> 'void' and l.kind = 'period' and l.product_id = '${other.id}';`,
           ).out,
-        ) as { kind: string; amount: number; list: number | null; by: string }[];
-        expect(carried.some((l) => l.kind === "swap")).toBe(true);
-        // One "kept" in History for the swap (N1), not one per charge it writes.
-        expect(
-          Number(
-            sql(
-              `select count(*) from platform.audit_events where entity_id = '${o.orderId}' and action = 'price_change_kept';`,
-            ).out,
-          ),
-        ).toBe(1);
-        expect(carried.filter((l) => l.kind === "period").length).toBeGreaterThanOrEqual(1);
-        for (const l of carried) {
-          expect(l.by).toBe(shop.members.owner.id);
+        ) as { kind: string; amount: number; list: number; by: string | null; carried: boolean }[];
+        expect(fresh.some((l) => l.kind === "swap")).toBe(true);
+        expect(fresh.filter((l) => l.kind === "period").length).toBeGreaterThanOrEqual(1);
+        for (const l of fresh) {
+          expect(l).toMatchObject({ amount: l.list, by: null, carried: false });
           expect(l.amount).toBeGreaterThan(0);
         }
+        // One line in History that the price ended, not one per charge.
+        const said = (action: string) =>
+          Number(
+            sql(
+              `select count(*) from platform.audit_events where entity_id = '${o.orderId}' and action = '${action}';`,
+            ).out,
+          );
+        expect([said("price_change_dropped"), said("price_change_kept")]).toEqual([1, 0]);
       });
 
   it("minors: an owner can't carry a change dropped earlier; two changes on one rental, the latest is carried; a carried line with its own ratio, or new and carried at once, is refused", async () => {
@@ -3416,7 +3411,7 @@ describe("a price change kept through a re-price (S1)", () => {
     }
   });
 
-  it("decision 4, a short rental (no later months): a dearer swap carries the % onto the swap charge itself", async () => {
+  it("decision 4, a short rental (no later months), changed by the one-order-page plan (14.9): a dearer swap to another model is at its list price", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const dearer = await vehicle(shop, 1);
     await price(dearer.id, thb(500));
@@ -3444,10 +3439,10 @@ describe("a price change kept through a re-price (S1)", () => {
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
     const swapLine = JSON.parse(
       sql(
-        `select json_build_object('carried', l.price_change_carried, 'by', l.override_by) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.kind = 'swap' and l.kind = 'period';`,
+        `select json_build_object('amount', l.amount, 'carried', l.price_change_carried, 'by', l.override_by) from platform.order_lines l join platform.order_charges c on c.id = l.charge_id where l.order_id = '${o.orderId}' and c.kind = 'swap' and l.kind = 'period';`,
       ).out,
-    ) as { carried: boolean; by: string };
-    expect(swapLine).toEqual({ carried: true, by: shop.members.owner.id });
+    ) as { amount: number; carried: boolean; by: string | null };
+    expect(swapLine).toEqual({ amount: thb(1_000), carried: false, by: null });
   });
 
   it("two changes on the charges a re-price replaces (a paid charge kept, the newer change beside it): the latest is carried", async () => {

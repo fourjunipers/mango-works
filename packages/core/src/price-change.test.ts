@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceChangeOff, spreadPriceChange } from "./price-change";
+import { partOfPrice, priceBeforeChange, priceChangeOff, spreadPriceChange } from "./price-change";
 
 const b = (n: number) => BigInt(n);
 
@@ -51,5 +51,17 @@ describe("spreadPriceChange (decision 1: the same percentage off each month)", (
     expect(offs.reduce((s, o) => s + o, b(0))).toBe(off);
     // 22.22% paid each month, rounded half up: 206,667 / 206,667 / the rest.
     expect(prices.map((p, i) => p - offs[i])).toEqual([b(206_667), b(206_667), b(86_666)]);
+  });
+});
+
+describe("priceBeforeChange and partOfPrice", () => {
+  it("turns a change round: ฿660 after 90/750 was ฿750; all of it can't be turned round", () => {
+    expect(priceBeforeChange(b(66_000), { num: b(9_000), den: b(75_000) })).toBe(b(75_000));
+    expect(priceBeforeChange(b(0), { num: b(1), den: b(1) })).toBeNull();
+  });
+
+  it("one of two pieces, half up; no pieces told: the whole", () => {
+    expect(partOfPrice(b(135_001), b(1), b(2))).toBe(b(67_501));
+    expect(partOfPrice(b(135_001), b(1), b(0))).toBe(b(135_001));
   });
 });

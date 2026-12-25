@@ -4140,3 +4140,14 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 | `FreeCount.freeNowSet` | {count} free now: set it with “Assign a bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “ระบุรถ” |
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
+
+**A typed price ends with its own vehicle on a swap to another model (one-order-page plan, 14.9; 25 Dec 2026).** One line in the swap window, made of two sentences; the prices read as on New order ("฿220 ต่อวัน").
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.swap.typedPrice.notCarried` | The price typed for the {name}, {price}, is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} ({price}) จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.notCarriedPlain` | The price typed for the {name} is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.newPrice` | {name}: list price {price}. | {name}: ราคาปกติ {price} |
+| `OrderChanges.swap.typedPrice.newPricePlain` | The {name} takes its list price. | {name} คิดตามราคาปกติ |
+
+Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed price and another model).

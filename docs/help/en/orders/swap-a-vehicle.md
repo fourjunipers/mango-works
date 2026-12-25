@@ -2,7 +2,7 @@
 title: Swap a vehicle or change the bike
 summary: Give a customer another vehicle while the rental is out (Swap vehicle), or choose which bike a booked rental gets before pickup (press its plate).
 roles: [owner, manager, staff]
-keywords: [swap vehicle, change bike, change vehicle, replace bike, breakdown, bike broke down, new vehicle, assign bike, change plate, price difference, เปลี่ยนรถ, รถเสีย, เปลี่ยนคัน, เปลี่ยนทะเบียน, ส่วนต่างราคา]
+keywords: [swap vehicle, change bike, change vehicle, replace bike, breakdown, bike broke down, new vehicle, assign bike, change plate, price difference, typed price, special price, เปลี่ยนรถ, รถเสีย, เปลี่ยนคัน, เปลี่ยนทะเบียน, ส่วนต่างราคา]
 screens: [/[tenant]/orders/[id]]
 updated: 2026-12-25
 ---
@@ -33,6 +33,8 @@ Who can do this: owners, managers and staff. In **Swap vehicle**, the **Manual a
 If a reading is lower than that vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** beside it. Check the number, tick **Yes, this reading is right** and press **Swap** again.
 
 The swap is made at the moment the price was worked out, which is now. If you confirm more than 30 minutes later, the dialog asks you to press **Price again** first. The ways the shop offers, and the one picked first, are set in Shop settings › Orders under **Swapping a vehicle mid-rental**.
+
+**A price you typed stays with its own vehicle.** If somebody typed a price for the old vehicle and the new one is another model, the new vehicle takes its list price, and the dialog says so: "The price typed for the Honda Click, ฿220 a day, is not carried. Honda CB500X: list price ฿1,100 a day." A coupon or the returning-customer discount goes on as your shop has set it. Another vehicle of the same model keeps the typed price.
 
 When the new vehicle costs the same, the dialog says **"Same price: only the vehicle changes. Nothing is charged or credited."** When nothing is left to charge on the rental, it says that the swap costs nothing now and that the option sets what later days cost.
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chargeDifference, type DifferenceCharge } from "@mango/core/charge-difference";
-import { changesToCarry, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
+import { changesToCarry, chargedBeforeTyped, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
 
 // The change in force, as the app reads it (review of PR 110 at c1d3396, S1;
 // Mark, 4 Dec 2026): a rental's most recently written period line on a live
@@ -272,4 +272,55 @@ describe("issue 139: one call writing two differences", () => {
         den: BigInt(2),
       });
     });
+});
+
+// One-order-page plan, 14.9: a typed price never moves to another model, so
+// a ratio read from its line ("keep the customer's discount") is taken from
+// what the line was charged BEFORE the typed price came off.
+describe("chargedBeforeTyped: what a line came to before its typed price", () => {
+  const typed = {
+    amount: 66_000,
+    quantity: 1,
+    list_price: 75_000,
+    season_total: 0,
+    price_change_num: 9_000,
+    price_change_den: 75_000,
+    snapshot: null as unknown,
+  };
+  const snapshot = (amount: number, off: number, over: Record<string, unknown> = {}) => ({
+    amount: String(amount),
+    quantity: 1,
+    discounts: [
+      { discount_id: "coupon", amount: "7500" },
+      { discount_id: "price_change_0", amount: String(off) },
+    ],
+    ...over,
+  });
+
+  it("no typed price: the line's own amount", () => {
+    expect(chargedBeforeTyped({ ...typed, price_change_num: null, price_change_den: null })).toBe(BigInt(66_000));
+  });
+
+  it("฿250 to ฿220 for 3 days: ฿750 (the fraction turned round)", () => {
+    expect(chargedBeforeTyped(typed)).toBe(BigInt(75_000));
+  });
+
+  it("the line's own record goes first, to the satang; the coupon in it stays off", () => {
+    expect(chargedBeforeTyped({ ...typed, amount: 60_000, snapshot: snapshot(60_000, 7_501) })).toBe(BigInt(67_501));
+  });
+
+  it("a kept typed price is found too (price_change_kept_<line>)", () => {
+    const kept = { amount: "60000", quantity: 1, discounts: [{ discount_id: "price_change_kept_0", amount: "7500" }] };
+    expect(chargedBeforeTyped({ ...typed, amount: 60_000, snapshot: kept })).toBe(BigInt(67_500));
+  });
+
+  it("one of two bikes booked on one line: its share", () => {
+    expect(chargedBeforeTyped({ ...typed, snapshot: snapshot(132_000, 18_000, { quantity: 2 }) })).toBe(BigInt(75_000));
+  });
+
+  it("typed down to ฿0: from the record, else the list price with its season", () => {
+    const free = { ...typed, amount: 0, price_change_num: 1, price_change_den: 1 };
+    expect(chargedBeforeTyped({ ...free, snapshot: snapshot(0, 135_000, { quantity: 2 }) })).toBe(BigInt(67_500));
+    expect(chargedBeforeTyped({ ...free, season_total: 5_000 })).toBe(BigInt(80_000));
+  });
 });

@@ -434,12 +434,14 @@ describe("a swap: the same money by the function of before, the one in force, an
     expect(billed(left, "swap")).toBe(thb(extra));
   });
 
-  it("a coupon of 10%, a helmet beside the bike, a price of staff's own, and a part of the price by the day", async () => {
+  // Not here: a price of staff's own. Since 20270101003770 it ends with the old
+  // bike on a swap to another model, so the function of before refuses the
+  // app's request (typed-price-swap.test.ts has it).
+  it("a coupon of 10%, a helmet beside the bike, and a part of the price by the day", async () => {
     for (const [opts, choice] of [
       [{ coupon: 10 }, {}],
       [{ coupon: 10, paid: true }, { leftover: "refund" }],
       [{ helmet: true, paid: true }, {}],
-      [{ ownPrice: 5_000, paid: true }, {}],
       [{}, { option: "prorated" }],
     ] as [Parameters<typeof rented>[0], Partial<SwapChoice>][]) {
       const left = same(await swapOf(await rented(opts), perDay(500), choice));

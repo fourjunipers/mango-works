@@ -15,9 +15,11 @@ import {
   type BookedLine,
 } from "./booked-lines";
 import { blocksInTheWay, freeForSwap, onOrderTouching, swapWindow } from "./swap-units";
+import { eachOf, lineUnitOf, listEach, type LineUnit, type PricePer } from "@mango/core/line-price";
 import {
   carryOnto,
   changesToCarry,
+  chargedBeforeTyped,
   isTakenBack,
   markCarried,
   type ChangedLine,
@@ -876,7 +878,7 @@ export async function periodLines(ctx: ChangeContext, rentalId: string) {
       ctx.db
         .from("order_lines")
         .select(
-          "amount, season_total, list_price, period_start, period_end, charge_id, created_at, id, snapshot",
+          "amount, quantity, season_total, list_price, price_change_num, price_change_den, period_start, period_end, charge_id, created_at, id, snapshot",
           { count: "exact" },
         )
         .eq("tenant_id", ctx.tenantId)
@@ -965,7 +967,10 @@ async function lastPeriodOf(
     return recorded.last
       ? { ...recorded.last, chargeId: last.charge_id, recordedFloor: recorded.floor }
       : null;
-  const charged = BigInt(last.amount);
+  // Less the price staff typed for it, when it has one (one-order-page plan,
+  // 14.9): whoever carries that price reads it as the change in force, never
+  // from here; and after a swap to another model nothing carries it.
+  const charged = chargedBeforeTyped(last);
   // The price after seasons and before any discount: the list price plus
   // the season adjustment (season_total is the adjustment, signed, not the
   // price after it).
@@ -1292,6 +1297,8 @@ type BilledLine = {
   amount: number;
   season_total: number | null;
   list_price: number | null;
+  price_change_num: number | null;
+  price_change_den: number | null;
   tax_rate_bp: number | null;
   tax_inclusive: boolean | null;
 };
@@ -1331,7 +1338,7 @@ export async function billedLines(ctx: ChangeContext, rentalIds: string[]) {
       ctx.db
         .from("order_lines")
         .select(
-          "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, quantity, amount, season_total, list_price, tax_rate_bp, tax_inclusive",
+          "id, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, closed_at, quantity, amount, season_total, list_price, price_change_num, price_change_den, tax_rate_bp, tax_inclusive",
           { count: "exact" },
         )
         .eq("tenant_id", ctx.tenantId)
@@ -1965,7 +1972,19 @@ export type SwapPreview = {
    * Extend, or a day late) costs under each option offered.
    */
   laterDays?: { option: SwapOption; day: number }[];
+  /** The price staff typed for the old bike, which ends with it (another model). */
+  typedPriceDropped?: TypedPriceDropped;
 };
+
+/** One side of TypedPriceDropped: the price for a day (month...), or null when it can't be told so. */
+type SwapSidePrice = { name: string; price: { each: number; per: PricePer } | null };
+
+/**
+ * A price staff typed for the old bike, not carried by a swap to another
+ * model (one-order-page plan, 14.9): what the line came to for a day, and
+ * the new bike's list price for a day of the same period.
+ */
+export type TypedPriceDropped = { from: SwapSidePrice; to: SwapSidePrice };
 
 /**
  * The rental's one live reservation that is out, its unit and place, and
@@ -2210,11 +2229,13 @@ export async function swapFor(
     current && steps && (steps.skip.has(current.charge_id) || steps.manual.has(current.charge_id))
       ? await laterRatiosFor(ctx, rentalId, steps, periodEnd.toISOString(), true)
       : null;
+  // The period's line as it was recorded, read once.
+  const currentSnapshot = current ? await lineSnapshot(ctx, current.id) : null;
   // The period's line priced through laterDayOff() (issue 205): its recorded
   // ratio and floor, the same again, never its charged ÷ (list + season).
   // Read inside the booked period (Fable's fault 2): a recorded 0% is 0% again.
   const currentRecord =
-    current && !swapRatios ? laterDayRatioOf(await lineSnapshot(ctx, current.id), { inPeriod: true }) : null;
+    current && !swapRatios ? laterDayRatioOf(currentSnapshot, { inPeriod: true }) : null;
   const floorProduct = swapRatios?.floor?.productId ?? currentRecord?.floor?.productId ?? null;
   const pricing = await readPricing(ctx, [
     out.reservation.product_id,
@@ -2272,9 +2293,29 @@ export async function swapFor(
   const pricedLeft = periodsLeft.flatMap((p) =>
     p.old && p.new ? [{ old: p.old.season, new: p.new.season, oldList: p.old.list, newList: p.new.list }] : [],
   );
+  // A staff price change on the rental (decision 4): a swap within the model
+  // to another price carries the same percentage off onto the swap charge
+  // (the new bike's current period) and every re-issued later month,
+  // whatever the shop's keep-discount setting (the old period's discount
+  // holds the change: kept as well, it would be taken twice).
+  // To another model it is not carried (one-order-page plan, 14.9, Mark: a
+  // typed price belongs to one line and never moves to another model): the
+  // new bike goes at its own price, with the coupon and the returning-
+  // customer discount by the shop's setting, as with no price typed. An
+  // extra keeps its own (the later months below).
+  const openCharges = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
+  const carryNow = changesToCarry(
+    await changedLines(ctx),
+    openCharges.map((c) => c.id),
+    (id) => (id === rentalId ? "0" : ""),
+  );
+  carryNow.delete("");
+  const sameProduct = unit.product_id === out.reservation.product_id;
+  const typedDropped = !sameProduct && carryNow.has("0");
+  if (typedDropped) carryNow.delete("0");
   let kind: ReturnType<typeof swapKindOf> =
     pricedLeft.length === periodsLeft.length
-      ? swapKindOf({ periods: pricedLeft, sameProduct: unit.product_id === out.reservation.product_id })
+      ? swapKindOf({ periods: pricedLeft, sameProduct, typedPrice: typedDropped })
       : "priced";
   // The last charged day (issue 174): the usual options less "manual",
   // priced as any swap (฿0 now), so the swap charge records the option.
@@ -2287,7 +2328,9 @@ export async function swapFor(
       choice.option,
     );
     if (lastDay) choice = { ...choice, option: lastDay.option, manualExtra: 0, manualReason: null };
-    else kind = "same_price";
+    // With a typed price that ends here the swap is written all the same, so
+    // later days go at the new bike's price.
+    else kind = typedDropped ? "priced" : "same_price";
   }
   if (kind === "same_price") {
     const settingsNow = settings;
@@ -2328,18 +2371,6 @@ export async function swapFor(
       },
     };
   }
-  // A staff price change on the rental (decision 4): a swap to another
-  // price carries the same percentage off onto the swap charge (the new
-  // bike's current period) and every re-issued later month, whatever the
-  // shop's keep-discount setting (the old period's discount holds the
-  // change: kept as well, it would be taken twice).
-  const openCharges = await readStoredCharges(ctx.tenantId, ctx.orderId, ctx.db);
-  const carryNow = changesToCarry(
-    await changedLines(ctx),
-    openCharges.map((c) => c.id),
-    (id) => (id === rentalId ? "0" : ""),
-  );
-  carryNow.delete("");
   const charged = BigInt(current?.amount ?? 0);
   const periodStart = new Date(current?.period_start ?? main.starts_at);
   const period =
@@ -2365,6 +2396,18 @@ export async function swapFor(
           charged,
         }
       : null;
+  // The same period as it was before a typed price that ends with this bike:
+  // what "keep the discount" takes its ratio from, and Prorated its unused
+  // part (else the typed price would come back as a discount of the new
+  // bike). The credit stays what the customer was really charged.
+  const beforeTyped: typeof period =
+    period && current && typedDropped
+      ? ((before) => ({
+          ...period,
+          charged: before,
+          priceBeforeDiscount: period.priceBeforeDiscount > before ? period.priceBeforeDiscount : before,
+        }))(chargedBeforeTyped({ ...current, snapshot: currentSnapshot }))
+      : period;
   // "Keep the discount" on a new remainder from `from` to the period's end:
   // the ratio carried (never above 100%), and after a manual swap never
   // below the lower of the product priced before it at the line before its
@@ -2373,7 +2416,7 @@ export async function swapFor(
     ? swapRatios.last
     : currentRecord
       ? currentRecord.last
-      : period;
+      : beforeTyped;
   const floor = swapRatios ? swapRatios.floor : (currentRecord?.floor ?? null);
   // The floor product's price over the span: its list price and its price
   // after seasons, as laterDayOff() reads a day (issue 197). When it can't be
@@ -2508,9 +2551,15 @@ export async function swapFor(
   const unusedCredit = amounts?.unusedCharged ?? ZERO;
   const refusedNow = refusedFor(swapNow, choice.option);
   if (refusedNow) return refusedNow;
+  // Prorated is the unused part and the difference of the two list prices: the
+  // unused part before the typed price, so a new bike at ฿1,100 is ฿1,100 a
+  // day (฿250 + ฿850), not ฿1,070. No charge and Manual stand on what was
+  // really charged: the customer pays nothing more, or what staff type.
   const target = amounts
     ? swapNewCharged(
-        amounts,
+        choice.option === "prorated" && beforeTyped && seasonsNow
+          ? { ...amounts, unusedCharged: swapAmounts(beforeTyped, newPricing, seasonsNow).unusedCharged }
+          : amounts,
         choice.option,
         keepDiscount,
         BigInt(choice.manualExtra ?? 0),
@@ -2533,14 +2582,14 @@ export async function swapFor(
   if (lastDay && period) {
     const twin =
       charged === ZERO && current
-        ? lastDayTwinOf(await lineSnapshot(ctx, current.id), {
+        ? lastDayTwinOf(currentSnapshot, {
             rentalStart: new Date(main.starts_at),
             periodEnd,
           })
         : null;
     const twinPeriod = twin
       ? { ...period, start: twin.start, priceBeforeDiscount: twin.priceBeforeDiscount, charged: twin.charged }
-      : period;
+      : (beforeTyped ?? period);
     // A last-day line that recorded its twin's ratio (issue 205) gives it again.
     const twinRatio: PeriodAmounts | null = twin
       ? swapRatios
@@ -2752,6 +2801,7 @@ export async function swapFor(
     reissuing.map((c) => c.id),
     (id) => String(rentalIndexOf(ctx, id)),
   );
+  if (typedDropped) carry.delete(String(rentalIndexOf(ctx, rentalId)));
   const quoted: { start: string; end: string; next: ReturnType<typeof periodChargeOf> }[] = [];
   for (const month of months) {
     const inMonth = (l: { period_start: string | null }) =>
@@ -2871,9 +2921,28 @@ export async function swapFor(
     }
     lastDayPreview = { lastChargedDay: true, laterDays };
   }
+  // What the window says about a typed price that ends here: both prices for a
+  // day (month...) of the whole billed period, so the last charged day has
+  // one too.
+  let typedPriceDropped: TypedPriceDropped | undefined;
+  if (typedDropped) {
+    const side = (productId: string, each: (unit: LineUnit) => number): SwapSidePrice => {
+      const q = plainOver(productId, periodStart);
+      const unitNow = q.ok ? lineUnitOf(q.lines[0], q.lines[0].amount) : null;
+      return {
+        name: byProduct.get(productId)?.product_name ?? "",
+        price: unitNow && { each: each(unitNow), per: unitNow.per },
+      };
+    };
+    typedPriceDropped = {
+      from: side(out.reservation.product_id, (u) => eachOf(Number(charged), u)),
+      to: side(unit.product_id, listEach),
+    };
+  }
   return {
     ok: true,
     preview: {
+      ...(typedPriceDropped ? { typedPriceDropped } : {}),
       options: lastDay ? lastDay.options : settings.swapOptions,
       option: choice.option,
       leftoverOptions: settings.leftoverOptions,

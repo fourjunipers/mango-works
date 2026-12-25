@@ -29,6 +29,21 @@ export function priceChangeOff(price: bigint, ratio: PriceChangeRatio): bigint {
 }
 
 /**
+ * The price a change was made on, from what it came to: the fraction turned
+ * round, half up. Null when the change took all of it (nothing to turn
+ * round).
+ */
+export function priceBeforeChange(amount: bigint, ratio: PriceChangeRatio): bigint | null {
+  const left = ratio.den - ratio.num;
+  return left <= ZERO ? null : divideHalfUp(amount * ratio.den, left);
+}
+
+/** `part` pieces of `whole` of a price, half up. */
+export function partOfPrice(price: bigint, part: bigint, whole: bigint): bigint {
+  return whole <= ZERO ? price : divideHalfUp(price * part, whole);
+}
+
+/**
  * A rental's change spread over its months (Mark, 4 Dec 2026, decision 1):
  * the same ratio off each month's price, the last month taking what
  * rounding leaves so the months add up to exactly `total` off. The months

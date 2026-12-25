@@ -11,7 +11,7 @@
  * carried ("price_change_carried", "price_change_off"). The database checks
  * the ratio against the rental's own change and keeps who made it and why.
  */
-import { priceChangeOff } from "@mango/core/price-change";
+import { partOfPrice, priceBeforeChange, priceChangeOff } from "@mango/core/price-change";
 import { quote, type QuoteInput } from "@mango/core/quote";
 import type { Json } from "@mango/db/database.types";
 
@@ -146,6 +146,60 @@ export function carryOnto(
       : input,
     offs,
   };
+}
+
+/** What chargedBeforeTyped() reads of a line (order_lines). */
+export type TypedLine = {
+  amount: number;
+  quantity?: number;
+  list_price: number | null;
+  season_total: number | null;
+  price_change_num: number | null;
+  price_change_den: number | null;
+  /** The line's own record of its quote; null: not at hand. */
+  snapshot?: unknown;
+};
+
+/**
+ * What a line came to before the price staff typed for it (one-order-page
+ * plan, 14.9): its amount with no typed price on it. A typed price belongs to
+ * its line and never moves to another model, so "keep the customer's
+ * discount" reads its ratio from here: the coupon and the returning-customer
+ * discount are in it, the typed price is not. Exact from the line's own
+ * record (the discounts New order and a re-price write as price_change_...),
+ * in the line's share when several bikes were booked on one line; without a
+ * record the stored fraction turned round, and for a price typed down to ฿0
+ * the list price with its season.
+ */
+export function chargedBeforeTyped(line: TypedLine): bigint {
+  const amount = BigInt(line.amount);
+  if (line.price_change_num === null || line.price_change_den === null) return amount;
+  const int = (v: unknown) =>
+    typeof v === "number" && Number.isSafeInteger(v)
+      ? BigInt(v)
+      : typeof v === "string" && /^-?[0-9]+$/.test(v)
+        ? BigInt(v)
+        : null;
+  const record = line.snapshot as {
+    amount?: unknown;
+    quantity?: unknown;
+    discounts?: { discount_id?: unknown; amount?: unknown }[];
+  } | null;
+  const recorded = int(record?.amount);
+  const typed = Array.isArray(record?.discounts)
+    ? record.discounts.filter((d) => typeof d.discount_id === "string" && d.discount_id.startsWith("price_change_"))
+    : [];
+  const offs = typed.map((d) => int(d.amount));
+  if (recorded !== null && offs.length > 0 && offs.every((o) => o !== null)) {
+    const before = offs.reduce<bigint>((sum, o) => sum + o!, recorded);
+    return recorded > ZERO
+      ? partOfPrice(before, amount, recorded)
+      : partOfPrice(before, BigInt(line.quantity ?? 1), int(record?.quantity) ?? BigInt(1));
+  }
+  return (
+    priceBeforeChange(amount, { num: BigInt(line.price_change_num), den: BigInt(line.price_change_den) }) ??
+    BigInt(line.list_price ?? 0) + BigInt(line.season_total ?? 0)
+  );
 }
 
 /** Marks each built line of a carried rental: "price_change_carried" and its discount. */
