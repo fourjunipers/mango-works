@@ -502,10 +502,10 @@ describe("sent again, and a key used for other money", () => {
     expect(first.payment_ids).toHaveLength(2);
     const again = refunded(await refundOrder(owner, shop, sent));
     expect(again).toEqual({ ...first, repeat: true });
-    expect((await refundRows(orderId)).map((r) => r.amount)).toEqual([
-      thb(450),
-      thb(50),
-    ]);
+    // Written in one transaction, so at one time: by amount.
+    expect(
+      (await refundRows(orderId)).map((r) => r.amount).sort((a, b) => b - a),
+    ).toEqual([thb(450), thb(50)]);
     expect(await refundCharges(orderId)).toHaveLength(1);
     threeChecks(shop, orderId, before, thb(500), thb(500));
   });
