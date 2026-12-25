@@ -3498,7 +3498,7 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `Orde
 | `OrderChanges.cancelRental.noFigures` | The new total couldn't be worked out: no answer came back. Nothing is removed. | คำนวณยอดรวมใหม่ไม่ได้ เพราะไม่ได้รับคำตอบกลับ ยังไม่มีการลบ |
 | `OrderChanges.cancelRental.confirm` | Remove | ลบ |
 | `OrderChanges.cancelRental.holdStays` | The card hold stays open. {amount} is still asked. | การกันวงเงินบัตรจะยังคงอยู่ และยังต้องมีเงินมัดจำ {amount} |
-| `OrderChanges.cancelRental.staffCharge` | {count, plural, one {An extra charge of {amount} for it stays.} other {Extra charges of {amount} for it stay.}} | ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่ |
+| `OrderChanges.cancelRental.staffCharge` | {count, plural, one {An extra charge of {amount} for it stays.} other {Extra charges of {amount} for it stay.}} | {count, plural, one {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่} other {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่}} |
 | `OrderChanges.cancelRental.staffChargeRemove` | {count, plural, one {You can remove it under Charges.} other {You can remove them under Charges.}} | {count, plural, other {นำออกได้ที่รายการเรียกเก็บ}} |
 | `OrderChanges.cancelRental.depositBack` | {amount} of the deposit goes back to the customer. Give it back under Security deposit. | ต้องคืนเงินมัดจำ {amount} ให้ลูกค้า คืนได้ที่หัวข้อเงินมัดจำ |
 | `OrderActions.refusal.not_cancellable_line` | This line can't be removed: it is out or returned, or the order is closed. | ลบรายการนี้ไม่ได้ เพราะรับรถแล้ว คืนแล้ว หรือคำสั่งซื้อปิดแล้ว |

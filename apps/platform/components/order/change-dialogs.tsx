@@ -42,7 +42,6 @@ import {
   checksToSend,
   swapRefusalFor,
 } from "@/lib/handover-checks";
-import type { ShownCancel } from "@/lib/cancel-figures";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import type { ShownDraft } from "@/lib/reserve-at-once";
 import { seenChanges, type ReserveSeen } from "@/lib/reserve-seen";

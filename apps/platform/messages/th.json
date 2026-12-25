@@ -3270,7 +3270,7 @@
     },
     "cancelRental": {
       "holdStays": "การกันวงเงินบัตรจะยังคงอยู่ และยังต้องมีเงินมัดจำ {amount}",
-      "staffCharge": "ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่",
+      "staffCharge": "{count, plural, one {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่} other {ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่}}",
       "staffChargeRemove": "{count, plural, other {นำออกได้ที่รายการเรียกเก็บ}}",
       "depositBack": "ต้องคืนเงินมัดจำ {amount} ให้ลูกค้า คืนได้ที่หัวข้อเงินมัดจำ",
       "title": "ลบ {name}",
