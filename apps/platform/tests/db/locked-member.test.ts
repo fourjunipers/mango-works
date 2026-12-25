@@ -120,6 +120,7 @@ function sweep(ids: Record<string, string>, userId: string): Record<string, stri
     jsonb: `'{}'::jsonb`,
     text: `'x'::text`,
     integer: `1`,
+    bigint: `1`,
     "integer[]": `array[1]`,
     numeric: `1`,
     boolean: `false`,
