@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { seal, sealedWithNewestKey, unseal, type FilesKey } from "./crypto";
+import { evenedNumber, PASSPORT_NUMBER_LETTERS, PASSPORT_NUMBER_MAX } from "./passport-shape";
 
 /**
  * The passport number (the building plan, revision 2, section 5): locking
@@ -36,20 +37,15 @@ import { seal, sealedWithNewestKey, unseal, type FilesKey } from "./crypto";
  * Nothing here throws on a bad value, and no number, key or stored text is
  * ever put into an error: the answers are our own words only.
  */
-export const PASSPORT_NUMBER_MAX = 30;
+export { PASSPORT_NUMBER_MAX };
 
 /** The look of a stored value; the database can check it and never reads it. */
 export const STORED_PASSPORT_NUMBER =
   /^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+:[A-Za-z0-9_-]{1,32}[.][0-9a-f]{64}$/;
 
-/** What a number may be made of: a short list, not a list of what is forbidden. */
-const ALLOWED = /^[A-Za-z0-9 \/-]+$/;
 const AGREEMENT_PART = /^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+$/;
 
 const binding = (tenantId: string, id: string) => `passport-number:${tenantId}:${id}`;
-
-/** Capitals, spaces and hyphens evened out: for the fingerprint only, never for what is stored. */
-const evened = (number: string) => number.toUpperCase().replace(/[ -]/g, "");
 
 /** The fingerprint's own key: never the key that locks. */
 const fingerprintKey = (keys: readonly FilesKey[]) =>
@@ -57,7 +53,7 @@ const fingerprintKey = (keys: readonly FilesKey[]) =>
 
 /** The fingerprint alone, 64 hex, made with the newest key. In a stored text it stands behind that key's id. */
 export function passportFingerprint(keys: readonly FilesKey[], tenantId: string, number: string): string {
-  return createHmac("sha256", fingerprintKey(keys)).update(`${tenantId}\n${evened(number)}`, "utf8").digest("hex");
+  return createHmac("sha256", fingerprintKey(keys)).update(`${tenantId}\n${evenedNumber(number)}`, "utf8").digest("hex");
 }
 
 export type Locked = { ok: true; stored: string } | { ok: false; reason: "empty" | "too_long" | "bad_input" };
@@ -67,7 +63,7 @@ export function lockPassportNumber(keys: readonly FilesKey[], tenantId: string, 
   const number = typed.trim();
   if (number === "") return { ok: false, reason: "empty" };
   if ([...number].length > PASSPORT_NUMBER_MAX) return { ok: false, reason: "too_long" };
-  if (!ALLOWED.test(number)) return { ok: false, reason: "bad_input" };
+  if (!PASSPORT_NUMBER_LETTERS.test(number)) return { ok: false, reason: "bad_input" };
   return { ok: true, stored: put(keys, tenantId, randomBytes(16).toString("hex"), number) };
 }
 

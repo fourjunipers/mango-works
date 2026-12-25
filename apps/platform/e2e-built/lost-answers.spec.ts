@@ -238,6 +238,75 @@ for (const width of [375, 1280])
       expect(await amounts(order)).toEqual([["refund", thb(400)]]);
     });
 
+    for (const kind of ["payment", "refund", "deposit"] as const)
+      test(`a ${kind} whose key was saved with another amount: the page says so, reads the order again, and saves nothing more`, async ({
+        browser,
+      }) => {
+        const order = kind === "payment" ? await owing(1000) : (await shop.paid(1000)).order;
+        // The deposit's first press is made here: once a part is given back, its
+        // card has a button again only after more is taken.
+        const saved = randomUUID();
+        if (kind === "deposit") {
+          const deposit = async (more: object, ago: number) =>
+            (
+              await rows<{ answer: { ok: boolean; payment_id: string } }>(
+                "select platform_private.record_deposit($1, $2, false) answer",
+                [shop.id, { order_id: order, method: "cash", source: "system", received_at: new Date(Date.now() - ago * 60_000).toISOString(), ...more }],
+              )
+            )[0].answer;
+          const taken = await deposit({ kind: "deposit_in", amount: thb(900) }, 3);
+          const back = { kind: "deposit_out", amount: thb(100), deposit_source_id: taken.payment_id, idempotency_key: saved };
+          expect(await deposit(back, 2)).toMatchObject({ ok: true });
+          await deposit({ kind: "deposit_in", amount: thb(500) }, 1);
+        }
+        const { page } = await shop.open(browser, "manager", width);
+        await openOrder(page, order);
+        const [opens, record] = {
+          payment: ["Take payment", "Record"],
+          refund: ["Refund", "Record refund"],
+          deposit: ["Give back or keep", "Give back"],
+        }[kind];
+        const send = async (baht: string) => {
+          await button(page, opens).first().click();
+          const dialog = page.getByRole("dialog");
+          await dialog.getByLabel("Amount").fill(baht);
+          await button(dialog, record).click();
+          await expect(dialog).toBeHidden();
+        };
+        // The second press arrives under the first one's key.
+        const KEY = /("idempotencyKey":")([0-9a-f-]{36})/;
+        let first: string = saved;
+        const firstPress = async (route: Route) => {
+          first = KEY.exec(route.request().postData()!)![2];
+          await route.continue();
+        };
+        const sent = await onMoney(
+          page,
+          ...(kind === "deposit" ? [] : [firstPress]),
+          async (route: Route) => {
+            // Meanwhile something else is added to the order.
+            await rows(
+              `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, snapshot)
+               values ($1, $2, 'addition', 'THB', now(), now(), $3, 0, '{}')`,
+              [shop.id, order, thb(77)],
+            );
+            await route.continue({ postData: route.request().postData()!.replace(KEY, `$1${first}`) });
+          },
+        );
+        if (kind !== "deposit") await send("100");
+        await expect.poll(async () => (await booked(order)).length).toBe(1);
+        const before = await booked(order);
+        await send("200");
+        await expect(
+          page.getByText("This was saved already with another amount. Look at the list below."),
+        ).toBeVisible();
+        await expect(page.getByTestId("lost-notice")).toHaveCount(0);
+        await expect(page.getByText(/77\.00/).first()).toBeVisible();
+        await page.waitForTimeout(1_000);
+        expect(sent).toHaveLength(kind === "deposit" ? 1 : 2);
+        expect(await booked(order)).toEqual(before);
+      });
+
     test("the connection is gone altogether: the page and what was sent stay, also with the sheet closed; back again, it is there once", async ({
       browser,
     }) => {
@@ -395,7 +464,7 @@ for (const width of [375, 1280])
       await refundTheOther(page, second);
       await button(await lostIn(page), "Send it again").click();
       await expect(page.getByRole("dialog")).toBeHidden();
-      await expect(page.getByText("This credit belongs to another payment.")).toBeVisible();
+      await expect(page.getByText("What was paid too much belongs to another payment.")).toBeVisible();
       await expect(page.getByTestId("lost-notice")).toHaveCount(0);
       expect(await refundOf(order)).toEqual([]);
     });

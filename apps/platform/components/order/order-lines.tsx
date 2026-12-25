@@ -8,6 +8,7 @@ import {
   defaultTimeStep,
   type LineView,
   type OrderView,
+  type RemoveTarget,
   type RentalActionKey,
   type RentalStage,
   type RentalView,
@@ -15,8 +16,10 @@ import {
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate, When, type Tone } from "./bits";
 import { useChargeWords } from "./charge-words";
+import { ChooseBike } from "./choose-bike";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { RemoveButton, type LineRemoval } from "./line-remove";
 
 export const stageTone: Record<RentalStage, Tone> = {
   held: "highlight",
@@ -53,6 +56,8 @@ export function OrderLines({
   onRentalAction,
   productAside,
   rentalBelow,
+  removal,
+  note,
 }: {
   order: OrderView;
   dateEdit?: LineDateEdit;
@@ -61,6 +66,10 @@ export function OrderLines({
   productAside?: (rental: RentalView) => ReactNode;
   /** Under a rental's lines: the page's Check-out / Check-in block. */
   rentalBelow?: (rental: RentalView) => ReactNode;
+  /** The X at the end of the lines that can go. */
+  removal?: LineRemoval;
+  /** Under the lines: what was just removed. */
+  note?: ReactNode;
 }) {
   const t = useTranslations("OrderPage.lines");
   const f = useOrderFormat(order.currency, order.timeZone);
@@ -70,7 +79,7 @@ export function OrderLines({
     <OrderCard className="@container" title={t("title")}>
       <div
         aria-hidden
-        className="hidden gap-3 border-b px-1 pb-1.5 text-[0.7rem] tracking-wider text-muted-foreground uppercase @xl:grid @xl:grid-cols-[minmax(15rem,1.6fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_6.5rem]"
+        className="hidden gap-3 border-b px-1 pb-1.5 text-[0.7rem] tracking-wider text-muted-foreground uppercase @xl:grid @xl:grid-cols-[minmax(15rem,1.6fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_9rem]"
       >
         <span>{t("colDates")}</span>
         <span>{t("colVehicle")}</span>
@@ -90,6 +99,7 @@ export function OrderLines({
           onRentalAction={onRentalAction}
           aside={productAside?.(r)}
           below={rentalBelow?.(r)}
+          removal={removal}
         />
       ))}
       {order.looseLines.length > 0 && (
@@ -99,6 +109,7 @@ export function OrderLines({
           ))}
         </div>
       )}
+      {note}
     </OrderCard>
   );
 }
@@ -112,6 +123,7 @@ function RentalBlock({
   onRentalAction,
   aside,
   below,
+  removal,
 }: {
   order: OrderView;
   rental: RentalView;
@@ -121,16 +133,18 @@ function RentalBlock({
   onRentalAction?: (rentalId: string, action: RentalActionKey) => void;
   aside?: ReactNode;
   below?: ReactNode;
+  removal?: LineRemoval;
 }) {
   const t = useTranslations("OrderPage");
   const step = dateEdit?.stepMinutes ?? defaultTimeStep;
   return (
     <div
-      className="border-b last:border-b-0"
+      className={cn("border-b last:border-b-0", removal?.leaving === r.id && "opacity-50")}
+      aria-busy={removal?.leaving === r.id || undefined}
       data-testid={`rental-${r.id}`}
       data-stage={r.stage}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-1 pt-3.5 pb-2 @xl:grid-cols-[minmax(15rem,1.6fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_6.5rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-1 pt-3.5 pb-2 @xl:grid-cols-[minmax(15rem,1.6fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_9rem]">
         <div className="col-span-2 flex flex-wrap items-end gap-x-5 gap-y-2 @xl:col-span-1">
           {dateEdit ? (
             <>
@@ -193,13 +207,18 @@ function RentalBlock({
         <div className="col-span-2 min-w-0 @xl:col-span-1">
           <p className="flex flex-wrap items-center gap-1.5 font-semibold">
             {r.productName}
-            <Chip tone={stageTone[r.stage]}>{t(`stage.${r.stage}`)}</Chip>
+            {/* Listed only on a canceled order, whose head says it. */}
+            {r.stage !== "canceled" && (
+              <Chip tone={stageTone[r.stage]}>{t(`stage.${r.stage}`)}</Chip>
+            )}
             {r.overdue && <Chip tone="bad">{t("lines.overdue")}</Chip>}
             {r.atRisk && <Chip tone="bad">{t("lines.atRisk")}</Chip>}
             {r.shortage && <Chip tone="bad">{t("lines.shortage")}</Chip>}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {r.plate ? (
+            {onRentalAction && r.actions.some((a) => a.action === "assign_unit") ? (
+              <ChooseBike plate={r.plate} onPress={() => onRentalAction(r.id, "assign_unit")} />
+            ) : r.plate ? (
               <Plate>{r.plate}</Plate>
             ) : (
               <span className="text-xs text-muted-foreground">
@@ -210,7 +229,7 @@ function RentalBlock({
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap content-start gap-1.5">
-          {r.actions.map((a, i) => (
+          {r.actions.map((a, i) => a.action !== "assign_unit" && (
             <Button
               key={a.action}
               size="sm"
@@ -226,13 +245,14 @@ function RentalBlock({
             </Button>
           ))}
         </div>
-        <div className="self-end text-right font-semibold tabular-nums @xl:self-start @xl:pt-1">
+        <div className="flex items-center justify-end self-end font-semibold tabular-nums @xl:self-start">
           {f.money(r.total)}
+          <LineEnd target={r.remove} removal={removal} order={order} />
         </div>
       </div>
       <div className="pb-2">
         {r.lines.map((l) => (
-          <SubLine key={l.id} order={order} line={l} f={f} rental={r} />
+          <SubLine key={l.id} order={order} line={l} f={f} rental={r} removal={removal} />
         ))}
       </div>
       {below}
@@ -240,17 +260,36 @@ function RentalBlock({
   );
 }
 
+/** The X, or its room, so that the amounts stay under each other. */
+function LineEnd({
+  target,
+  removal,
+  order,
+}: {
+  target?: RemoveTarget;
+  removal?: LineRemoval;
+  order: OrderView;
+}) {
+  if (!removal) return null;
+  if (target) return <RemoveButton target={target} removal={removal} />;
+  const any = order.rentals.some((r) => r.remove || r.lines.some((l) => l.remove));
+  return any ? <span aria-hidden className="w-11 shrink-0" /> : null;
+}
+
 function SubLine({
   order,
   line: l,
   f,
   rental,
+  removal,
 }: {
   order: OrderView;
   line: LineView;
   f: OrderFormat;
   rental: RentalView | null;
+  removal?: LineRemoval;
 }) {
+  const leaving = l.remove !== undefined && removal?.leaving === l.remove.rentalId;
   const t = useTranslations("OrderPage");
   const tChanges = useTranslations("OrderChanges");
   const words = useChargeWords(f);
@@ -278,9 +317,11 @@ function SubLine({
   return (
     <div
       className={cn(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-1 py-1 text-[0.82rem] @xl:grid-cols-[minmax(0,1fr)_auto_7.5rem]",
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-1 py-1 text-[0.82rem] @xl:grid-cols-[minmax(0,1fr)_auto_minmax(7.5rem,auto)]",
+        leaving && "opacity-50",
         (l.void || l.closedAt) && "text-muted-foreground",
       )}
+      aria-busy={leaving || undefined}
       data-testid={`line-${l.id}`}
     >
       <span
@@ -339,11 +380,12 @@ function SubLine({
       </span>
       <span
         className={cn(
-          "col-start-2 row-start-1 text-right tabular-nums @xl:col-start-3",
+          "col-start-2 row-start-1 flex items-center justify-end tabular-nums @xl:col-start-3",
           l.amount < 0 && "text-leaf",
         )}
       >
         {f.money(l.amount)}
+        <LineEnd target={l.remove} removal={removal} order={order} />
       </span>
     </div>
   );

@@ -605,7 +605,7 @@ describe("late cash and a reopen (E9, E12)", () => {
 });
 
 describe("cash taken out (E10, E15)", () => {
-  it("E10: 6,000 to the bank leaves 1,730, Saturday's float; with the late 300 expected is 2,030. A float typed 1,700 gives 2,000, and 1,730 is stored beside it", async () => {
+  it("E10: 6,000 to the bank leaves 1,730, Saturday's float; with the late 300 expected is 2,030. A float typed 1,700, with its note, gives 2,000, and 1,730 is stored beside it", async () => {
     for (const [typed, expected] of [
       [1730, 2030],
       [1700, 2000],
@@ -624,6 +624,8 @@ describe("cash taken out (E10, E15)", () => {
         await day.clock(jan(9, "20:00"));
         const { shown, answer } = await day.close(thb(expected), {
           opening_float: thb(typed),
+          // Less than was left: a note says why.
+          note: typed < 1730 ? NOTE : null,
         });
         expect(shown.float_carried).toBe(thb(1730));
         expect(shown.figures.removed_before).toBe(0);
@@ -826,6 +828,64 @@ describe("cash taken out (E10, E15)", () => {
         });
         last = answer.close_id;
       }
+    });
+  });
+});
+
+describe("an opening float that is not what the last close left", () => {
+  it("less, without a note: note_needed with what was left and from which day, nothing written, at a difference of 0; with a note it closes", async () => {
+    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
+      await toWednesday(day);
+      await day.clock(jan(7, "20:00"));
+      const less = { opening_float: thb(7000) };
+      const { answer } = await day.close(thb(7000), less);
+      expect(answer).toEqual({
+        ok: false,
+        reason: "note_needed",
+        expected_cash: thb(7000),
+        difference: 0,
+        float_carried: thb(7200),
+        float_from: "2038-01-06",
+      });
+      expect((await day.preview()).closed_today).toBe(false);
+      const noted = await day.close(thb(7000), { ...less, note: NOTE });
+      expect(await stored(day, noted.answer)).toMatchObject({
+        opening_float: 7000,
+        float_carried: 7200,
+        difference: 0,
+      });
+    });
+  });
+
+  it("more, without a note: the database closes it", async () => {
+    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
+      await toWednesday(day);
+      await day.clock(jan(7, "20:00"));
+      const { answer } = await day.close(thb(7500), { opening_float: thb(7500) });
+      expect(await stored(day, answer)).toMatchObject({ opening_float: 7500, float_carried: 7200 });
+    });
+  });
+
+  it("the only close was reopened: less than that close's own float needs a note, and the answer says its float; the same float does not", async () => {
+    await onFixedDay(shop, jan(4, "09:00"), async (day) => {
+      const first = await monday(day);
+      await day.clock(jan(4, "20:10"));
+      await day.reopen(first.answer.close_id);
+      const { answer } = await day.close(thb(4900), { opening_float: thb(2800) });
+      expect(answer).toEqual({
+        ok: false,
+        reason: "note_needed",
+        expected_cash: thb(4900),
+        difference: 0,
+        reopened_float: thb(3000),
+      });
+      expect((await day.close(thb(5100))).answer).toMatchObject({ ok: true });
+    });
+  });
+
+  it("the first close ever asks nothing, whatever float is typed", async () => {
+    await onFixedDay(shop, jan(4, "20:00"), async (day) => {
+      expect((await day.close(0, { opening_float: 0 })).answer).toMatchObject({ ok: true });
     });
   });
 });

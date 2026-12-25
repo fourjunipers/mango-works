@@ -16,8 +16,10 @@ import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   dayAfter,
   farDay,
+  freeBike,
   made,
   newCustomer,
   orderIdOf,
@@ -67,7 +69,8 @@ async function book(
     plate: string;
     from: { date: string; time: string };
     to: { date: string; time: string };
-    price?: string;
+    /** Typed per day, and what the line then comes to. */
+    price?: { day: string; total: string };
   },
 ): Promise<Booking> {
   await page.goto(`/${BSR}/new-order`);
@@ -75,12 +78,13 @@ async function book(
   await addProduct(page, o.product);
   await setWhen(page, "Pickup", o.from.date, o.from.time);
   await setWhen(page, "Return", o.to.date, o.to.time);
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: o.plate });
+  await chooseBike(page, o.plate);
   if (o.price) {
     await expect(page.getByTestId("new-line-0-amount")).not.toHaveText("–");
-    await page.getByTestId("new-line-0-change-price").click();
-    await page.getByLabel("New price").fill(o.price);
-    await expect(page.getByTestId("new-line-0-amount")).toHaveText(new RegExp(o.price));
+    await page.getByTestId("new-line-0-price").click();
+    await page.getByLabel("Price a day").fill(o.price.day);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("new-line-0-amount")).toHaveText(new RegExp(o.price.total));
   }
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
@@ -114,9 +118,12 @@ async function timelineFrom(page: Page, day: string | null, wide = true) {
  * next measure is of the refreshed rows. Rows of other tests' vehicles
  * come and go only at such a read: measured after it, they stay put.
  */
-async function confirmAndRead(page: Page, confirm: string) {
+async function confirmAndRead(page: Page, confirm: string | Locator) {
   const read = await page.getByTestId("gantt").getAttribute("data-read-at");
-  await page.getByRole("dialog").getByTestId(confirm).click();
+  await (typeof confirm === "string"
+    ? page.getByRole("dialog").getByTestId(confirm)
+    : confirm
+  ).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByTestId("gantt")).not.toHaveAttribute("data-read-at", read!);
 }
@@ -186,7 +193,7 @@ test.describe("on a desktop", () => {
     test.skip(isPhone(info.project.name), "drags are desktop only; the phone test checks that");
   });
 
-  test("reassign by drag, same price: Change bike before pickup, Back leaves it, confirm moves it", async ({
+  test("reassign by drag, same price: the list of bikes before pickup, Close leaves it, a press moves it", async ({
     page,
   }, info) => {
     test.setTimeout(150_000);
@@ -216,21 +223,20 @@ test.describe("on a desktop", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
-    // The same model: the order page's Change bike, the bike dropped on chosen.
+    // The same model: the order page's list of bikes, at the bike dropped on.
     await dragToRow(page, a.rentalId, second);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByTestId("change-assign_unit")).toBeVisible();
-    await expect(sheet.getByTestId("assign-current")).toContainText(first);
-    const chosen = sheet.locator("[data-testid^='assign-unit-']", { hasText: second });
-    await expect(chosen.getByRole("radio")).toBeChecked();
-    await expect(sheet).toContainText("The same model costs the same: nothing is charged or credited.");
-    // Back: nothing changed on screen.
-    await sheet.getByRole("button", { name: "Back" }).click();
+    await expect(freeBike(page, first)).toHaveAttribute("aria-pressed", "true");
+    await expect(freeBike(page, second)).toHaveAttribute("aria-pressed", "false");
+    await expect(freeBike(page, second)).toBeFocused();
+    // Close: nothing changed on screen.
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
 
     await dragToRow(page, a.rentalId, second);
-    await confirmAndRead(page, "assign-confirm");
+    await confirmAndRead(page, freeBike(page, second));
     await expect(row(page, second).getByTestId(`bar-${a.rentalId}`)).toBeVisible();
     await expect(row(page, first).getByTestId(`bar-${a.rentalId}`)).toHaveCount(0);
   });
@@ -301,7 +307,7 @@ test.describe("on a desktop", () => {
       plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 2), time: "10:00" },
-      price: "500",
+      price: { day: "250", total: "500" },
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");
@@ -354,7 +360,7 @@ test.describe("on a desktop", () => {
       plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 3), time: "10:00" },
-      price: "600",
+      price: { day: "200", total: "600" },
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");

@@ -19,6 +19,7 @@ import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard } from "./bits";
+import { NewCustomerPhotos } from "./new-customer-photos";
 
 const field = cn(inputClass, "w-full");
 
@@ -44,6 +45,8 @@ export function CustomerPicker({
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<CustomerHit[]>([]);
   const [adding, setAdding] = useState(false);
+  /** The customer this form added: their documents can be photographed at once. */
+  const [addedId, setAddedId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -92,8 +95,10 @@ export function CustomerPicker({
     }
     start(async () => {
       const answer = await answered(() => addCustomer(slug, { name, phone, email }), NO_ANSWER);
-      if (answer.ok) use(answer.customer);
-      else setError(answer.refusal.reason);
+      if (answer.ok) {
+        if (open.current) setAddedId(answer.customer.id);
+        use(answer.customer);
+      } else setError(answer.refusal.reason);
     });
   };
   const addDetails = (row: ExistingCustomer, details: Partial<CustomerValues>) => {
@@ -142,6 +147,7 @@ export function CustomerPicker({
             <p className="mt-1 text-xs text-muted-foreground">{t("warnOnly")}</p>
           </div>
         )}
+        {customer.id === addedId && <NewCustomerPhotos key={addedId} slug={slug} customerId={addedId} />}
       </OrderCard>
     );
 

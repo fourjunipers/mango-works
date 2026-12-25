@@ -86,6 +86,47 @@ describe("the page", () => {
   });
 });
 
+describe("the passport number and the photos", () => {
+  const number = (value: string) => ({ state: "read", number: value }) as const;
+  const none1 = { state: "none" } as const;
+  const lost = { state: "unreadable" } as const;
+
+  it("both have one and they differ: which stays, both to choose from and neither chosen; on both cards", () => {
+    const html = screen({ ...john, number: number("ZZ1") }, { ...jon, number: number("ZZ2") });
+    const said = text(html);
+    expect(said).toContain("Which passport number stays?");
+    expect(said).toContain("ZZ1, John Smith");
+    expect(said).toContain("ZZ2, Jon Smith");
+    expect(said).toContain("The other number will be lost.");
+    expect(said).toContain("Passport number: ZZ1");
+    expect(said).toContain("Passport number: ZZ2");
+    const question = html.split('data-testid="merge-number"')[1].split("</fieldset>")[0];
+    expect(question.match(/type="radio"/g)).toHaveLength(2);
+    expect(question).not.toContain("checked");
+    expect(text(screen({ ...john, number: number("ZZ1") }, { ...jon, number: number("ZZ2") }, "th"))).toContain("จะเก็บเลขหนังสือเดินทางไหนไว้");
+  });
+
+  it("the same number in another spelling, or only one has any: no question", () => {
+    expect(screen({ ...john, number: number("ZZ1") }, { ...jon, number: number("zz-1") })).not.toContain("merge-number");
+    expect(screen({ ...john, number: number("ZZ1") }, { ...jon, number: none1 })).not.toContain("merge-number");
+    const said = text(screen({ ...john, number: none1 }, { ...jon, number: number("ZZ1") }));
+    expect(said).toContain("Filled in from the other customer: Passport number.");
+  });
+
+  it("one can't be read any more: said, and asked", () => {
+    const said = text(screen({ ...john, number: lost }, { ...jon, number: number("ZZ2") }));
+    expect(said).toContain("Passport number: Can't be read, type it again.");
+    expect(said).toContain("John Smith: this number can't be read any more");
+  });
+
+  it("how many document photos move; none, or file storage off: nothing said", () => {
+    expect(text(screen(john, { ...jon, photos: 1 }))).toContain("1 document photo moves.");
+    expect(text(screen(john, { ...jon, photos: 2 }))).toContain("2 document photos move.");
+    for (const html of [screen({ ...john, photos: 2 }, { ...jon, photos: 0 }), screen(john, jon)]) expect(text(html)).not.toContain("photo");
+    expect(text(screen(john, jon))).not.toContain("Passport");
+  });
+});
+
 describe("refusals", () => {
   const draw = (reason: (typeof mergeReasons)[number], locale: "en" | "th" = "en") =>
     render(

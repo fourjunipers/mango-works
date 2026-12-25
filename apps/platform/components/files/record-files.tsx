@@ -2,17 +2,18 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { inputClass } from "@/components/form";
-import { browserPicture, shrinkPhoto } from "@/lib/files/shrink";
 import type { RecordKind } from "@/lib/files/upload";
+import { NoDrive, PhotoButtons, usePhotoProblem } from "./photo-buttons";
+import { readyPhoto, sendPhoto, typeOf, type FileType } from "./send-photo";
 
 /**
- * The files of one record, a customer's documents: the list and "Add a
- * photo". The customer's page will show it (file storage part 4b). It stands
- * on its own, outside any form: a photo is sent by itself, so a photo that
- * does not arrive never takes typed text with it.
+ * The files of one record, a customer's documents: the list, "Take photo"
+ * and "Choose from phone". On the customer's page, and on an order for a
+ * customer who was just added. It stands on its own, outside any form: a
+ * photo is sent by itself, so a photo that does not arrive never takes typed
+ * text with it.
  *
  * - A photo is shrunk and redrawn in the browser before it is sent
  *   (lib/files/shrink.ts); a PDF goes as it is.
@@ -37,13 +38,6 @@ export type RecordFileRow = {
   by: string | null;
 };
 
-/** The kinds of document of a customer, in the order they are asked for. */
-const TYPES = ["passport", "driving_licence", "idp", "visa", "other"] as const;
-type FileType = (typeof TYPES)[number];
-const typeOf = (value: string): FileType => TYPES.find((type) => type === value) ?? "other";
-
-const REFUSED = ["not_a_photo", "too_big", "cant_redraw", "drive_full", "not_connected", "not_allowed", "not_found"] as const;
-
 export function RecordFiles({
   slug,
   recordKind,
@@ -51,6 +45,7 @@ export function RecordFiles({
   files,
   connected,
   mayConnect,
+  onChanged,
 }: {
   slug: string;
   recordKind: RecordKind;
@@ -60,14 +55,15 @@ export function RecordFiles({
   connected: boolean;
   /** The owner: "Connect Google Drive in Settings". Anybody else: "Ask the owner". */
   mayConnect: boolean;
+  /** Where the list isn't the page's own: reads it again. Else the page is read again. */
+  onChanged?: () => void;
 }) {
   const t = useTranslations("Files.photos");
   const typeWords = useTranslations("Files.type");
-  const router = useRouter();
-  const id = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const [fileType, setFileType] = useState<FileType>(TYPES[0]);
-  const [busy, setBusy] = useState(false);
+  const words = usePhotoProblem();
+  const { refresh } = useRouter();
+  const readAgain = onChanged ?? refresh;
+  const [busy, setBusy] = useState<"sending" | "deleting" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   /** The list as it was when a send's time was up: until a new list comes, that photo is counted here. */
@@ -86,7 +82,7 @@ export function RecordFiles({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ shop: slug, recordKind, recordId }),
       })
-        .then((response) => (response.ok && !left ? router.refresh() : undefined))
+        .then((response) => (response.ok && !left ? readAgain() : undefined))
         .catch(() => undefined);
     ask();
     // Not from a tab nobody looks at.
@@ -95,43 +91,28 @@ export function RecordFiles({
       left = true;
       clearInterval(again);
     };
-  }, [unfinished, slug, recordKind, recordId, router]);
+  }, [unfinished, slug, recordKind, recordId, readAgain]);
 
-  async function add(file: File) {
-    setBusy(true);
+  async function add(file: File, fileType: FileType) {
+    setBusy("sending");
     setProblem(null);
     setNote(null);
-    const refused = (reason: string | undefined) =>
-      setProblem(REFUSED.some((word) => word === reason) ? t(`refused.${reason as (typeof REFUSED)[number]}`) : t("failed"));
-    try {
-      const shrunk = await shrinkPhoto(new Uint8Array(await file.arrayBuffer()), browserPicture);
-      if (!shrunk.ok) return refused(shrunk.reason);
-      const form = new FormData();
-      form.set("shop", slug);
-      form.set("recordKind", recordKind);
-      form.set("recordId", recordId);
-      form.set("fileType", fileType);
-      form.set("fingerprint", shrunk.fingerprint);
-      form.set("file", new Blob([shrunk.bytes as Uint8Array<ArrayBuffer>]));
-      const response = await fetch("/api/files", { method: "POST", body: form });
-      const answer = (await response.json().catch(() => null)) as { ok?: boolean; reason?: string; checking?: boolean } | null;
-      if (answer?.ok === true) return router.refresh();
+    const photo = await readyPhoto(file);
+    if (!photo.ok) setProblem(words(photo.problem));
+    else {
+      const sent = await sendPhoto({ slug, recordKind, recordId }, fileType, photo);
       // The time was up and the photo may have arrived: the one line "still being checked" says it.
-      if (answer?.checking === true) setUnlisted(files);
-      else refused(answer?.reason);
+      if (!sent.ok && sent.checking) setUnlisted(files);
+      else if (!sent.ok) setProblem(words(sent.problem));
       // A row may have been written: the list shows it as "being checked".
-      router.refresh();
-    } catch {
-      setProblem(t("failed"));
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
+      if (sent.ok || sent.checking || sent.answered) readAgain();
     }
+    setBusy(null);
   }
 
   async function remove(id: string) {
     if (!window.confirm(t("deleteQuestion"))) return;
-    setBusy(true);
+    setBusy("deleting");
     setProblem(null);
     setNote(null);
     try {
@@ -143,12 +124,12 @@ export function RecordFiles({
       const answer = (await response.json().catch(() => null)) as { ok?: boolean; state?: string } | null;
       if (answer?.ok === true) {
         setNote(t(answer.state === "deleted" ? "deleted" : "toDelete"));
-        router.refresh();
+        readAgain();
       } else setProblem(t("refused.not_allowed"));
     } catch {
       setProblem(t("failed"));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
@@ -186,7 +167,7 @@ export function RecordFiles({
                   </a>
                 )}
                 {file.state !== "failed" && (
-                  <Button type="button" variant="destructive" className="h-11 px-4" disabled={busy} onClick={() => remove(file.id)}>
+                  <Button type="button" variant="destructive" className="h-11 px-4" disabled={busy !== null} onClick={() => remove(file.id)}>
                     {t("delete")}
                   </Button>
                 )}
@@ -210,52 +191,15 @@ export function RecordFiles({
           {problem}
         </p>
       )}
-      {connected ? (
-        <div className="space-y-3">
-          <p id={`${id}-kind`} className="text-sm font-medium">
-            {t("kind")}
-          </p>
-          <select
-            aria-labelledby={`${id}-kind`}
-            className={inputClass}
-            value={fileType}
-            disabled={busy}
-            onChange={(event) => setFileType(typeOf(event.target.value))}
-          >
-            {TYPES.map((type) => (
-              <option key={type} value={type}>
-                {typeWords(type)}
-              </option>
-            ))}
-          </select>
-          <input
-            ref={input}
-            id={`${id}-photo`}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
-            className="sr-only"
-            disabled={busy}
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void add(file);
-            }}
-          />
-          <label
-            htmlFor={`${id}-photo`}
-            aria-disabled={busy}
-            className="inline-flex h-11 cursor-pointer items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground focus-within:ring-2 hover:bg-primary/80 aria-disabled:pointer-events-none aria-disabled:opacity-50"
-          >
-            {busy ? t("adding") : t("add")}
-          </label>
-        </div>
-      ) : mayConnect ? (
-        <p className="text-sm">
-          <a href={`/${slug}/settings/files`} className="font-medium underline underline-offset-4">
-            {t("notConnectedOwner")}
-          </a>
+      {busy === "sending" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t("adding")}
         </p>
+      )}
+      {connected ? (
+        <PhotoButtons busy={busy !== null} onChosen={(file, type) => void add(file, type)} />
       ) : (
-        <p className="text-sm text-muted-foreground">{t("notConnected")}</p>
+        <NoDrive slug={slug} mayConnect={mayConnect} />
       )}
     </div>
   );

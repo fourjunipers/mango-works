@@ -28,6 +28,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
                   lives on the Mango Works platform (lib/hidden-areas.ts). */}
               <NavLink href="/admin/ranking">Ranking</NavLink>
               <NavLink href="/admin/stations">Stations</NavLink>
+              <NavLink href="/admin/record">Record</NavLink>
             </nav>
           </div>
         }

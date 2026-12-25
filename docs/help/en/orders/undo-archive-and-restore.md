@@ -4,7 +4,7 @@ summary: Take an order back a step (Back to draft, Undo the last step, Restore a
 roles: [owner, manager, staff]
 keywords: [back to draft, unreserve, undo the last step, undo pickup, undo return, restore as draft, restore canceled order, archive, unarchive, add products, add to order, history, order history, ย้อนขั้นตอน, กลับเป็นฉบับร่าง, กู้คืนเป็นฉบับร่าง, เก็บเข้าคลัง, ยกเลิกการเก็บถาวร, เพิ่มสินค้า, ประวัติ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Back to draft, undo, restore and archive
@@ -15,7 +15,7 @@ Who can do this: owners, managers and staff, except **Archive** and **Unarchive*
 
 ## Back to draft
 
-**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then.
+**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then. If the price, the deposit or the price of one bike changed since the draft was saved, it asks first and names what changed, for example **"The price is now {now} (was {was})"**, with the button **Reserve for {amount}**.
 
 If something has been picked up, it is refused: **"Something on the order has been picked up already."** Use **Undo the last step** first.
 
@@ -29,13 +29,13 @@ Under **More actions**, only on an order with a rental that is out or returned. 
 
 ## Restore as draft
 
-A cancelled order has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Cancel a rental or an order](cancel-a-rental-or-order.md).
+A cancelled order has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
 
 ## Archive and unarchive
 
 An order that is **Returned** and settled can be archived, so it leaves the everyday lists. **Archive** is the main button of a returned order. The dialog **Archive order** says **"The order is closed. It can be unarchived later."** Press **Archive**.
 
-An order is refused if money is still owed, credit is left, a chargeback is open or a deposit is held: **"Something is still owed on this order."**, **"The order has credit left: refund or write it off first."**, **"The order has an open chargeback."**, **"A deposit is still held: return or keep it first."** Settle that first: [Take a payment](take-a-payment.md), [Refund or write off credit](refund-or-write-off-credit.md), [the deposit](security-deposit.md).
+An order is refused if money is still owed, credit is left, a chargeback is open or a deposit is held: **"Something is still owed on this order."**, **"Money was paid too much on this order: refund it or keep the money first."**, **"The order has an open chargeback."**, **"A deposit is still held: return or keep it first."** Settle that first: [Take a payment](take-a-payment.md), [Refund or write off credit](refund-or-write-off-credit.md), [the deposit](security-deposit.md).
 
 Settled orders also archive themselves after the number of days in **Archive settled orders after (days)** (Shop settings › Orders, **Archiving**). An archived order shows **Unarchive** under **More actions**. The dialog says **"The order opens again as booked."** Press **Unarchive**.
 

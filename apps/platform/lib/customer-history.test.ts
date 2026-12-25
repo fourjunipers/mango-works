@@ -36,6 +36,14 @@ describe("a customer's changes, from the audit rows", () => {
     ]);
   });
 
+  it("the passport number: that it was added, changed or removed, never what", () => {
+    const how = (before: string | null, after: string | null) =>
+      customerHistory([row({ before: { passport_number: before }, after: { passport_number: after } })])[0].changes;
+    expect(how(null, "changed")).toEqual([{ kind: "contact", field: "passport_number", how: "added" }]);
+    expect(how("changed", "changed")).toEqual([{ kind: "contact", field: "passport_number", how: "changed" }]);
+    expect(how("changed", null)).toEqual([{ kind: "contact", field: "passport_number", how: "removed" }]);
+  });
+
   it("the flag set with its reason, its reason changed, and cleared; its time and person are no line", () => {
     expect(
       customerHistory([

@@ -463,7 +463,7 @@ export function EndDowntimeButton({
   );
 }
 
-/** Add or renew a tax or insurance record. The cost field is for owners and managers. */
+/** Add or renew a tax or insurance record. The cost field shows by mayRenewalCost(). */
 export function RenewalForm({
   slug,
   id,

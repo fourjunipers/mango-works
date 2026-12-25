@@ -22,7 +22,11 @@
     "email": "Email",
     "send": "Email me a sign-in link",
     "sending": "Sending…",
-    "sendFailed": "Couldn't send the link. Check the address and try again."
+    "sendFailed": "Couldn't send the link. Check the address and try again.",
+    "tooManyTries": "Too many tries. Wait 15 minutes, or sign in another way.",
+    "confirmTitle": "Sign in to Moto Mangos",
+    "confirmIntro": "Press the button to finish signing in.",
+    "confirmButton": "Sign in"
   },
   "Account": {
     "title": "Your account",

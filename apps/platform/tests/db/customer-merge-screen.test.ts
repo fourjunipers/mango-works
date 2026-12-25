@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { customerHistory, ordersMovedFrom } from "@/lib/customer-history";
-import { mergeDetails, mergePlan, type MergeSide } from "@/lib/customer-merge";
+import { mergeDetails, mergePlan, type MergeDetail, type MergeSide } from "@/lib/customer-merge";
 import { readMergePair, sendMerge, type MergeRequest } from "@/lib/customer-merge-data";
 import type { AuditRow } from "@/lib/history";
 import { type Fields, holdRow, ordersOf, person, rowOf, THAILAND } from "./customer-merge";
@@ -132,7 +132,7 @@ describe("what the page says is what the merge does", () => {
           });
         const before = await rowOf(merge.id);
         for (const { field, value } of plan.lost)
-          expect([before[field], merge.shown[field]]).toEqual([merge.details[field], value]);
+          expect([before[field], merge.shown[field as MergeDetail]]).toEqual([merge.details[field as MergeDetail], value]);
 
         expect(await send(a, request(keep, merge))).toEqual({ ok: true });
         const after = await rowOf(keep.id);

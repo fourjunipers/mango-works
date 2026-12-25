@@ -36,6 +36,7 @@ import {
   bike,
   blockRow,
   closeJob,
+  costSettings,
   downtime,
   everything,
   no,
@@ -98,6 +99,7 @@ beforeAll(async () => {
   ]);
   tasks = await builtInTasks(shop);
   model = await addModel(shop);
+  costSettings(shop.id, true, true);
 }, 120_000);
 
 afterAll(async () => {

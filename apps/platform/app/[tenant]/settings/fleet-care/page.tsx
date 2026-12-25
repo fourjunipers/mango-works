@@ -7,8 +7,6 @@ import { requireArea } from "@/lib/access";
 import { getServiceTasks, getWarnings } from "@/lib/care-data";
 import { kmText } from "@/lib/care-form";
 import { taskName } from "@/lib/care-words";
-import { getJobCostSettings } from "@/lib/job-data";
-import { JobCosts } from "./job-costs";
 import { TaskList } from "./task-list";
 import { WarningsForm } from "./warnings-form";
 
@@ -19,8 +17,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Settings › Fleet care (docs/phase-1b-plan.md §4.5): the shop's service
- * tasks, when a warning starts, and whether jobs have a cost. Owners and
- * managers.
+ * tasks and when a warning starts. Owners and managers. The switches for what
+ * jobs cost (job-costs.tsx) are not shown: no shop tracks costs.
  */
 export default async function FleetCareSettingsPage({
   params,
@@ -28,12 +26,10 @@ export default async function FleetCareSettingsPage({
   const { tenant: slug } = await params;
   const { membership } = await requireArea(slug, "settings");
   const { tenant } = membership;
-  const [t, tJobs, tasks, warnings, costs] = await Promise.all([
+  const [t, tasks, warnings] = await Promise.all([
     getTranslations("FleetCare"),
-    getTranslations("FleetJobs.settings"),
     getServiceTasks(tenant.id),
     getWarnings(tenant.id),
-    getJobCostSettings(tenant.id),
   ]);
   return (
     <>
@@ -71,9 +67,6 @@ export default async function FleetCareSettingsPage({
               days: String(warnings.service_warn_days),
             }}
           />
-        </Panel>
-        <Panel title={tJobs("title")} intro={tJobs("intro")}>
-          <JobCosts slug={slug} unit={tenant.distanceUnit} saved={costs} />
         </Panel>
       </div>
     </>

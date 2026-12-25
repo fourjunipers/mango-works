@@ -113,7 +113,7 @@ describe("Moto Mangos, built with the switch on, against the new stack, signed o
 // Neon step 4.7: Moto Mangos signed in, and stage 4's "done when" with the
 // switch on (neon-move-plan.md §7.5 row 4; §8b.9 row 4.7).
 describe("4.7: Moto Mangos, built with the switch on: signed in, and stage 4's done-when", () => {
-  const { post, get, lastMail, providerSignIn } = steps(() => app);
+  const { post, get, pressButton, lastMail, providerSignIn } = steps(() => app);
   const PASSWORD = randomBytes(18).toString("base64url");
   const email = (what: string) => `built-m47-${what}-${run}@example.test`;
   const sub = (what: string) => `U${run.replaceAll("-", "")}${what}`;
@@ -123,7 +123,11 @@ describe("4.7: Moto Mangos, built with the switch on: signed in, and stage 4's d
   async function emailLink(address: string, jar: Jar) {
     const asked = await post("/auth/api/sign-in/magic-link", { email: address, callbackURL: "/auth/confirm" }, jar);
     expect(asked.status, await asked.clone().text()).toBe(200);
-    const confirm = await get(lastMail(address).url, jar);
+    const link = lastMail(address).url;
+    const confirm = await pressButton(link, jar);
+    expect(confirm.page.headers.get("referrer-policy")).toBe("same-origin");
+    expect(confirm.page.headers.get("cache-control")).toContain("no-store");
+    expect(confirm.page.headers.get("x-robots-tag")).toContain("noindex");
     expect(confirm.status).toBeGreaterThanOrEqual(300);
     expect(confirm.status).toBeLessThan(400);
     expect(new URL(confirm.location!, app.origin).searchParams.get("error")).toBeNull();

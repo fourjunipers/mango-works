@@ -173,7 +173,7 @@ jobs:
           (cd "$BEFORE" && npm ci --ignore-scripts)
           (cd "$BEFORE" && npm run papers:samples -w @mango/platform -- "$PICTURES/before")
           npm run papers:pictures -w @mango/platform -- "$PICTURES/before"
-          mapfile -t meant < <(git diff --name-only HEAD^1 HEAD -- apps/platform/tests/papers/expected | sed 's|.*/||; s|\.txt$||')
+          mapfile -t meant < <(git diff --name-only HEAD^1 HEAD -- apps/platform/tests/papers/expected apps/platform/tests/papers/expected-agreements | sed 's|.*/||; s|\.txt$||')
           node apps/platform/scripts/papers-compare.mts "$PICTURES/before" "$PICTURES/after" "${meant[@]}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() }}
@@ -320,7 +320,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
           # Tests per shard, one number for each: the files' order cut so that
           # handover.spec.ts and sales.spec.ts, the two longest, are apart.
-          PWTEST_SHARD_WEIGHTS: "79:74:67:92"
+          PWTEST_SHARD_WEIGHTS: "122:74:104:123"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
@@ -590,6 +590,7 @@ jobs:
     env:
       # Throwaway password for this run's demo users.
       DEMO_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      DEMO_ADMIN_PASSWORD: ci-admin-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Move outgoing connections' ports above every port this job listens on
         # Linux's default range (32768-60999) holds the Supabase ports, so one

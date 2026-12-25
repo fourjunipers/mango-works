@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { setBoost, setShopSuspended } from "@/app/admin/actions";
+import { AdminActionForm } from "@/components/admin-action-form";
 import { Button } from "@/components/ui/button";
 import { inputBase } from "@/components/form-kit";
 import { adminShops } from "@/lib/admin-lists";
@@ -41,7 +42,7 @@ export default async function AdminShopsPage() {
               </p>
             </div>
             <p className="capitalize">{s.status}</p>
-            <form action={setBoost} className="flex items-center gap-2">
+            <AdminActionForm action={setBoost} className="flex items-center gap-2">
               <input type="hidden" name="id" value={s.id} />
               <label htmlFor={`boost-${s.id}`} className="sr-only">
                 Boost level for {s.name}
@@ -59,10 +60,10 @@ export default async function AdminShopsPage() {
               <Button type="submit" variant="outline" className="h-11">
                 Set
               </Button>
-            </form>
+            </AdminActionForm>
             <div>
               {(s.status === "live" || s.status === "suspended") && (
-                <form action={setShopSuspended}>
+                <AdminActionForm action={setShopSuspended}>
                   <input type="hidden" name="id" value={s.id} />
                   <input
                     type="hidden"
@@ -76,7 +77,7 @@ export default async function AdminShopsPage() {
                   >
                     {s.status === "live" ? "Suspend" : "Reinstate"}
                   </Button>
-                </form>
+                </AdminActionForm>
               )}
             </div>
           </li>

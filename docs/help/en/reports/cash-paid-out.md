@@ -25,7 +25,7 @@ Example: fuel 240.00, parts 1,150.50 and other 99.50 are 1,490.00.
 
 ## What it is not
 
-**"Only cash from the drawer. The same bill may also be typed as a repair's cost, so never take this off a profit."** Entries that were voided are left out. Bills paid by card or transfer are not here.
+**"Only cash from the drawer, so never take this off a profit."** Entries that were voided are left out. Bills paid by card or transfer are not here.
 
 ## Common problems
 

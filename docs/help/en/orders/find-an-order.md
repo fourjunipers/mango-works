@@ -4,7 +4,7 @@ summary: Search the order list by number, name, phone or plate, narrow it with t
 roles: [owner, manager, staff]
 keywords: [orders, order list, find order, search, filter, out now, overdue, unpaid, at risk, order number, phone, plate, ออเดอร์, รายการออเดอร์, ค้นหาออเดอร์, ตัวกรอง, ค้างชำระ, เกินกำหนด, เบอร์โทร, ทะเบียนรถ]
 screens: [/[tenant]/orders]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Find an order
@@ -18,7 +18,7 @@ Who can do this: owners, managers and staff. Drivers have the **Orders** tab but
 Type in **Find an order** (hint: "Order number, name, phone or plate") and press the search button (**Find an order**). The search keeps your filters. It matches:
 
 - **An order number**: type 12 or #12. With the #, only order 12 is found.
-- **The order's code**, shown on the order page.
+- **The order's code**. The customer of a booking from the booking page has it, and the order page shows it for those orders only. The search finds every order by its code.
 - **A customer's name**, any part of it, in any case.
 - **A phone number**: only when you type digits, spaces, +, - or brackets, at least 3 digits. Spaces and dashes don't matter, and a leading 0 matches the number saved without it.
 - **A plate or gear label**, any part of it, on a vehicle or gear named on the order.

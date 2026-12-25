@@ -22,7 +22,11 @@
     "email": "E-mail",
     "send": "Recevoir un lien de connexion par e-mail",
     "sending": "Envoi…",
-    "sendFailed": "Impossible d'envoyer le lien. Vérifiez l'adresse et réessayez."
+    "sendFailed": "Impossible d'envoyer le lien. Vérifiez l'adresse et réessayez.",
+    "tooManyTries": "Trop de tentatives. Patientez 15 minutes ou connectez-vous autrement.",
+    "confirmTitle": "Connexion à Moto Mangos",
+    "confirmIntro": "Appuyez sur le bouton pour terminer la connexion.",
+    "confirmButton": "Se connecter"
   },
   "Account": {
     "title": "Votre compte",

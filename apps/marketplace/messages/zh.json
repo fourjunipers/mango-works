@@ -22,7 +22,11 @@
     "email": "电子邮箱",
     "send": "通过邮件发送登录链接",
     "sending": "正在发送…",
-    "sendFailed": "无法发送链接。请检查邮箱地址后重试。"
+    "sendFailed": "无法发送链接。请检查邮箱地址后重试。",
+    "tooManyTries": "尝试次数过多。请等待 15 分钟，或使用其他方式登录。",
+    "confirmTitle": "登录 Moto Mangos",
+    "confirmIntro": "请按下按钮完成登录。",
+    "confirmButton": "登录"
   },
   "Account": {
     "title": "我的账户",

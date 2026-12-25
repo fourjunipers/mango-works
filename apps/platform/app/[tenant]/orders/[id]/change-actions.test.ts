@@ -39,6 +39,11 @@ const state = vi.hoisted(() => ({
   rentalStatus: "booked",
   /** The second bike's rental: a cancel needs one that stays. */
   other: null as Record<string, unknown> | null,
+  /** What unit_choices() answers, and what it was asked. */
+  choices: { data: null, error: null } as { data: unknown; error: { code?: string; message: string } | null },
+  choicesAsked: [] as unknown[],
+  /** The rental's bikes as order_view() reads them. */
+  units: [] as { unit_id: string; plate: string | null; label: string | null; status: string }[],
   /** What revalidatePath() was asked for. */
   revalidated: [] as string[],
 }));
@@ -49,7 +54,14 @@ vi.mock("@/lib/session", () => ({
     membership: { role: "staff", tenant: { id: "t1", slug: "bsr", currency: "THB" } },
   }),
 }));
-vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@mango/db/platform-server", () => ({
+  createClient: async () => ({
+    rpc: async (fn: string, args: unknown) => {
+      state.choicesAsked.push([fn, args]);
+      return state.choices;
+    },
+  }),
+}));
 vi.mock("@/lib/order-data", () => ({
   readProductOrders: async (...args: unknown[]) => {
     state.productOrdersAsked.push(args);
@@ -75,7 +87,13 @@ vi.mock("@/lib/order-changes", async (original) => ({
     orderId: ORDER,
     timeZone: "Asia/Bangkok",
     now: new Date(),
-    read: { settings: { time_step_minutes: 60 }, order: { status: state.orderStatus } },
+    read: {
+      settings: { time_step_minutes: 60 },
+      order: { status: state.orderStatus },
+      rentals: state.units.length > 0 ? [{ id: RENTAL, units: state.units }] : [],
+      lines: [],
+      charges: [],
+    },
     rentals: [
       {
         id: RENTAL,
@@ -170,7 +188,9 @@ const viewOf = (paid = 0) => ({
   rentals: [],
   lines: [viewLine(RENTAL, 90000), viewLine(OTHER, 90000)],
   charges: [{ id: CHARGE, status: "open", total: 180000, deposit: 0 }],
-  money: { open: 180000 - paid, credit: 0, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
+  payments: paid ? [{ id: "pay-1" }] : [],
+  deposits: { required: [] as object[], taken: [] as object[] },
+  money: { open: 180000 - paid, credit: 0, paid, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
 });
 /** The cancel priced: the ฿1,800 replaced by one charge of this much. */
 const cancelPriced = (total: number, over: Record<string, unknown> = {}) => ({
@@ -386,6 +406,80 @@ describe("a swap's time", () => {
       state.pickedUp = null;
     }
   });
+
+  // The deposit rule (plan 13.6): the swap sends the extra its window
+  // showed, and what is shown is what is stored.
+  describe("the deposit's extra (deposit_more)", () => {
+    const DEPOSIT = { none: false, asked: 500000, taken: 200000, toPay: 300000, more: 300000 };
+    const built = (more: number) =>
+      state.swap.mockReset().mockResolvedValue({
+        ok: true,
+        preview: { ...SWAP_PREVIEW, deposit: { ...DEPOSIT, more } },
+        request: { at: "as built", deposit_more: more },
+      });
+    const P = async () => {
+      const shown = await actions.previewSwap("bsr", ORDER, RENTAL, choice);
+      return (shown as { pricedAt: string }).pricedAt;
+    };
+
+    it("the window showed ฿3,000 more and Confirm builds the same: sent with deposit_more", async () => {
+      built(300000);
+      const at = await P();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: 300000 }),
+      ).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledWith(
+        expect.anything(),
+        "swap_rental_unit",
+        expect.objectContaining({ p_request: { at: "as built", deposit_more: 300000, priced_at: at } }),
+      );
+    });
+
+    it("the window showed ฿3,000 more, Confirm builds ฿2,000 (a deposit changed meanwhile): total_changed, nothing sent", async () => {
+      built(300000);
+      const at = await P();
+      built(200000);
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: 300000 }),
+      ).toMatchObject({ ok: false, refusal: { reason: "total_changed" } });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it("the window showed no extra (null) and Confirm builds one: total_changed, nothing sent", async () => {
+      built(300000);
+      const at = await P();
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: null }),
+      ).toMatchObject({ ok: false, refusal: { reason: "total_changed" } });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it("a window from before the rule showed no such number: not shown, not stored", async () => {
+      built(300000);
+      const at = await P();
+      expect(await actions.swapRental("bsr", ORDER, RENTAL, choice, at, SHOWN_SWAP)).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledWith(
+        expect.anything(),
+        "swap_rental_unit",
+        expect.objectContaining({ p_request: { at: "as built", priced_at: at } }),
+      );
+    });
+
+    it("a number that is no whole amount is refused before anything is priced", async () => {
+      built(300000);
+      const at = await P();
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, {
+          ...SHOWN_SWAP,
+          depositMore: 1.5,
+        }),
+      ).toMatchObject({ ok: false });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // Change bike before pickup (assign_order_units()): a bike another booking
@@ -450,6 +544,73 @@ describe("assigning a bike", () => {
       state.reservation = "out";
     }
     expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// The list to choose from: the database's (unit_choices()), with what the
+// order itself knows of its own bike.
+describe("the list of bikes for a rental", () => {
+  const OWN = "00000000-0000-4000-8000-0000000000e1";
+  const OTHER = "00000000-0000-4000-8000-0000000000e2";
+  const own = { unit_id: OWN, plate: "1AB-123", label: null, current: true, free: true };
+  const kept = (kept_by: Record<string, unknown>) => ({
+    unit_id: OTHER, plate: null, label: "Box 2", current: false, free: false, kept_by,
+  });
+  const ask = async (units: unknown[], status: string | null = "active") => {
+    state.choices = { data: { ok: true, units }, error: null };
+    state.units = status ? [{ unit_id: OWN, plate: "1AB-123", label: null, status }] : [];
+    return actions.assignOptions("bsr", ORDER, RENTAL);
+  };
+
+  it("asks for the rental alone, and passes each bike on with its reason", async () => {
+    const until = "2026-12-24T03:00:00+00:00";
+    expect(await ask([own, kept({ what: "order", order_id: "o38", number: 1038, until })])).toEqual({
+      ok: true,
+      bikes: [
+        { unitId: OWN, name: "1AB-123", current: true, free: true, kept: null },
+        {
+          unitId: OTHER, name: "Box 2", current: false, free: false,
+          kept: { what: "order", orderId: "o38", number: 1038, until },
+        },
+      ],
+      gone: null,
+      inWorkshop: false,
+      noBike: false,
+    });
+    expect(state.choicesAsked.at(-1)).toEqual([
+      "unit_choices",
+      { p_tenant_id: "t1", p_request: { rental_id: RENTAL } },
+    ]);
+  });
+  it("late, the workshop with no end, this order, and a word not known: none is without a reason", async () => {
+    const of = async (k: Record<string, unknown>) => {
+      const answer = await ask([kept(k)]);
+      return answer.ok ? answer.bikes[0].kept : answer;
+    };
+    expect(await of({ what: "late", order_id: "o31", number: 1031, due: "d" })).toEqual({
+      what: "late", orderId: "o31", number: 1031, due: "d",
+    });
+    expect(await of({ what: "workshop" })).toEqual({ what: "workshop", until: null });
+    expect(await of({ what: "this_order" })).toEqual({ what: "this_order" });
+    expect(await of({ what: "transfer", until: "x" })).toEqual({ what: "transfer" });
+    expect(await of({ what: "something new" })).toEqual({ what: "transfer" });
+  });
+  it("its own bike in the workshop, lost, sold; and none yet", async () => {
+    expect(await ask([own], "maintenance")).toMatchObject({ inWorkshop: true, gone: null, noBike: false });
+    for (const status of ["lost", "sold", "retired"])
+      expect(await ask([], status), status).toMatchObject({ gone: "1AB-123", inWorkshop: false, noBike: false });
+    expect(await ask([], null)).toMatchObject({ gone: null, noBike: true });
+  });
+  it("no list: the database's word; an error: in the app's words; a rental that isn't this order's: never asked", async () => {
+    state.choices = { data: { ok: false, reason: "hold_expired" }, error: null };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "hold_expired" } });
+    state.choices = { data: null, error: { code: "57014", message: "canceling statement" } };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "try_again" } });
+    state.choices = { data: null, error: { message: "fetch failed" } };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "no_answer" } });
+    const asked = state.choicesAsked.length;
+    expect(await actions.assignOptions("bsr", ORDER, OTHER)).toMatchObject({ refusal: { reason: "not_found" } });
+    expect(state.choicesAsked).toHaveLength(asked);
   });
 });
 
@@ -1689,6 +1850,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       ok: true,
       repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft", coupon: null, ...over },
     });
+  // The page always sends the deposit and the lines it showed; the draft here has none.
+  const SHOWN = { total: 100, was: 90, couponOff: false, seen: { deposit: 0, lines: [] } };
   const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
 
   it("the preview prices the draft again with `reserve` and says what it shows", async () => {
@@ -1699,6 +1862,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       was: 90,
       couponOff: true,
       pricedAs: "draft",
+      seenWas: { deposit: 0, lines: [] },
+      seen: { deposit: 0, lines: [] },
     });
     expect(state.reprice).toHaveBeenLastCalledWith(expect.anything(), { reserve: true });
     expect(state.call).not.toHaveBeenCalled();
@@ -1711,14 +1876,14 @@ describe("issue 119: Reserve and Hold of a draft", () => {
 
   for (const how of ["reserve", "hold"] as const) {
     it(`${how}: shown as priced: ${how}_order with the charges, the replaced, priced_as and no coupon key on an order with none`, async () => {
-      repriced({ charges: [{ kind: "booking" }], replace: [{ charge_id: "c0", allocated: "0" }] });
+      repriced({ charges: [{ kind: "booking", lines: [] }], replace: [{ charge_id: "c0", allocated: "0" }] });
       expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toEqual({ ok: true });
       expect(state.call.mock.lastCall?.[1]).toBe(`${how}_order`);
       expect(sent()).toEqual({
         p_tenant_id: "t1",
         p_order_id: ORDER,
         p_request: {
-          charges: [{ kind: "booking" }],
+          charges: [{ kind: "booking", lines: [] }],
           replace: [{ charge_id: "c0", allocated: "0" }],
           priced_as: "draft",
         },
@@ -1762,6 +1927,14 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       expect(state.call).not.toHaveBeenCalled();
     });
 
+    it(`${how}: the same total, but the deposit is another than was shown: total_changed, nothing sent`, async () => {
+      repriced({ charges: [{ kind: "booking", total: "100", deposit: "300000", lines: [] }] });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
+        refusedWith("total_changed"),
+      );
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
     it(`${how}: the re-price's own refusal (coupon_not_valid) comes back, nothing sent`, async () => {
       state.reprice.mockResolvedValue({ ok: false, reason: "coupon_not_valid" });
       expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
@@ -1770,6 +1943,64 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       expect(state.call).not.toHaveBeenCalled();
     });
   }
+
+  for (const how of ["reserve", "hold"] as const)
+    it(`${how}: refused as taken: the order in the way of that line is named, a canceled rental not counted among the lines`, async () => {
+      repriced({});
+      const second = "00000000-0000-4000-8000-0000000000d7";
+      state.other = {
+        id: "00000000-0000-4000-8000-0000000000a7",
+        parent_rental_id: null,
+        product_id: second,
+        product_type: "vehicle",
+        status: "draft",
+        starts_at: "2026-12-07T02:30:00.000Z",
+        ends_at: "2026-12-08T02:30:00.000Z",
+        picked_up_at: null,
+        returned_at: null,
+      };
+      state.productOrders = [
+        {
+          order_id: "o-other",
+          number: 1038,
+          pickup_at: "2026-12-06T03:00:00.000Z",
+          return_at: "2026-12-09T03:00:00.000Z",
+          units: [{ unit_id: "00000000-0000-4000-8000-0000000000e2" }],
+        },
+      ];
+      try {
+        for (const [status, line] of [
+          ["draft", 1],
+          ["canceled", 0],
+        ] as const) {
+          state.rentalStatus = status;
+          for (const reason of ["unavailable", "unit_taken"]) {
+            state.call.mockResolvedValue({ ok: false, reason, line });
+            expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject({
+              ok: false,
+              refusal: { reason },
+              overlap: { orderId: "o-other", number: 1038 },
+            });
+            expect(state.productOrdersAsked.at(-1)).toEqual([
+              "t1",
+              second,
+              "2026-12-07T02:30:00.000Z",
+              "2026-12-08T02:30:00.000Z",
+              ORDER,
+            ]);
+          }
+        }
+        // Another refusal asks nothing.
+        state.productOrdersAsked.length = 0;
+        state.call.mockResolvedValue({ ok: false, reason: "customer_needed" });
+        await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN);
+        expect(state.productOrdersAsked).toEqual([]);
+      } finally {
+        state.other = null;
+        state.rentalStatus = "booked";
+        state.productOrders = [];
+      }
+    });
 
   it("how, the status shown and the figures shown are required: anything else is invalid_request before anything is priced or sent", async () => {
     const reserveOrHold = actions.reserveOrHold as (...args: unknown[]) => ReturnType<typeof actions.reserveOrHold>;
@@ -1782,6 +2013,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       ["reserve", "draft", { total: 100, was: 90 }],
       ["reserve", "draft", { ...SHOWN, couponOff: "no" }],
       ["reserve", "draft", { ...SHOWN, total: -1 }],
+      ["reserve", "draft", { ...SHOWN, seen: undefined }],
+      ["reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [{ amount: "1" }] } }],
     ])
       expect(await reserveOrHold("bsr", ORDER, ...args), JSON.stringify(args)).toMatchObject(bad);
     expect(state.reprice).not.toHaveBeenCalled();
@@ -1865,7 +2098,7 @@ describe("issue 299: a booked order's coupon kept or dropped; status_changed fir
     expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
       refusedWith("status_changed"),
     );
-    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [] } })).toMatchObject(
       refusedWith("status_changed"),
     );
     expect(state.call).not.toHaveBeenCalled();
@@ -1881,7 +2114,7 @@ describe("issue 299: a booked order's coupon kept or dropped; status_changed fir
     expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
       refusedWith("coupon_not_valid"),
     );
-    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [] } })).toMatchObject(
       refusedWith("coupon_not_valid"),
     );
     expect(state.call).not.toHaveBeenCalled();
@@ -1933,7 +2166,7 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
 
   it("the preview: the figures, and nothing is sent; Confirm with them is sent", async () => {
     const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
-    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [] });
+    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [], staffCharge: null, depositBack: 0, atOnce: true });
     expect(state.call).not.toHaveBeenCalled();
     expect(await cancel()).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
@@ -1967,6 +2200,47 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
     state.view = viewOf(50000);
     expect(await cancel()).toMatchObject(refusedWith("total_changed"));
     expect(state.call).not.toHaveBeenCalled();
+  });
+
+  it("the X, with no window: sent while nothing is to be said; a deposit taken since, which no figure shows: refused", async () => {
+    const unasked = () => actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL, true);
+    expect(await unasked()).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledTimes(1);
+    state.view = { ...viewOf(), deposits: { required: [], taken: [{ mode: "charge", left: 200000, events: [] }] } };
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+      ok: true,
+      atOnce: false,
+      depositBack: 200000,
+    });
+    expect(await unasked()).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).toHaveBeenCalledTimes(1);
+    // From the window it goes: staff read what it says.
+    expect(await cancel()).toEqual({ ok: true });
+  });
+
+  it("an extra charge typed by staff for the bike that goes: never at once, and the window says it stays", async () => {
+    const was = viewOf();
+    state.view = {
+      ...was,
+      lines: [...was.lines, { ...viewLine(RENTAL, 50000), id: "typed", charge_id: "staff", kind: "manual" }],
+      charges: [...was.charges, { id: "staff", kind: "staff_charge", status: "open", total: 50000, deposit: 0 }],
+      money: {
+        ...was.money,
+        open: 230000,
+        charges: [...was.money.charges, { charge_id: "staff", status: "open", total: 50000, allocated: 0, from_credit: 0 }],
+      },
+    };
+    const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
+    expect(got).toMatchObject({
+      ok: true,
+      atOnce: false,
+      staffCharge: { count: 1, amount: 50000, removable: true },
+      shown: { before: 230000, total: 140000, balance: 140000 },
+    });
+    if (!got.ok) return;
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, got.shown, true)).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await cancel(got.shown)).toEqual({ ok: true });
   });
 
   it("trap 3: a second press after a lost answer: canceled already, nothing priced or sent, and the page is read again", async () => {

@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useActionState } from "react";
 import { FocusedAlert } from "@/components/focused-alert";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { inputClass } from "@/components/form";
 import type { Role } from "@/lib/roles";
 import { isHigherRole } from "@/lib/team-invitations";
@@ -139,6 +140,14 @@ export function MemberRow({
           <FocusedAlert answer={state} className="text-sm text-destructive">
             {t(state.error)}
           </FocusedAlert>
+        )}
+        {state.error === "errorRecentSignIn" && (
+          <Link
+            href={`/login?again=1&next=${encodeURIComponent(`/${slug}/team`)}`}
+            className={cn(buttonVariants({ variant: "outline" }), "h-11")}
+          >
+            {t("signInAgain")}
+          </Link>
         )}
         {state.ok && !pending && (
           <p role="status" className="text-sm text-muted-foreground">

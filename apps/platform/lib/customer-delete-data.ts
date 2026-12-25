@@ -8,6 +8,9 @@ import {
   type Listed,
 } from "./customer-delete";
 import { pageReadReason, writeReasonOfError } from "./customer-write";
+import { filesConfig } from "./files/config";
+import type { FilesDb } from "./files/connect";
+import { filesStillToDelete, inDriveCount, recordFiles } from "./files/delete";
 import type { OrderStatus } from "./order-view";
 
 /**
@@ -23,12 +26,13 @@ export async function readDeleteCustomer(
   tenantId: string,
   id: string,
 ): Promise<DeleteRead> {
-  const [found, counted] = await Promise.all([
+  const [found, photos, counted] = await Promise.all([
     db
       .from("customers")
       .select("id, full_name, updated_at, do_not_rent, archived_at, merged_into_id, anonymised_at")
       .eq("tenant_id", tenantId)
       .eq("id", id),
+    filesConfig() ? recordFiles(db as unknown as FilesDb, tenantId, "customer", id) : null,
     db
       .from("orders")
       .select("id", { count: "exact", head: true })
@@ -45,6 +49,10 @@ export async function readDeleteCustomer(
     console.error("customer call failed", "delete: orders", counted.error?.code ?? "");
     return { ok: false, reason: "read_failed" };
   }
+  if (photos && !photos.ok) {
+    console.error("customer call failed", "delete: photos");
+    return { ok: false, reason: "read_failed" };
+  }
   return {
     ok: true,
     customer: {
@@ -54,6 +62,7 @@ export async function readDeleteCustomer(
       doNotRent: row.do_not_rent,
       archived: row.archived_at !== null,
       orders: counted.count,
+      ...(photos ? { photos: inDriveCount(photos.files) } : {}),
     },
   };
 }
@@ -70,6 +79,15 @@ export async function wasDeleted(db: Client, tenantId: string, id: string): Prom
     return false;
   }
   return !!data[0]?.anonymised_at;
+}
+
+/** How many photos of a deleted customer still wait for Google Drive; null when it can't be read. */
+export async function photosOnTheirWay(db: Client, tenantId: string, id: string): Promise<number | null> {
+  if (!filesConfig()) return 0;
+  const waiting = await filesStillToDelete(db as unknown as FilesDb, tenantId);
+  return waiting.ok
+    ? waiting.files.filter((f) => f.recordKind === "customer" && f.recordId === id.toLowerCase()).length
+    : null;
 }
 
 /** order_state()'s words as the order page has them: `new` is a hold. */
@@ -177,7 +195,10 @@ export async function sendDelete(
     const answer = data as Raw | null;
     // Not what anonymise_customer() answers: something else did, so it is not known.
     if (typeof answer?.ok !== "boolean") return { ok: false, reason: "no_answer" };
-    return answer.ok ? { ok: true } : refusalOf(answer);
+    if (!answer.ok) return refusalOf(answer);
+    const { files_left: left } = answer;
+    if (!filesConfig() || left === 0) return { ok: true };
+    return { ok: true, filesLeft: isAmount(left) && left > 0 ? left : null };
   };
   const first = await ask(false);
   if (first.ok || !first.money) return first;

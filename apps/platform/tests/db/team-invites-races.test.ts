@@ -424,7 +424,7 @@ describe("a person disabled while they join", () => {
     settle();
   });
 
-  it("an owner disabled while somebody joins: the disable does not wait at the shop's row, it answers 55P03; the join is done", async () => {
+  it("an owner disabled while somebody joins: the lock does not wait at the shop's row and holds at once, the shop is kept; the join is done; sent again, the membership goes", async () => {
     const owner = await person("goes");
     await join(shop, owner, "owner");
     const a = await person("stays");
@@ -442,10 +442,9 @@ describe("a person disabled while they join", () => {
       ].join("\n"),
     );
     await holding(marker, joining);
-    const disable = await sqlBackground(
-      `\\set VERBOSITY verbose\nselect platform_private.disable_user('${owner.id}');`,
-    );
-    expect(disable.failed).toContain("55P03");
+    const disable = await sqlBackground(`select platform_private.disable_user('${owner.id}');`);
+    expect(disable.failed).toBe("");
+    expect(answers(disable.out)[0]).toEqual({ ok: true, last_owner: [], kept: [shop.id], market_shops: [] });
     await gate.open();
     expect((await joining).failed).toBe("");
     expect([roleIn(shop.id, a.id), roleIn(shop.id, owner.id)]).toEqual(["staff", "owner"]);

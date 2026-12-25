@@ -20,6 +20,10 @@
     "sending": "Sending…",
     "sent": "Check your email for a sign-in link. It works for one hour.",
     "sendFailed": "We couldn't send the link. Try again in a minute.",
+    "tooManyTries": "Too many tries. Wait 15 minutes, or sign in another way.",
+    "confirmTitle": "Sign in to Mango Works",
+    "confirmIntro": "Press the button to finish signing in.",
+    "confirmButton": "Sign in",
     "errorSignin": "Sign-in didn't finish. Please try again.",
     "errorLink": "That link has expired or was already used. Ask for a new one.",
     "errorEmailChange": "That email link can't be used. It may have run out or been changed, or it works only on the device signed in to the account it is for. Open it there, or ask for a new link.",
@@ -324,6 +328,8 @@
     "errorLastOwner": "A shop needs at least one owner. Make someone else an owner first.",
     "errorNotAllowed": "You can't make that change.",
     "errorSignInAgain": "Please sign in again.",
+    "errorRecentSignIn": "To change a role, sign in again first (your sign-in is older than 10 minutes).",
+    "signInAgain": "Sign in again",
     "errorGeneric": "That didn't work. Please try again."
   },
   "Settings": {
@@ -750,7 +756,7 @@
         "title": "Archiving",
         "intro": "Finished orders leave the everyday lists on their own once everything is back and settled.",
         "days": "Archive settled orders after (days)",
-        "daysHelp": "Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own."
+        "daysHelp": "Days after the last return, 1 to 365. An order with money owed or paid too much is never archived on its own."
       },
       "swap": {
         "title": "Swapping a vehicle mid-rental",
@@ -775,9 +781,9 @@
         "staff_can_revert": "Undo the last step of an order",
         "staff_can_revert_help": "Back from picked up to reserved, or from returned to picked up.",
         "staff_can_refund": "Refund money",
-        "staff_can_refund_help": "Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund.",
-        "staff_can_write_off_credit": "Write off a credit",
-        "staff_can_write_off_credit_help": "Close an order’s leftover credit without paying it back."
+        "staff_can_refund_help": "Off: after an early return or a cheaper swap by staff, what is paid too much waits for a manager to refund it.",
+        "staff_can_write_off_credit": "Keep the money",
+        "staff_can_write_off_credit_help": "Keep what a customer paid too much, without paying it back."
       },
       "errors": {
         "timeStep": "Choose one of the listed steps.",
@@ -798,7 +804,10 @@
     "agreement": {
       "title": "Agreement",
       "intro": "The rental agreement your customers will read and sign.",
-      "notUsedYet": "You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready.",
+      "live": "Every save counts at once: the next customer reads and signs the newest text. \"Give to customer\" is on each order.",
+      "handOver": "Before you hand over the device, close what the customer shouldn't see. If you want to hold the page on the screen, use app pinning on Android or Guided Access on iPhone and iPad.",
+      "legalName": "Your shop's legal name and address stand at the top of the agreement.",
+      "toPapers": "Fill them in under Settings › Papers",
       "languages": {
         "legend": "Language",
         "help": "One language is enough. If you write both, customers choose which one to read.",
@@ -1037,7 +1046,7 @@
     "notes_too_long": "Keep the notes to 500 characters.",
     "unit_not_free": "This unit is booked or already out of service.",
     "unit_not_found": "This unit is no longer here. Reload the page.",
-    "invalid_renewal": "This record couldn’t be saved. Check its type, its dates and its cost.",
+    "invalid_renewal": "This record couldn’t be saved. Check its type and its dates.",
     "invalid_hours": "These opening hours couldn’t be saved. Check each day’s times: a day closes after it opens.",
     "location_not_found": "This location is no longer here. Reload the page.",
     "not_in_repair": "This unit is no longer in repair. Reload the page.",
@@ -1642,7 +1651,7 @@
       "builtin_task": "A built-in task can't be renamed. Nothing was saved.",
       "name_taken": "Another of your tasks already has this name. Nothing was saved.",
       "renewal_not_found": "This record is no longer here. Nothing was saved. Reload the page.",
-      "invalid_renewal": "This record can't be saved like this. Check its kind, dates and cost.",
+      "invalid_renewal": "This record can't be saved like this. Check its kind and dates.",
       "invalid": "Something here can't be saved. Nothing was changed. Reload the page and try again.",
       "too_many": "Change at most 50 tasks at a time. Nothing was saved.",
       "try_again": "Someone else was saving at the same moment. Nothing was saved. Try again.",
@@ -2634,7 +2643,6 @@
       "orders": "Orders",
       "title": "Order #{number}",
       "unnumbered": "New order",
-      "code": "Code {code}",
       "pickup": "Pickup",
       "return": "Return",
       "firstPickup": "First pickup",
@@ -2643,8 +2651,9 @@
       "madeOnline": "Booked online {when}",
       "returnTo": "Return to {place}",
       "channelHelp": "Where the order came from. It can't be changed.",
-      "heldUntil": "Held until {time}",
-      "more": "More actions"
+      "more": "More actions",
+      "heldDraft": "Held until {time}. Then the bikes are free again and this becomes a draft.",
+      "heldCanceled": "Held until {time}. Then the bikes are free again and this order is canceled."
     },
     "main": {
       "pick_up": "Pick up",
@@ -2658,8 +2667,7 @@
     },
     "more": {
       "take_payment": "Take payment",
-      "refund": "Refund credit",
-      "write_off": "Write off credit",
+      "refund": "Refund",
       "add_products": "Add products",
       "unreserve": "Back to draft",
       "revert": "Undo the last step",
@@ -2670,7 +2678,6 @@
     },
     "why": {
       "vehicle_out": "A vehicle is out: return it first",
-      "no_credit": "No credit on this order",
       "overdue": "Overdue: return it first"
     },
     "rentalAction": {
@@ -2682,7 +2689,6 @@
       "edit_return_time": "Edit return time",
       "change_late_charge": "Change late charge",
       "return_early": "Return early",
-      "cancel_rental": "Cancel rental",
       "assign_unit": "Change bike"
     },
     "customer": {
@@ -2720,7 +2726,9 @@
       "applyToAll": "Apply these dates to all",
       "pickupField": "Pickup of {name}",
       "returnField": "Return of {name}",
-      "other": "Other lines"
+      "other": "Other lines",
+      "remove": "Remove {name}",
+      "removed": "{name} removed."
     },
     "chargeName": {
       "booking": "Booking",
@@ -2757,31 +2765,29 @@
       "net": "Net",
       "vatIncluded": "VAT {rate} (included)",
       "vatAdded": "VAT {rate}",
-      "deposit": "Security deposit, not in the total or what is due"
+      "deposit": "Security deposit"
     },
     "payments": {
       "title": "Payments",
       "dueNow": "Due now",
       "dueLater": "Due later",
-      "credit": "Credit",
       "paid": "Paid",
       "take": "Take payment",
-      "refund": "Refund",
       "none": "No payments yet.",
-      "vat": "VAT {amount}",
       "kind": {
         "payment": "Payment",
         "refund": "Refund",
         "withholding": "Withholding tax",
         "reversal": "Reversal",
         "chargeback": "Chargeback",
-        "credit_write_off": "Credit written off"
+        "credit_write_off": "Money kept"
       },
       "method": {
         "cash": "Cash",
         "transfer": "Transfer",
-        "card": "Card",
+        "card": "Card (online)",
         "promptpay": "PromptPay",
+        "terminal": "Credit card",
         "deposit": "From the deposit",
         "other": "Other"
       }
@@ -2819,33 +2825,31 @@
       "topUp": "The new vehicle's deposit is {amount} higher. Staff take the difference; it is never charged on its own.",
       "take": "Take deposit",
       "takeTopUp": "Take top-up {amount}",
-      "apart": "Never part of the total or what is due.",
       "settle": "Give back or keep",
       "orderOwn": "This order's deposit",
       "toHandBack": "{amount} to hand back"
     },
     "cancel": {
-      "titleOrder": "Cancel order #{number}",
-      "introOrder": "Every rental on the order is canceled and its vehicles are released.",
-      "reason": "Reason",
-      "by": "Cancelled by",
-      "reasons": {
-        "customer_request": "Customer request",
-        "shop_request": "Shop request",
-        "no_show": "No-show",
-        "other": "Other"
-      },
-      "noShowAnyTime": "The customer isn't coming or didn't come. Can be marked at any time, also before the pickup time.",
-      "noShowFrom": "On a Moto Mangos order a no-show can be marked from {time}: the pickup time plus {minutes} minutes' wait.",
-      "noShowNow": "The pickup time and the no-show wait have passed.",
-      "byChoice": {
-        "customer": "Customer",
-        "shop": "Shop"
-      },
-      "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
-      "holdReleased": "The card hold is released.",
+      "titleOrder": "Cancel order #{number}?",
+      "titleDraft": "Cancel this order?",
+      "bikesFree": "The bikes will be free again.",
+      "paid": "{amount} is paid on this order:",
+      "paidOnly": "{amount} is paid on this order.",
+      "refund": "Refund {amount}",
+      "refundHelp": "Next you say how it goes back: cash, transfer.",
+      "keep": "Keep the money",
+      "keepHelp": "The shop keeps {amount} and owes the customer nothing. Sales don't change.",
+      "later": "Decide later",
+      "laterHelp": "It stays on the order as “Paid too much”.",
+      "deposit": "The deposit of {amount} is still with the shop.",
+      "depositApart": "It is not part of the {paid}.",
+      "giveBack": "Give the deposit back next",
+      "credit": "{amount} will then be paid too much. Refund it from Payments.",
+      "holdOpen": "The hold on the card is still open after this. It has to be released.",
       "confirmOrder": "Cancel order",
-      "back": "Back"
+      "back": "Back",
+      "reason": "Reason, if you want to give one",
+      "reasonExample": "For example: flight moved, no-show"
     },
     "canceled": {
       "banner": "Canceled {time} by {who}: {reason}.",
@@ -2862,7 +2866,10 @@
         "other": "other"
       },
       "recordedBy": "Recorded by {name}.",
-      "credit": "{amount} paid stays on the order as credit."
+      "plain": "Canceled {time}.",
+      "deposit": "The deposit of {amount} is still with the shop.",
+      "giveBack": "Give the deposit back",
+      "note": "Reason: {note}"
     },
     "otherOrders": {
       "trigger": "Other bookings",
@@ -2884,6 +2891,64 @@
       "line": "Charged by {rule}{grace, select, 0 {} other {, {grace} min grace time}}{hourly, select, true {, late hours by the hour} other {}}",
       "periods_24h": "24-hour periods",
       "calendar_days": "calendar days"
+    },
+    "depositRule": {
+      "title": "Deposit",
+      "edit": "Change the deposit",
+      "toPay": "To pay",
+      "ownAmount": "Own amount",
+      "asked": "Asked {asked} · {taken} taken {date}",
+      "askedNoDate": "Asked {asked} · {taken} taken",
+      "giveBack": "Give back {amount}",
+      "word": {
+        "notYetReceived": "Not yet received",
+        "more": "{amount} more for the {product}",
+        "moreNoName": "{amount} more to pay",
+        "paid": "Paid",
+        "heldOnCard": "Held on card",
+        "holdReleased": "Hold released",
+        "paidWithShop": "Paid, still with the shop",
+        "refunded": "Refunded",
+        "keptPart": "Kept {kept}, {refunded} refunded",
+        "kept": "Kept",
+        "noDeposit": "No deposit",
+        "notNeeded": "Not needed"
+      },
+      "sentence": {
+        "none": "No deposit on this order.",
+        "first": "Deposit {asked} to pay.",
+        "more": "Deposit {asked}, {taken} taken: {toPay} more to pay.",
+        "covered": "Deposit {asked}, {taken} taken: nothing more to pay."
+      },
+      "pencil": {
+        "title": "Deposit for this order",
+        "choose": "What this order asks",
+        "bikes": "Each bike's own deposit",
+        "asSet": "As set",
+        "own": "Own amount",
+        "none": "No deposit",
+        "ownHint": "Own amount: for the bikes on the order now. A bike added later brings its own deposit.",
+        "noneHint": "No deposit: nothing is asked on this order, also for bikes added later.",
+        "share": "{product}: {amount}",
+        "save": "Save",
+        "loading": "Loading…",
+        "refusal": {
+          "price_change_not_allowed": "Changing the deposit needs the permission to change prices. Ask a manager.",
+          "order_changed": "The bikes on this order changed meanwhile. Nothing was saved: close this and open it again.",
+          "key_reused": "Your first press was saved, with what was chosen then: look at the order. For another change, close this and start again.",
+          "not_per_vehicle": "This shop's deposit is not per vehicle, so an own amount can't be set. Choose \"As set\" or \"No deposit\".",
+          "order_canceled": "The order is canceled: its deposit can't be changed.",
+          "order_archived": "The order is archived: unarchive it first.",
+          "try_again": "Someone else was changing this order. Nothing was saved: try again.",
+          "other": "The deposit was not changed. Close this and try again."
+        }
+      }
+    },
+    "paidTooMuch": {
+      "label": "Paid too much",
+      "refund": "Refund",
+      "keep": "Keep the money",
+      "askManager": "Ask a manager to refund it."
     }
   },
   "Emails": {
@@ -2935,9 +3000,11 @@
       "not_booked": "The order isn't booked (its hold may have run out), so this wasn't done.",
       "hold_expired": "The hold ran out, so this wasn't done. The order is a draft now: hold or reserve it again.",
       "hold_expired_online": "The hold ran out, so this wasn't done. The order was canceled as expired.",
-      "hold_expired_cancel": "The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to.",
+      "hold_expired_cancel": "The hold ran out, so nothing was removed. The order is a draft now: remove it again if you still want to.",
       "hold_expired_cancel_online": "The hold ran out, and the whole order was canceled as expired. There is nothing left to cancel.",
       "hold_expired_coupon": "The hold ran out, so the coupon wasn't changed. The order is a draft now.",
+      "hold_expired_money": "The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it.",
+      "hold_expired_money_online": "The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there.",
       "stale": "The order changed since you opened it. Reload and try again.",
       "bookings_changed": "The bookings changed meanwhile. Reload and try again.",
       "unit_taken": "That vehicle is already booked for these dates.",
@@ -2978,14 +3045,15 @@
       "charge_has_money": "Money has been paid on that charge, so this step can't be undone.",
       "open_balance": "Something is still owed on this order.",
       "open_chargeback": "The order has an open chargeback.",
-      "credit": "The order has credit left: refund or write it off first.",
+      "credit": "Money was paid too much on this order: refund it or keep the money first.",
       "deposit_held": "A deposit is still held: return or keep it first.",
       "not_archived": "The order isn't archived.",
       "too_early_for_no_show": "A no-show can't be marked yet on this order.",
       "unit_is_out": "The vehicle is out on a rental.",
       "not_editable": "This can only be changed before pickup. For a rental that is out, extend it.",
       "not_cancellable": "This rental can't be canceled: it is out or returned, or the order is closed.",
-      "rental_canceled": "This rental is canceled already. Nothing more was changed.",
+      "not_cancellable_line": "This line can't be removed: it is out or returned, or the order is closed.",
+      "rental_canceled": "This line is removed already. Nothing more was changed.",
       "last_rental": "It's the last rental on the order: cancel the order instead.",
       "not_canceled": "The order isn't canceled.",
       "not_restorable": "This order can't be restored.",
@@ -3006,8 +3074,8 @@
       "unchanged": "Nothing changed.",
       "charges_changed": "The charges changed since they were priced. Reload and try again.",
       "status_changed": "This order was reserved, held or put back to a draft since it was priced, so its price is worked out differently now. Nothing was saved: check the new price and confirm again.",
-      "total_changed_cancel": "Something on this order changed after these figures were shown (a price, a coupon or a payment). Nothing was canceled: check the new figures, then confirm again.",
-      "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again.",
+      "total_changed_cancel": "Something on this order changed after these figures were shown (a price, a coupon or a payment). Nothing was removed: check the new figures, then confirm again.",
+      "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again.",
       "total_changed": "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
       "stale_price": "This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm.",
       "later_periods_needed": "The later months must be priced again. Reload and try again.",
@@ -3017,19 +3085,19 @@
       "order_archived": "The order is archived: unarchive it first.",
       "idempotency_key_required": "The request was incomplete. Reload and try again.",
       "refund_exceeds_payment": "That is more than is left of the payment.",
-      "refund_credit_first": "Refund the order's credit first.",
+      "refund_credit_first": "Refund what was paid too much first.",
       "invalid_payment": "That payment isn't one of this order's.",
       "invalid_charge": "That charge isn't valid for this. Reload and try again.",
       "invalid_deposit": "That deposit isn't one of this order's.",
       "deposit_exceeded": "That is more than is left of the deposit ({left}).",
-      "no_credit": "There is no credit on this order.",
+      "no_credit": "Nothing is paid too much on this order.",
       "already_charged_back": "That payment was already charged back.",
       "already_reversed": "That was already reversed.",
       "chargeback_exceeds_payment": "That is more than the payment.",
-      "write_off_not_kept": "That credit can't be written off now.",
-      "credit_refunded": "That credit was refunded already.",
-      "credit_changed": "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
-      "refund_other_payment": "This credit belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with credit left\".",
+      "write_off_not_kept": "That money can't be kept now.",
+      "credit_refunded": "What was paid too much was refunded already.",
+      "credit_changed": "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "refund_other_payment": "What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with money paid too much\".",
       "dates_invalid": "Each return must be after its pickup.",
       "invalid_request": "The request wasn't complete. Reload and try again.",
       "invalid_customer": "Check the customer's phone and email.",
@@ -3040,6 +3108,7 @@
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
       "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
+      "price_unit_changed": "This price no longer fits: the rental is priced another way now. Type it again, or undo the change.",
       "credit_exceeds_base": "This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
       "waive_reason_needed": "A late charge of 0 takes the charge away: type a reason.",
@@ -3050,6 +3119,7 @@
       "invalid_amount": "The amount must be above 0 and at most {max}. Nothing was saved.",
       "note_needed": "Write in the note what the charge is for. Nothing was saved.",
       "key_reused": "Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again.",
+      "key_reused_money": "This was saved already with another amount. Look at the list below.",
       "key_reused_unit_charge": "Your first press was saved, with what was typed then. For another charge, close this and start again.",
       "has_payments": "Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first.",
       "not_rented": "This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge. Nothing was saved.",
@@ -3058,10 +3128,12 @@
       "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
       "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
       "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+      "no_answer_cancel_closed": "We couldn't tell whether it was saved: no answer came back. Look at the lines of the order.",
       "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
-      "not_found_unit_charge": "This vehicle is no longer in the fleet."
+      "not_found_unit_charge": "This vehicle is no longer in the fleet.",
+      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again."
     },
     "working": "Working…",
     "back": "Back",
@@ -3072,11 +3144,22 @@
       "notFound": "This order doesn't exist in this shop."
     },
     "hold": {
+      "moneyAfter": "Money came in after the hold ran out. Check that the vehicle is still free.",
       "ranOut": "The hold has run out: the vehicles are no longer held. Confirm to see what the shop's system says, or hold it again."
     },
+    "paidBy": {
+      "cash": "made in cash",
+      "transfer": "made by transfer",
+      "card": "made by card online",
+      "promptpay": "made by PromptPay",
+      "terminal": "made by credit card",
+      "deposit": "made from the deposit",
+      "other": "made another way"
+    },
     "money": {
+      "nothingReserved": "No vehicle is reserved. Reserve the order first.",
       "paymentTitle": "Take payment",
-      "refundTitle": "Refund credit",
+      "refundTitle": "Refund",
       "depositTitle": "Take deposit",
       "amount": "Amount",
       "amountInvalid": "Type an amount above 0, with no more decimals than the currency has.",
@@ -3085,14 +3168,18 @@
       "record": "Record",
       "refundConfirm": "Record refund",
       "refundOf": "Refund of",
-      "refundAny": "Any payment with credit left",
-      "refundOtherPayment": "This credit belongs to the payment of {payment}. Refund that one?",
+      "refundAny": "Any payment with money paid too much",
+      "refundChooseCard": "Choose the card payment",
+      "terminalFirst": "First on the terminal. This only notes it.",
+      "refundLeft": "{left} left of {amount}",
+      "cardNotForCredit": "What was paid too much belongs to a payment {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
+      "cardNotForPayment": "This payment was {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
+      "refundOtherPayment": "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
-      "creditNow": "Credit on the order: {amount}.",
+      "creditNow": "Paid too much: {amount}.",
       "refundOwedWarning": "This makes {amount} owed again.",
       "refundOwedConfirm": "Refund and make {amount} owed again",
-      "dueNow": "Due now {now} · due later {later}. The deposit is never part of this.",
-      "depositApart": "The deposit is kept apart: never part of the total or what is due."
+      "dueNow": "Due now {now} · due later {later}."
     },
     "lost": {
       "sending": "This was sent, and no answer has come yet.",
@@ -3161,10 +3248,10 @@
         "confirm": "Restore"
       },
       "write_off": {
-        "title": "Write off credit",
-        "intro": "{amount} of credit is written off: the shop keeps it and the balance becomes 0.",
+        "title": "Keep the money",
+        "intro": "The shop keeps {amount} and owes the customer nothing. Sales don't change.",
         "note": "Why (optional)",
-        "confirm": "Write off"
+        "confirm": "Keep {amount}"
       }
     },
     "history": {
@@ -3181,7 +3268,7 @@
         "save": "Order saved",
         "change_dates": "Dates changed",
         "cancel": "Order canceled",
-        "cancel_rental": "Rental canceled",
+        "cancel_rental": "Removed from the order",
         "unreserve": "Back to draft",
         "restore": "Restored as draft",
         "swap_coupon": "Coupon changed",
@@ -3207,7 +3294,7 @@
         "withholding": "Withholding tax",
         "reversal": "Reversal",
         "chargeback": "Chargeback",
-        "credit_write_off": "Credit written off",
+        "credit_write_off": "Money kept",
         "credit_applied": "Credit applied",
         "deposit_in": "Deposit taken",
         "deposit_out": "Deposit given back",
@@ -3217,7 +3304,8 @@
         "price_changed": "Price changed",
         "price_change_kept": "Price change kept",
         "price_change_dropped": "Special price dropped: standard price",
-        "price_change_restored": "Special price restored (early return undone)"
+        "price_change_restored": "Special price restored (early return undone)",
+        "set_deposit": "Deposit changed"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)",
@@ -3225,7 +3313,9 @@
       "returnedLateWaived": "Returned late, late charge waived",
       "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
       "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
-      "customerAdded": "Customer added"
+      "customerAdded": "Customer added",
+      "depositSet": "Deposit set to {amount}",
+      "depositSetNone": "Deposit set to: no deposit"
     }
   },
   "NewOrderForm": {
@@ -3234,7 +3324,6 @@
     "location": "Pickup and return place",
     "priceCheck": "Price check",
     "noLines": "Search above to add vehicles, gear or services.",
-    "unit": "Vehicle",
     "anyUnit": "Any free vehicle",
     "quantity": "Quantity",
     "with": "With",
@@ -3250,8 +3339,10 @@
     "returningDiscount": "Includes the returning-customer discount",
     "notesHelp": "Seen by staff only",
     "reserve": "Reserve",
-    "hold": "Hold for {minutes} minutes",
+    "reserveShort": "Reserve, {count} short",
+    "hold": "Hold until {time}",
     "draft": "Save as draft",
+    "draftPlate": "A draft holds no vehicle, so the vehicle you chose isn't kept.",
     "priceAgain": "Price again",
     "searchProducts": "Search to add products",
     "free": "{count} free",
@@ -3279,11 +3370,40 @@
     "monthOf": "{name}: Month {n}",
     "price": {
       "change": "Change price",
-      "amount": "New price",
-      "reason": "Why the price changed (optional)",
-      "undo": "Keep the price",
+      "label": {
+        "hour": "Price an hour",
+        "day": "Price a day",
+        "week": "Price a week",
+        "month": "Price a month",
+        "rental": "Price"
+      },
+      "each": {
+        "hour": "{price} an hour",
+        "day": "{price} a day",
+        "week": "{price} a week",
+        "month": "{price} a month",
+        "rental": "{price}"
+      },
+      "count": {
+        "hour": "{count, plural, one {# hour} other {# hours}}",
+        "day": "{count, plural, one {# day} other {# days}}",
+        "week": "{count, plural, one {# week} other {# weeks}}",
+        "month": "{count, plural, one {# month} other {# months}}"
+      },
+      "monthsAndDays": "{months}, {days}: {price}",
+      "list": "List price {price}",
+      "undo": "Undo the change",
       "invalid": "Type the price as a number, e.g. 450 or 450.50.",
-      "was": "Was {amount}"
+      "higher": "The price can only go down here: {price} at most.",
+      "refusedLine": "Line {n}, {name}: {why}",
+      "unitChanged": "This price was {was}; the rental is now {now}.",
+      "per": {
+        "hour": "per hour",
+        "day": "per day",
+        "week": "per week",
+        "month": "per month",
+        "rental": "one price for the whole rental"
+      }
     }
   },
   "OrderChanges": {
@@ -3419,11 +3539,15 @@
       "confirm": "Add to order"
     },
     "cancelRental": {
-      "title": "Cancel {name}",
-      "intro": "Only this rental is canceled; the rest of the order stays.",
-      "extras": "Canceled with it: {names}.",
+      "holdStays": "The card hold stays open. {amount} is still asked.",
+      "staffCharge": "{count, plural, one {An extra charge of {amount} for it stays.} other {Extra charges of {amount} for it stay.}}",
+      "staffChargeRemove": "{count, plural, one {You can remove it under Charges.} other {You can remove them under Charges.}}",
+      "depositBack": "{amount} of the deposit goes back to the customer. Give it back under Security deposit.",
+      "title": "Remove {name}",
+      "intro": "Only this line leaves the order; the rest stays.",
+      "extras": "Removed with it: {names}.",
       "pricing": "Working out the new total…",
-      "dearer": "Canceling makes this order {amount} more expensive.",
+      "dearer": "Removing it makes this order {amount} more expensive.",
       "changed": "What stays, at another price",
       "fromTo": "{before} → {after}",
       "why": {
@@ -3436,8 +3560,8 @@
       "tax": "The VAT rate has changed since this was booked.",
       "owed": "{amount} is still owed.",
       "deposit": "Deposit asked",
-      "noFigures": "The new total couldn't be worked out: no answer came back. Nothing is canceled.",
-      "confirm": "Cancel rental"
+      "noFigures": "The new total couldn't be worked out: no answer came back. Nothing is removed.",
+      "confirm": "Remove"
     },
     "coupon": {
       "title": "Coupon",
@@ -3451,20 +3575,17 @@
     "reserve": {
       "title": "Reserve",
       "holdTitle": "Hold",
-      "intro": "The discounts are worked out again now, as the order is booked.",
-      "confirm": "Reserve at this price",
-      "holdConfirm": "Hold at this price",
-      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger."
+      "confirm": "Reserve for {amount}",
+      "holdConfirm": "Hold for {amount}",
+      "couponOff": "The coupon comes off this order: the returning-customer discount is bigger.",
+      "priceNow": "The price is now {now} (was {was})",
+      "lineNow": "{name}: now {now} (was {was})",
+      "periodNow": "{name} from {date}: now {now} (was {was})",
+      "depositNow": "The deposit is now {now} (was {was})",
+      "vatChanged": "The VAT rate has changed."
     },
     "assign": {
-      "title": "Bike for {name}",
-      "current": "Now: {plate}",
-      "none": "No bike yet: the rental is short of one.",
-      "to": "Give it",
-      "any": "The best free one",
-      "noUnits": "No other bike of this model is free at this place for these dates.",
-      "samePrice": "The same model costs the same: nothing is charged or credited.",
-      "confirm": "Set bike"
+      "title": "Bike for {name}"
     },
     "special": {
       "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
@@ -3599,7 +3720,8 @@
       "language": "Language",
       "local_address": "Local address",
       "notes": "Notes",
-      "tags": "Tags"
+      "tags": "Tags",
+      "passport_number": "Passport number"
     },
     "form": {
       "addTitle": "Add customer",
@@ -3623,7 +3745,8 @@
         "tooLong": "This is too long.",
         "emailInvalid": "Check the email address.",
         "tagTooLong": "A tag can have 40 characters at most.",
-        "tooManyTags": "A customer can have 20 tags at most."
+        "tooManyTags": "A customer can have 20 tags at most.",
+        "numberLetters": "Use only the letters A to Z, digits, spaces, / and -."
       }
     },
     "duplicates": {
@@ -3770,7 +3893,15 @@
         "server_error": "The shop's system couldn't do this. Nothing was merged. Try again.",
         "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept.",
         "read_failed": "These two customers couldn't be read. Try again."
-      }
+      },
+      "photos": "{count, plural, one {# document photo moves} other {# document photos move}}.",
+      "whichNumber": "Which passport number stays?",
+      "numberOf": "{number}, {name}",
+      "numberUnreadable": "{name}: this number can't be read any more",
+      "numberOther": "The other number will be lost.",
+      "numberNeeded": "Choose which passport number stays.",
+      "notShown": "can't be shown here",
+      "numberChanged": "{name}'s passport number was changed. Check it."
     },
     "delete": {
       "title": "Delete customer",
@@ -3782,7 +3913,9 @@
         "details": "Phone, email, LINE ID, local address, notes, tags and language",
         "account": "The link to a Moto Mangos account",
         "flag": "“Do not rent” and its reason",
-        "history": "These details go from the change history too, and from the history of customers who were merged into this one."
+        "history": "These details go from the change history too, and from the history of customers who were merged into this one.",
+        "number": "The passport number",
+        "photos": "{count, plural, one {# document photo} other {# document photos}}, from Google Drive too"
       },
       "stays": {
         "title": "What stays",
@@ -3831,7 +3964,15 @@
         "unread": "Whether a tax paper is still missing can't be read right now. Look at Papers first.",
         "open": "Open Papers",
         "stay": "Tax papers already issued keep the name, address and tax ID, because the law asks for it."
-      }
+      },
+      "filesLeft": "{count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive.",
+      "filesLeftLink": "See what is left in Settings",
+      "filesLeftUnknown": "We couldn't check whether photos are still in Google Drive."
+    },
+    "number": {
+      "unreadable": "Can't be read, type it again.",
+      "failed": "The passport number couldn't be read. Refresh the page.",
+      "help": "As printed in the passport. You can leave it empty."
     }
   },
   "Cash": {
@@ -4040,8 +4181,9 @@
     },
     "method": {
       "transfer": "Transfer",
-      "card": "Card",
+      "card": "Card (online)",
       "promptpay": "PromptPay",
+      "terminal": "Credit card",
       "deposit": "Kept from deposits",
       "other": "Other"
     }
@@ -4154,6 +4296,23 @@
     "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
     "cannotJoin": "This account can't join a shop."
   },
+  "AgreementPdf": {
+    "show": "Show PDF",
+    "toSign": "Print, to sign by hand",
+    "toSignIn": "Print, to sign by hand ({language})",
+    "en": "English",
+    "th": "Thai",
+    "newTab": "opens in a new tab",
+    "notFound": "This agreement isn't in your shop, or your role can't open it.",
+    "failed": "This agreement can't be shown right now. Try again in a moment.",
+    "refused": {
+      "order_canceled": "This order is canceled, so there is nothing to sign.",
+      "hold_expired": "The hold on this order has run out. Reserve the order again, then print this.",
+      "no_customer": "Add the customer to the order first.",
+      "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
+      "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."
+    }
+  },
   "Files": {
     "title": "File storage",
     "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
@@ -4257,6 +4416,7 @@
       "generic": "That didn't work. Refresh the page."
     },
     "photos": {
+      "title": "Documents",
       "kind": "Kind of document",
       "none": "No photo yet.",
       "row": "{type}, added on {date} by {name}",
@@ -4264,7 +4424,6 @@
       "open": "Open",
       "delete": "Delete",
       "deleteQuestion": "Delete this file from Google Drive for good? There is no way back.",
-      "add": "Add a photo",
       "adding": "Sending…",
       "checking": "{count, plural, one {# photo is} other {# photos are}} still being checked.",
       "failed": "This photo didn't arrive. Refresh the page and add it again.",
@@ -4282,13 +4441,30 @@
         "not_connected": "Google Drive is not connected.",
         "not_allowed": "You can't do that.",
         "not_found": "This customer is no longer there."
-      }
+      },
+      "take": "Take photo",
+      "choose": "Choose from phone",
+      "chooseFile": "Choose a file",
+      "count": "{count, plural, one {# photo} other {# photos}}",
+      "waiting": "They are sent when you save the customer.",
+      "remove": "Remove",
+      "removeOne": "Remove {type}",
+      "sending": "Customer saved. Sending photo {number} of {count}…",
+      "notArrived": "{count, plural, one {The customer is saved, but # photo didn't arrive. Add it again on their page.} other {The customer is saved, but # photos didn't arrive. Add them again on their page.}}",
+      "notArrivedOne": "{type}: {why}",
+      "openCustomer": "Open the customer",
+      "listFailed": "The photos couldn't be read. Refresh the page."
     }
   },
   "Reports": {
     "title": "Reports",
     "card": {
       "failed": "This figure could not be read."
+    },
+    "holding": {
+      "title": "Canceled orders that still hold money",
+      "deposit": "{amount} deposit",
+      "credit": "{amount} credit"
     },
     "menu": "Reports",
     "tabs": {
@@ -4315,7 +4491,7 @@
       "week": "This week",
       "month": "This month",
       "year": "This year",
-      "own": "Own dates",
+      "own": "Select dates",
       "range": "{from} to {to}",
       "unfinished": {
         "today": "not finished: today is still running",
@@ -4367,8 +4543,9 @@
     "method": {
       "cash": "Cash",
       "transfer": "Transfer",
-      "card": "Card",
+      "card": "Card (online)",
       "promptpay": "PromptPay",
+      "terminal": "Credit card",
       "deposit": "From a deposit",
       "other": "Other",
       "none": "No method"
@@ -4539,7 +4716,7 @@
       "byKind": "By kind",
       "byDay": "Day by day",
       "none": "No cash was paid out in this period.",
-      "note": "Only cash from the drawer. The same bill may also be typed as a repair's cost, so never take this off a profit.",
+      "note": "Only cash from the drawer, so never take this off a profit.",
       "kind": {
         "fuel": "Fuel",
         "parts": "Parts",
@@ -4563,6 +4740,32 @@
     "noAnswer": "No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice.",
     "couponUsedUp": "This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order.",
     "holdExpired": "The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer."
+  },
+  "FreeCount": {
+    "free": "{count} free",
+    "none": "None free for these dates.",
+    "only": "Only {count} free for these dates.",
+    "taken": "This vehicle isn't free for these dates.",
+    "twice": "This vehicle is already on this order for these dates.",
+    "ownLast": "The last one is on another line of this order.",
+    "ownRest": "The rest is on other lines of this order.",
+    "another": "Another order",
+    "has": "{who} has it until {time}.",
+    "first": "The first one is with {who} until {time}.",
+    "holds": "{who} holds it until {time}.",
+    "holdsFirst": "{who} holds the first one until {time}.",
+    "keptAfter": "With the time between rentals, {who} keeps it until {time}.",
+    "neededBefore": "With the time between rentals, {who} needs it back by {time}.",
+    "late": "{who} has it and is late: it was due back {time}.",
+    "waiting": "{who} is still waiting for one.",
+    "one": "One",
+    "repair": "{who} is in repair.",
+    "repairUntil": "{who} is in repair until {time}.",
+    "repairMany": "{count} are in repair.",
+    "draft": "This draft holds no vehicle: others can still book it. Each line says how many are free now.",
+    "still": "Still {count} short.",
+    "freeNow": "{count} free now.",
+    "freeNowSet": "{count} free now: set it with “Assign a bike”."
   },
   "NextPickup": {
     "line": "Next pickup of this bike: {when}."
@@ -4728,6 +4931,228 @@
       "detailsMissing": "Save the shop's legal name and address first, in Settings › Papers.",
       "taxIdMissing": "Save the tax ID first.",
       "changed": "The shop's details changed. Reload the settings page and open the sample again."
+    }
+  },
+  "AgreementPage": {
+    "title": "Rental agreement",
+    "language": "Language",
+    "readAll": "Read all",
+    "showLess": "Show less",
+    "optional": "optional",
+    "chooseCountry": "Choose a country",
+    "notRight": "Not right? Tell the staff.",
+    "tapToSign": "Tap to sign",
+    "signAgain": "Sign again",
+    "dialog": "Sign here with your finger",
+    "clear": "Clear",
+    "done": "Done",
+    "sign": "Sign",
+    "sending": "Sending…",
+    "problem": {
+      "read": "Please read this and tick it.",
+      "detail": "Please fill this in.",
+      "tick": "Please tick this to sign.",
+      "cover": "Please answer this question.",
+      "signature": "Please sign here.",
+      "tooLong": "This is too long: at most {most} letters.",
+      "email": "Please check the email address.",
+      "form": "Please check this.",
+      "letters": "Please don't use {letters}.",
+      "lettersName": "Please don't use {letters}. Write it as in the passport.",
+      "print": "This can't be printed. Please write it another way.",
+      "tooSmall": "Please sign a little larger."
+    },
+    "said": {
+      "signedOut": "Please give the device to the staff.",
+      "signInHint": "After signing in, come back to this page. Everything typed is still here.",
+      "signIn": "Staff: sign in again",
+      "notAllowed": "Nothing was signed. The person signed in here can't give agreements. Please tell the staff.",
+      "wrongAddress": "Nothing was signed. This page wasn't opened at the shop's own address. Please tell the staff.",
+      "bad": "Nothing was signed. Please tell the staff.",
+      "tryAgain": "Nothing was signed. This booking is busy. Please try again.",
+      "unknown": "We don't know yet whether it arrived.",
+      "unknownStaff": "Please tell the staff.",
+      "termsChanged": "The shop has new terms. Please read them again.",
+      "again": "Try again"
+    },
+    "end": {
+      "signed": "Thank you. Please give the device back.",
+      "orderChanged": "Something on this booking was changed. Please give the device back.",
+      "nothing": "Nothing was signed.",
+      "holdExpired": "Staff: the hold on this order has run out. Reserve the order again, then give the agreement again.",
+      "keyUsed": "Something was signed already. Please give the device to the staff.",
+      "continue": "Staff: continue"
+    }
+  },
+  "Agreements": {
+    "title": "Agreement",
+    "notSigned": "Not signed yet",
+    "signedBy": "Signed by {name}",
+    "toCheck": "To check",
+    "check": "Check and save",
+    "at": "Signed {time}",
+    "givenBy": "Given by {name}",
+    "dates": "{from} to {to}",
+    "total": "Total {amount}",
+    "cover": {
+      "yes": "Cover: Yes",
+      "no": "Cover: No",
+      "on_order": "Cover: on the order"
+    },
+    "open": "Open",
+    "older": "Signed before",
+    "give": "Give to customer",
+    "noCustomer": "An agreement needs a customer.",
+    "addCustomer": "Add customer",
+    "cantAdd": "This order has no customer, and one can't be added after pickup.",
+    "noneCantAdd": "This order has no customer, so no agreement can be given.",
+    "refused": {
+      "order_canceled": "This order is canceled, so no agreement can be given.",
+      "customer_deleted": "This order's customer was deleted, so no agreement can be given.",
+      "hold_expired": "The hold on this order has run out, so nothing can be signed now. Reserve the order again, then give the agreement.",
+      "other": "No agreement can be given for this order now."
+    },
+    "unread": "The agreements couldn't be read. Load the page again.",
+    "noPlate": "No plate chosen for {names}. Give it anyway?",
+    "giveAnyway": "Give anyway",
+    "back": "Back",
+    "pickupNone": "No signed agreement",
+    "toOrder": "Back to the order",
+    "notFound": "This agreement isn't there.",
+    "notAllowed": "Your role can't open agreements.",
+    "signedTitle": "Signed agreement",
+    "erased": "This customer was deleted: phone, email, address and signature are gone.",
+    "empty": "empty",
+    "checkPage": {
+      "title": "Check and save",
+      "intro": "The customer typed something that isn't in their record. Tick what to save.",
+      "now": "In the record",
+      "typed": "Signed",
+      "save": "Save: {field}",
+      "field": {
+        "name": "Name",
+        "nationality": "Nationality",
+        "phone": "Phone",
+        "email": "Email",
+        "address": "Local address"
+      },
+      "name": "Another person? Make a new order for them. Don't save the name here.",
+      "emptied": "The customer left this empty. Tick it only if the record should be empty too.",
+      "done": "Done",
+      "working": "Saving…",
+      "nothing": "There is nothing to check here.",
+      "refusal": {
+        "stale": "Somebody changed this customer meanwhile. Nothing was saved. Look at both again, then press Done.",
+        "try_again": "This customer is busy. Nothing was saved. Please try again.",
+        "not_allowed": "Your role can't save this.",
+        "gone": "This customer was merged or deleted. Nothing was saved. Go back to the order.",
+        "not_checked": "The customer was saved, but the agreement still says To check. Please press Done again.",
+        "no_answer": "No answer came back. It may have been saved. Please press Done again.",
+        "other": "Nothing was saved. Please try again.",
+        "unread": "This customer's record couldn't be read. Load the page again."
+      }
+    }
+  },
+  "BikeList": {
+    "search": "Search by plate",
+    "list": "Bikes",
+    "any": "The best free one",
+    "loading": "Loading the bikes…",
+    "free": "free",
+    "onThisOrder": "on this order",
+    "chosen": "chosen",
+    "order": "on <link>#{number}</link> until {time}",
+    "orderOpen": "on <link>#{number}</link>",
+    "late": "out on <link>#{number}</link>, due back {date}",
+    "lateWord": "late",
+    "workshop": "in the workshop",
+    "workshopUntil": "in the workshop until {date}",
+    "thisOrder": "on this order already",
+    "otherLine": "on another line of this order",
+    "notAvailable": "not available",
+    "noPlate": "No plate yet",
+    "openOrder": "Order #{number}",
+    "openOrderNewTab": "Order #{number}, opens in a new tab",
+    "gone": "{plate} is no longer in the fleet. Choose another.",
+    "goneNoPlate": "This order's bike is no longer in the fleet. Choose another.",
+    "noneFree": "None is free for these dates.",
+    "empty": "There is no bike of this model at this place.",
+    "noMatch": "No bike with this plate.",
+    "faster": "Somebody was faster. Choose another bike.",
+    "lost": "No answer came back. Press the bike again: that does no harm.",
+    "readAgain": "Load again",
+    "found": "{count, plural, one {# bike} other {# bikes}}",
+    "change": "{plate}, change bike",
+    "assign": "Assign a bike",
+    "choose": "{plate}, choose a bike"
+  },
+  "OnlinePayments": {
+    "title": "Online payment",
+    "kind": {
+      "payment": "Online payment",
+      "hold": "Hold on the card"
+    },
+    "stands": {
+      "waiting": "Waiting for the customer",
+      "checking": "Still checking",
+      "paid": "Paid",
+      "held": "Held",
+      "taken": "Taken from the hold",
+      "ended": "Ended"
+    },
+    "until": "open until {time}",
+    "notAgain": "Please don't take it again.",
+    "unread": "The online payments can't be shown right now.",
+    "check": {
+      "button": "Check now",
+      "working": "Checking…",
+      "done": "Checked",
+      "refused": {
+        "not_allowed": "You can't check this payment.",
+        "no_answer": "No answer yet. Please don't take the money again. Check again in a few minutes.",
+        "try_again": "Someone else was working on this order. Check again.",
+        "not_written": "Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again.",
+        "not_understood": "The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again.",
+        "failed": "This couldn't be checked. Mango Works has been told."
+      }
+    },
+    "answerBy": "Answer by {time}.",
+    "settle": {
+      "button": "Settled",
+      "note": "Note: what was done",
+      "save": "Save",
+      "working": "Saving…",
+      "cancel": "Cancel",
+      "refused": {
+        "not_allowed": "Only owners and managers can do this.",
+        "try_again": "Someone else was working on this. Nothing was saved: try again.",
+        "failed": "This could not be saved. Try again.",
+        "no_answer": "No answer came back. It may have been saved: reload this page and look."
+      }
+    },
+    "red": {
+      "wrong_account": "The payment is in another account. Not entered.",
+      "wrong_reference": "The payment belongs to something else. Not entered.",
+      "wrong_site": "Test money and real money are mixed up. Not entered.",
+      "wrong_kind": "A hold where a payment was expected, or the other way round. Not entered.",
+      "wrong_currency": "The payment is in another currency. Not entered.",
+      "wrong_amount": "Another amount arrived than the page asked for. Entered as it arrived.",
+      "second_page": "Two payment pages were opened for one payment.",
+      "paid_twice": "The customer paid twice.",
+      "paid_too_late": "Paid after the hold on the vehicle ended. The booking is canceled, the money is credit.",
+      "heard_too_late": "Paid in time, but we heard of it too late. The booking is canceled: book it again or refund.",
+      "order_canceled": "Money arrived for a canceled order.",
+      "heard_after_a_day": "Entered more than a day after it happened. Tell the bookkeeper.",
+      "refund_failed": "A refund failed. The customer does not have the money.",
+      "refund_not_written": "This much was refunded at the provider and doesn't fit into the order.",
+      "chargeback": "The customer's bank disputes the payment. Answer before the date.",
+      "chargeback_lost": "The dispute is lost. The money stays gone.",
+      "chargeback_not_written": "This much was taken back and doesn't fit into the order.",
+      "return_not_written": "Money came back to us (from a dispute or a failed refund) and couldn't be entered.",
+      "hold_not_written": "What was taken from the hold or let go couldn't be entered. Compare it with what staff entered.",
+      "not_understood": "The payment provider's answer can't be read. Look in its Dashboard.",
+      "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
+      "other": "Something about this payment needs a look."
     }
   },
   "Book": {

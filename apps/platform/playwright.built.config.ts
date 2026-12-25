@@ -25,6 +25,11 @@ process.env.MW_BUILT_APP_BOOKING_SECRET ??= randomBytes(32).toString("hex");
 process.env.E2E_BUILT_COLLECTOR_PORT ??= "25610";
 const sentryDsn = `http://${"0".repeat(32)}@127.0.0.1:${process.env.E2E_BUILT_COLLECTOR_PORT}/1`;
 
+// The payment engine is switched on, with the pretend provider and a secret made
+// for this run: order-payments.spec.ts puts its hash into the stack. No other
+// shop has a payment account, so nothing of it shows there.
+process.env.E2E_BUILT_PAYMENTS_SECRET ??= randomBytes(32).toString("hex");
+
 export default defineConfig({
   testDir: "./e2e-built",
   fullyParallel: false,
@@ -53,6 +58,8 @@ export default defineConfig({
     stderr: "pipe",
     env: {
       MW_BUILT_APP_MAIL_DIR: process.env.MW_BUILT_APP_MAIL_DIR,
+      PAYMENTS_DB_SECRET: process.env.E2E_BUILT_PAYMENTS_SECRET,
+      PAYMENTS_ENVIRONMENT: "test",
       MW_BUILT_APP_BOOKING_SECRET: process.env.MW_BUILT_APP_BOOKING_SECRET,
     },
   },

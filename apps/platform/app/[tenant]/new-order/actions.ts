@@ -26,6 +26,11 @@ import {
 } from "@/lib/customers";
 import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-problem";
 import { customerCall } from "@/lib/customers-data";
+import type { CountLine } from "@/lib/free-count";
+import type { LineUnit } from "@mango/core/line-price";
+import type { Bike } from "@/lib/bike-list";
+import { readBikes } from "@/lib/bike-list-read";
+import { readFreeCounts, type CountAnswer } from "@/lib/free-count-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
 import { newOrderAsks, readNextPickups } from "@/lib/next-pickup";
@@ -43,10 +48,12 @@ import {
  * in hold, draft or reserve mode). Everything is priced here by
  * @mango/core from the database's rows; the browser sends products, dates,
  * quantities, a unit when one is named, the customer and the coupon code,
- * never a price, except a staff price change with its reason, from a
+ * never a price, except a staff price change (per day or month), from a
  * member who may change a price (checked here and by the database). Owners, managers and staff (booking_roles('orders')); the
  * database checks the role again.
  */
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 async function member(slug: string) {
   const { membership } = await requireMembership(slug);
@@ -113,14 +120,15 @@ async function orderProblem(m: Member, draft: NewOrderDraft): Promise<string | n
 }
 
 /** A raised error as a refusal: its own reason when it is one, else server_error. */
-function errorRefusal(error: unknown) {
+function errorRefusal(error: unknown, what: string) {
   const e = error as { code?: string; message?: string };
-  return refusalOfError({ code: e?.code, message: String(e?.message ?? error) });
+  return refusalOfError({ code: e?.code, message: String(e?.message ?? error) }, what);
 }
 
-function bookingOf(draft: NewOrderDraft): StaffBooking {
+/** `plates`: false for a draft, which holds no bike (create_order() refuses one that names it). */
+function bookingOf(draft: NewOrderDraft, plates = true): StaffBooking {
   const priceChanges = draft.lines.flatMap((l, line) =>
-    l.price ? [{ line, amount: BigInt(l.price.amount), reason: l.price.reason.trim() }] : [],
+    l.price ? [{ line, each: BigInt(l.price.each), per: l.price.per, reason: "" }] : [],
   );
   return {
     ...(priceChanges.length > 0 ? { priceChanges } : {}),
@@ -135,18 +143,25 @@ function bookingOf(draft: NewOrderDraft): StaffBooking {
       end: new Date(l.returnAt),
       quantity: l.quantity,
       ...(l.parent === null ? {} : { parent: l.parent }),
-      ...(l.unitId ? { unitIds: [l.unitId] } : {}),
+      ...(l.unitId && plates ? { unitIds: [l.unitId] } : {}),
     })),
   };
 }
 
 export type PriceAnswer =
-  | { ok: true; priced: PricedDraft }
+  | {
+      ok: true;
+      priced: PricedDraft;
+      /** What each line's price is for, for the pencil; no part of the figures sent back. */
+      units: (LineUnit | null)[];
+    }
   | {
       ok: false;
       reason: string;
       line?: number | null;
       coupon?: CouponRefusal;
+      /** With a price typed refused: its line keeps its pencil. */
+      units?: (LineUnit | null)[];
       /** With customer_merged: the customer the picked one became. */
       mergedInto?: CustomerHit;
     };
@@ -167,9 +182,9 @@ export async function priceDraft(
       { ...bookingOf(draft), now: new Date() },
     );
     if (!planned.ok) return planned;
-    return { ok: true, priced: pricedDraftOf(planned, draft) };
+    return { ok: true, priced: pricedDraftOf(planned, draft), units: planned.units };
   } catch (error) {
-    return errorRefusal(error);
+    return errorRefusal(error, "price a new order");
   }
 }
 
@@ -291,7 +306,7 @@ export async function placeOrder(
     // The pricing reads on the member's own client; create_order through
     // the price writer (staffCaller(), neon-move-plan.md row 5.3).
     answer = await bookAsStaff(staffCaller(m.db as unknown as StaffDb), tenantId, {
-      ...bookingOf(draft),
+      ...bookingOf(draft, how !== "draft"),
       hold: how === "hold",
       draft: how === "draft",
       idempotencyKey,
@@ -299,7 +314,7 @@ export async function placeOrder(
       shown,
     });
   } catch (error) {
-    const refusal = errorRefusal(error);
+    const refusal = errorRefusal(error, "book a new order");
     return refused({ ...refusal, ...(await customerSince(m, draft, refusal.reason)) });
   }
   if (answer.ok) {
@@ -343,6 +358,86 @@ export async function nextPickupsOf(
     m.db,
     m.membership.tenant.id,
     newOrderAsks(lines, new Set(vehicleIds), locationId),
+  );
+}
+
+/**
+ * What each line of the order finds free for its own dates, the order's
+ * other lines taken off, and what keeps the rest (lib/free-count.ts): one
+ * call for all lines. Null: no answer, and the screen shows no count; the
+ * database decides at Reserve as always.
+ */
+export async function freeForLines(
+  slug: string,
+  locationId: string,
+  lines: readonly CountLine[],
+  /** The dates the next line from the search would have. */
+  nextDates: { pickupAt: string; returnAt: string },
+): Promise<CountAnswer | null> {
+  const m = await member(slug);
+  if (!m || !UUID.test(locationId) || !Array.isArray(lines) || lines.length > 200) return null;
+  const dated = (d: { pickupAt: string; returnAt: string }) =>
+    Date.parse(d?.returnAt) > Date.parse(d?.pickupAt);
+  if (
+    !dated(nextDates) ||
+    !lines.every(
+      (l) =>
+        UUID.test(l.productId) &&
+        (l.unitId === null || UUID.test(l.unitId)) &&
+        Number.isInteger(l.quantity) &&
+        l.quantity >= 1 &&
+        l.quantity <= 1000 &&
+        Number.isFinite(Date.parse(l.pickupAt)) &&
+        Number.isFinite(Date.parse(l.returnAt)),
+    )
+  )
+    return null;
+  try {
+    return await readFreeCounts(m.db, m.membership.tenant.id, locationId, lines, { nextDates });
+  } catch (error) {
+    reasonOfError(error as { code?: string; message: string }, "free count");
+    return null;
+  }
+}
+
+/** A model and the dates its bike is wanted for. */
+export type BikesWanted = { productId: string; pickupAt: string; returnAt: string };
+export type BikesAnswer = { ok: true; bikes: Bike[] } | { ok: false; reason: string };
+
+/**
+ * The bikes to choose from, for each model and dates asked: every bike of
+ * the model at the place, free or with what keeps it (lib/bike-list-read.ts).
+ * One call for all of them, answered in the same order. Null: not asked.
+ */
+export async function bikesForLines(
+  slug: string,
+  locationId: string,
+  wanted: readonly BikesWanted[],
+): Promise<BikesAnswer[] | null> {
+  const m = await member(slug);
+  if (!m || !UUID.test(locationId) || !Array.isArray(wanted) || wanted.length > 200) return null;
+  if (
+    !wanted.every(
+      (w) =>
+        UUID.test(w.productId) &&
+        Number.isFinite(Date.parse(w.pickupAt)) &&
+        Number.isFinite(Date.parse(w.returnAt)),
+    )
+  )
+    return null;
+  return Promise.all(
+    wanted.map(async (w): Promise<BikesAnswer> => {
+      const start = new Date(w.pickupAt);
+      const end = new Date(w.returnAt);
+      if (end <= start) return { ok: false, reason: "dates_invalid" };
+      const read = await readBikes(m.db, m.membership.tenant.id, {
+        product_id: w.productId,
+        location_id: locationId,
+        starts_at: start.toISOString(),
+        ends_at: end.toISOString(),
+      });
+      return read.ok ? read : { ok: false, reason: read.reason };
+    }),
   );
 }
 

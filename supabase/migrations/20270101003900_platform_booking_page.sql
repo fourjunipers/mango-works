@@ -25,7 +25,7 @@
 -- No function that was there before is created again.
 --
 -- THE DOORS stand as file storage's (20270101003600) and the payment books'
--- (20270101003800): granted to anon alone, refuse a read-only transaction
+-- (20270101003760): granted to anon alone, refuse a read-only transaction
 -- first (25006: a GET can't carry a secret), then check the secret, and answer
 -- every failure of it alike (42501, booking_not_allowed). The shop is found by
 -- the page's address, and nothing else the caller sends names one.

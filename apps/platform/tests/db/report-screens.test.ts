@@ -62,8 +62,8 @@ beforeAll(async () => {
     insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, refunds_payment_id, received_at, rate_groups)
     select '${shop.id}', id, 'refund', 'cash', 10700, 'THB', 'system', payment, ${at},
       '[{"rate_bp": 700, "gross": "10700", "net": "10000", "vat": "700"}]'::jsonb from o where g <= 645;
-    insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
-    select '${shop.id}', id, 'deposit_in', 'cash', 300000, 'THB', 'system', ${at} from o where g <= 700;`);
+    insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
+    select '${shop.id}', id, 'deposit_in', 'cash', 300000, 'THB', 'system', ${at}, 300000 from o where g <= 700;`);
 }, 120_000);
 afterAll(async () => {
   await deleteTenant(shop);
@@ -154,8 +154,8 @@ describe("the CSV", () => {
           const answer = await real.rpc(fn, args);
           if (fn === "sales_summary")
             sqlValue(
-              `insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
-               select tenant_id, id, 'deposit_in', 'cash', ${1000 + ++n}, 'THB', 'system', '2025-12-15T05:00:00Z'
+              `insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
+               select tenant_id, id, 'deposit_in', 'cash', ${1000 + ++n}, 'THB', 'system', '2025-12-15T05:00:00Z', 0
                from platform.orders where tenant_id = '${shop.id}' and number = 1;`,
             );
           return answer;

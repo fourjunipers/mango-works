@@ -6,14 +6,16 @@
  * (parseMoney).
  * Nothing here decides money: the ledger checks every amount it is sent.
  */
-import type { OrderView, RentalView } from "./order-view";
+import type { OrderView, PaymentMethod, RentalView } from "./order-view";
 
 /** The ledger rows the page reads (platform.payments). */
 export type LedgerRow = {
   id: string;
   kind: string;
+  method: PaymentMethod | null;
   amount: number;
   deposit_source_id: string | null;
+  refunds_payment_id: string | null;
   received_at: string;
 };
 
@@ -63,6 +65,27 @@ export function revertChoices(rentals: readonly RentalView[]): RevertChoice[] {
         ]
       : [],
   );
+}
+
+/**
+ * Money came in after the hold ran out, and no vehicle is reserved again:
+ * somebody looks whether it is still free. Said until the order is booked.
+ */
+export function moneyAfterHold(order: Pick<OrderView, "status" | "moneyAfterHoldAt">) {
+  return (
+    order.moneyAfterHoldAt !== null && ["held", "draft", "canceled"].includes(order.status)
+  );
+}
+
+/**
+ * Money taken for a draft pays for no vehicle yet: said above the amount,
+ * and nothing is refused.
+ */
+export function nothingReserved(
+  order: Pick<OrderView, "status">,
+  kind: "payment" | "refund" | "deposit_in",
+) {
+  return order.status === "draft" && kind !== "refund";
 }
 
 /** A held order whose hold has run out by `now` (the server settles it on the next call). */

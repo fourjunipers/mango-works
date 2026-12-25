@@ -48,6 +48,7 @@ import {
   blocksOf,
   closeJob,
   costOf,
+  costSettings,
   jobRow,
   key,
   kmOf,
@@ -839,6 +840,7 @@ describe("job functions against each other", () => {
 describe("a cost and the shop's currency", () => {
   it("the currency changes while the cost is on its way: try_again, never an amount in another currency; the other way round the change is refused", async () => {
     const small = await createTenant("job-race-currency", BANGKOK_SHOP);
+    costSettings(small.id, true, true);
     try {
       const model2 = await addModel(small);
       const unit = await bike(small, model2);

@@ -119,12 +119,19 @@ beforeEach(() => {
 const owner = async <T extends pg.QueryResultRow>(text: string, values: unknown[] = []) =>
   withClient(stackUrl(), async (c) => (await c.query<T>(text, values)).rows);
 
+const byte = () => Math.floor(Math.random() * 256);
+
 /** A request to an app's instance, as a browser on that app's origin sends it. */
 async function call(app: App, path: string, body?: unknown) {
   const response = await app.instance.handler(
     new Request(app.base + "/auth/api" + path, {
       method: body === undefined ? "GET" : "POST",
-      headers: { origin: app.base, "content-type": "application/json" },
+      headers: {
+        origin: app.base,
+        "content-type": "application/json",
+        // An address of its own: the limits on tries count by it (tries.ts).
+        "x-nf-client-connection-ip": `10.${byte()}.${byte()}.${byte()}`,
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   );

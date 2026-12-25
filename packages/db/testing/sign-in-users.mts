@@ -25,7 +25,10 @@ import { memberToken, newStack, priceWriterFetch, withStackDb } from "./stack.mt
 
 /** The test instance's own origin: links in its (kept) mail point here. */
 const BASE = "http://test-users.localhost";
-const headers = () => new Headers({ origin: BASE });
+/** Each call from an address of its own: the limits on tries count by it (tries.ts). */
+const headers = () =>
+  new Headers({ origin: BASE, "x-nf-client-connection-ip": `10.${byte()}.${byte()}.${byte()}` });
+const byte = () => Math.floor(Math.random() * 256);
 
 type Made = {
   instance: BetterAuthInstance;

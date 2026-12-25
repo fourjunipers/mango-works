@@ -114,6 +114,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/late-charge-history.test.ts": 1,
   "tests/db/lock-strength.test.ts": 1,
   "tests/db/lock-takers.test.ts": 1,
+  "tests/db/locked-member.test.ts": 60,
   "tests/db/maintenance-jobs-races.test.ts": 88,
   "tests/db/maintenance-jobs-reading.test.ts": 52,
   "tests/db/maintenance-jobs.test.ts": 35,
@@ -164,6 +165,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/payment-books-doors.test.ts": 7,
   "tests/db/payment-books-races.test.ts": 16,
   "tests/db/payment-books.test.ts": 26,
+  // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
+  "tests/db/payment-engine-look.test.ts": 41,
+  "tests/db/payment-engine-open.test.ts": 11,
+  "tests/db/payment-engine-timer.test.ts": 24,
   "tests/db/payments-parity.test.ts": 1,
   "tests/db/payments-races.test.ts": 39,
   "tests/db/payments.test.ts": 25,
@@ -230,6 +235,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/team.test.ts": 2,
   "tests/db/tenant-isolation.test.ts": 33,
   "tests/db/test-users.test.ts": 2,
+  // The bike list (20270101003710): twice its local time of 25 Dec 2026 (17 s), until a CI run is read.
+  "tests/db/unit-choices.test.ts": 34,
   "tests/db/unit-lock-rules.test.ts": 247,
   "tests/db/unused-day-prices.test.ts": 26,
   "tests/db/update-renewal.test.ts": 26,
