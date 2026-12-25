@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chargeDifference, type DifferenceCharge } from "@mango/core/charge-difference";
-import { changesToCarry, chargedBeforeTyped, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
+import { changesToCarry, markOwn, ownRatios, chargedBeforeTyped, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
 
 // The change in force, as the app reads it (review of PR 110 at c1d3396, S1;
 // Mark, 4 Dec 2026): a rental's most recently written period line on a live
@@ -45,6 +45,22 @@ describe("changesToCarry", () => {
       changed({ charge_id: "c2", id: "b", created_at: "2026-12-02T10:00:00Z", price_change_num: 1, price_change_den: 4 }),
     ];
     expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(4) });
+  });
+
+  // One order page, 14.4: "This month" is that month's price alone.
+  it("a price typed for one month alone is never carried: the one before it is in force", () => {
+    const month = { period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" };
+    expect(carryOf([changed({ price_change_once: true })]).size).toBe(0);
+    const lines = [changed({}), changed({ ...month, charge_id: "c2", id: "b", price_change_den: 9, price_change_once: true })];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
+  it("the rental's last period says the price in force, not an earlier one that was written again since", () => {
+    const lines = [
+      changed({ charge_id: "c1", period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" }),
+      line({ charge_id: "c2", id: "b", created_at: "2026-12-09T10:00:00Z" }),
+    ];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
   });
 
   it("a later line taken back whole by a live credit is left out: the change before it is in force again", () => {
@@ -322,5 +338,33 @@ describe("chargedBeforeTyped: what a line came to before its typed price", () =>
     const free = { ...typed, amount: 0, price_change_num: 1, price_change_den: 1 };
     expect(chargedBeforeTyped({ ...free, snapshot: snapshot(0, 135_000, { quantity: 2 }) })).toBe(BigInt(67_500));
     expect(chargedBeforeTyped({ ...free, season_total: 5_000 })).toBe(BigInt(80_000));
+  });
+});
+
+describe("a rental whose dates stay keeps each month's own price", () => {
+  const at = (n: number) => new Date(Date.UTC(2026, n, 1));
+  const month = (n: number, num: number | null) => ({
+    period_start: at(n).toISOString(), period_end: at(n + 1).toISOString(), price_change_num: num, price_change_den: num === null ? null : 12, override_reason: "regular",
+  });
+  // March alone at a price of its own, April and later at another, February at the list.
+  const own = new Map([["0", [month(1, null), month(2, 1), month(3, 3)]]]);
+  const carry = new Map([["0", { num: BigInt(3), den: BigInt(12) }], ["1", { num: BigInt(1), den: BigInt(2) }]]);
+  const quoted = (id: string, n: number) => ({ id, span: { start: at(n), end: at(n + 1) } });
+
+  it("by the month a line bills; another rental's as it is in force", () => {
+    expect(ownRatios([quoted("0", 1), quoted("1", 1)], own, carry)).toEqual(new Map([["1", { num: BigInt(1), den: BigInt(2) }]]));
+    expect(ownRatios([quoted("0", 2)], own, carry).get("0")).toEqual({ num: BigInt(1), den: BigInt(12) });
+  });
+
+  it("the marks the database reads: none, its own, and the one in force carried", () => {
+    const built = [1, 2, 3].map((n): Record<string, unknown> => ({
+      kind: "period", period_start: at(n).toISOString(), period_end: at(n + 1).toISOString(), snapshot: { id: "0" },
+      ...(n === 1 ? {} : { price_change_carried: true, price_change_off: "5" }),
+    }));
+    markOwn(built, own, carry);
+    expect(built[0]).toMatchObject({ price_change_dropped: true });
+    expect(built[1]).toMatchObject({ price_changed: true, price_change_num: "1", price_change_den: "12", override_reason: "regular" });
+    expect(built[1]).not.toHaveProperty("price_change_carried");
+    expect(built[2]).toMatchObject({ price_change_carried: true, price_change_off: "5" });
   });
 });

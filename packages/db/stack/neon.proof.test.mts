@@ -61,6 +61,7 @@ const FOURTEEN: Record<string, string[]> = {
   change_late_charge: ["p_tenant_id", "p_order_id", "p_rental_id", "p_request"],
   add_staff_charge: ["p_tenant_id", "p_request"],
   add_unit_charge: ["p_tenant_id", "p_request"],
+  change_line_price: ["p_tenant_id", "p_order_id", "p_request"],
 };
 
 /**

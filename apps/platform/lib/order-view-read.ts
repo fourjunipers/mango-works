@@ -29,6 +29,7 @@
  * (a swap's deposit difference is not stored: always null), MoreAction and
  * RentalAction reasons beyond the ones below, PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
+import type { SavedPencil } from "./line-price-words";
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
 import { isOnlineChannel, isOnlineHold } from "./order-refusals";
@@ -177,6 +178,11 @@ export type OrderViewRead = {
      */
     late_hours?: { hours: number; hourly: number; capped: boolean; day_price: number } | null;
   }[];
+  /**
+   * Not from order_view(): the lines whose price this member may change here
+   * (lib/line-price-saved.ts); left out when there is none to ask for.
+   */
+  pencils?: SavedPencil[];
   charges: {
     id: string;
     kind: ChargeKind;
@@ -551,6 +557,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     l.kind === "manual" && l.amount > 0 && chargeKindOf.get(l.charge_id) === "difference";
 
   // Lines: on their vehicle's row, or loose.
+  const pencilOf = new Map((read.pencils ?? []).map((p) => [p.lineId, p]));
   const lineView = (l: OrderViewRead["lines"][number]): LineView => {
     const rental = l.rental_id ? byId.get(l.rental_id) : undefined;
     let period: LineView["period"] = null;
@@ -589,6 +596,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       void: l.void,
       closedAt: l.closed_at,
       reversal: isReversal(l),
+      pencil: pencilOf.get(l.id),
       lateHours: l.late_hours
         ? {
             hours: l.late_hours.hours,
@@ -604,7 +612,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   // whole rental ("75 days, ฿5,000"; Mark, 4 Dec 2026, decision 1): its
   // month lines that are not void and not closed, joined, the list price
   // and the amount added up. Billing stays monthly (Payments keeps the
-  // months). A rental with no change keeps its months.
+  // months). A rental with no change keeps its months; so does one whose
+  // price can be changed here: a month may have a price of its own
+  // (one-order-page.md, 14.4).
   const oneLineForChange = (
     lines: OrderViewRead["lines"],
     rentalId: string,
@@ -618,6 +628,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         l.period_start &&
         l.period_end,
     );
+    if (months.some((l) => pencilOf.has(l.id))) return lines;
     if (months.length < 2 || !months.some((l) => l.price_changed)) return lines;
     const first = months[0];
     const joined: OrderViewRead["lines"][number] = {

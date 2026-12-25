@@ -44,6 +44,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.keep_written_off_credit": `${ROOT}: ledger rows under the order's row.`,
   "platform.save_order": `${ROOT}: the order edits (stage 5).`,
   "platform.change_rental_dates": `${ROOT}: the order edits (stage 5).`,
+  "platform.change_line_price": `${ROOT}: as save_order(), the pencil on a saved line (20270101003790); no unit, product, coupon or customer row.`,
   "platform.cancel_rental": `${ROOT}: the order edits (stage 5).`,
   "platform.unreserve_order": `${ROOT}: the order edits (stage 5).`,
   "platform.restore_order": `${ROOT}: the order edits (stage 5).`,

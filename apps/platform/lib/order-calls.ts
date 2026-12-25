@@ -44,6 +44,7 @@ export type OrderFunction =
   | "unarchive_order"
   | "save_order"
   | "change_rental_dates"
+  | "change_line_price"
   | "add_to_order"
   | "unreserve_order"
   | "cancel_rental"

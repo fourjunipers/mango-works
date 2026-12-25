@@ -41,6 +41,7 @@ import {
 import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
 import { PickUpForm } from "@/components/order/pickup-form";
 import { DepositPencilDialog } from "@/components/order/deposit-pencil";
+import { LinePriceSaved } from "@/components/order/line-price-saved";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { OrderSheet } from "@/components/order/sheet";
 import { nextAfterCancel, type AfterCancel } from "@/lib/after-cancel";
@@ -114,6 +115,7 @@ import {
 } from "./actions";
 import { cancelRental, previewCancelRental, previewReserve, reserveOrHold } from "./change-actions";
 import { depositPencil, setOrderDeposit } from "./deposit-actions";
+import { previewLinePrice, saveLinePrice } from "./line-price-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -486,6 +488,20 @@ export function OrderPageClient({
           agreements && <AgreementCard {...agreement} onAddCustomer={addable ? () => setAdding("card") : undefined} />
         }
         removal={{ onRemove: removeLine, leaving: line.leaving, pending }}
+        linePrice={(p) => (
+          <LinePriceSaved
+            key={`${p.lineId}/${p.each}`}
+            pencil={p}
+            currency={order.currency}
+            preview={(each, scope) =>
+              previewLinePrice(slug, order.id, { rentalId: p.rentalId, lineId: p.lineId, scope, each })
+            }
+            save={(each, scope, shown) =>
+              saveLinePrice(slug, order.id, { rentalId: p.rentalId, lineId: p.lineId, scope, each }, shown)
+            }
+            onDone={() => void readAgain.now()}
+          />
+        )}
         linesNote={<RemovedNote name={line.removed} />}
         banner={
           <>

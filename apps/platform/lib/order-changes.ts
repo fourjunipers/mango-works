@@ -19,6 +19,8 @@ import { eachOf, lineUnitOf, listEach, type LineUnit, type PricePer } from "@man
 import {
   carryOnto,
   changesToCarry,
+  markOwn,
+  ownRatios,
   chargedBeforeTyped,
   isTakenBack,
   markCarried,
@@ -255,7 +257,7 @@ export async function changedLines(ctx: ChangeContext): Promise<ChangedLine[]> {
       ctx.db
         .from("order_lines")
         .select(
-          "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, created_at, id",
+          "rental_id, charge_id, kind, period_start, period_end, amount, price_change_num, price_change_den, price_change_once, created_at, id",
           { count: "exact" },
         )
         .eq("tenant_id", ctx.tenantId)
@@ -3753,6 +3755,13 @@ async function repricePart(
     current.map((c) => c.id),
     (id) => String(rentalIndexOf(ctx, id)),
   );
+  // A rental whose own dates stay keeps each month's own price (one order
+  // page, 14.4): a month can have one that the others haven't.
+  const ownMonths = new Map(
+    priceable
+      .filter((r) => !change.dates?.has(r.id))
+      .map((r) => [String(rentalIndexOf(ctx, r.id)), linesInForce(current, batchOf, r.id)]),
+  );
   const special: SpecialPrice[] = [];
   const dropped = new Set<string>();
   const renewed = new Map<string, { amount: bigint; reason: string }>();
@@ -3844,7 +3853,7 @@ async function repricePart(
         renewedDiscounts.length
           ? { ...c.quote, discounts: [...(c.quote.discounts ?? []), ...renewedDiscounts] }
           : c.quote,
-        carry,
+        ownRatios(c.quote.lines, ownMonths, carry),
       );
       const snapshot = snapshotQuote(carried.input, context);
       // An added rental's charge re-priced alone stays an addition (issue
@@ -3858,6 +3867,7 @@ async function repricePart(
           : periodChargeOf(snapshot, (id) => Number(id), c.dueAt.toISOString());
       const builtLines = built.lines as Record<string, unknown>[];
       markCarried(builtLines, carried.offs);
+      markOwn(builtLines, ownMonths, carry);
       nameProducts(builtLines, kept.booked);
       markChoice(builtLines, droppedHere, renewedRatios, renewed);
       return built;

@@ -4151,3 +4151,36 @@ Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewri
 | `OrderChanges.swap.typedPrice.newPricePlain` | The {name} takes its list price. | {name} คิดตามราคาปกติ |
 
 Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed price and another model).
+
+**The pencil on a saved order (one-order-page plan, 14.4; 26 Dec 2026).** The price of a line of a reserved or running order, on the spot; under the field one sentence says what it does to the money. The words for the price itself are New order's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.linePrice.scopeLabel` | Which months | เดือนที่ใช้ราคานี้ |
+| `OrderPage.linePrice.scope.from` | From now on | ตั้งแต่นี้ไป |
+| `OrderPage.linePrice.scope.month` | This month | เฉพาะเดือนนี้ |
+| `OrderPage.linePrice.says.toPay` | {amount} more to pay | ต้องชำระเพิ่ม {amount} |
+| `OrderPage.linePrice.says.tooMuch` | {amount} too much paid | ชำระเกินมา {amount} |
+| `OrderPage.linePrice.says.lessToPay` | {amount} less to pay | ยอดที่ต้องชำระลดลง {amount} |
+| `OrderPage.linePrice.says.covered` | {amount} more, already paid | เพิ่มขึ้น {amount} ชำระไว้แล้ว |
+| `OrderPage.linePrice.says.moreThen` | {amount} more: {balance} to pay | เพิ่มขึ้น {amount}: ต้องชำระ {balance} |
+| `OrderPage.linePrice.says.lessThen` | {amount} less: {balance} too much paid | ลดลง {amount}: ชำระเกินมา {balance} |
+| `OrderPage.linePrice.working` | Working it out… | กำลังคำนวณ… |
+| `OrderPage.linePrice.save` | Save price | บันทึกราคา |
+| `OrderPage.linePrice.cancel` | Cancel | ยกเลิก |
+| `OrderPage.linePrice.refusal.price_above_list` | The price can only go down here. | ที่นี่ลดราคาได้อย่างเดียว |
+| `OrderPage.linePrice.refusal.nothing_changed` | That is the price it has. | ราคานี้เป็นราคาปัจจุบันอยู่แล้ว |
+| `OrderPage.linePrice.refusal.price_change_not_allowed` | Changing the price needs the permission to change prices. Ask a manager. | การเปลี่ยนราคาต้องมีสิทธิ์เปลี่ยนราคา กรุณาติดต่อผู้จัดการ |
+| `OrderPage.linePrice.refusal.charges_changed` | This order just changed. Check the line and type the price again. | คำสั่งซื้อนี้เพิ่งมีการเปลี่ยนแปลง กรุณาตรวจสอบรายการแล้วพิมพ์ราคาอีกครั้ง |
+| `OrderPage.linePrice.refusal.total_changed` | The figures just changed. Check the new ones, then save. | ยอดเงินเพิ่งเปลี่ยน กรุณาตรวจสอบยอดใหม่แล้วบันทึก |
+| `OrderPage.linePrice.refusal.not_editable` | This order can’t be changed any more. | แก้ไขคำสั่งซื้อนี้ไม่ได้แล้ว |
+| `OrderPage.linePrice.refusal.rental_not_open` | This is back or canceled: its price can’t be changed any more. | รายการนี้คืนหรือยกเลิกแล้ว จึงเปลี่ยนราคาไม่ได้ |
+| `OrderPage.linePrice.refusal.no_answer` | No answer came back. Check the price on the line before you try again. | ไม่ได้รับคำตอบกลับ กรุณาตรวจสอบราคาในรายการก่อนลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.try_again` | Somebody else is working on this order. Try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้ กรุณาลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.other` | The price was not saved. Reload the page and try again. | ยังไม่ได้บันทึกราคา กรุณาโหลดหน้านี้ใหม่แล้วลองอีกครั้ง |
+| `OrderActions.history.linePrice` | Price of {name}: {price} | ราคาของ {name}: {price} |
+| `OrderActions.history.underList` | {percent} under the list | ต่ำกว่าราคาปกติ {percent} |
+| `OrderActions.history.overList` | {percent} over | สูงกว่าราคาปกติ {percent} |
+| `OrderActions.history.thisMonthOnly` | for this month only | เฉพาะเดือนนี้ |
+| `OrderActions.history.linePriceBack` | Price of {name} set back to the list price | เปลี่ยนราคาของ {name} กลับเป็นราคาปกติ |
+| `OrderActions.history.event.change_line_price` | Price changed | เปลี่ยนราคา |

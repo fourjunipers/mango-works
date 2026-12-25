@@ -61,6 +61,7 @@ export type Confirmed =
 export type ConfirmSend = (
   fn:
     | "change_rental_dates"
+    | "change_line_price"
     | "cancel_rental"
     | "swap_order_coupon"
     | "extend_rental"

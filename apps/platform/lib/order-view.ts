@@ -1,3 +1,4 @@
+import type { SavedPencil } from "./line-price-words";
 import type { FullChargeRules } from "@mango/core/rental-days";
 import type { DepositNumbers, DepositWord } from "./deposit-rule";
 /**
@@ -226,6 +227,8 @@ export type LineView = {
    * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
    */
   lateHours?: LateHours | null;
+  /** Its price can be changed here (the pencil on a saved order). */
+  pencil?: SavedPencil;
   /** An extra that can be taken off by itself: on its first line that counts. */
   remove?: RemoveTarget;
 };
