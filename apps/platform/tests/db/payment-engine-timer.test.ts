@@ -30,7 +30,8 @@ afterAll(async () => {
 beforeEach(() => {
   // Earlier tests' pages belong to a world that is gone: they are over.
   sqlValue(`update platform_private.payment_pages
-      set state = 'canceled', provider_ref = coalesce(provider_ref, id::text), moved_at = null, tried_at = now()
+      set state = 'canceled', provider_ref = coalesce(provider_ref, id::text), asked_at = coalesce(asked_at, now()), moved_at = null,
+        tried_at = now()
       where tenant_id = '${shop.id}';
     update platform_private.payment_accounts set changes_until = now() where account = '${account}';`);
   world = newWorld();
@@ -58,11 +59,11 @@ describe("which pages come up", () => {
     expect(await next()).toEqual([]);
     set(pageId, "tried_at = now() - interval '5 minutes'");
     expect(await next()).toEqual([pageId]);
-    set(pageId, "state = 'held', tried_at = now() - interval '50 minutes'");
+    set(pageId, "kind = 'hold', state = 'held', tried_at = now() - interval '50 minutes'");
     expect(await next()).toEqual([]);
     set(pageId, "tried_at = now() - interval '61 minutes'");
     expect(await next()).toEqual([pageId]);
-    set(pageId, "state = 'paid', tried_at = null");
+    set(pageId, "kind = 'payment', state = 'paid', tried_at = null");
     expect(await next()).toEqual([]);
   });
 
@@ -271,7 +272,7 @@ describe("what the order page reads", () => {
     const { owner, manager, staff, mechanic, driver } = shop.members;
     const pages = [{ id: pageId, kind: "payment", state: "paid", amount: 130_000, currency: "THB" }];
     for (const who of [owner, manager])
-      expect(await read(who)).toMatchObject({ ok: true, pages, red_lines: [{ what: "wrong_amount", amount: 10_000 }] });
+      expect(await read(who)).toMatchObject({ ok: true, pages, red_lines: [{ what: "wrong_amount", amount: 130_000 }] });
     expect(await read(staff)).toMatchObject({ ok: true, pages, red_lines: [] });
     for (const who of [mechanic, driver]) expect(await read(who)).toEqual({ ok: false, reason: "not_allowed" });
     const stranger = await createTenant("engine-stranger", THAI);

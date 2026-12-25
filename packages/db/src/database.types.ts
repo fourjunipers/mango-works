@@ -2263,6 +2263,9 @@ isOneToOne: false
 "order_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"order_payment_pages":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "order_view":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -3156,8 +3159,26 @@ isOneToOne: true
 "next_file_work":
 { Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string,"p_uploads_first"?: boolean }; Returns: Json
                            },
+"open_payment_page":
+{ Args: { "p_ask": Json,"p_order_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
+                           },
+"payment_accounts_to_ask":
+{ Args: { "p_secret": string }; Returns: Json
+                           },
+"payment_changes_heard":
+{ Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_until"?: string }; Returns: Json
+                           },
+"payment_look":
+{ Args: { "p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_looked":
+{ Args: { "p_asked_at": string,"p_never_opened"?: boolean,"p_page_id": string,"p_secret": string }; Returns: Json
+                           },
 "payment_page":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_pages_to_look_at":
+{ Args: { "p_limit"?: number,"p_secret": string }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string

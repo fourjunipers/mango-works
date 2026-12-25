@@ -158,10 +158,10 @@ describe("messages: every order, each twice, and none (row 3)", () => {
     const right = await books(live.orderId);
     expect(right).toMatchObject({
       rows: [
-        ["chargeback", 50_000, null, "online"],
-        ["payment", 1_050_000, "card", "online"],
-        ["refund", 200_000, "card", "online"],
-      ].map((row) => [row[0], row[1], expect.anything(), expect.anything()]),
+        ["chargeback", 50_000, null, "provider"],
+        ["payment", 1_050_000, "card", "provider"],
+        ["refund", 200_000, "card", "provider"],
+      ],
       lines: [["chargeback", 50_000]],
       status: "booked",
       broken: [],
@@ -213,6 +213,7 @@ describe("messages: every order, each twice, and none (row 3)", () => {
       ["deposit_capture", 290_000],
       ["deposit_hold", 500_000],
       ["deposit_release", 210_000],
+      ["payment", 290_000],
     ];
     for (let i = 0; i < 6; i += 1) {
       const orderId = await makeOrder(shop);
@@ -233,7 +234,7 @@ describe("whose payment is it? (row 9)", () => {
   it("other software's payment on the same account: left alone, no line, no report", async () => {
     const before = sqlValue("select count(*) from platform.payment_red_lines;");
     world.otherSoftware.isPaid(account, { amount: 129_000, currency: "THB" });
-    expect(await hearAll()).toEqual(["done"]);
+    expect(await hearAll()).toEqual(["done", "done"]);
     expect(sqlValue("select count(*) from platform.payment_red_lines;")).toBe(before);
     expect(engine.troubles).toEqual([]);
   });
@@ -273,7 +274,7 @@ describe("whose payment is it? (row 9)", () => {
     world.customer.pays(refOf(page.pageId), { method: "card", amount: 10_000 });
     await hearAll();
     expect(sumsOf(orderId)).toEqual([["payment", 10_000]]);
-    expect(linesOf(orderId)).toMatchObject([{ what: "wrong_amount", amount: 10_000 }]);
+    expect(linesOf(orderId)).toMatchObject([{ what: "wrong_amount", amount: 105_000 }]);
     expect(await money(shop, orderId)).toMatchObject({ paid: 10_000, open: 1_040_000 });
   });
 
