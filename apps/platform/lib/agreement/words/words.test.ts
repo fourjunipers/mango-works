@@ -1,6 +1,6 @@
 /**
  * What stands on a signed agreement in our words never changes afterwards:
- * the files of drawing 2, held letter for letter. Red because of something
+ * the PDF's own files of drawing 2 (the page's are held in v2.test.ts), held letter for letter. Red because of something
  * meant? Once a real agreement was signed, write drawing 3. Before that,
  * put the new hash here and say so in the pull request.
  */
@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { unprintable } from "@/lib/papers/fonts";
 import { SIGN } from "@/lib/papers/signs";
 import { countries } from "./countries-v2";
-import { words } from "./v2";
+import { pdfWords } from "./pdf-v2";
 
 const hash = (file: string) =>
   createHash("sha256")
@@ -26,8 +26,8 @@ const hash = (file: string) =>
 describe("drawing 2's own words", () => {
   it.each([
     [
-      "./v2.ts",
-      "3e5d89d61c79f829185d82227b9233ed6fa4b80e24ed1b4e8e6e2a27399a466e",
+      "./pdf-v2.ts",
+      "415b8b6c4d40aabca028aa3ad3128b4bad485059501a7ee955c63511e37f8c86",
     ],
     [
       "./countries-v2.ts",
@@ -35,7 +35,7 @@ describe("drawing 2's own words", () => {
     ],
   ])("%s is what it was", (file, was) => expect(hash(file)).toBe(was));
 
-  const said = Object.values(words).flatMap((w) =>
+  const said = Object.values(pdfWords).flatMap((w) =>
     Object.values(w).map((v) =>
       typeof v === "string" ? v : (v as (x: never) => string)("1" as never),
     ),
@@ -45,8 +45,10 @@ describe("drawing 2's own words", () => {
     expect(unprintable(all)).toEqual([]);
   });
   it("Thai says everything English says, and in Thai", () => {
-    expect(Object.keys(words.th).sort()).toEqual(Object.keys(words.en).sort());
-    for (const [key, text] of Object.entries(words.th))
+    expect(Object.keys(pdfWords.th).sort()).toEqual(
+      Object.keys(pdfWords.en).sort(),
+    );
+    for (const [key, text] of Object.entries(pdfWords.th))
       expect(
         typeof text === "string"
           ? text

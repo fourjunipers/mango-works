@@ -38,23 +38,23 @@ export function HEAD() {
 
 export async function GET(
   request: Request,
-  { params }: RouteContext<"/[tenant]/orders/[id]/agreement/[which]/pdf">,
+  { params }: RouteContext<"/[tenant]/orders/[id]/agreement/[agreement]/pdf">,
 ) {
   if (isPrefetch(request)) return new Response(null, { status: 204, headers });
-  const { tenant: slug, id, which } = await params;
+  const { tenant: slug, id, agreement } = await params;
   const { membership } = await requireMembership(slug);
   const shop = membership.tenant.id;
   const db = await createClient();
   const asked = new URL(request.url).searchParams.get("language");
   const answer =
-    which === TO_SIGN
+    agreement === TO_SIGN
       ? await agreementToSignPdf(
           db,
           shop,
           id,
           asked === "en" || asked === "th" ? asked : undefined,
         )
-      : await agreementPdf(db, shop, id, which);
+      : await agreementPdf(db, shop, id, agreement);
 
   if (answer.kind === "ready")
     return new Response(Buffer.from(answer.pdf), {

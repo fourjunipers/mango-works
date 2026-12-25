@@ -16,7 +16,8 @@ import {
   type AgreementSample,
 } from "@/lib/agreement/pdf-samples";
 import { readTerms } from "@/lib/agreement/terms";
-import { words } from "@/lib/agreement/words/v2";
+import { pdfWords } from "@/lib/agreement/words/pdf-v2";
+import { fill, words } from "@/lib/agreement/words/v2";
 import { letters, pageText, paperText, readPdf } from "@/tests/papers/read-pdf";
 import { PaperContentError } from "../errors";
 import { SIGN } from "../signs";
@@ -79,7 +80,12 @@ describe("every sample", () => {
           expect(run.x + run.width, run.text).toBeLessThanOrEqual(595.28 - 39);
           expect(run.y, run.text).toBeLessThan(841.89 - 18);
         }
-        has(pageText(page), `#${order.number}`);
+        has(
+          pageText(page),
+          fill(words["signed" in s ? s.signed.language : "en"].order, {
+            number: order.number,
+          }),
+        );
         has(pageText(page), `${i + 1} / ${pages.length}`);
       }
     },
@@ -99,7 +105,7 @@ describe("what was signed", () => {
     const text = paperText(await read(shortAgreement));
     for (const part of [
       "Rental agreement",
-      "Order #1042",
+      "Order 1042",
       "Sample Scooters Co., Ltd.",
       "99/9 Example Road",
       "Bangkok 10999",
@@ -112,11 +118,11 @@ describe("what was signed", () => {
       shortTexts.notice!,
       "Honda Click 125",
       "1กข 999",
-      "25 Dec 2026 10:00",
-      "28 Dec 2026 10:00",
+      "25 December 2026, 10:00",
+      "28 December 2026, 10:00",
       "Sample Scooters, Old Town",
       "Asia/Bangkok",
-      "Helmet × 2",
+      "2 × Helmet",
       "900.00",
       "100.00",
       "1,000.00 THB",
@@ -125,16 +131,16 @@ describe("what was signed", () => {
       shortTexts.question!.ask,
       shortTexts.question!.yes,
       shortTexts.question!.no,
-      words.en.totalStays,
+      words.en.answerTotal,
       "Terms, version 3",
       "25 December 2026, 10:31",
-      words.en.onDevice,
+      pdfWords.en.onDevice,
     ])
       has(text, part);
     for (const block of termsLetters(shortTexts.terms)) has(text, block);
     // Our words are the agreement's language alone, and nothing isn't signed about it.
     hasNot(text, "สัญญาเช่า");
-    hasNot(text, words.en.notSigned);
+    hasNot(text, pdfWords.en.notSigned);
     // Per order, not per line: no VAT line when none comes on top.
     hasNot(text, "VAT");
   });
@@ -169,13 +175,13 @@ describe("what was signed", () => {
     const text = paperText(
       await read(change((a) => (a.content.order = order))),
     );
-    has(text, "Frame no. MLHJF999");
+    has(text, "Frame number MLHJF999");
     hasNot(text, "Plate");
     order.bikes[0]!.units = [{ frame_number: null }];
     const none = paperText(
       await read(change((a) => (a.content.order = order))),
     );
-    hasNot(none, "Frame no.");
+    hasNot(none, "Frame number");
     hasNot(none, "Plate");
   });
   it("a paid bike that was canceled: one bike, five lines, credits below zero, the total", async () => {
@@ -195,7 +201,7 @@ describe("what was signed", () => {
         }),
       ),
     );
-    has(text, "Credit: Honda PCX");
+    has(text, "Credit, Honda PCX");
     expect(text.match(/−3,000\.00/g)).toHaveLength(2);
     has(text, "Total 3,000.00 THB");
   });
@@ -272,7 +278,7 @@ describe("the cover question", () => {
     expect(no.map((p) => p.content)).not.toEqual(other.map((p) => p.content));
     expect(await ticksOn(yes)).toEqual(await ticksOn(shortAgreement));
   });
-  it("not asked: nothing of it; on the order: the sentence, and its line is marked", async () => {
+  it("not asked: nothing of it; on the order: the sentence alone", async () => {
     const none = paperText(
       await read(
         change((a) => {
@@ -286,7 +292,7 @@ describe("the cover question", () => {
         }),
       ),
     );
-    hasNot(none, words.en.totalStays);
+    hasNot(none, words.en.answerTotal);
     hasNot(none, words.en.cover);
     const on = paperText(
       await read(
@@ -304,7 +310,6 @@ describe("the cover question", () => {
     );
     has(on, words.en.coverOnOrder);
     hasNot(on, shortTexts.question!.ask);
-    has(on, `Honda Click 125 · ${words.en.cover}`);
   });
   it("two vehicles: the answer counts for both, and the paper says so; one doesn't", async () => {
     const two = change(
@@ -370,12 +375,12 @@ describe("the signature", () => {
   it("after Delete customer: the paper says that it was erased, and when; name and figures stay", async () => {
     const pages = await read(erasedAgreement);
     const text = paperText(pages);
-    has(text, "ลายมือชื่อ เบอร์โทร อีเมล และที่อยู่ ถูกลบเมื่อ");
+    has(text, "ลายเซ็น โทรศัพท์ อีเมล และที่พัก ถูกลบเมื่อ");
     // 18:00 in UTC is the next day in Bangkok.
     has(text, "4 มกราคม 2570");
     has(text, "สมหญิง ผู้เช่าตัวอย่าง");
     has(text, "1,000.00 THB");
-    has(text, words.th.erased);
+    has(text, pdfWords.th.erased);
     const english = change((a) => {
       a.strokes = null;
       a.erased_at = erasedAgreement.erased_at;
@@ -408,8 +413,8 @@ describe("letters the font hasn't", () => {
     has(text, `${SIGN.repeat(4)} Sample`);
     has(text, `${SIGN.repeat(2)} is far ${SIGN} away`);
     expect(text).not.toContain("*");
-    for (const page of pages) has(pageText(page), words.en.signMeans(SIGN));
-    hasNot(paperText(await read(shortAgreement)), words.en.signMeans(SIGN));
+    for (const page of pages) has(pageText(page), pdfWords.en.signMeans(SIGN));
+    hasNot(paperText(await read(shortAgreement)), pdfWords.en.signMeans(SIGN));
   });
 });
 
@@ -417,7 +422,7 @@ describe("the page's end", () => {
   const terms = (n: number, end: string) =>
     Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") + end;
   it("a heading never stands alone at a page's foot, a list's first point under it", async () => {
-    // The first page's end, met at several heights: longer addresses move it.
+    // The second page's end, met at several heights: longer addresses move it.
     for (const more of [0, 1, 2]) {
       const pagesOf = (text: string) =>
         read(
@@ -428,8 +433,11 @@ describe("the page's end", () => {
             a.texts.terms = text;
           }),
         );
-      const [first] = await pagesOf(terms(40, ""));
-      const end = pageText(first!).match(/Line \d/g)!.length;
+      const long = (await pagesOf(terms(90, "")))
+        .slice(0, 2)
+        .map(pageText)
+        .join();
+      const end = long.match(/Line \d/g)!.length;
       const seen = new Set<number>();
       for (const n of [end - 3, end - 2, end - 1, end]) {
         const pages = await pagesOf(terms(n, "\n\n# HEADING\n\n- POINT"));
@@ -439,13 +447,29 @@ describe("the page's end", () => {
         );
         seen.add(at);
       }
-      expect([...seen]).toEqual([0, 1]);
+      expect([...seen]).toEqual([1, 2]);
     }
+  });
+  it("nor does a part's name: the terms begin under theirs", async () => {
+    const on = new Set<number>();
+    for (let more = 0; more < 12; more++) {
+      const pages = await read(
+        change((a) => (a.content.order.shop.address += "\nLine".repeat(more))),
+      );
+      const at = pages.findIndex((p) =>
+        p.runs.some((r) => r.text === words.en.terms),
+      );
+      expect(pageText(pages[at]!), `${more} lines more`).toContain(
+        "The rider of this example",
+      );
+      on.add(at);
+    }
+    expect([...on]).toEqual([0, 1]);
   });
   it("the signature stays with its name, its date and its total", async () => {
     for (let n = 20; n < 60; n += 3) {
       const pages = await read(change((a) => (a.texts.terms = terms(n, ""))));
-      const page = pages.find((p) => pageText(p).includes(words.en.signedOn))!;
+      const page = pages.find((p) => pageText(p).includes(words.en.signature))!;
       for (const part of ["Anna Berg", "1,000.00 THB", words.en.signature])
         has(pageText(page), part);
     }
@@ -480,7 +504,7 @@ describe("to sign by hand", () => {
     const text = paperText(pages);
     for (const part of [
       "Rental agreement",
-      "#1042",
+      "Order 1042",
       "Sample Scooters Co., Ltd.",
       "Honda Click 125",
       "1,000.00 THB",
@@ -493,9 +517,8 @@ describe("to sign by hand", () => {
     ])
       has(text, part);
     for (const block of termsLetters(shortTexts.terms)) has(text, block);
-    for (const page of pages) has(pageText(page), words.en.notSigned);
-    hasNot(text, words.en.signedOn);
-    hasNot(text, words.en.onDevice);
+    for (const page of pages) has(pageText(page), pdfWords.en.notSigned);
+    hasNot(text, pdfWords.en.onDevice);
   });
   it("lines to write on for the name, the details, the date and the signature; no customer's detail, even if the offer has it", async () => {
     const text = paperText(
@@ -514,7 +537,7 @@ describe("to sign by hand", () => {
     offer.terms.texts = { en: shortTexts, th: longThaiAgreement.texts };
     const text = paperText(await readOffer(offer));
     has(text, "สัญญาเช่า");
-    has(text, words.th.notSigned);
+    has(text, pdfWords.th.notSigned);
     hasNot(text, "Rental agreement");
   });
 });

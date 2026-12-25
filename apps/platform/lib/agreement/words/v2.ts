@@ -1,121 +1,94 @@
 /**
- * All that stands on a signed agreement in OUR words, DRAWING 2
- * (`agreements.drawing`), in both languages. The customer signs a page with
- * these words, so they are pinned with it and not in messages/*.json: **once
- * an agreement was signed with them, nothing here is ever edited.** Other
- * words are another drawing, with a file of its own. words.test.ts holds
- * this file's hash. The Thai is a draft for Korn's word list.
+ * Our own words on the page a customer signs, DRAWING VERSION 2
+ * (agreements.drawing). They are part of what was signed: the page, the
+ * signed page shown later and its PDF all take them from here.
+ *
+ * NEVER EDITED once a shop uses it. Other words are a new drawing version
+ * with a file of its own; v2.test.ts holds this file's hash. Words that
+ * nobody signs ("Please answer this question") are in messages/.
  */
 const en = {
   title: "Rental agreement",
-  order: "Order",
-  /** The paper to sign by hand: at its top and on every page. */
-  notSigned: "To be signed by hand. Not signed yet.",
-  printed: "Printed on",
-
-  customer: "Customer",
+  order: "Order {number}",
+  details: "Your details",
+  notice: "Privacy notice",
+  read: "I have read it",
   name: "Name",
   nationality: "Nationality",
   phone: "Phone",
   email: "Email",
-  address: "Address",
-  notice: "Privacy notice",
-
-  rental: "Rental",
-  vehicle: "Vehicle",
+  address: "Local address",
+  rental: "Your rental",
   plate: "Plate",
-  frame: "Frame no.",
+  frame: "Frame number",
   pickup: "Pickup",
   return: "Return",
   place: "Place",
   also: "Also with this booking",
-  times: (zone: string) => `All times are local (${zone}).`,
-
+  quantity: "{count} × {name}",
   price: "Price",
-  /** A line of the order without a name of its own, by its kind. */
-  rentalLine: "Rental",
-  item: "Item",
-  extraCharge: "Extra charge",
+  extra: "Extra charge",
   credit: "Credit",
-  marketplaceFee: "Moto Mangos fee, paid online",
+  creditFor: "Credit, {name}",
+  fee: "Booking fee",
   vat: "VAT",
   total: "Total",
   deposit: "Deposit",
-
-  terms: (version: number) => `Terms, version ${version}`,
-  confirmed: "Please confirm",
-  cover: "Cover",
-  coverForAll: (vehicles: number) =>
-    `Your answer counts for all ${vehicles} vehicles on this booking. Want it for one only? Ask the staff before you sign.`,
+  terms: "Terms",
+  ticks: "Please confirm",
+  cover: "Please choose",
+  coverVehicles:
+    "Your answer counts for all {count} vehicles on this booking. Want it for one only? Ask the staff before you sign.",
   coverOnOrder: "Cover is already part of this booking.",
-  totalStays: "Your answer above doesn't change this total.",
-
-  signing: "Date and signature",
+  sign: "Date and signature",
   date: "Date",
-  signedOn: "Signed on",
-  onDevice: "Signed with a finger on the shop's device.",
+  answerTotal: "Your answer above doesn't change this total.",
   signature: "Signature",
-  erased: "Erased",
-  erasedOn: (date: string) =>
-    `The signature, phone, email and address were erased on ${date}, when the shop deleted this customer's details.`,
-
-  signMeans: (sign: string) => `${sign} stands for a letter that can't be printed here.`,
 };
 
-export type AgreementWords = typeof en;
+export type Words = Record<keyof typeof en, string>;
 
-const th: AgreementWords = {
+const th: Words = {
   title: "สัญญาเช่า",
-  order: "ออเดอร์",
-  notSigned: "สำหรับลงชื่อด้วยลายมือ ยังไม่ได้ลงชื่อ",
-  printed: "พิมพ์เมื่อ",
-
-  customer: "ลูกค้า",
+  order: "ออเดอร์ {number}",
+  details: "ข้อมูลของคุณ",
+  notice: "ประกาศความเป็นส่วนตัว",
+  read: "ฉันอ่านแล้ว",
   name: "ชื่อ",
   nationality: "สัญชาติ",
-  phone: "เบอร์โทร",
+  phone: "โทรศัพท์",
   email: "อีเมล",
-  address: "ที่อยู่",
-  notice: "ประกาศความเป็นส่วนตัว",
-
-  rental: "การเช่า",
-  vehicle: "รถ",
+  address: "ที่พักระหว่างเช่า",
+  rental: "รายการเช่าของคุณ",
   plate: "ทะเบียน",
-  frame: "เลขตัวถัง",
+  frame: "หมายเลขตัวถัง",
   pickup: "รับรถ",
   return: "คืนรถ",
   place: "สถานที่",
   also: "รายการอื่นในการจองนี้",
-  times: (zone) => `เวลาทั้งหมดเป็นเวลาท้องถิ่น (${zone})`,
-
+  quantity: "{count} × {name}",
   price: "ราคา",
-  rentalLine: "ค่าเช่า",
-  item: "รายการ",
-  extraCharge: "ค่าใช้จ่ายเพิ่มเติม",
+  extra: "ค่าใช้จ่ายเพิ่มเติม",
   credit: "เครดิต",
-  marketplaceFee: "ค่าธรรมเนียม Moto Mangos ชำระออนไลน์แล้ว",
+  creditFor: "เครดิต, {name}",
+  fee: "ค่าธรรมเนียมการจอง",
   vat: "ภาษีมูลค่าเพิ่ม",
-  total: "รวมทั้งสิ้น",
-  deposit: "เงินประกันความเสียหาย",
-
-  terms: (version) => `ข้อตกลง ฉบับที่ ${version}`,
-  confirmed: "โปรดยืนยัน",
-  cover: "ความคุ้มครอง",
-  coverForAll: (vehicles) =>
-    `คำตอบของคุณใช้กับรถทั้ง ${vehicles} คันในการจองนี้ หากต้องการเพียงคันเดียว โปรดแจ้งพนักงานก่อนลงชื่อ`,
+  total: "รวม",
+  deposit: "เงินมัดจำ",
+  terms: "เงื่อนไข",
+  ticks: "โปรดยืนยัน",
+  cover: "โปรดเลือก",
+  coverVehicles:
+    "คำตอบของคุณใช้กับรถทั้ง {count} คันในการจองนี้ หากต้องการเพียงคันเดียว โปรดแจ้งพนักงานก่อนเซ็นชื่อ",
   coverOnOrder: "การจองนี้รวมความคุ้มครองไว้แล้ว",
-  totalStays: "คำตอบด้านบนไม่เปลี่ยนยอดรวมนี้",
-
-  signing: "วันที่และลายมือชื่อ",
+  sign: "วันที่และลายเซ็น",
   date: "วันที่",
-  signedOn: "ลงชื่อเมื่อ",
-  onDevice: "ลงชื่อด้วยนิ้วบนอุปกรณ์ของร้าน",
-  signature: "ลายมือชื่อ",
-  erased: "ลบแล้ว",
-  erasedOn: (date) =>
-    `ลายมือชื่อ เบอร์โทร อีเมล และที่อยู่ ถูกลบเมื่อ ${date} เนื่องจากร้านลบข้อมูลของลูกค้ารายนี้`,
-
-  signMeans: (sign) => `${sign} แทนตัวอักษรที่พิมพ์ที่นี่ไม่ได้`,
+  answerTotal: "คำตอบของคุณด้านบนไม่ทำให้ยอดรวมนี้เปลี่ยนแปลง",
+  signature: "ลายเซ็น",
 };
 
-export const words: Record<"en" | "th", AgreementWords> = { en, th };
+export const words: Record<"en" | "th", Words> = { en, th };
+
+/** "Order {number}" with its number. */
+export const fill = (text: string, values: Record<string, string | number>): string =>
+  text.replace(/\{(\w+)\}/g, (place, name: string) => String(values[name] ?? place));

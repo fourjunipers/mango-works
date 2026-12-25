@@ -1,4 +1,4 @@
-/** /[tenant]/orders/[id]/agreement/[which]/pdf: who is asked for what, and how it is sent. */
+/** /[tenant]/orders/[id]/agreement/[agreement]/pdf: who is asked for what, and how it is sent. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgreementPdfAnswer } from "@/lib/agreement/pdf";
 import en from "@/messages/en.json";
@@ -36,7 +36,7 @@ const ask = (
   { tenant = "mine", query = "", headers = {} as Record<string, string> } = {},
 ) =>
   route.GET(new Request(`http://localhost/x${query}`, { headers }), {
-    params: Promise.resolve({ tenant, id: "o1", which }),
+    params: Promise.resolve({ tenant, id: "o1", agreement: which }),
   });
 
 beforeEach(() => {
@@ -48,7 +48,7 @@ beforeEach(() => {
   };
 });
 
-describe("/[tenant]/orders/[id]/agreement/[which]/pdf", () => {
+describe("/[tenant]/orders/[id]/agreement/[agreement]/pdf", () => {
   it("sends the signed one of the member's own shop, to look at, kept by nobody", async () => {
     const sent = await ask("a1");
     expect(sent.status).toBe(200);

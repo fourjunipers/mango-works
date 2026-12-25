@@ -205,7 +205,7 @@ The figures are staging's after each push.
 
 Not merged; on top of A2. Migration `20270101003720_platform_agreements_to_clean.sql` (it gets its last number at the join).
 
-- **What it is:** `/[tenant]/orders/[id]/agreement/[which]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on no page yet: the card on the order puts them there.
+- **What it is:** `/[tenant]/orders/[id]/agreement/[agreement]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on no page yet: the card on the order puts them there.
 - **Drawing 2** (`agreements.drawing`) is `lib/papers/agreement/`, beside the numbered papers' version 1, which `tests/papers/expected-agreements.test.ts` holds letter for letter. Our own words and the countries' names are pinned with it (`lib/agreement/words/`, held by a hash). **Once a real agreement is signed, another look or other words are drawing 3.**
 - **It is drawn from what was signed, alone.** Who gave it and who checked it are left out: their names are read from today's profiles and would change the paper later.
 - **A letter our fonts have no shape for is printed as ◊**, and each page's foot says what that means. A nationality without a name in our list prints as its two letters.

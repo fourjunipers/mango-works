@@ -41,7 +41,7 @@ const NEXT = join(REPO, "node_modules/next/dist/bin/next");
  */
 const DRAWS = [
   "app/api/papers/sample/route.js",
-  "app/[tenant]/orders/[id]/agreement/[which]/pdf/route.js",
+  "app/[tenant]/orders/[id]/agreement/[agreement]/pdf/route.js",
 ];
 const SERVER = join(APP, ".next/server");
 const ROUTE = join(SERVER, DRAWS[0]!);
