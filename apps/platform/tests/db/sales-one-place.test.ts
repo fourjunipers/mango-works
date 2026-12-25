@@ -181,6 +181,9 @@ const REVIEWED: Record<string, string> = {
     "Asks payment_money() and order_charge_money() how much of one payment can go back, as record_refund() judges it.",
   "platform_private.level_dispute":
     "Asks payment_money() what one payment has left, and reads one chargeback's own amount.",
+  "platform_private.level_arrivals":
+    "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
+  "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
   "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
 
   // Order calls: one order's figures, to decide or to answer.

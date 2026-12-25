@@ -150,7 +150,7 @@ create table platform_private.payment_pages (
   constraint payment_pages_order_fkey foreign key (tenant_id, order_id)
     references platform.orders (tenant_id, id),
   constraint payment_pages_currency_fkey foreign key (tenant_id, currency)
-    references platform.tenants (id, currency),
+    references platform.tenants (id, currency) on delete cascade,
   constraint payment_pages_answer_check check (
     (state is null) = (asked_at is null) and (state is null) = (provider_ref is null)),
   constraint payment_pages_state_kind_check check (

@@ -115,7 +115,8 @@ export function settingsOptions(displayLocale: string) {
  * except the coupons' key, which follows the shop's currency): a shop with
  * such a row can't change its currency. On delete all fourteen go with the shop
  * (ten since 20261219000100, the cash close's two since 20270101001500, cash
- * collected's since 20270101001900, the job costs' since 20270101002100).
+ * collected's since 20270101001900, the job costs' since 20270101002100,
+ * the payment pages' since 20270101003800).
  * Named one by one, not matched
  * by a suffix: another key that merely ends in `_currency_fkey` is not
  * "the currency is fixed". tests/db/payments.test.ts holds this list equal
@@ -130,6 +131,7 @@ export const CURRENCY_KEYS: readonly string[] = [
   "order_charges_currency_fkey",
   "order_lines_currency_fkey",
   "orders_currency_fkey",
+  "payment_pages_currency_fkey",
   "payments_currency_fkey",
   "price_templates_tenant_id_currency_fkey",
   "pricing_settings_tenant_id_currency_fkey",
