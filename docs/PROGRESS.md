@@ -113,17 +113,18 @@ Migration `20270101003650`. Database only: no screen calls it yet, and papers ar
 
 Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment books (part 1). Runs with the pretend provider only. **Off** without `PAYMENTS_DB_SECRET`, `PAYMENTS_ENVIRONMENT` and `MW_SITE_URL`, or without a payment account for the shop: nothing on any screen, and the addresses answer 404.
 
-- **Open a page**: `openPaymentPage()` (`apps/platform/lib/payments/open.ts`). The database works out the amount (`open_payment_page()`): everything open, a share of the order, or the deposit as a hold. Asked again: the same page. Another amount or kind closes the old page first. A held order needs a hold of 42 minutes or more (`hold_too_short`).
+- **Open a page**: `openPaymentPage()` (`apps/platform/lib/payments/open.ts`). The database works out the amount (`open_payment_page()`): everything open, a share of everything on the order (with delivery, cover and extras, without the deposit; rounded to whole units of the currency), or the deposit as a hold. Asked again: the same page. Another amount or kind closes the old page first. A held order needs a hold of 42 minutes or more (`hold_too_short`).
 - **Look and level**: `lookAtPage()` (`look.ts`), for the return from the page, "Check now", a message and the timer.
 - **Messages**: `/api/payments/messages/<provider>/<account>`. Anything that isn't genuine gets the 404 of an address that doesn't exist.
 - **The timer**: `/api/payments/work`, every five minutes for every page somebody waits for. What changed at the provider (a refund in the Dashboard, a lost message about any other page) is asked once an hour for each account, because Stripe counts reads (10,000 in 30 days for a quiet account). The provider answers in stretches: a run goes on from exactly each "until" until now or until its time is up, and then the next run, five minutes later, goes on, starting three minutes earlier (`netlify/functions/payments-work.mts`; published site only, hence "Check now").
 - **An answer that can't be read** (`not_understood`, our own word in `lib/payments/not-understood.ts` until `@mango/payments` has it): one red line at once, one error mail for each page, and the page rests for an hour (`payment_not_understood()`). An answer that can be read levels the books as always; the red line stays until a person settles it.
 - **On the order**: `<OrderPayments>` (`components/payments/order-payments.tsx`), one line in today's order page.
 - **Database** (`20270101003950`; the last number comes at the join): ten new functions, no old one created again. New columns on `payment_pages` keep what was sent (a page whose answer was lost is opened again with the same words and key) and when it was last looked at.
-- **Functions** in `public`, `platform` and `platform_private` on a database made from nothing: 560, together `ed145178b6f89aae2ad09755a47ab6f0` (527 before the payment books, 23 of theirs, 10 of these).
+- **Functions** in `public`, `platform` and `platform_private` on a database made from nothing: 560, together `12d10371bbbbdbbc36d953bd4ba0bbe3` (527 before the payment books, 23 of theirs, 10 of these).
 - The lock rules are in the root `CLAUDE.md` ("The payment engine").
 - **For part 4:** a hold's row is opened with `kind: "hold", part: "deposit"`; after taking or letting go call `lookAtPage()`. The timer looks at a hold every hour.
 - **For part 6:** give the hold on the vehicle 42 minutes or more; call `lookAtPage()` when the customer comes back; put nothing secret into `returnPath`. `already_paid` and `being_paid` mean look, never open again; `no_answer` means "still checking, please don't pay again".
+- **Open, for the join with deposit-4** (`20270101003745`): `part: "deposit"` must read `deposit_due` of `order_money_core()`, the deposit rule's own number. Until then a hold that the bank let go after 7 days is asked for again. The place is marked in `open_payment_page()`.
 - **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
 
 ## 25 Dec 2026: Payment books (branch `platform/payments-books`, not merged)

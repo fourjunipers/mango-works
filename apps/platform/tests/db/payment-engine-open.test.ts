@@ -55,6 +55,38 @@ describe("how much", () => {
     expect((await opened(engine, all(shop, orderId))).amount).toBe(117000);
   });
 
+  it("the share is of everything on the order, without the deposit: Click 1,300, cover 100, delivery 200: 160", async () => {
+    const orderId = await makeOrder(shop);
+    await addCharge(shop, orderId, { total: 130_000, deposit: 500_000 });
+    await addCharge(shop, orderId, { kind: "addition", total: 10_000 });
+    await addCharge(shop, orderId, { kind: "addition", total: 20_000 });
+    expect((await opened(engine, wish(shop, orderId))).amount).toBe(16_000);
+  });
+
+  it("in whole baht, half a baht up: 10% of 1,555 is 156, of 1,554 is 155; then less what is paid", async () => {
+    const orderId = await booked(shop, 155_500);
+    expect((await opened(engine, wish(shop, orderId))).amount).toBe(15_600);
+    expect((await opened(engine, wish(shop, await booked(shop, 155_400)))).amount).toBe(15_500);
+    await serverPays(shop, orderId, 5_050);
+    expect((await opened(engine, wish(shop, orderId))).amount).toBe(10_550);
+  });
+
+  it("rounded up, but never more than is open: 100% of 1,300.50 is 1,300.50", async () => {
+    const orderId = await booked(shop, 130_050);
+    expect((await opened(engine, wish(shop, orderId, { share_bp: 10_000 } as never))).amount).toBe(130_050);
+  });
+
+  it("a currency without small units: 10% of 1,555 yen is 156", async () => {
+    const japan = await createTenant("engine-jpy", { country: "JP", currency: "JPY", locale: "ja-JP", timezone: "Asia/Tokyo" });
+    try {
+      openAccount(japan);
+      const page = await opened(engine, wish(japan, await booked(japan, 1_555), { methods: ["card"] }));
+      expect([page.amount, page.currency]).toEqual([156, "JPY"]);
+    } finally {
+      await deleteTenant(japan);
+    }
+  });
+
   it("the deposit is what is asked, less what is held", async () => {
     const orderId = await makeOrder(shop);
     await addCharge(shop, orderId, { total: 1_050_000, deposit: 500_000 });

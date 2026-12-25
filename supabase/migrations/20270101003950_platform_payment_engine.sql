@@ -141,9 +141,15 @@ grant execute on function public.payment_look(text, uuid) to anon;
 -- p_ask: { kind: payment|hold, part, share_bp?, sent }. How much is worked out
 -- here, under the order's row, from the ledger's own figures:
 --   part 'open'     payment: everything still open on the order;
---   part 'share'    payment: share_bp (1 to 10000) of the order's charges,
+--   part 'share'    payment: share_bp (1 to 10000) of everything on the order,
+--                   with delivery, cover and extras, without the deposit,
+--                   rounded to whole units of the currency (half a unit up),
 --                   less what is paid already, never more than is open;
 --   part 'deposit'  hold: the deposit asked for, less what is held or charged.
+--
+-- OPEN, FOR THE JOIN with deposit-4 (20270101003745): 'deposit' must then read
+-- the deposit rule's own number, deposit_due of order_money_core(). As it is
+-- worked out here, a hold that the bank let go after 7 days is asked for again.
 --
 -- Answers { ok, step, page } with page as payment_look()'s:
 --   'new'    our row is written: now open it at the provider;
@@ -171,6 +177,8 @@ declare
   v_part text := p_ask ->> 'part';
   v_sent jsonb := p_ask -> 'sent';
   v_share bigint;
+  -- One whole baht, yen or euro in minor units.
+  v_unit numeric;
   v_order record;
   v_account_id uuid;
   v_money jsonb;
@@ -224,14 +232,16 @@ begin
   end if;
 
   v_money := platform_private.order_money_core(p_tenant_id, p_order_id);
+  v_unit := 10::numeric ^ platform_private.currency_exponent(v_order.currency);
   v_amount := case v_part
     when 'open' then (v_money ->> 'open')::bigint
+    -- At the join: (v_money ->> 'deposit_due')::bigint (see above).
     when 'deposit' then coalesce((v_money ->> 'deposit_required')::bigint, 0)
       - (v_money ->> 'deposit_held')::bigint - (v_money ->> 'holds_open')::bigint
-    else least((v_money ->> 'open')::bigint, round((
+    else least((v_money ->> 'open')::bigint, (round((
         select coalesce(sum(m.total), 0)
         from platform_private.order_charge_money(p_tenant_id, p_order_id) m
-        where m.status <> 'void') * v_share / 10000.0)::bigint
+        where m.status <> 'void') * v_share / 10000 / v_unit) * v_unit)::bigint
       - (v_money ->> 'paid')::bigint)
   end;
 
