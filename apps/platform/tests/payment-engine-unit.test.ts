@@ -167,6 +167,22 @@ describe("other software on the same account", () => {
   });
 });
 
+describe("other software that sets a reference of its own", () => {
+  it("is left alone too: a reference that isn't an id of ours is never looked up", async () => {
+    const world = newPretendWorld();
+    const engine = engineWith(world, {});
+    await world.paymentsFor(ACCOUNT).openPage({
+      key: "their-key", reference: "booqable-4711", kind: "payment", amount: 50000, currency: "THB",
+      methods: ["card"], closesAt: new Date(Date.now() + 31 * 60_000).toISOString(), title: "Theirs",
+      returnTo: "https://other.example/a", backTo: "https://other.example/b", locale: "en",
+    });
+    const messages = world.messages.arrived();
+    expect(messages).toHaveLength(1);
+    for (const { body, headers } of messages)
+      expect(await hearMessage(engine, ACCOUNT, body, headers)).toBe("done");
+  });
+});
+
 describe("the timer, when a page hangs", () => {
   it("the others are looked at, and the run ends in time", async () => {
     const world = newPretendWorld({ answerWithinMs: 60_000 });
