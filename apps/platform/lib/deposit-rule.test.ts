@@ -144,7 +144,7 @@ describe("depositAfter(): the sentence in the swap and Add windows", () => {
   it("a ฿5,000 hold that ran out, the bike changed down and up again: ฿0 to pay", () => {
     const down: DepositState = {
       ...now(2000, 2000, 0),
-      coverage: { firm: 0, parts: [{ amount: 5000, rentals: ["r"], order_own: true, less: 0 }] },
+      coverage: { firm: 0, parts: [{ amount: 5000, rentals: ["r"], less: 0 }] },
     };
     expect(depositAfter(down, { asks: { r: 5000 } })).toEqual({
       none: false,
@@ -159,7 +159,7 @@ describe("depositAfter(): the sentence in the swap and Add windows", () => {
   });
 
   it("parts one after the other; a kept part gives way to money in hand for the same bikes, and never takes from an earlier part", () => {
-    const part = (amount: number, rentals: string[], less = 0) => ({ amount, rentals, order_own: false, less });
+    const part = (amount: number, rentals: string[], less = 0) => ({ amount, rentals, less });
     const asks = { b: 2000, c: 2000 };
     // A's hold (A is back) and C's: only C's covers (point 2 of the review).
     expect(coveredBy({ firm: 0, parts: [part(2000, []), part(2000, ["b", "c"])] }, asks, 0)).toBe(2000);
@@ -170,13 +170,17 @@ describe("depositAfter(): the sentence in the swap and Add windows", () => {
     expect(coveredBy({ firm: 500, parts: [part(2000, ["b"]), part(100, ["b"], 2000)] }, asks, 0)).toBe(2500);
   });
 
-  it("a deposit per order: the ended hold covers it while a bike from before is there", () => {
+  it("a deposit per order: the ended hold covers it while any bike is there, also when its own bikes are gone", () => {
     const perOrder: DepositState = {
       ...now(2000, 2000, 0),
       asks: {},
       orderOwn: 2000,
-      coverage: { firm: 0, parts: [{ amount: 3000, rentals: ["r"], order_own: true, less: 0 }] },
+      coverage: { firm: 0, parts: [{ amount: 3000, rentals: ["r"], less: 0 }] },
     };
+    // Its bike is back or taken off, another is still out.
+    const gone = { firm: 0, parts: [{ amount: 3000, rentals: [], less: 0 }] };
+    expect(coveredBy(gone, { other: 0 }, 3000)).toBe(3000);
+    expect(depositAfter({ ...perOrder, coverage: gone }, {}).toPay).toBe(0);
     expect(depositAfter(perOrder, { orderOwnMore: 1000 })).toMatchObject({ asked: 3000, toPay: 0 });
   });
 });

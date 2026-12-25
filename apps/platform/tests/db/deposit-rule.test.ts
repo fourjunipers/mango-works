@@ -1090,6 +1090,82 @@ const CASES: Case[] = [
     ],
   },
   {
+    name: "21, \"A fixed amount per order\": covered while any bike is out or reserved",
+    steps: [
+      {
+        row: "฿3,000 per order; the hold runs out while A is out; B is added",
+        do: async (c) => {
+          await reserved((f) => [click(f)], 3000)(c);
+          await hold(c.o, 3000);
+          await goesOut(c.o);
+          await runsOut(c.o, 3000);
+          await addBike(c.o, c.f.click.id, 0, 0);
+        },
+        want: [3000, 3000, 0, 0],
+      },
+      { row: "A comes back", do: ({ o }) => comesBack(o, 0), want: [3000, 3000, 0, 0] },
+      {
+        row: "B goes out and comes back: nothing is asked",
+        do: async ({ o }) => {
+          await goesOut(o);
+          await comesBack(o, 1);
+        },
+        want: [0, 0, 0, 0],
+      },
+    ],
+  },
+  {
+    name: "21, per order, A removed instead",
+    steps: [
+      {
+        row: "The hold runs out, B is added, A is taken off the order",
+        do: async (c) => {
+          await reserved((f) => [click(f)], 3000)(c);
+          await hold(c.o, 3000);
+          await runsOut(c.o, 3000);
+          await addBike(c.o, c.f.click.id, 0, 0);
+          await removeBike(c.o, 0);
+        },
+        want: [3000, 3000, 0, 0],
+      },
+    ],
+  },
+  {
+    name: "21, per order, kept",
+    steps: [
+      {
+        row: "฿3,000 in cash, kept while A is out; B is added; A comes back",
+        do: async (c) => {
+          await reserved((f) => [click(f)], 3000)(c);
+          await cash(c.o, 3000);
+          await goesOut(c.o);
+          await keep(c.o, 3000);
+          await addBike(c.o, c.f.click.id, 0, 0);
+          await comesBack(c.o, 0);
+        },
+        want: [3000, 3000, 0, 0],
+      },
+    ],
+  },
+  {
+    name: "21, \"A percentage\"",
+    steps: [
+      {
+        row: "฿2,000 of ฿10,000; the hold runs out; B brings ฿1,000 more",
+        do: async (c) => {
+          await reserved((f) => [click(f)], 2000)(c);
+          await hold(c.o, 2000);
+          await goesOut(c.o);
+          await runsOut(c.o, 2000);
+          await addBike(c.o, c.f.click.id, 0, 1000);
+        },
+        want: [3000, 2000, 0, 1000],
+      },
+      { row: "A comes back: still only B's ฿1,000", do: ({ o }) => comesBack(o, 0), want: [3000, 2000, 0, 1000] },
+      { row: "The ฿1,000 is paid", do: ({ o }) => cash(o, 1000), want: [3000, 3000, 1000, 0] },
+    ],
+  },
+  {
     name: "20, a hold that ran out, the bike changed down and up again",
     steps: [
       {
@@ -1550,5 +1626,51 @@ describe("orders from before the migration get their numbers in it", () => {
       [0, 2000, 2000, 0],
       [2000, 2000, 3000, 0],
     ]);
+  }, 120_000);
+
+  it("a hold that has ended counts only for bikes that are still on the order", async () => {
+    // Bikes of its own for each order, so none takes another one's spare.
+    const [f1, f2, f3, f4] = await Promise.all([fleet(), fleet(), fleet(), fleet()]);
+    // 1. A's hold ended, A taken off; B's hold ended as well: B was covered.
+    const replaced = await book(f1, [click(f1)]);
+    await hold(replaced, 2000, "a");
+    await bankReleases(replaced, 2000, "a");
+    await addBike(replaced, f1.click.id, CLICK);
+    await removeBike(replaced, 0);
+    await hold(replaced, 2000, "b");
+    await bankReleases(replaced, 2000, "b");
+    // 2. One hold for A and B, ended; B taken off, C added and paid in cash,
+    // which was kept: A by the hold, C by its own.
+    const mixed = await book(f2, [click(f2, 0), click(f2, 1)]);
+    await hold(mixed, 4000, "ab");
+    await bankReleases(mixed, 4000, "ab");
+    await addBike(mixed, f2.click.id, CLICK);
+    await removeBike(mixed, 1);
+    await cash(mixed, 2000, "c");
+    await keep(mixed, 2000, "c");
+    // 3. B is there but came after the hold's end, and never paid.
+    const later = await book(f3, [click(f3)]);
+    await hold(later, 2000, "a");
+    await bankReleases(later, 2000, "a");
+    await addBike(later, f3.click.id, CLICK);
+    // 4. Per order: any bike will do.
+    const perOrder = await book(f4, [click(f4)], 3000);
+    await hold(perOrder, 3000, "a");
+    await bankReleases(perOrder, 3000, "a");
+    await addBike(perOrder, f4.click.id, 0, 0);
+    await removeBike(perOrder, 0);
+
+    const all = [replaced, mixed, later, perOrder];
+    const before = await Promise.all(all.map((o) => numbers(o)));
+    expect(before).toEqual([
+      [2000, 2000, 0, 0],
+      [4000, 4000, 0, 0],
+      [4000, 2000, 0, 2000],
+      [3000, 3000, 0, 0],
+    ]);
+    forget(all.map((o) => o.id));
+    remember();
+    expect(all.map(coversOf)).toEqual(["0 2000", "2000 2000", "2000", "3000"]);
+    expect(await Promise.all(all.map((o) => numbers(o)))).toEqual(before);
   }, 120_000);
 });
