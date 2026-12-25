@@ -2356,7 +2356,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730); the inner parts, rules and guards are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730), the link's as well (20270101003840); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2374,13 +2374,20 @@ describe("the rental agreement's texts (20270101003400)", () => {
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
+      'platform.make_agreement_link false true false false | true v search_path="",lock_timeout=6s',
       'platform.mark_agreement_checked false true false false | true v search_path="",lock_timeout=6s',
       'platform.order_agreements false true false false | true s search_path="",lock_timeout=6s',
       'platform.save_agreement_terms false true false false | true v search_path="",lock_timeout=6s',
       'platform.sign_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform.withdraw_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform.withdraw_agreement_link false true false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreement_details false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_details_differ false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_hash false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_of false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_state false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_unknown false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_until false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreement_offer_core false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreement_strokes_problem false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_texts_problem false false false false | false i search_path=""',
@@ -2390,7 +2397,28 @@ describe("the rental agreement's texts (20270101003400)", () => {
       'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.order_has_cover false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.require_agreement_secret false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.sign_agreement_core false false false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+
+  it("the link's two doors (20270101003840) are anon's alone, and refuse without our server's secret; nobody reads or writes the links", () => {
+    expect(
+      lines(`
+        select p.proname || ' ' || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || array_to_string(p.proconfig, ',')
+        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like '%agreement%' order by 1;
+        select 'links ' || c.relrowsecurity || ' ' || (select count(*) from pg_policy p where p.polrelid = c.oid) || ' '
+          || (select count(*) from aclexplode(c.relacl) a where a.grantee <> c.relowner)
+        from pg_class c where c.oid = 'platform_private.agreement_links'::regclass;
+      `),
+    ).toEqual([
+      'show_agreement_link true false false false | true v search_path="",lock_timeout=6s',
+      'sign_agreement_link true false false false | true v search_path="",lock_timeout=6s',
+      "links true 0 0",
     ]);
   });
 

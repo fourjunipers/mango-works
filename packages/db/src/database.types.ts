@@ -2265,6 +2265,9 @@ isOneToOne: false
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },
+"make_agreement_link":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2618,6 +2621,12 @@ isOneToOne: false
                            },
 "void_staff_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement_link":
+{ Args: { "p_link_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json
@@ -3305,6 +3314,12 @@ isOneToOne: true
 { Args: { "p_shop_id": string }; Returns: {
               "cancellation_rate": number,"rating": number,"response_rate": number,"review_count": number
             }[]
+                           },
+"show_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_secret": string }; Returns: Json
+                           },
+"sign_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_request": Json,"p_secret": string }; Returns: Json
                            },
 "slugify":
 { Args: { "value": string }; Returns: string

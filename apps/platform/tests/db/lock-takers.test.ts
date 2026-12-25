@@ -67,6 +67,15 @@ const REVIEWED: Record<string, string> = {
   // ---- Signed agreements (20270101003720).
   "platform_private.sign_agreement_core":
     "The order's row `for no key update` first, with nothing in hand (class 3.1), then its customer's row `for key share` (3.6), read again; then the agreement's insert, after all of today's classes, whose keys take the shop's, the order's, the version's and the user's rows for key share. No advisory lock. platform.sign_agreement() takes none itself and answers try_again (root CLAUDE.md, Signed agreements).",
+  // ---- The agreement by link (20270101003840): the link's row straight after its order's.
+  "platform.make_agreement_link":
+    "The order's row `for no key update` first, with nothing in hand; then that order's open link, by the update that replaces it; then the new link's insert and its history line. No advisory lock.",
+  "platform.withdraw_agreement_link":
+    "The order's row `for no key update` first, with nothing in hand; then the one link's row the same way, read again; then its update. No advisory lock.",
+  "platform.withdraw_agreement":
+    "The order's row `for no key update` first, with nothing in hand; then the row of the link it was signed with, by its update; then the agreement's own row, by its update. No advisory lock.",
+  "public.sign_agreement_link":
+    "The order's row `for no key update` first, with nothing in hand; then the link's row the same way, read again; then what platform_private.sign_agreement_core() takes (the order's row again, its customer's `for key share`, the agreement's insert); last the link's update. An unknown link takes only the rows of take_try() and clear_old_tries().",
 
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",

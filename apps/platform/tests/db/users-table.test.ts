@@ -283,6 +283,8 @@ const USER_KEYS = [
   // Signed agreements (20270101003720): who gave it, who checked it.
   "platform.agreements.checked_by no action",
   "platform.agreements.given_by no action",
+  // The agreement by link (20270101003840): who withdrew it.
+  "platform.agreements.withdrawn_by no action",
   "platform.audit_events.actor no action",
   "platform.cash_closes.closed_by no action",
   "platform.cash_closes.reopened_by no action",
