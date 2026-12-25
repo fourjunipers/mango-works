@@ -47,7 +47,7 @@ import {
 import {
   answer as answered,
   cancel,
-  minutes,
+  between,
   order as bookedOrder,
   pickUp,
   statusOf,
@@ -70,7 +70,9 @@ import { earlyCharge, returnEarly, swapCharge, swapUnit } from "./rental-changes
 
 const thb = (baht: number) => Math.round(baht * 100);
 const VAT_7 = 700;
-const day = (n: number) => minutes(n * 24 * 60);
+/** Days from now, both ends from one reading of the clock. */
+const days = (from: number, to: number) =>
+  between(from * 24 * 60, to * 24 * 60);
 const MONDAY = "2035-02-05T03:00:00Z";
 const TUESDAY = "2035-02-06T03:00:00Z";
 
@@ -127,11 +129,12 @@ async function click(tenant: TestTenant = shop, paid = thb(750)) {
  * Row 1 on a real order: the Click booked for three days from `from`, 750
  * paid, 200 refunded. Total 550, paid 550.
  */
-async function afterRowOne(from = 30, days = 3, price = thb(750)) {
+async function afterRowOne(from = 30, length = 3, price = thb(750)) {
   const bike = await vehicle(shop, 2);
+  const booked = days(from, from + length);
   const b = await bookedOrder(
     shop,
-    [{ product: bike.id, from: day(from), to: day(from + days), unit: bike.units[0] }],
+    [{ product: bike.id, from: booked.start, to: booked.end, unit: bike.units[0] }],
     { charge: price },
   );
   await pays(shop, b.orderId, price);
@@ -144,7 +147,7 @@ async function afterRowOne(from = 30, days = 3, price = thb(750)) {
     open: 0,
     credit: 0,
   });
-  return { bike, ...b };
+  return { bike, booked, ...b };
 }
 
 /** The refund line is live and is what it was. */
@@ -157,6 +160,11 @@ const lineStands = async (orderId: string) => {
 describe("16.3, rows 19 to 25: after row 1", () => {
   it("row 19: one day more: 250 more to pay, total 800", async () => {
     const b = await afterRowOne(30);
+    // The same start, one day more.
+    const longer = {
+      start: b.booked.start,
+      end: new Date(b.booked.end.getTime() + 24 * 60 * 60_000),
+    };
     const booking = chargesOf(b.orderId).find((c) => c.kind === "booking")!;
     expect(booking.allocated).toBe(thb(750));
     expect(
@@ -166,14 +174,14 @@ describe("16.3, rows 19 to 25: after row 1", () => {
           rentals: [
             {
               rental_id: b.rentalIds[0],
-              starts_at: day(30).toISOString(),
-              ends_at: day(34).toISOString(),
+              starts_at: longer.start.toISOString(),
+              ends_at: longer.end.toISOString(),
             },
           ],
           replace: [asSeen(booking)],
           charges: [
             plainCharge("difference", [
-              periodLine(0, b.bike.id, day(30), day(34), thb(1000)),
+              periodLine(0, b.bike.id, longer.start, longer.end, thb(1000)),
               creditLine(0, b.bike.id, thb(750)),
             ]),
           ],
@@ -191,6 +199,11 @@ describe("16.3, rows 19 to 25: after row 1", () => {
 
   it("row 20: one day less: paid too much 250, total 300", async () => {
     const b = await afterRowOne(40);
+    // The same start, one day less.
+    const shorter = {
+      start: b.booked.start,
+      end: new Date(b.booked.end.getTime() - 24 * 60 * 60_000),
+    };
     const booking = chargesOf(b.orderId).find((c) => c.kind === "booking")!;
     expect(
       await answered(
@@ -199,14 +212,14 @@ describe("16.3, rows 19 to 25: after row 1", () => {
           rentals: [
             {
               rental_id: b.rentalIds[0],
-              starts_at: day(40).toISOString(),
-              ends_at: day(42).toISOString(),
+              starts_at: shorter.start.toISOString(),
+              ends_at: shorter.end.toISOString(),
             },
           ],
           replace: [asSeen(booking)],
           charges: [
             plainCharge("difference", [
-              periodLine(0, b.bike.id, day(40), day(42), thb(500)),
+              periodLine(0, b.bike.id, shorter.start, shorter.end, thb(500)),
               creditLine(0, b.bike.id, thb(750)),
             ]),
           ],
@@ -225,9 +238,10 @@ describe("16.3, rows 19 to 25: after row 1", () => {
   /** A rental out now: booked from `from` to `to` days from now, paid. */
   async function out(from: number, to: number, price: number) {
     const bike = await vehicle(shop, 1);
+    const booked = days(from, to);
     const b = await bookedOrder(
       shop,
-      [{ product: bike.id, from: day(from), to: day(to), unit: bike.units[0] }],
+      [{ product: bike.id, from: booked.start, to: booked.end, unit: bike.units[0] }],
       { charge: price },
     );
     expect(await answered(pickUp(staff, shop, b.orderId))).toMatchObject({
@@ -341,11 +355,12 @@ describe("16.3, rows 19 to 25: after row 1", () => {
 
   it("row 25: two bikes, one removed with its X: its part is paid too much; the 200 stays off", async () => {
     const bike = await vehicle(shop, 2);
+    const both = days(60, 63);
     const b = await bookedOrder(
       shop,
       [
-        { product: bike.id, from: day(60), to: day(63) },
-        { product: bike.id, from: day(60), to: day(63) },
+        { product: bike.id, from: both.start, to: both.end },
+        { product: bike.id, from: both.start, to: both.end },
       ],
       { charge: thb(750) },
     );
