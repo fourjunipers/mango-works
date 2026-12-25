@@ -9,7 +9,7 @@ import type { Language } from "@/lib/agreement/form";
 import { letterName } from "@/lib/agreement/letters";
 import type { Offer } from "@/lib/agreement/offer";
 import { asksCover, needs, openPage, step, textsOf, type PageState, type Step } from "@/lib/agreement/page-state";
-import { day, vehicles } from "@/lib/agreement/show";
+import { day, vehicles, shopNow } from "@/lib/agreement/show";
 import { fill, words } from "@/lib/agreement/words/v2";
 import { cn } from "@/lib/utils";
 import { AgreementText } from "./agreement-text";
@@ -107,6 +107,7 @@ function Sheet({
   const t = useTranslations("AgreementPage");
   const [drawing, setDrawing] = useState(false);
   const sending = useRef(false);
+  const now = useShopNow(nowIso, state.phase === "open");
   const { offer, language, details, phase, said, lost } = state;
   const { order, terms } = offer;
   const w = words[language];
@@ -347,7 +348,7 @@ function Sheet({
       <Part title={w.sign}>
         <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
           <Fact label={w.date}>
-            <span data-testid="agreement-today">{day(nowIso, order.time_zone, language)}</span>
+            <span data-testid="agreement-today">{day(now, order.time_zone, language)}</span>
           </Fact>
           <Fact label={w.name}>{details.name.trim() || "–"}</Fact>
         </dl>
@@ -508,4 +509,28 @@ function Problem({ need }: { need: Need }) {
     default:
       return t(field === "email" ? "email" : "form");
   }
+}
+
+/**
+ * The time in the shop, going on while the page is open: the date beside the
+ * signature is the day of Sign, which the database stores, also when the
+ * page was opened the day before. It stops at Sign: what was signed under
+ * stays as it was while the answer is on its way, or not known.
+ */
+function useShopNow(servedIso: string, runs: boolean): string {
+  const [now, setNow] = useState(servedIso);
+  const loadedAt = useRef<number | null>(null);
+  useEffect(() => {
+    loadedAt.current ??= Date.now();
+    if (!runs) return;
+    const tick = () => setNow(shopNow(servedIso, loadedAt.current!, Date.now()));
+    const every = setInterval(tick, 1_000);
+    // A tablet that slept: at once, not a second later.
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(every);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [servedIso, runs]);
+  return now;
 }

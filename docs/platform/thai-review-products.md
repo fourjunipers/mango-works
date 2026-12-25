@@ -3572,3 +3572,34 @@ The page's own words, part of what is signed (`apps/platform/lib/agreement/words
 | `signature` | Signature | ลายเซ็น |
 
 Help, new article: `docs/help/th/orders/sign-the-rental-agreement.md`.
+
+## The agreement's PDF (25 Dec 2026)
+
+Drafts for Korn. `AgreementPdf` is read by staff. The second table is printed on the agreement (`apps/platform/lib/agreement/words/pdf-v2.ts`) and can't be edited once one was signed.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `AgreementPdf.show` | Show PDF | ดู PDF |
+| `AgreementPdf.toSign` | Print, to sign by hand | พิมพ์ไว้เซ็นด้วยปากกา |
+| `AgreementPdf.toSignIn` | Print, to sign by hand ({language}) | พิมพ์ไว้เซ็นด้วยปากกา ({language}) |
+| `AgreementPdf.en` | English | อังกฤษ |
+| `AgreementPdf.th` | Thai | ไทย |
+| `AgreementPdf.newTab` | opens in a new tab | เปิดในแท็บใหม่ |
+| `AgreementPdf.notFound` | This agreement isn't in your shop, or your role can't open it. | ไม่พบสัญญานี้ในร้านของคุณ หรือตำแหน่งของคุณเปิดไม่ได้ |
+| `AgreementPdf.failed` | This agreement can't be shown right now. Try again in a moment. | ตอนนี้แสดงสัญญานี้ไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `AgreementPdf.refused.order_canceled` | This order is canceled, so there is nothing to sign. | ออเดอร์นี้ถูกยกเลิกแล้ว จึงไม่มีอะไรให้เซ็น |
+| `AgreementPdf.refused.hold_expired` | The hold on this order has run out. Reserve the order again, then print this. | การกันรถของออเดอร์นี้หมดเวลาแล้ว โปรดจองออเดอร์อีกครั้งแล้วจึงพิมพ์ |
+| `AgreementPdf.refused.no_customer` | Add the customer to the order first. | เพิ่มลูกค้าในออเดอร์ก่อน |
+| `AgreementPdf.refused.customer_deleted` | This customer's details were deleted, so there is nothing to sign. | ข้อมูลของลูกค้ารายนี้ถูกลบแล้ว จึงไม่มีอะไรให้เซ็น |
+| `AgreementPdf.refused.no_terms` | Your shop has no agreement yet. The owner can write one in Settings. | ร้านของคุณยังไม่มีสัญญา เจ้าของร้านเขียนได้ในตั้งค่าร้าน |
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `notSigned` | To be signed by hand. Not signed yet. | สำหรับเซ็นด้วยปากกา ยังไม่ได้เซ็นชื่อ |
+| `printed` | Printed on ${date} | พิมพ์เมื่อ ${date} |
+| `times` | All times are local (${zone}). | เวลาทั้งหมดเป็นเวลาท้องถิ่น (${zone}) |
+| `version` | Terms, version ${version} | เงื่อนไข ฉบับที่ ${version} |
+| `onDevice` | Signed with a finger on the shop's device. | เซ็นด้วยนิ้วบนอุปกรณ์ของร้าน |
+| `erased` | Erased | ลบแล้ว |
+| `erasedOn` | The signature, phone, email and address were erased on ${date}, when the shop deleted this customer's details. | ลายเซ็น โทรศัพท์ อีเมล และที่พัก ถูกลบเมื่อ ${date} เนื่องจากร้านลบข้อมูลของลูกค้ารายนี้ |
+| `signMeans` | ${sign} stands for a letter that can't be printed here. | ${sign} แทนตัวอักษรที่พิมพ์ที่นี่ไม่ได้ |

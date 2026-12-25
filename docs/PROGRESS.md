@@ -209,11 +209,18 @@ Not merged; on top of A2. No migration, no change to a database function.
 - **Sign goes through `/api/agreement/sign`**, a route and not a server action, so an ended sign-in answers 401 and nothing typed is lost. The proxy lets exactly this address through; the route asks who is calling itself.
 - **"Nothing was signed" is said only when it is certain.** After a lost answer only the database's own answer settles it, because it looks up the key first.
 - **A hold that ran out** (signed-4) can't be signed: Give and the card say to reserve the order again; at Sign it comes as `order_changed` without an offer, which the route hands on as `hold_expired`.
-- **A long rental's months** come in any order: `inDateOrder()` (`lib/agreement/show.ts`) sorts them where they are shown.
+- **One order of the money lines, page and PDF:** `inDateOrder()` (`lib/agreement/line-order.ts`), because a long rental's months can be stored in any order (`same-order.test.tsx`).
+- **The date on the page goes on** by the server's time until Sign, so a page opened before midnight shows the day that is stored.
 - **The page's words are part of what is signed** (`lib/agreement/words/v2.ts`, pinned by its hash): other words are a new file and a new drawing version.
 - **Every save of the terms counts at once.** A shop has no way back to "no agreement" yet.
 - **Known limits:** "I have read it" is not stored apart (the page asks it, the database doesn't know it). The owner's line to Settings › Papers leads nowhere until the papers screens are joined. Deploy previews answer `wrong_address` to Sign unless their address is the site's own.
-- **Not here:** the PDF, the link for the customer's own phone, photos, passport number, Google Drive.
+- **Not here:** the link for the customer's own phone, photos, passport number, Google Drive.
+
+### Rental agreement: before the first real signature (go-live list)
+
+1. **`PAPERS_ENVIRONMENT` must be exactly `live` on the live site**, or TEST stands across every agreement's PDF (`lib/papers/live.ts`). Check it on one PDF.
+2. Korn has read the page's and the PDF's own Thai (`docs/platform/thai-review-products.md`): after the first real signature those words can't be edited, only replaced by a new drawing version.
+3. The page was tried on the shop's real tablet: signing, Back, reload, signing in again, and one Sign on the live address.
 
 ## 25 Dec 2026: rental agreement C1, the signed agreement as a PDF (branch `platform/agreement-pdf`)
 

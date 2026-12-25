@@ -226,6 +226,7 @@ test(`${WITHOUT_TERMS}: no word of an agreement on the order; with them, Give; a
   await expect(card()).toHaveCount(0);
   await saveTerms(TERMS);
   await page.reload();
+  await expect(card().getByRole("link", { name: /^Print, to sign by hand/ })).toHaveCount(2);
   await card().getByTestId("give-agreement").click();
   await expect(card()).toContainText(`No plate chosen for ${BIKE}. Give it anyway?`);
   await card().getByRole("button", { name: "Back" }).click();
@@ -302,7 +303,8 @@ test("a Thai device and English terms: every word is English; signed, thanked, a
   const after = await rows("select to_jsonb(o) o, (select jsonb_agg(l order by l.id) from platform.order_lines l where l.order_id = o.id) l from platform.orders o where id = $1", [id]);
   expect(after).toEqual(before);
 
-  await card().getByRole("link", { name: "Open" }).click();
+  await expect(card().getByRole("link", { name: /^Show PDF/ })).toHaveAttribute("target", "_blank");
+  await card().getByRole("link", { name: "Open", exact: true }).click();
   const signedPage = page.getByTestId("signed-agreement");
   const pdf = await page.request.get(`${orderAddress(id)}/agreement/${(await rows<{ id: string }>("select id from platform.agreements where order_id = $1", [id]))[0].id}/pdf`);
   expect([pdf.status(), pdf.headers()["content-type"], (await pdf.body()).subarray(0, 5).toString()]).toEqual([200, "application/pdf", "%PDF-"]);

@@ -21,7 +21,7 @@ Who can do this: owners, managers and staff.
 4. The page says **"Thank you. Please give the device back."** Press **Staff: continue**.
 5. If the customer typed something that isn't in their record, **Check and save** opens. Tick what the record should take over and press **Done**. The name is never ticked for you: another name may be another person.
 
-The card then says who signed and when, and **Open** shows the signed agreement. If the customer signs again, the newest one counts; the others stay under **Signed before**.
+The card then says who signed and when, and **Open** shows the signed agreement. **Show PDF** opens it as a PDF, to print or send. Nobody signed yet? **Print, to sign by hand** prints it for a pen; what is signed on paper is not in the system. If the customer signs again, the newest one counts; the others stay under **Signed before**.
 
 A customer who wants the cover signs that they want it. Add it to the order yourself.
 
