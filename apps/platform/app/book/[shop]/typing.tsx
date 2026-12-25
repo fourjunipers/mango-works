@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { BookRequest, Typed } from "@/lib/booking-page-form";
-import type { Booked } from "@/lib/booking-page-memory";
+import { dropOldDrafts, tabStore, type Booked } from "@/lib/booking-page-memory";
 
 const empty: Typed = { name: "", phone: "", email: "", hotel: "" };
 const TypedContext = createContext<[Typed, (next: Typed) => void]>([empty, () => undefined]);
@@ -19,6 +19,17 @@ export function Typing({ children }: { children: ReactNode }) {
   const typed = useState(empty);
   const unanswered = useState<Unanswered>(null);
   const unpaid = useState(false);
+  // What waits in this tab for a way back that never came.
+  useEffect(() => {
+    const sweep = () => dropOldDrafts(tabStore(), Date.now());
+    sweep();
+    const timer = setInterval(sweep, 30_000);
+    window.addEventListener("pageshow", sweep);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pageshow", sweep);
+    };
+  }, []);
   return (
     <TypedContext value={typed}>
       <UnansweredContext value={unanswered}>

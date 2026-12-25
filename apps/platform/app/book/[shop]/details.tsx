@@ -30,9 +30,10 @@ import { useTyped, useUnanswered, useUnpaid } from "./typing";
 type Trouble = Exclude<Extract<PageAnswer, { ok: false }>["reason"], "hotel"> | "no_answer";
 
 /** Where something is paid, the button isn't called "Book". */
-const wordsOf = (trouble: Trouble, pays: boolean) => {
+const wordsOf = (trouble: Trouble, pays: boolean, now?: string) => {
+  if (trouble === "price") return now ? ("pay.price" as const) : ("trouble.price" as const);
   if (trouble === "no_page" || trouble === "not_paid") return `pay.${trouble}` as const;
-  if (pays && (trouble === "price" || trouble === "try_again" || trouble === "no_answer")) return `pay.${trouble}` as const;
+  if (pays && (trouble === "try_again" || trouble === "no_answer")) return `pay.${trouble}` as const;
   return `trouble.${trouble}` as const;
 };
 
@@ -72,7 +73,7 @@ export function Details({
   const [ticked, setTicked] = useState<string[]>(waiting?.request.extras ?? []);
   const [errors, setErrors] = useState<DetailErrors>({});
   const [trouble, setTrouble] = useState<Trouble | undefined>(waiting ? "no_answer" : undefined);
-  const [newTotal, setNewTotal] = useState("");
+  const [price, setPrice] = useState<{ total: string; now?: string }>();
   const [booked, setBooked] = useState<Booked>();
   /** Sent there already: how it stands, by its key. */
   const [asking, setAsking] = useState<string>();
@@ -146,14 +147,14 @@ export function Details({
       if (pays) stopPaying(phoneStore(), shop);
       if (answer.ok) {
         const done = { code: answer.code, ...asked };
-        remember(phoneStore(), shop, done, Date.now());
+        remember(phoneStore(), shop, request.key, Date.now());
         setBooked(done);
         return;
       }
       if (answer.reason === "hotel") return wrong({ hotel: "hotel" });
       setTrouble(answer.reason);
       if (answer.reason === "price") {
-        setNewTotal(answer.total);
+        setPrice(answer);
         router.refresh();
       }
     });
@@ -180,6 +181,7 @@ export function Details({
     book(
       {
         shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent,
+        ...(sums.now ? { seenNow: sums.now } : {}),
         ...(before ? { before } : {}),
       },
       { bike: choice.name, bikes, from: times.from, to: times.to, ...sums },
@@ -272,7 +274,12 @@ export function Details({
           )}
           {trouble && (
             <div className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">
-              <p>{t(wordsOf(trouble, pays !== undefined), { total: newTotal ? money(newTotal) : "" })}</p>
+              <p>
+                {t(wordsOf(trouble, pays !== undefined, price?.now), {
+                  total: price ? money(price.total) : "",
+                  now: price?.now ? money(price.now) : "",
+                })}
+              </p>
               {(trouble === "taken" || trouble === "dates") && (
                 <Link href={back} className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">
                   {t("others")}

@@ -1,4 +1,5 @@
 import "server-only";
+import { currencyExponent } from "@mango/core/currency";
 import { door, failed, type PageDeps } from "./page-doors";
 import { isOrderTryAgain } from "./try-again";
 
@@ -59,8 +60,7 @@ export function payNow(total: string, shareBp: number | undefined, currency: str
   if (shareBp === undefined) return "0";
   const all = BigInt(total);
   if (shareBp >= 10_000) return total;
-  const places = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const unit = BigInt(10 ** places);
+  const unit = BigInt(10 ** currencyExponent(currency));
   const whole = BigInt(20_000) * unit;
   const share = ((all * BigInt(2 * shareBp) + BigInt(10_000) * unit) / whole) * unit;
   return String(share < all ? share : all);
@@ -114,16 +114,35 @@ export async function openPaying(
   return { ok: false, reason: opened.reason === "too_late" ? "not_paid" : "ask" };
 }
 
+/** The shop's name and place for who has a booking's key, also while its page is off. Null: no such key. */
+export async function shopForKey(
+  shop: string,
+  key: string,
+  deps: PageDeps,
+): Promise<{ shop: { name: string; currency: string }; place: PagePlace } | null> {
+  const { data, error } = await door(deps, "booking_page_for_key", { p_shop: shop, p_key: key });
+  if (error) throw failed("booking_page_for_key", error.code);
+  const answer = data as { ok: true; shop: { name: string; currency: string }; place: PagePlace } | { ok: false };
+  return answer.ok ? { shop: answer.shop, place: answer.place } : null;
+}
+export type PagePlace = { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
+
 /** How the booking with this key stands: all that screen 3 may know. */
 export type PageStanding =
   /** No such key here, or older than a day. */
   | { state: "not_found" }
   /** Nothing was paid, and nothing is booked. */
   | { state: "not_paid" }
-  /** Paid once, and canceled since. */
+  /** It stood, and was canceled since. */
   | { state: "canceled"; code: string }
-  /** The page is open and nobody has paid; or the bank is at it. */
-  | { state: "waiting" | "checking"; code: string }
+  /** It stood, and the shop made something else of it since. */
+  | { state: "changed"; code: string }
+  /** Held, and nothing was paid yet: it can be paid, or let go. */
+  | { state: "waiting"; code: string }
+  /** The provider says that money is on its way: don't pay again. */
+  | { state: "checking"; code: string }
+  /** We don't know yet: the provider hasn't answered. */
+  | { state: "asking"; code: string }
   /** The money came when the bike was no longer held. */
   | { state: "too_late"; code: string; now: string }
   | ({ state: "booked"; code: string; bike: string; bikes: number; from: string; to: string } & PaySums);
@@ -161,6 +180,8 @@ type Told =
       deposit: string;
       /** The page to ask the provider about: this call's turn, once in 10 seconds. */
       look?: string;
+      /** While it is "waiting". */
+      pay?: ToPay;
     };
 
 async function readStanding(shop: string, key: string, deps: PageDeps): Promise<Told> {
@@ -169,12 +190,30 @@ async function readStanding(shop: string, key: string, deps: PageDeps): Promise<
   return data as Told;
 }
 
+/** As the books say it, after asking the provider when it is this call's turn. */
+async function askStanding(shop: string, key: string, deps: PageDeps): Promise<Told> {
+  const told = await readStanding(shop, key, deps);
+  if (!told.ok || !told.look || !deps.pay) return told;
+  await deps.pay.look(told.look);
+  return readStanding(shop, key, deps);
+}
+
+/**
+ * "Go to payment": the payment page of the booking with this key, while it is
+ * held and nothing was paid. Anything else: look how it stands.
+ */
+export async function payAgain(
+  booking: { shop: string; key: string; language: "en" | "th" },
+  deps: PageDeps,
+): Promise<PayAnswer> {
+  const { shop, key } = booking;
+  const told = await askStanding(shop, key, deps);
+  if (!told.ok || told.state !== "waiting" || !told.pay || !deps.pay) return { ok: true, look: key };
+  return openPaying({ ...booking, code: told.code, back: `/book/${shop}` }, told.pay, deps);
+}
+
 export async function standingOf(shop: string, key: string, deps: PageDeps): Promise<PageStanding> {
-  let told = await readStanding(shop, key, deps);
-  if (told.ok && told.look && deps.pay) {
-    await deps.pay.look(told.look);
-    told = await readStanding(shop, key, deps);
-  }
+  const told = await askStanding(shop, key, deps);
   if (!told.ok) return { state: "not_found" };
   const { state, code } = told;
   switch (state) {

@@ -39,11 +39,35 @@ describe("the faces after paying", () => {
       "Paid now ฿100 Rental still to pay ฿1,500",
     );
   });
-  it("still checking: don't pay again; after two minutes the code and an email", () => {
-    for (const state of ["waiting", "checking"] as const) {
-      const said = text(draw({ state, code: "K7M2QX" }));
-      expect(said).toContain("We are checking your payment. Please don't pay again.");
-      expect(said).not.toContain("K7M2QX");
+  it("nothing was paid yet: said so, with the two ways on, and never that money is on its way", () => {
+    const html = draw({ state: "waiting", code: "K7M2QX" }, { slow: true });
+    expect(text(html)).toContain("Nothing was paid yet");
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(text(html)).toContain("Go to payment");
+    expect(text(html)).toContain("Start again");
+    expect(text(html)).not.toMatch(/checking|pay again|longer than usual/);
+  });
+  it("don't pay again: only when the provider says that money is on its way", () => {
+    expect(text(draw({ state: "checking", code: "K7M2QX" }))).toContain("We are checking your payment. Please don't pay again.");
+    const asking = draw({ state: "asking", code: "K7M2QX" });
+    expect(text(asking)).toContain("We are checking your payment.");
+    expect(text(asking)).not.toContain("pay again");
+    expect(asking).not.toContain("<button");
+  });
+  it("nothing was paid, where there is no page to go back to: said here, with WhatsApp", () => {
+    const html = draw({ state: "not_paid" });
+    expect(text(html)).toContain("Nothing was paid, and nothing is booked.");
+    expect(html).toContain("https://wa.me/66800000000");
+  });
+  it("changed by the shop since: not Booked, and WhatsApp", () => {
+    const html = draw({ state: "changed", code: "K7M2QX" });
+    expect(text(html)).toContain("The shop has changed this booking.");
+    expect(text(html)).not.toContain("Booked");
+    expect(html).toContain("https://wa.me/");
+  });
+  it("still checking after two minutes: the code and an email", () => {
+    for (const state of ["asking", "checking"] as const) {
+      expect(text(draw({ state, code: "K7M2QX" }))).not.toContain("K7M2QX");
       expect(text(draw({ state, code: "K7M2QX" }, { slow: true }))).toContain(
         "This takes longer than usual. We will email you. Your code is K7M2QX.",
       );
@@ -63,10 +87,10 @@ describe("the faces after paying", () => {
     expect(html).toContain("https://wa.me/");
   });
   it("in Thai too: no English word of ours, no missing one", () => {
-    const faces: PageStanding[] = [booked, { state: "checking", code: "K7M2QX" }, { state: "too_late", code: "K7M2QX", now: "16000" }, { state: "canceled", code: "K7M2QX" }];
+    const faces: PageStanding[] = [booked, { state: "waiting", code: "K7M2QX" }, { state: "changed", code: "K7M2QX" }, { state: "not_paid" }, { state: "checking", code: "K7M2QX" }, { state: "too_late", code: "K7M2QX", now: "16000" }, { state: "canceled", code: "K7M2QX" }];
     for (const face of faces) {
       const said = text(draw(face, { locale: "th", slow: true }));
-      expect(said).not.toMatch(/Book\.|payment|Paid|Due|Deposit|canceled/);
+      expect(said).not.toMatch(/Book\.|payment|Nothing|Start|changed|Paid|Due|Deposit|canceled/);
       expect(said).toMatch(/[ก-๙]/);
     }
   });

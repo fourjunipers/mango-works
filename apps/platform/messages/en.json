@@ -158,6 +158,7 @@
     "overdue": "Overdue",
     "unpaid": "Unpaid",
     "newOrder": "New order",
+    "bookingPageFull": "The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}}",
     "count": "{count, plural, =0 {No orders} one {# order} other {# orders}}",
     "countFor": "{count, plural, =0 {No orders} one {# order} other {# orders}} for “{query}”",
     "noMatch": "No orders match. Try fewer filters, or search by order number, name, phone or plate.",
@@ -714,7 +715,8 @@
         "payAll": "Everything",
         "payAllHelp": "Everything on the order, without the deposit.",
         "payPercent": "Percent (1 to 99)",
-        "payNotSetUp": "Card payments are not set up."
+        "payNotSetUp": "Card payments are not set up.",
+        "payEnded": "Nobody can book on your page now: it asks for a payment, but card payments are not set up any more. Save \"Nothing\" to take bookings again."
       },
       "when": {
         "title": "Time",
@@ -5237,16 +5239,21 @@
       "button": "Pay {amount} and book",
       "next": "You pay on the next page. The bike is held for you while you pay.",
       "opening": "Opening the payment page…",
-      "price": "The price is now {total}. Nothing is booked yet. Press the button to take it.",
+      "price": "The price is now {total}, and you pay {now} of it now. Nothing is booked yet. Press the button to take it.",
       "try_again": "Nothing is booked yet. Please press the button again.",
       "no_answer": "We don't know yet whether your booking arrived. Press the button again: you won't book twice.",
       "no_page": "We couldn't open the payment page. Try again.",
       "not_paid": "Nothing was paid, and nothing is booked.",
+      "waiting": "Nothing was paid yet",
+      "goPay": "Go to payment",
+      "startAgain": "Start again",
       "checking": "We are checking your payment.",
       "dontPay": "Please don't pay again.",
       "slow": "This takes longer than usual. We will email you. Your code is {code}.",
       "tooLateTitle": "Paid too late",
       "tooLate": "Your payment of {amount} came too late, and the bike is no longer held. The shop gives the money back. Write to us on WhatsApp.",
+      "changedTitle": "Booking changed",
+      "changed": "The shop has changed this booking. If you have a question, write to us on WhatsApp.",
       "canceledTitle": "Canceled",
       "canceled": "This booking was canceled. If you have a question, write to us on WhatsApp."
     }

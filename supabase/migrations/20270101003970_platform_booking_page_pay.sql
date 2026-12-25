@@ -7,15 +7,17 @@
 --     and when its payment page was last looked at.
 --  2. The small ones: has_payment_account(), booking_page_share(),
 --     booking_page_to_pay(), booking_page_state(); and for Settings
---     platform.can_take_payments().
+--     platform.can_take_payments(), and for the orders list
+--     platform.booking_page_full().
 --  3. New bodies: booking_page_limits() and booking_page_dates() (both now ask
 --     whether the page takes payment), booking_page_repeat(),
 --     booking_page_read(), booking_page_order(), platform.save_online_booking().
 --     Copied from 20270101003900 and held to it by the guard.
---  4. Two more doors in schema public, for our server alone, with the booking
+--  4. Three more doors in schema public, for our server alone, with the booking
 --     secret, as 20270101003900's:
 --       public.booking_page_standing(secret, shop, key)
 --       public.stop_booking_page_payment(secret, shop, key)
+--       public.booking_page_for_key(secret, shop, key)
 --  5. The end check.
 --
 -- WHERE NOTHING IS PAID, nothing changes: a shop has "nothing" until it chooses.
@@ -166,8 +168,11 @@ $function$;
 
 -- How a booking of the page stands for its customer:
 --   booked     confirmed (paid, or nothing was to be paid);
---   waiting    held, and it can be paid;
---   checking   money may be on its way: don't pay again;
+--   changed    it stood, and the shop made something else of it since;
+--   waiting    held, nothing was paid as far as we know, and it can be paid;
+--   checking   the provider says that money is on its way: don't pay again;
+--   asking     we don't know: the hold is over with the page open, or the
+--              provider's answer couldn't be read;
 --   not_paid   nothing was paid and nothing is booked;
 --   too_late   the money came when the bike was no longer held;
 --   canceled   it was paid and stood, and was canceled later.
@@ -178,15 +183,17 @@ stable
 set search_path = ''
 as $function$
   select case
-    when o.status not in ('new', 'canceled') then 'booked'
+    when o.status = 'booked' then 'booked'
+    when o.status not in ('new', 'canceled') then 'changed'
     when m.paid then case
       when m.late then 'too_late'
       when o.status = 'canceled' then 'canceled'
       else 'checking' end
     when g.id is not null then case
-      when g.state is distinct from 'processing' and h.held
-        and not platform_private.payment_page_is_unread(g) then 'waiting'
-      else 'checking' end
+      when platform_private.payment_page_is_unread(g) then 'asking'
+      when g.state = 'processing' then 'checking'
+      when h.held then 'waiting'
+      else 'asking' end
     when h.held and not m.over then 'waiting'
     else 'not_paid' end
   from platform.orders o
@@ -228,6 +235,44 @@ as $function$
     'started_per_address_a_day', 10,
     'held_per_shop', 10,
     'hold_minutes', 45);
+$function$;
+
+-- The shop's bookings that are held and not paid. Held is held by the clock.
+create function platform_private.booking_page_held(p_tenant_id uuid)
+returns setof platform.orders
+language sql
+stable
+set search_path = ''
+as $function$
+  select o.* from platform.orders o
+  where o.tenant_id = p_tenant_id and o.channel = 'booking_page' and o.status = 'new'
+    and o.hold_expires_at > clock_timestamp();
+$function$;
+
+-- For the orders list: how many unpaid bookings are held while the page takes
+-- no more because of them; null as long as it does.
+create function platform.booking_page_full(p_tenant_id uuid)
+returns integer
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_held integer;
+begin
+  if not platform_private.has_role(p_tenant_id, platform_private.booking_roles('orders')) then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  if platform_private.booking_page_share(p_tenant_id) is null or not exists (
+    select 1 from platform.online_booking_settings s where s.tenant_id = p_tenant_id and s.enabled)
+  then
+    return null;
+  end if;
+  select count(*) into v_held from platform_private.booking_page_held(p_tenant_id);
+  return case when v_held
+    >= (platform_private.booking_page_limits(true) ->> 'held_per_shop')::integer then v_held end;
+end;
 $function$;
 
 -- As it was, with the longest rental for a page that takes payment or not.
@@ -373,7 +418,8 @@ $function$;
 
 -- As it was, and with payment: held for 45 minutes instead of confirmed, the
 -- limits of held bikes instead of bookings, and what our server needs to open
--- the payment page.
+-- the payment page. "share_bp" is the share our server worked the customer's
+-- price out with (left out: nothing). Another one by now, and nothing is booked.
 create or replace function platform_private.booking_page_order(
   p_tenant_id uuid, p_location_id uuid, p_time_zone text, p_booking jsonb)
 returns jsonb
@@ -388,6 +434,7 @@ declare
   c_spaces constant text := E'\u0009-\u000d\u001c-\u001f\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000';
   -- What is paid when booking; null: nothing.
   v_share integer := platform_private.booking_page_share(p_tenant_id);
+  v_shown bigint;
   v_limits jsonb := platform_private.booking_page_limits(v_share is not null);
   v_key uuid;
   v_fingerprint bytea;
@@ -424,7 +471,10 @@ declare
 begin
   -- 1. What was sent ------------------------------------------------------
   perform platform_private.booking_page_keys(
-    p_booking, array['key', 'fingerprint', 'address', 'customer', 'lines', 'charges']);
+    p_booking, array['key', 'fingerprint', 'address', 'customer', 'lines', 'charges', 'share_bp']);
+  if p_booking ? 'share_bp' then
+    v_shown := platform_private.json_whole(p_booking, 'share_bp', 'bad_input');
+  end if;
   v_key := platform_private.json_uuid(p_booking, 'key', 'bad_input');
   v_fingerprint := platform_private.booking_page_hash(p_booking, 'fingerprint');
   v_address := platform_private.booking_page_hash(p_booking, 'address');
@@ -469,6 +519,9 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'try_again');
   elsif v_repeat is not null then
     return jsonb_build_object('ok', false, 'reason', 'other_contents');
+  end if;
+  if v_shown is distinct from v_share then
+    return jsonb_build_object('ok', false, 'reason', 'share_changed');
   end if;
 
   -- 3. Bikes of one model, and extras of that model, for one time ----------
@@ -538,18 +591,16 @@ begin
         and exists (select 1 from platform.reservations r
           where r.tenant_id = o.tenant_id and r.booking_id = o.id and r.state in ('held', 'reserved')));
   -- With payment, bikes held and not paid are counted instead: a booking that
-  -- is paid takes nobody's place. Held is held by the clock.
+  -- is paid takes nobody's place.
   if v_share is null and v_full or v_share is not null and (
     (select count(*) >= (v_limits ->> 'held_per_shop')::integer
         or count(*) filter (where c.phone = v_phone) >= (v_limits ->> 'held_per_phone')::integer
         or count(*) filter (where r.address_hash = v_address)
           >= (v_limits ->> 'held_per_address')::integer
-      from platform.orders o
+      from platform_private.booking_page_held(p_tenant_id) o
       left join platform.customers c on c.tenant_id = o.tenant_id and c.id = o.customer_id
       left join platform_private.booking_page_requests r
-        on r.tenant_id = o.tenant_id and r.key = o.idempotency_key
-      where o.tenant_id = p_tenant_id and o.channel = 'booking_page' and o.status = 'new'
-        and o.hold_expires_at > clock_timestamp())
+        on r.tenant_id = o.tenant_id and r.key = o.idempotency_key)
     or (select count(*) >= (v_limits ->> 'started_per_address_a_day')::integer
       from platform_private.booking_page_requests r
       where r.tenant_id = p_tenant_id and r.address_hash = v_address
@@ -740,18 +791,23 @@ revoke all on function platform_private.booking_page_state(uuid, uuid)
   from public, anon, authenticated, service_role;
 revoke all on function platform_private.booking_page_limits(boolean)
   from public, anon, authenticated, service_role;
+revoke all on function platform_private.booking_page_held(uuid)
+  from public, anon, authenticated, service_role;
+revoke all on function platform.booking_page_full(uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function platform.booking_page_full(uuid) to authenticated;
 revoke all on function platform_private.booking_page_dates(timestamptz, timestamptz, text, boolean)
   from public, anon, authenticated, service_role;
 
 -- 4. The doors ----------------------------------------------------------------------------------
 -- The order a key made in the last 24 hours, or nothing.
 create function platform_private.booking_page_by_key(p_shop text, p_key uuid)
-returns table (tenant_id uuid, order_id uuid, code text)
+returns table (tenant_id uuid, order_id uuid, code text, share_bp integer)
 language sql
 stable
 set search_path = ''
 as $function$
-  select o.tenant_id, o.id, r.code
+  select o.tenant_id, o.id, r.code, r.share_bp
   from platform.tenants t
   join platform_private.booking_page_requests r on r.tenant_id = t.id and r.key = p_key
     and r.created_at >= now() - interval '24 hours'
@@ -767,6 +823,9 @@ revoke all on function platform_private.booking_page_by_key(text, uuid)
 -- shop's own from and to, total and deposit. "look": the payment page to ask
 -- the provider about. It is given once in ten seconds for one key, to one of
 -- all who ask, so that nobody can have the provider asked faster than that.
+-- "waiting" is said only when the provider has answered since it was last asked
+-- here; until then it is "asking". With it comes "pay", what our server needs
+-- to send the customer to the payment page again.
 create function public.booking_page_standing(p_secret text, p_shop text, p_key uuid)
 returns jsonb
 language plpgsql
@@ -780,6 +839,7 @@ declare
   v_state text;
   v_money jsonb;
   v_look uuid;
+  v_heard timestamptz;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
@@ -790,8 +850,12 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
   v_state := platform_private.booking_page_state(v_found.tenant_id, v_found.order_id);
-  if v_state in ('waiting', 'checking') then
-    select g.id into v_look
+  -- Nothing was ever asked for, so "not paid" would say nothing.
+  if v_state = 'not_paid' and v_found.share_bp is null then
+    v_state := 'canceled';
+  end if;
+  if v_state in ('waiting', 'checking', 'asking') then
+    select g.id, greatest(g.asked_at, g.looked_at) into v_look, v_heard
     from platform_private.booking_page_open_payment(v_found.tenant_id, v_found.order_id) g;
     if v_look is not null then
       update platform_private.booking_page_requests r set looked_at = clock_timestamp()
@@ -799,6 +863,13 @@ begin
         and (r.looked_at is null or r.looked_at <= clock_timestamp() - interval '10 seconds');
       if not found then
         v_look := null;
+      end if;
+      if v_state = 'waiting' and exists (
+        select 1 from platform_private.booking_page_requests r
+        where r.tenant_id = v_found.tenant_id and r.key = p_key
+          and r.looked_at > coalesce(v_heard, '-infinity'))
+      then
+        v_state := 'asking';
       end if;
     end if;
   end if;
@@ -808,7 +879,9 @@ begin
       'paid', (select coalesce(sum(p.amount), 0)::text from platform.payments p
         where p.tenant_id = v_found.tenant_id and p.order_id = v_found.order_id
           and p.kind = 'payment'),
-      'look', v_look));
+      'look', v_look,
+      'pay', case when v_state = 'waiting' then platform_private.booking_page_to_pay(
+        v_found.tenant_id, v_found.order_id, v_found.share_bp) end));
   end if;
   v_money := platform_private.order_money_core(v_found.tenant_id, v_found.order_id);
   return (
@@ -908,6 +981,37 @@ exception
 end;
 $function$;
 
+-- The shop's name, currency and place for who has a booking's key: the page
+-- shows how that booking stands also when the shop has switched it off.
+create function public.booking_page_for_key(p_secret text, p_shop text, p_key uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+begin
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'use_post' using errcode = '25006';
+  end if;
+  perform platform_private.require_booking_secret(p_secret);
+  return coalesce((
+    select jsonb_build_object('ok', true,
+      'shop', jsonb_build_object('name', t.name, 'currency', t.currency),
+      -- As booking_page_read() says it.
+      'place', jsonb_build_object('address', l.address, 'maps_url', l.maps_url, 'phone', l.phone,
+        'whatsapp', l.whatsapp))
+    from platform_private.booking_page_by_key(p_shop, p_key) k
+    join platform.tenants t on t.id = k.tenant_id
+    join platform.locations l on l.tenant_id = t.id and l.is_default),
+    '{"ok": false, "reason": "not_found"}'::jsonb);
+end;
+$function$;
+
+revoke all on function public.booking_page_for_key(text, text, uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function public.booking_page_for_key(text, text, uuid) to anon;
 revoke all on function public.booking_page_standing(text, text, uuid)
   from public, anon, authenticated, service_role;
 revoke all on function public.stop_booking_page_payment(text, text, uuid)
@@ -953,6 +1057,8 @@ begin
       ('platform_private.booking_page_to_pay(uuid,uuid,integer)', false, 's', false, array[]::text[]),
       ('platform_private.booking_page_open_payment(uuid,uuid)', false, 's', false, array[]::text[]),
       ('platform_private.booking_page_state(uuid,uuid)', false, 's', false, array[]::text[]),
+      ('platform_private.booking_page_held(uuid)', false, 's', false, array[]::text[]),
+      ('platform.booking_page_full(uuid)', true, 's', false, array['authenticated']),
       ('platform_private.booking_page_limits(boolean)', false, 'i', false, array[]::text[]),
       ('platform_private.booking_page_dates(timestamptz,timestamptz,text,boolean)', false, 's', false,
         array[]::text[]),
@@ -963,6 +1069,7 @@ begin
       ('platform.save_online_booking(uuid,jsonb)', true, 'v', true, array['authenticated']),
       ('public.show_booking_page(text,text,jsonb)', true, 'v', true, array['anon']),
       ('public.book_from_page(text,text,jsonb)', true, 'v', true, array['anon']),
+      ('public.booking_page_for_key(text,text,uuid)', true, 'v', true, array['anon']),
       ('public.booking_page_standing(text,text,uuid)', true, 'v', true, array['anon']),
       ('public.stop_booking_page_payment(text,text,uuid)', true, 'v', true, array['anon'])
     ) as t(name, definer, volatility, waits, grantees)

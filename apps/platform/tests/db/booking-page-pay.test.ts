@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { roles } from "@/lib/roles";
 import { newPhone, onlineBike, pageOn, show, shown, tenOClock, THAI, withBookingSecret, written } from "./booking-page";
-import { afresh, payBook, pays, ranOut, stands, stop, takesShare, tenSecondsLater } from "./booking-page-pay";
+import { afresh, payBook, pays, ranOut, shopOf, stands, stop, takesShare, tenSecondsLater } from "./booking-page-pay";
 import { answerOf, call, sha256 } from "./files";
 import { createTenant, deleteTenant, sqlValue, type Db, type TestTenant } from "./helpers";
 import { brokenInvariants } from "./ledger";
@@ -256,6 +256,41 @@ describe("the limits of held bikes (20)", () => {
     for (let n = 0; n < 10; n++) expect(await payBook(shop, bike), `number ${n + 1}`).toMatchObject({ ok: true });
     expect(await payBook(shop, bike)).toMatchObject({ ok: false, reason: "limit" });
   });
+
+  it("while the shop's ten are full, the orders list can say so: to who sees orders, and only then", async () => {
+    const asked = async (db: Db, tenant = shop) => {
+      const { data, error } = await call(db, "booking_page_full", { p_tenant_id: tenant.id });
+      return error ? error.code : data;
+    };
+    const { owner, manager, staff, mechanic, driver } = shop.members;
+    const made = [];
+    for (let n = 0; n < 9; n++) made.push(await payBook(shop, bike));
+    expect(await asked(owner.db)).toBeNull();
+    made.push(await payBook(shop, bike));
+    for (const { db } of [owner, manager, staff]) expect(await asked(db)).toBe(10);
+    for (const { db } of [mechanic, driver, bare.members.owner]) expect(await asked(db)).toBe("42501");
+    // Off, or nothing asked: there is no such limit.
+    pageOn(shop, { on: false });
+    expect(await asked(owner.db)).toBeNull();
+    pageOn(shop);
+    pays(shop, "nothing");
+    expect(await asked(owner.db)).toBeNull();
+    pays(shop, "share");
+    expect(await asked(owner.db)).toBe(10);
+    await stop(shop, made[0].key);
+    expect(await asked(owner.db)).toBeNull();
+  });
+});
+
+describe("what the customer was shown", () => {
+  it("another share by now, or none, or one where there was none: nothing is written", async () => {
+    const before = written(shop);
+    for (const [now, share] of [["share", 5000], ["share", null], ["nothing", 1000], ["all", 1000]] as const) {
+      pays(shop, now);
+      expect(await payBook(shop, bike, { share }), `${now} ${share}`).toMatchObject({ ok: false, reason: "share_changed" });
+    }
+    expect(written(shop)).toBe(before);
+  });
 });
 
 describe("letting go (21)", () => {
@@ -333,7 +368,7 @@ describe("how it stands (22)", () => {
     const late = await payBook(shop, bike);
     const page = await openPage(late.orderId);
     ranOut(`o.id = '${late.orderId}'`);
-    expect(await stands(shop, late.key)).toMatchObject({ state: "checking" });
+    expect(await stands(shop, late.key)).toMatchObject({ state: "asking" });
     await level(page, standing(page, { payments: [paid(16_000, { paidAt: new Date().toISOString() })] }));
     expect(redLines(late.orderId)).toEqual(["paid_too_late"]);
     expect(await stands(shop, late.key)).toEqual({ ok: true, state: "too_late", code: late.code, paid: "16000" });
@@ -353,5 +388,63 @@ describe("how it stands (22)", () => {
     expect(await stands(shop, made.key)).toMatchObject({ state: "waiting" });
     expect(await stop(shop, made.key)).toEqual({ ok: true });
     pageOn(shop);
+  });
+
+  it("the shop's name and place for who has a key, also while the page is off; nobody else learns it", async () => {
+    const made = await payBook(shop, bike);
+    const on = await shopOf(shop, made.key);
+    const read = await show(shop.slug);
+    expect(on).toEqual({
+      ok: true,
+      shop: { name: (read.shop as { name: string }).name, currency: "THB" },
+      place: read.place,
+    });
+    pageOn(shop, { on: false });
+    expect(await shopOf(shop, made.key)).toEqual(on);
+    for (const [where, key] of [[shop, randomUUID()], [bare, made.key]] as const)
+      expect(await shopOf(where, key)).toEqual({ ok: false, reason: "not_found" });
+    pageOn(shop);
+  });
+
+  it("nothing was paid yet: only once the provider has said so; then with what our server needs to go on", async () => {
+    const made = await payBook(shop, bike);
+    const page = await openPage(made.orderId);
+    // Its turn to ask, and no answer yet: we don't know.
+    const first = await stands(shop, made.key);
+    expect(first).toMatchObject({ state: "asking", look: page.page_id });
+    expect(first).not.toHaveProperty("pay");
+    expect(await stands(shop, made.key)).toMatchObject({ state: "asking" });
+    await level(page, standing(page));
+    expect(await stands(shop, made.key)).toMatchObject({ state: "waiting", pay: made.pay });
+    // The bank is at it: only now "don't pay again".
+    await level(page, standing(page, { state: "processing" }));
+    expect(await stands(shop, made.key)).toMatchObject({ state: "checking" });
+  });
+
+  it("booked is only an order that is booked: a draft, a request and an archived one aren't", async () => {
+    pays(shop, "nothing");
+    const free = await payBook(shop, bike);
+    pays(shop, "share");
+    const paidOne = await payBook(shop, bike);
+    const page = await openPage(paidOne.orderId);
+    await level(page, standing(page, { payments: [paid(16_000)] }));
+    for (const { orderId, key } of [free, paidOne]) {
+      expect(await stands(shop, key)).toMatchObject({ state: "booked" });
+      for (const status of ["draft", "requested", "archived"]) {
+        const set = (to: string) =>
+          sqlValue(`begin; set local session_replication_role = replica;
+            update platform.orders set status = '${to}' where id = '${orderId}'; commit;`);
+        set(status);
+        expect(await stands(shop, key), status).toMatchObject({ state: "changed" });
+        set("booked");
+      }
+    }
+  });
+
+  it("one that nothing was asked for, canceled by the shop: canceled, not 'not paid'", async () => {
+    pays(shop, "nothing");
+    const made = await payBook(shop, bike);
+    await call(shop.members.owner.db, "cancel_order", { p_tenant_id: shop.id, p_order_id: made.orderId });
+    expect(await stands(shop, made.key)).toMatchObject({ state: "canceled", code: made.code });
   });
 });

@@ -42,6 +42,8 @@ export type BookRequest = {
   extras: string[];
   /** The total the customer saw, in minor units. Compared, never used. */
   seen: string;
+  /** What the customer saw as paid now, the same way. Left out: nothing. */
+  seenNow?: string;
   details: Typed;
   /** The key of this browser's last try that wasn't paid, when there is one. */
   before?: string | null;
@@ -57,14 +59,15 @@ const isWall = (value: unknown): value is string =>
 /** The request in the page's own shape and nothing more, or null. */
 export function readRequest(sent: unknown): BookRequest | null {
   if (typeof sent !== "object" || sent === null) return null;
-  const { shop, key, times, bike, bikes, extras, seen, details, before } = sent as Partial<BookRequest>;
+  const { shop, key, times, bike, bikes, extras, seen, seenNow, details, before } = sent as Partial<BookRequest>;
   if (!isShop(shop) || !isId(key) || !isId(bike)) return null;
   if (!times || !isWall(times.from) || !isWall(times.to)) return null;
   if (typeof bikes !== "number" || !Array.isArray(extras) || extras.length > 5 || !extras.every(isId)) return null;
   if (before !== undefined && before !== null && !isId(before)) return null;
   if (typeof seen !== "string" || !/^\d{1,15}$/.test(seen)) return null;
+  if (seenNow !== undefined && (typeof seenNow !== "string" || !/^\d{1,15}$/.test(seenNow))) return null;
   if (!details || !(["name", "phone", "email", "hotel"] as const).every((box) => typeof details[box] === "string"))
     return null;
   const { name, phone, email, hotel } = details;
-  return { shop, key, times: { from: times.from, to: times.to }, bike, bikes, extras, seen, details: { name, phone, email, hotel }, ...(before ? { before } : {}) };
+  return { shop, key, times: { from: times.from, to: times.to }, bike, bikes, extras, seen, details: { name, phone, email, hotel }, ...(seenNow ? { seenNow } : {}), ...(before ? { before } : {}) };
 }

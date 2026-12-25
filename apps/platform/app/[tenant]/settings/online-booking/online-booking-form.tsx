@@ -6,7 +6,7 @@ import { ActionForm, CheckboxInput, Panel, RadioList, TextArea, TextInput } from
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { filledIn, ruleField } from "@/lib/booking-rules";
-import { CANCEL_TEXT_MOST, payChoice, type OnlineBookingRead } from "@/lib/online-booking";
+import { CANCEL_TEXT_MOST, nobodyCanPay, payChoice, type OnlineBookingRead } from "@/lib/online-booking";
 import { saveOnlineBookingAction } from "./actions";
 
 /**
@@ -106,6 +106,11 @@ function PayWhenBooking({ pay }: { pay: OnlineBookingRead["pay"] }) {
       }}
     >
       <p className="mb-2 text-sm font-medium">{t("payNow")}</p>
+      {nobodyCanPay(pay) && (
+        <p role="alert" className="mb-2 text-sm text-destructive">
+          {t("payEnded")}
+        </p>
+      )}
       <RadioList
         name="pay_now"
         legend={t("payNow")}

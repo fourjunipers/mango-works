@@ -21,7 +21,7 @@ import {
   sorts,
   type OrderListRow,
 } from "@/lib/order-list";
-import { getOrderList, getPlaces } from "@/lib/order-list-data";
+import { getBookingPageFull, getOrderList, getPlaces } from "@/lib/order-list-data";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -51,12 +51,13 @@ export default async function OrdersPage({
   ]);
   const q = parseListQuery(raw);
   const mayList = canBooking(membership.role, "orders");
-  const [answer, places] = mayList
+  const [answer, places, pageFull] = mayList
     ? await Promise.all([
         getOrderList(tenant.id, listFilters(q, new Date(), tenant.timezone)),
         getPlaces(tenant.id),
+        getBookingPageFull(tenant.id),
       ])
-    : [{ ok: false as const, reason: "not_allowed" }, []];
+    : [{ ok: false as const, reason: "not_allowed" }, [], null];
 
   const statusWord = (s: OrderListRow["status"]) =>
     s === "mixed" ? t("mixed") : tOrder(`status.${s}`);
@@ -88,6 +89,11 @@ export default async function OrdersPage({
           )
         }
       />
+      {pageFull !== null && (
+        <p role="note" className="mb-4 rounded-md border border-highlight-border bg-highlight p-3 text-sm text-highlight-foreground">
+          {t("bookingPageFull", { count: pageFull })}
+        </p>
+      )}
       {!mayList || !answer.ok ? (
         <p
           className="rounded-lg border bg-card p-4 text-sm"

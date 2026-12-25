@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { PageRead } from "@mango/booking/booking-page";
-import type { PageStanding } from "@mango/booking/page-pay";
-import { forgetDraft, payingBefore, phoneStore, remember, stopPaying, tabStore } from "@/lib/booking-page-memory";
-import { standingAction, stopAction } from "./actions";
+import type { PageStanding, PayAnswer } from "@mango/booking/page-pay";
+import { bookedBefore, forgetBooked, forgetDraft, phoneStore, remember, stopPaying, tabStore } from "@/lib/booking-page-memory";
+import { payAgainAction, standingAction, stopAction } from "./actions";
 import { StandingFace } from "./standing-face";
 import { useUnpaid } from "./typing";
 
@@ -18,6 +18,8 @@ const ASK_SLOWLY = 15_000;
  * How a booking stands that was sent to the payment page. `paid` and `stop`:
  * back from there, by the way out or by "Back". `again`: any later visit from
  * this phone, where only what there is to say is said.
+ *
+ * Held and nothing paid yet: "Go to payment", or "Start again", which lets it go.
  *
  * It asks our books every 3 seconds while they don't know yet; whether the
  * provider is asked too is the database's to say (once in 10 seconds).
@@ -33,8 +35,8 @@ export function AfterPaying({
   shop: string;
   payKey: string;
   came: "paid" | "stop" | "again";
-  /** The page without the key in its address: screen 2, or screen 1. */
-  back: string;
+  /** The page without the key in its address: screen 2, or screen 1. Null: the shop has switched its page off. */
+  back: string | null;
   currency: string;
   place: PageRead["place"];
 }) {
@@ -43,6 +45,12 @@ export function AfterPaying({
   const [slow, setSlow] = useState(false);
   const [, setUnpaid] = useUnpaid();
   const stopping = useRef(came === "stop");
+  /** "Start again" was pressed: then its end is said, also on a later visit. */
+  const pressed = useRef(false);
+  /** Asked anew at once, not in 3 seconds. */
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [noPage, setNoPage] = useState(false);
 
   useEffect(() => {
     let over = false;
@@ -60,17 +68,18 @@ export function AfterPaying({
       if (now) {
         if (now.state === "not_paid" || now.state === "not_found") {
           stopPaying(phoneStore(), shop);
-          if (came === "again") return;
-          setUnpaid(now.state === "not_paid");
+          if (bookedBefore(phoneStore(), shop, Date.now()) === payKey) forgetBooked(phoneStore(), shop);
+          if (came !== "again" || pressed.current) setUnpaid(now.state === "not_paid");
+          if (came === "again") return setStanding(undefined);
+          if (back === null) return setStanding(now);
           router.replace(back);
           return;
         }
-        if (now.state === "booked") {
-          const { code, bike, bikes, from, to, total, deposit, bring, now: paid, rest } = now;
-          remember(phoneStore(), shop, { code, bike, bikes, from, to, total, deposit, bring, now: paid, rest }, Date.now());
-        }
+        if (now.state === "booked" && bookedBefore(phoneStore(), shop, Date.now()) !== payKey)
+          remember(phoneStore(), shop, payKey, Date.now());
+        setBusy(false);
         setStanding(now);
-        if (now.state !== "waiting" && now.state !== "checking") {
+        if (now.state !== "waiting" && now.state !== "checking" && now.state !== "asking") {
           forgetDraft(tabStore(), shop);
           return;
         }
@@ -84,16 +93,54 @@ export function AfterPaying({
       over = true;
       clearTimeout(timer);
     };
-  }, [shop, payKey, came, back, router, setUnpaid]);
+  }, [shop, payKey, came, back, router, setUnpaid, round]);
 
-  // Nothing is known yet: "checking" is true. A later visit says nothing until
-  // it knows, and nothing of a page that is open and that nobody has paid.
-  const shown = standing ?? { state: "checking" as const, code: "" };
-  if (came === "again" && (!standing || standing.state === "waiting")) return null;
+  // The browser's own Back brings this very page back as it was left.
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setBusy(false);
+      setRound((n) => n + 1);
+    };
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, []);
+
+  async function goPay() {
+    setBusy(true);
+    setNoPage(false);
+    let answer: PayAnswer;
+    try {
+      answer = await payAgainAction(shop, payKey);
+    } catch {
+      answer = { ok: false, reason: "no_page" };
+    }
+    if (answer.ok && "pay" in answer) return window.location.assign(answer.pay);
+    setBusy(false);
+    if (!answer.ok && answer.reason === "no_page") return setNoPage(true);
+    setRound((n) => n + 1);
+  }
+  function startAgain() {
+    setBusy(true);
+    setNoPage(false);
+    stopping.current = true;
+    pressed.current = true;
+    setRound((n) => n + 1);
+  }
+
+  // A later visit says nothing until it knows.
+  if (came === "again" && !standing) return null;
   return (
-    <StandingFace standing={shown} slow={slow && standing !== undefined} currency={currency} place={place} again={came === "again"} />
+    <StandingFace
+      standing={standing ?? { state: "asking", code: "" }}
+      slow={slow && standing !== undefined}
+      currency={currency}
+      place={place}
+      again={came === "again"}
+      onPay={goPay}
+      onAgain={startAgain}
+      busy={busy}
+      noPage={noPage}
+    />
   );
 }
-
-/** The key this phone keeps of a booking it went to pay for, or null. */
-export const keptKey = (shop: string) => payingBefore(phoneStore(), shop, Date.now());

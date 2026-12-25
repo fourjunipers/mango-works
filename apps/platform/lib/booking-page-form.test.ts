@@ -61,4 +61,10 @@ describe("what the browser sends", () => {
     // More than asked for is left behind.
     expect(readRequest({ ...request, tenant_id: "x" })).toEqual(request);
   });
+  it("what was shown as paid now goes with the total: whole minor units, or not there at all", () => {
+    expect(readRequest({ ...request, seenNow: "16000" })).toMatchObject({ seenNow: "16000" });
+    expect(readRequest(request)).not.toHaveProperty("seenNow");
+    for (const seenNow of ["", "-1", "1.5", "1e3", 16000, null, "1".repeat(16)])
+      expect(readRequest({ ...request, seenNow }), String(seenNow)).toBeNull();
+  });
 });

@@ -9,7 +9,7 @@ import {
   bookFromPage, choiceOf, readPage, timeOfWall,
   type PageAnswer, type PageBooking, type PageDeps, type PageDoors, type WallTimes,
 } from "@mango/booking/booking-page";
-import { payNow, standingOf, stopPaying } from "@mango/booking/page-pay";
+import { payAgain, payNow, standingOf, stopPaying } from "@mango/booking/page-pay";
 import { payingWith } from "@/lib/booking-page-pay";
 import { lookAtPage } from "@/lib/payments/look";
 import { runPaymentWork } from "@/lib/payments/work";
@@ -72,6 +72,7 @@ const ask = (more: Partial<PageBooking> = {}): PageBooking => ({
   bikes: 1,
   extras,
   seen: "160000",
+  seenNow: "16000",
   address: `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.1`,
   customer: { name: "Anna Berg", phone: newPhone(), email: "anna@example.test", hotel: "Hotel Lotus", language: "en" },
   ...more,
@@ -113,7 +114,7 @@ describe("paid", () => {
 
   it("row 2: everything: nothing left but the deposit", async () => {
     pays(shop, "all");
-    const { key, page, ref } = await sent(ask());
+    const { key, page, ref } = await sent(ask({ seenNow: "160000" }));
     expect(page.amount).toBe(160_000);
     world.customer.pays(ref, { method: "card" });
     expect(await standsNow(key)).toMatchObject({ state: "booked", now: "160000", rest: "0", bring: "200000" });
@@ -121,7 +122,7 @@ describe("paid", () => {
 
   it("row 3: nothing: booked at once, no payment page", async () => {
     pays(shop, "nothing");
-    const request = ask();
+    const request = ask({ seenNow: undefined });
     expect(await bookFromPage(request, deps)).toEqual({ ok: true, code: expect.any(String) });
     expect(statusOf(orderOf(request.key))).toBe("booked");
     expect(pagesOf(orderOf(request.key))).toEqual([]);
@@ -239,6 +240,27 @@ describe("not paid", () => {
   });
 });
 
+describe("back without having paid", () => {
+  it("Go to payment: the same page of the same booking; once paid: look", async () => {
+    const { key, orderId, address, ref } = await sent(ask());
+    const again = () => payAgain({ shop: shop.slug, key, language: "en" }, deps);
+    tenSecondsLater(key);
+    expect(await again()).toEqual({ ok: true, pay: address });
+    expect(pagesOf(orderId)).toHaveLength(1);
+    world.customer.pays(ref, { method: "card" });
+    tenSecondsLater(key);
+    expect(await again()).toEqual({ ok: true, look: key });
+    expect(statusOf(orderId)).toBe("booked");
+  });
+
+  it("the provider doesn't answer: we don't say that nothing was paid", async () => {
+    const { key } = await sent(ask());
+    world.faults.next("standing", "line_cut_before");
+    expect(await standsNow(key)).toEqual({ state: "asking", code: expect.any(String) });
+    expect(await standsNow(key)).toEqual({ state: "waiting", code: expect.any(String) });
+  });
+});
+
 describe("a second try (24)", () => {
   it("lets go of the first and holds a new one: never two held for one browser", async () => {
     const customer = ask().customer;
@@ -261,7 +283,7 @@ describe("a second try (24)", () => {
 
   it("row 12: the bike went meanwhile: the first is let go, and there is no second", async () => {
     const last = (await onlineBike(shop, 1)).id;
-    const one = (more: Partial<PageBooking>) => ask({ bike: last, extras: [], seen: "130000", ...more });
+    const one = (more: Partial<PageBooking>) => ask({ bike: last, extras: [], seen: "130000", seenNow: "13000", ...more });
     const first = await sent(one({}));
     await stopPaying(shop.slug, first.key, deps);
     await sent(one({}));
@@ -278,7 +300,42 @@ describe("a second try (24)", () => {
 
   it("row 15: the price moved: nothing is held", async () => {
     const request = ask({ seen: "150000" });
-    expect(await bookFromPage(request, deps)).toEqual({ ok: false, reason: "price", total: "160000" });
+    expect(await bookFromPage(request, deps)).toEqual({ ok: false, reason: "price", total: "160000", now: "16000" });
+    expect(orderOf(request.key)).toBe("");
+  });
+
+  it("what is paid now moved: 160 was shown and the shop asks nothing, or half, or anything where nothing was shown", async () => {
+    const before = held();
+    for (const [shown, set, now] of [
+      ["16000", () => pays(shop, "nothing"), undefined],
+      ["16000", () => pays(shop, "share", 5000), "80000"],
+      [undefined, () => pays(shop, "share"), "16000"],
+      ["16000", () => pays(shop, "all"), "160000"],
+    ] as const) {
+      set();
+      const request = ask({ seenNow: shown });
+      expect(await bookFromPage(request, deps)).toEqual({ ok: false, reason: "price", total: "160000", ...(now ? { now } : {}) });
+      expect(orderOf(request.key)).toBe("");
+      expect(await bookFromPage({ ...request, seenNow: now }, deps)).toMatchObject({ ok: true });
+      afresh(shop);
+    }
+    expect(held()).toBe(before);
+  });
+
+  it("the shop changes it between our reading and our writing: the same answer, and nothing is booked", async () => {
+    let changed = false;
+    const doors: PageDoors = {
+      rpc: (fn, args) => {
+        if (fn === "book_from_page" && !changed) {
+          changed = true;
+          pays(shop, "nothing");
+        }
+        return deps.doors!.rpc(fn, args);
+      },
+    };
+    const request = ask();
+    expect(await bookFromPage(request, { ...deps, doors })).toEqual({ ok: false, reason: "price", total: "160000" });
+    expect(changed).toBe(true);
     expect(orderOf(request.key)).toBe("");
   });
 });

@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { PageDeps, PageDoors } from "./page-doors";
-import { openPaying, payNow, paySums, standingOf, stopPaying, type PagePay } from "./page-pay";
+import { openPaying, payAgain, payNow, paySums, standingOf, stopPaying, type PagePay } from "./page-pay";
 
 const KEY = "10000000-0000-4000-8000-000000000001";
 const PAGE = "20000000-0000-4000-8000-000000000002";
@@ -51,6 +51,9 @@ describe("how much is paid now", () => {
       ["155540", 10000, "THB", "155540"],
       ["4900", 100, "THB", "0"],
       ["1555", 1000, "JPY", "156"],
+      // Rupiah has no decimals in the books (currency_exponent()).
+      ["155550", 1000, "IDR", "15555"],
+      ["1555505", 1000, "KWD", "156000"],
       // Never more than everything.
       ["60", 9900, "THB", "60"],
     ];
@@ -137,6 +140,10 @@ describe("how it stands", () => {
     const { answer } = ask([{ ...waiting, look: PAGE, order_id: "secret" }, { ...waiting, order_id: "secret" }]);
     expect(JSON.stringify(await answer)).not.toMatch(/secret|20000000/);
   });
+  it("held and not paid, not known yet, changed by the shop: each says which", async () => {
+    for (const state of ["waiting", "asking", "checking", "changed"])
+      expect(await ask([{ ...booked, state, pay: order }]).answer).toEqual({ state, code: "K7M2QX" });
+  });
   it("unknown, or an answer with no sense: not found", async () => {
     expect(await ask([{ ok: false, reason: "not_found" }]).answer).toEqual({ state: "not_found" });
   });
@@ -144,6 +151,28 @@ describe("how it stands", () => {
     const wrong = ask([{ error: { code: "XX000", message: `about ${KEY}` } }]).answer;
     await expect(wrong).rejects.toMatchObject({ code: "XX000" });
     await expect(wrong).rejects.not.toThrow(KEY);
+  });
+});
+
+describe("Go to payment", () => {
+  const go = (answers: unknown[], pay = payOf()) => {
+    const d = doorsOf({ booking_page_standing: answers });
+    return { pay, answer: payAgain({ shop: "bsr", key: KEY, language: "th" }, depsOf(d.doors, pay)) };
+  };
+  it("held and not paid: the payment page of this very booking, for what the books say", async () => {
+    const { pay, answer } = go([{ ...waiting, pay: order }]);
+    expect(await answer).toEqual({ ok: true, pay: "https://pay.example.test/1" });
+    expect(pay.open).toHaveBeenCalledWith(expect.objectContaining({
+      orderId: "order", shareBp: 1000, code: "K7M2QX", language: "th",
+      returnPath: `/book/bsr?paid=${KEY}`, backPath: `/book/bsr?stop=${KEY}`,
+    }));
+  });
+  it("anything else: look how it stands, and no page is opened", async () => {
+    for (const told of [booked, { ...waiting, state: "checking" }, { ...waiting, state: "not_paid" }, { ok: false, reason: "not_found" }]) {
+      const { pay, answer } = go([told]);
+      expect(await answer).toEqual({ ok: true, look: KEY });
+      expect(pay.open).not.toHaveBeenCalled();
+    }
   });
 });
 

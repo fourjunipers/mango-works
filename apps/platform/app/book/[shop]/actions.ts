@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { bookFromPage, type PageAnswer } from "@mango/booking/booking-page";
-import { standingOf, stopPaying, type PageStanding } from "@mango/booking/page-pay";
+import { payAgain, standingOf, stopPaying, type PageStanding, type PayAnswer } from "@mango/booking/page-pay";
 import { bookingPageDeps } from "@/lib/booking-page-pay";
 import { isId, isShop, readDetails, readRequest, type BookRequest } from "@/lib/booking-page-form";
 
@@ -17,10 +17,10 @@ export async function bookAction(sent: BookRequest): Promise<PageAnswer> {
   const request = readRequest(sent);
   const typed = request && readDetails(request.details);
   if (!deps || !request || !typed?.ok) return { ok: false, reason: "ask" };
-  const { shop, key, times, bike, bikes, extras, seen, before } = request;
+  const { shop, key, times, bike, bikes, extras, seen, seenNow, before } = request;
   return bookFromPage(
     {
-      shop, key, times, bike, bikes, extras, seen, before,
+      shop, key, times, bike, bikes, extras, seen, seenNow, before,
       customer: { ...typed.details, language: (await getLocale()) === "th" ? "th" : "en" },
       // Netlify sets this on every request, over whatever a caller sent.
       // Missing: everybody together shares one address's limit.
@@ -41,7 +41,14 @@ export async function standingAction(shop: string, key: string): Promise<PageSta
   return standingOf(shop, key, deps);
 }
 
-/** "Back" on the payment page: closed there first, then the bike is let go. Then how it stands. */
+/** "Go to payment", for a booking that is held and not paid: its payment page, or "look". */
+export async function payAgainAction(shop: string, key: string): Promise<PayAnswer> {
+  const deps = bookingPageDeps();
+  if (!deps || !isShop(shop) || !isId(key)) return { ok: false, reason: "ask" };
+  return payAgain({ shop, key, language: (await getLocale()) === "th" ? "th" : "en" }, deps);
+}
+
+/** "Back" on the payment page, and "Start again": closed there first, then the bike is let go. Then how it stands. */
 export async function stopAction(shop: string, key: string): Promise<PageStanding> {
   const deps = bookingPageDeps();
   if (!deps || !isShop(shop) || !isId(key)) return { state: "not_found" };

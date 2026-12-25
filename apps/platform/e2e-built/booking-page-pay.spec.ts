@@ -1,6 +1,7 @@
 // Paying when booking on a shop's own page, in a browser against the built app
 // at 375 px: the shop chooses a percentage in Settings; pay and come back;
-// "Back"; still checking, which turns by itself; too late; a second visit.
+// "Back"; still checking, which turns by itself; too late; a second visit;
+// back without having paid; the page switched off meanwhile; a price that moved.
 // The app runs with the pretend provider, whose page is nowhere: the browser's
 // way there is answered here, and money arrives through the database's own door,
 // as our server writes a provider's answer.
@@ -197,6 +198,12 @@ async function pay(page: Page, amount: string): Promise<Sent> {
 async function heard(sent: Sent, state: "processing" | "paid") {
   const now = new Date().toISOString();
   const amount = Number(sent.amount);
+  // The pretend provider in the app knows nothing of this answer: it isn't asked for a minute.
+  await rows(
+    `update platform_private.booking_page_requests r set looked_at = now() + interval '1 minute'
+     from platform.orders o where o.id = $1 and o.tenant_id = r.tenant_id and o.idempotency_key = r.key`,
+    [sent.order_id],
+  );
   await rows("select public.level_payment($1, $2, clock_timestamp(), $3::jsonb)", [
     PAYMENTS_SECRET,
     sent.id,
@@ -283,6 +290,16 @@ test("pay, come back: booked, with what is paid and what is left; and again on a
   await expect(page.locator("dl")).toContainText("Paid now฿160");
   // Nothing of the customer stays on the phone.
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/Anna|anna@|Lotus/);
+  // The server is asked before "Booked" is said: canceled since, it isn't.
+  await withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query(`select set_config('request.jwt.claims', '{"role": "service_role"}', true)`);
+    await c.query("select platform_private.cancel_reservation($1, $2, null, 'customer', 'customer_request')", [SHOP.id, sent.order_id]);
+    await c.query("commit");
+  });
+  await page.reload();
+  await expect(page.getByText("This booking was canceled.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Booked" })).toHaveCount(0);
 });
 
 test("Back: nothing is booked, the bike is free, screen 2 is filled in as it was, and the second try is a new booking", async ({ browser }) => {
@@ -355,4 +372,124 @@ test("the money came when the bike was no longer held: too late, and whom to wri
   await expect(page.getByRole("link", { name: "WhatsApp" })).toBeVisible();
   await look(page, "6-too-late");
   await inThai(page, "6-too-late");
+});
+
+test("back without having paid: said so; Go to payment is the same page, Start again lets the bike go", async ({ browser }) => {
+  const page = await phone(browser);
+  await fill(page, CLICK, []);
+  const sent = await pay(page, "฿130");
+  await page.goto(sent.return_to);
+  await expect(page.getByRole("heading", { name: "Nothing was paid yet" })).toBeVisible();
+  await expect(page.getByText("Please don't pay again.")).toHaveCount(0);
+  await look(page, "7-waiting");
+  await inThai(page, "7-waiting");
+  await page.getByRole("button", { name: "Go to payment" }).click();
+  await expect(page.getByRole("heading", { name: "The payment page" })).toBeVisible();
+  expect(await rows("select id from platform_private.payment_pages where order_id = $1", [sent.order_id])).toHaveLength(1);
+  // A later visit says so too.
+  await page.goto(`/book/${SHOP.slug}`);
+  await expect(page.getByRole("heading", { name: "Nothing was paid yet" })).toBeVisible();
+  await page.getByRole("button", { name: "Start again" }).click();
+  await expect(page.getByText("Nothing was paid, and nothing is booked.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nothing was paid yet" })).toHaveCount(0);
+  expect(await statusOf(sent.order_id)).toBe("canceled");
+});
+
+test("the shop switches its page off meanwhile: who paid sees Booked, who didn't sees that; nobody else sees a page", async ({ browser }) => {
+  const on = (value: boolean) => rows("update platform.online_booking_settings set enabled = $2 where tenant_id = $1", [SHOP.id, value]);
+  const page = await phone(browser);
+  await fill(page, CLICK, []);
+  const paid = await pay(page, "฿130");
+  const other = await phone(browser);
+  await fill(other, CLICK, []);
+  const left = await pay(other, "฿130");
+  await on(false);
+  try {
+    await heard(paid, "paid");
+    await page.goto(paid.return_to);
+    await expect(page.getByRole("heading", { name: SHOP.name })).toBeVisible();
+    await expect(code(page)).toBeVisible();
+    await other.goto(left.back_to);
+    await expect(other.getByText("Nothing was paid, and nothing is booked.")).toBeVisible();
+    await expect(other.getByRole("link", { name: "WhatsApp" })).toBeVisible();
+    await look(other, "8-page-off-not-paid");
+    expect(await statusOf(left.order_id)).toBe("canceled");
+    const nobody = await phone(browser);
+    expect((await nobody.goto(`/book/${SHOP.slug}?paid=${randomUUID()}`))?.status()).toBe(404);
+  } finally {
+    await on(true);
+  }
+});
+
+test("what is paid now moved while the page was open: said, nothing booked, then taken", async ({ browser }) => {
+  const share = (pay: string, bp: number | null) =>
+    rows("update platform.online_booking_settings set pay_now = $2, pay_share_bp = $3 where tenant_id = $1", [SHOP.id, pay, bp]);
+  const orders = async () => (await rows("select id from platform.orders where tenant_id = $1", [SHOP.id])).length;
+  const page = await phone(browser);
+  await fill(page, CLICK, []);
+  await expect(button(page, "฿130")).toBeVisible();
+  const before = await orders();
+  try {
+    await share("share", 5000);
+    await button(page, "฿130").click();
+    await expect(page.getByText("The price is now ฿1,300, and you pay ฿650 of it now.")).toBeVisible();
+    await expect(button(page, "฿650")).toBeVisible();
+    await look(page, "9-price-moved");
+    await share("nothing", null);
+    await button(page, "฿650").click();
+    await expect(page.getByText("The price is now ฿1,300. Nothing is booked yet. Press Book to take it.")).toBeVisible();
+    expect(await orders()).toBe(before);
+    await page.getByRole("button", { name: "Book", exact: true }).click();
+    await expect(code(page)).toBeVisible();
+    expect(await orders()).toBe(before + 1);
+  } finally {
+    await share("share", 1000);
+  }
+});
+
+test("the shop: its orders list says when the page is full, and Settings when nobody can pay any more", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await ownClientAddress(page.context());
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(EMAIL);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).not.toHaveURL(/login/);
+  const full = page.getByText("The booking page is full: 10 unpaid bookings");
+  await page.goto(`/${SHOP.slug}/orders`);
+  await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
+  await expect(full).toHaveCount(0);
+  // Ten held bookings, copied from one there is: only their number matters here.
+  await withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query("update platform.orders set hold_expires_at = now() - interval '1 minute' where tenant_id = $1 and status = 'new'", [SHOP.id]);
+    await c.query(
+      `insert into platform.orders select (jsonb_populate_record(o, jsonb_build_object(
+         'id', gen_random_uuid(), 'idempotency_key', gen_random_uuid(), 'status', 'new', 'number', null,
+         'code', 'FULL' || n, 'hold_expires_at', now() + interval '30 minutes',
+         'canceled_at', null, 'cancelled_by', null, 'cancel_reason', null))).*
+       from (select * from platform.orders where tenant_id = $1 and channel = 'booking_page' order by created_at limit 1) o,
+         generate_series(10, 19) n`,
+      [SHOP.id],
+    );
+    await c.query("commit");
+  });
+  await page.reload();
+  await expect(full).toBeVisible();
+  await look(page, "10-orders-full");
+  await rows("update platform.orders set hold_expires_at = now() - interval '1 minute' where tenant_id = $1 and status = 'new'", [SHOP.id]);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Orders" })).toBeVisible();
+  await expect(full).toHaveCount(0);
+
+  const ended = page.getByRole("alert").filter({ hasText: "Nobody can book on your page now" });
+  await page.goto(`/${SHOP.slug}/settings/online-booking`);
+  await expect(page.getByRole("radiogroup", { name: "When booking, the customer pays" })).toBeVisible();
+  await expect(ended).toHaveCount(0);
+  await rows("update platform_private.payment_accounts set ended_at = now() where tenant_id = $1", [SHOP.id]);
+  await page.reload();
+  await expect(ended).toBeVisible();
+  await look(page, "11-settings-account-ended");
+  await inThai(page, "11-settings-account-ended");
 });

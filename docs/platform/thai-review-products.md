@@ -4219,6 +4219,8 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Settings.onlineBooking.page.copy` | Copy | คัดลอก |
 | `Settings.onlineBooking.page.copied` | Copied. | คัดลอกแล้ว |
 | `Settings.onlineBooking.page.copyFailed` | Couldn't copy. The address is selected: copy it yourself. | คัดลอกไม่ได้ เลือกลิงก์ไว้ให้แล้ว กรุณาคัดลอกเอง |
+| `Orders.bookingPageFull` | The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}} | หน้าจองเต็มแล้ว: มีการจองที่ยังไม่จ่าย {count} รายการ |
+| `Settings.onlineBooking.page.payEnded` | Nobody can book on your page now: it asks for a payment, but card payments are not set up any more. Save "Nothing" to take bookings again. | ตอนนี้ลูกค้าจองผ่านหน้าจองไม่ได้ เพราะหน้านี้ให้จ่ายเงินตอนจอง แต่ร้านไม่มีการรับชำระด้วยบัตรแล้ว บันทึก "ไม่ต้องจ่าย" เพื่อเปิดรับจองอีกครั้ง |
 | `Settings.onlineBooking.page.payNow` | When booking, the customer pays | ตอนจอง ลูกค้าจ่าย |
 | `Settings.onlineBooking.page.payNothing` | Nothing | ไม่ต้องจ่าย |
 | `Settings.onlineBooking.page.payNothingHelp` | The customer pays at pickup. | ลูกค้าจ่ายตอนรับรถ |
@@ -4304,15 +4306,20 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Book.pay.button` | Pay {amount} and book | จ่าย {amount} และจอง |
 | `Book.pay.next` | You pay on the next page. The bike is held for you while you pay. | จ่ายเงินในหน้าถัดไป ระหว่างจ่ายเงินเรากันรถไว้ให้คุณ |
 | `Book.pay.opening` | Opening the payment page… | กำลังเปิดหน้าจ่ายเงิน… |
-| `Book.pay.price` | The price is now {total}. Nothing is booked yet. Press the button to take it. | ราคาตอนนี้คือ {total} ยังไม่ได้จอง กดปุ่มถ้าตกลงราคานี้ |
+| `Book.pay.price` | The price is now {total}, and you pay {now} of it now. Nothing is booked yet. Press the button to take it. | ราคาตอนนี้คือ {total} โดยจ่ายตอนนี้ {now} ยังไม่ได้จอง กดปุ่มถ้าตกลงราคานี้ |
 | `Book.pay.try_again` | Nothing is booked yet. Please press the button again. | ยังไม่ได้จอง กรุณากดปุ่มอีกครั้ง |
 | `Book.pay.no_answer` | We don't know yet whether your booking arrived. Press the button again: you won't book twice. | ยังไม่แน่ใจว่าการจองส่งถึงร้านหรือไม่ กดปุ่มอีกครั้งได้ ระบบจะไม่จองซ้ำ |
 | `Book.pay.no_page` | We couldn't open the payment page. Try again. | เปิดหน้าจ่ายเงินไม่ได้ กรุณาลองอีกครั้ง |
 | `Book.pay.not_paid` | Nothing was paid, and nothing is booked. | ยังไม่มีการจ่ายเงิน และยังไม่ได้จอง |
+| `Book.pay.waiting` | Nothing was paid yet | ยังไม่มีการจ่ายเงิน |
+| `Book.pay.goPay` | Go to payment | ไปหน้าจ่ายเงิน |
+| `Book.pay.startAgain` | Start again | เริ่มใหม่ |
 | `Book.pay.checking` | We are checking your payment. | เรากำลังตรวจสอบการจ่ายเงินของคุณ |
 | `Book.pay.dontPay` | Please don't pay again. | กรุณาอย่าจ่ายซ้ำ |
 | `Book.pay.slow` | This takes longer than usual. We will email you. Your code is {code}. | ใช้เวลานานกว่าปกติ เราจะส่งอีเมลถึงคุณ รหัสการจองของคุณคือ {code} |
 | `Book.pay.tooLateTitle` | Paid too late | จ่ายเงินช้าเกินไป |
 | `Book.pay.tooLate` | Your payment of {amount} came too late, and the bike is no longer held. The shop gives the money back. Write to us on WhatsApp. | เราได้รับเงิน {amount} ของคุณช้าเกินไป และไม่ได้กันรถไว้ให้แล้ว ทางร้านจะคืนเงินให้ กรุณาติดต่อเราทาง WhatsApp |
+| `Book.pay.changedTitle` | Booking changed | การจองมีการเปลี่ยนแปลง |
+| `Book.pay.changed` | The shop has changed this booking. If you have a question, write to us on WhatsApp. | ทางร้านเปลี่ยนแปลงการจองนี้แล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
 | `Book.pay.canceledTitle` | Canceled | ยกเลิกแล้ว |
 | `Book.pay.canceled` | This booking was canceled. If you have a question, write to us on WhatsApp. | การจองนี้ถูกยกเลิกแล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |

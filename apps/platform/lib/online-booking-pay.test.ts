@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ruleField } from "./booking-rules";
-import { onlineBookingErrorKey, payChoice, readOnlineBookingForm } from "./online-booking";
+import { nobodyCanPay, onlineBookingErrorKey, payChoice, readOnlineBookingForm } from "./online-booking";
 
 const loc = "10000000-0000-4000-8000-000000000001";
 const filled = { buffer_after_hours: "24", [ruleField.location(loc, "min_notice_hours")]: "24" };
@@ -38,6 +38,12 @@ describe("Settings › Online booking: what the customer pays when booking", () 
     expect(payChoice({ pay_now: "share", pay_share_bp: 2500, can_pay: true })).toEqual({ choice: "share", percent: "25" });
     expect(payChoice({ pay_now: "all", pay_share_bp: null, can_pay: true })).toEqual({ choice: "all", percent: "10" });
     expect(payChoice({ pay_now: "share", pay_share_bp: 2500, can_pay: false })).toEqual({ choice: "nothing", percent: "25" });
+  });
+
+  it("payment is asked for and nobody can pay any more: the page takes no booking, and Settings says so", () => {
+    const pay = (pay_now: string, can_pay: boolean) => nobodyCanPay({ pay_now, pay_share_bp: pay_now === "share" ? 1000 : null, can_pay });
+    expect([pay("share", false), pay("all", false)]).toEqual([true, true]);
+    expect([pay("nothing", false), pay("share", true), pay("all", true)]).toEqual([false, false, false]);
   });
 
   it("the database's refusal, in words", () => {

@@ -25,6 +25,9 @@ export function payChoice({ pay_now, pay_share_bp, can_pay }: PayRead): { choice
   return { choice: can_pay ? payOf(pay_now) : "nothing", percent: String((pay_share_bp ?? 1000) / 100) };
 }
 
+/** The page asks for a payment and there is no way left to pay it: it takes no booking. */
+export const nobodyCanPay = ({ pay_now, can_pay }: PayRead) => payOf(pay_now) !== "nothing" && !can_pay;
+
 export type OnlineBookingRead = {
   enabled: boolean;
   cancel_text: string | null;

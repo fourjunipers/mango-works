@@ -27,6 +27,17 @@ export async function getOrderList(
   return data as unknown as OrderListAnswer | { ok: false; reason: string };
 }
 
+/**
+ * How many unpaid bookings the booking page holds while it takes no more
+ * because of them; null as long as it does (platform.booking_page_full()).
+ */
+export async function getBookingPageFull(tenantId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("booking_page_full", { p_tenant_id: tenantId });
+  if (error) throw error;
+  return data;
+}
+
 /** The shop's places, for the place filter (the default first). */
 export async function getPlaces(
   tenantId: string,

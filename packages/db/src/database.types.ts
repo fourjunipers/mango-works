@@ -2154,6 +2154,9 @@ isOneToOne: false
 "bookings_at_risk":
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
+"booking_page_full":
+{ Args: { "p_tenant_id": string }; Returns: number
+                           },
 "can_take_payments":
 { Args: { "p_tenant_id": string }; Returns: boolean
                            },
@@ -3222,6 +3225,9 @@ isOneToOne: true
                            },
 "book_from_page":
 { Args: { "p_booking": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"booking_page_for_key":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
                            },
 "booking_page_standing":
 { Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json

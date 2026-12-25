@@ -382,6 +382,8 @@ export type PageBooking = {
   customer: PageCustomer;
   /** The total the customer saw, in minor units. Only ever compared. */
   seen: string;
+  /** What the customer saw as paid now, in minor units; left out: nothing. Only ever compared. */
+  seenNow?: string;
   /** The internet address the request came from. Kept as a hash, for a day. */
   address: string;
   /** The key of this browser's last booking that wasn't paid: let go of first. */
@@ -391,8 +393,8 @@ export type PageBooking = {
 export type PageAnswer =
   | { ok: true; code: string }
   | PayAnswer
-  /** The price moved since: this is it now. Nothing was booked. */
-  | { ok: false; reason: "price"; total: string }
+  /** The price, or what of it is paid now, moved since: this is it (no `now`: nothing). Nothing was booked. */
+  | { ok: false; reason: "price"; total: string; now?: string }
   | {
       ok: false;
       reason:
@@ -442,15 +444,15 @@ const keyed = (secret: string, what: string, value: string) =>
 /** One booking from the page. Refused means nothing was written. */
 export async function bookFromPage(request: PageBooking, deps: PageDeps): Promise<PageAnswer> {
   const first = await bookOnce(request, deps);
-  if (first !== "charge_rules_changed") return first;
+  if (first !== "read_again") return first;
   const again = await bookOnce(request, deps);
-  return again === "charge_rules_changed" ? { ok: false, reason: "try_again" } : again;
+  return again === "read_again" ? { ok: false, reason: "try_again" } : again;
 }
 
 async function bookOnce(
   request: PageBooking,
   deps: PageDeps,
-): Promise<PageAnswer | "charge_rules_changed"> {
+): Promise<PageAnswer | "read_again"> {
   const { customer } = request;
   const extras = [...new Set(request.extras)].sort();
   const fingerprint = keyed(
@@ -514,8 +516,11 @@ async function bookOnce(
   }
   const decided = decide(read, time, wanted, now);
   if (!decided.ok) return told(decided.reason);
-  if (String(totalOf(decided)) !== request.seen) {
-    return { ok: false, reason: "price", total: String(totalOf(decided)) };
+  const total = String(totalOf(decided));
+  const { pay_share_bp: share, currency } = read.shop;
+  const paidNow = payNow(total, share, currency);
+  if (total !== request.seen || paidNow !== (request.seenNow ?? "0")) {
+    return { ok: false, reason: "price", total, ...(paidNow === "0" ? {} : { now: paidNow }) };
   }
 
   const { data, error } = await door(deps, "book_from_page", {
@@ -532,16 +537,18 @@ async function bookOnce(
       },
       lines: decided.order.lines,
       charges: decided.order.charges,
+      ...(share === undefined ? {} : { share_bp: share }),
     },
   });
   if (error) {
     if (isOrderTryAgain(error)) return told("try_again");
-    if (isChargeRulesChanged(error)) return "charge_rules_changed";
+    if (isChargeRulesChanged(error)) return "read_again";
     // The database said no: nothing was written, so nothing is unsure.
     if (error.code === "P0001" || error.code === "22023") return told("refused");
     throw failed("book_from_page", error.code);
   }
   const made = data as { ok: true; code: string; pay?: ToPay } | { ok: false; reason: string };
-  if (!made.ok) return told(made.reason);
+  // What the shop asks for moved since we read it: the price is compared anew.
+  if (!made.ok) return made.reason === "share_changed" ? "read_again" : told(made.reason);
   return made.pay ? openPaying({ ...paying, code: made.code }, made.pay, deps) : { ok: true, code: made.code };
 }

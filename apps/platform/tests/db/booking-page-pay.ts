@@ -24,6 +24,14 @@ export const stands = (shop: Pick<TestTenant, "slug">, key: string): Promise<Sta
   door("booking_page_standing", { p_shop: shop.slug, p_key: key });
 export const stop = (shop: Pick<TestTenant, "slug">, key: string): Promise<Stands> =>
   door("stop_booking_page_payment", { p_shop: shop.slug, p_key: key });
+/** The shop's name and place for a key, whether its page is on or not. */
+export const shopOf = (shop: Pick<TestTenant, "slug">, key: string): Promise<Answer> =>
+  door("booking_page_for_key", { p_shop: shop.slug, p_key: key });
+/** What the shop asks for now, as show_booking_page() told our server. */
+const shareNow = (shop: TestTenant) => {
+  const share = sqlValue(`select platform_private.booking_page_share('${shop.id}');`);
+  return share ? Number(share) : null;
+};
 
 export type Made = Answer & {
   key: string;
@@ -35,7 +43,8 @@ export type Made = Answer & {
 export async function payBook(
   shop: TestTenant,
   bike: string,
-  { total = 160_000, days = 20, length = 5, ...ask }: { total?: number; days?: number; length?: number } & Partial<Ask> = {},
+  { total = 160_000, days = 20, length = 5, share = shareNow(shop), ...ask }:
+    { total?: number; days?: number; length?: number; share?: number | null } & Partial<Ask> = {},
 ): Promise<Made> {
   const [from, to] = [tenOClock(days), tenOClock(days + length)];
   const key = ask.key ?? randomUUID();
@@ -45,6 +54,7 @@ export async function payBook(
     p_shop: shop.slug,
     p_booking: {
       ...sent,
+      ...(share === null ? {} : { share_bp: share }),
       charges: [
         {
           kind: "booking",
