@@ -49,3 +49,6 @@ playwright/.cache/
 
 # the public key set, written by each app's prebuild from MW_JWKS (packages/db/jwks)
 apps/*/public/.well-known/jwks/
+
+# file storage: the answers of the sitting with the test Google account
+drive-sitting-results.json

@@ -858,6 +858,42 @@ const DENIED_BEFORE = [
   "function repair_conflicts(uuid,date) [shop] => 42501 permission denied for function units_in_repair",
 ];
 
+/**
+ * File storage's seven functions for our server alone (20270101003600, 3610,
+ * 3620): anon may execute them, and without the server's secret each answers
+ * "not allowed" and nothing else, whatever it is sent.
+ */
+const DENIED_WITHOUT_SECRET = [
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [model] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [nulls] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [random] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [shop] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [model] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [nulls] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [random] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [shop] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [model] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [nulls] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [random] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [shop] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [model] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [nulls] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [random] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [shop] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [model] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [nulls] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [random] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [shop] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [model] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [nulls] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [random] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [shop] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [model] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [nulls] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [random] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [shop] => 42501 files_not_allowed",
+];
+
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {
   let answers: string[];
   beforeAll(() => {
@@ -888,10 +924,10 @@ describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 
       ).toBe(true);
   });
 
-  it("no answer is 42501 except the ones that were 42501 before", () => {
-    expect(answers.filter((line) => line.includes(" => 42501 "))).toEqual(
-      DENIED_BEFORE,
-    );
+  it("no answer is 42501 except the ones that were 42501 before and file storage's without its secret", () => {
+    expect(
+      answers.filter((line) => line.includes(" => 42501 ")).sort(),
+    ).toEqual([...DENIED_BEFORE, ...DENIED_WITHOUT_SECRET].sort());
   });
 
   it("no answer names app_uid(), app_role() or platform_private", () => {

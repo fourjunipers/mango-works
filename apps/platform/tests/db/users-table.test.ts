@@ -297,6 +297,12 @@ const USER_KEYS = [
   "platform.customers.marketplace_account_id no action",
   // Customer profiles (20270101001600): who merged a customer away.
   "platform.customers.merged_by no action",
+  // File storage, part 1 (20270101003600): who opened or deleted a file,
+  // who added it, who marked it and who said it is gone from Drive.
+  "platform.file_access_log.user_id no action",
+  "platform.files.created_by no action",
+  "platform.files.deleted_by no action",
+  "platform.files.said_gone_by no action",
   "platform.inspections.recorded_by no action",
   "platform.inspections.voided_by no action",
   "platform.maintenance_jobs.created_by no action",
@@ -321,6 +327,11 @@ const USER_KEYS = [
   "platform.team_invitations.withdrawn_by no action",
   "platform.unit_blocks.created_by no action",
   "platform.unit_renewals.recorded_by no action",
+  // File storage, part 1 (20270101003600): a one-time state goes with its
+  // person; who connected and who disconnected the shop's Drive.
+  "platform_private.storage_connect_states.user_id cascade",
+  "platform_private.storage_connections.connected_by no action",
+  "platform_private.storage_connections.disconnected_by no action",
   "public.profiles.id cascade",
 ];
 
@@ -701,6 +712,9 @@ const ACTING_ON_USER_DELETE: Record<string, string> = {
     "No trigger on shop_invites, and the column is nullable",
   "shop_members.shop_members_user_id_fkey c -> profiles":
     "A last owner's guard raises, but the wipe deletes the same rows and raises too: refused either way",
+  // File storage, part 1 (20270101003600).
+  "platform_private.storage_connect_states.storage_connect_states_user_id_fkey c -> platform.users":
+    "A one-time state of 'Connect Google Drive' goes with its person. No trigger on the table, so the delete can't raise",
 };
 
 describe("the user-delete path does not depend on the order Postgres runs its keys (PR 2e)", () => {

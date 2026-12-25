@@ -372,6 +372,7 @@
       "bookingRules": "Booking rules",
       "orders": "Orders",
       "fleetCare": "Fleet care",
+      "files": "File storage",
       "agreement": "Agreement"
     },
     "pricing": {
@@ -4039,6 +4040,137 @@
     "tryAgain": "Try again",
     "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
     "cannotJoin": "This account can't join a shop."
+  },
+  "Files": {
+    "title": "File storage",
+    "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
+    "drive": {
+      "title": "Google Drive",
+      "none": "Google Drive is not connected.",
+      "noneHelp": "Until it is connected, nobody can add photos.",
+      "connectedTo": "Connected to",
+      "filesIn": "Your files are in",
+      "since": "Connected on {date}.",
+      "checked": "Last checked on {date}.",
+      "notChecked": "Not checked yet.",
+      "full": "This Google Drive is full. New photos can't be saved until there is room.",
+      "disconnected": {
+        "owner": "Disconnected by the owner on {date}. Photos can't be added, opened or deleted until Google Drive is connected again.",
+        "revoked": "Google says this app's access to the account was removed ({date}). Photos can't be added, opened or deleted until the owner connects again.",
+        "blocked_by_admin": "The administrator of the Google account has blocked this app ({date}). Photos can't be added, opened or deleted until that is lifted and the owner connects again."
+      },
+      "sameAccount": "Your files are in {email}. Sign in with that account.",
+      "connect": "Connect Google Drive",
+      "connectAgain": "Connect Google Drive again",
+      "connecting": "Going to Google…",
+      "tickBox": "On Google's page, tick the box for Google Drive.",
+      "ownerOnly": "Only the owner can connect or disconnect Google Drive.",
+      "yours": "These files are yours. If you delete them in Google Drive, we can't bring them back.",
+      "logged": "Every opening through this site is logged. Opening a file in Google Drive itself is not.",
+      "unreadable": "The connection couldn't be read. Refresh the page."
+    },
+    "returned": {
+      "connected": "Google Drive is connected.",
+      "cancelled": "Google Drive was not connected: the sign-in at Google was stopped.",
+      "other_account": "Google Drive was not connected: that was another Google account. Sign in with the account your files are in.",
+      "no_drive_access": "Google Drive was not connected: all the boxes on Google's page must be ticked. Connect again and tick them.",
+      "no_answer": "Google did not answer. Refresh the page and connect again.",
+      "state_expired": "That took longer than 10 minutes. Connect again.",
+      "failed": "Google Drive was not connected. Refresh the page and connect again.",
+      "sign_in_again": "Google Drive was not connected. Your sign-in has ended. Sign in again."
+    },
+    "check": {
+      "title": "Check now",
+      "intro": "Finishes photos that are still being checked, deletes what is waiting to be deleted, and checks the connection. This also happens by itself every hour.",
+      "button": "Check now",
+      "working": "Checking…",
+      "done": "Checked. Photos finished: {finished}. Deleted from Google Drive: {deleted}. Still to delete: {stillToDelete}.",
+      "connection": {
+        "ok": "The connection works.",
+        "disconnected": "Google no longer lets this app in. Google Drive is disconnected now.",
+        "no_answer": "Google did not answer about the connection.",
+        "just_checked": "The connection was checked less than 5 minutes ago."
+      }
+    },
+    "toDelete": {
+      "title": "Still to delete",
+      "intro": "Marked for deletion and not yet gone from Google Drive. Nobody can open them through this site any more.",
+      "none": "Nothing is waiting to be deleted.",
+      "marked": "Marked on {date}.",
+      "gone": "I deleted it in Drive myself",
+      "goneQuestion": "Only say this if the file is really gone from Google Drive. Your name is recorded, and this can't be undone.",
+      "reason": {
+        "by_hand": "Deleted by hand.",
+        "checks_failed": "It did not arrive whole, so it is removed again.",
+        "customer_deleted": "Its customer was deleted.",
+        "top_folder_changed": "It was still being sent when our folder in Google Drive was made anew."
+      },
+      "problem": {
+        "waiting": "Waiting for its turn. Deleting is tried every hour, and with “Check now”.",
+        "no_drive": "Google Drive is not connected, or this app's access was removed. It is deleted once the connection works again.",
+        "no_answer": "Google did not answer. It is tried again.",
+        "refused": "Google refused to delete it. It is tried again.",
+        "folder_unreadable": "The folder could not be read. It is tried again.",
+        "just_sent": "It was sent a moment ago. It is deleted in a few minutes.",
+        "top_folder_gone": "We can't see this file any more, so we can't delete it: Google no longer shows this app the “{folder}” folder it was sent to. Either this app's access to Google Drive was removed and given again, and then the file is most likely still in your Google Drive, or that folder was deleted. What to do: open Google Drive and look for an older “{folder}” folder, also in the bin. If the file is there, delete it. Then press “I deleted it in Drive myself”."
+      },
+      "unreadable": "The list couldn't be read. Refresh the page."
+    },
+    "disconnect": {
+      "title": "Disconnect",
+      "before": "If you disconnect:",
+      "stops1": "Nobody can add, open or delete photos through this site until you connect again.",
+      "stops2": "Files under “Still to delete” stay in your Google Drive until you connect again or delete them there yourself.",
+      "stays1": "Everything in your Google Drive stays there. Nothing is deleted.",
+      "stays2": "Only the same Google account can be connected again while files exist.",
+      "stays3": "On Google's side the app keeps its access. To remove it there too, open your Google Account, then Security, then the connections to third-party apps.",
+      "button": "Disconnect Google Drive",
+      "question": "Disconnect Google Drive? Photos can't be added, opened or deleted until you connect again. Nothing in your Google Drive is deleted.",
+      "working": "Disconnecting…"
+    },
+    "type": {
+      "passport": "Passport",
+      "driving_licence": "Driving licence",
+      "idp": "International driving permit",
+      "visa": "Visa",
+      "other": "Other document"
+    },
+    "problem": {
+      "not_allowed": "You can't do that.",
+      "sign_in_again": "Your sign-in has ended. Sign in again.",
+      "signed_out": "You are signed out. Sign in and come back to this page.",
+      "just_sent": "This file was sent less than 5 minutes ago. Wait a few minutes, then refresh the page.",
+      "not_connected": "Google Drive is not connected.",
+      "generic": "That didn't work. Refresh the page."
+    },
+    "photos": {
+      "kind": "Kind of document",
+      "none": "No photo yet.",
+      "row": "{type}, added on {date} by {name}",
+      "rowNoName": "{type}, added on {date}",
+      "open": "Open",
+      "delete": "Delete",
+      "deleteQuestion": "Delete this file from Google Drive for good? There is no way back.",
+      "add": "Add a photo",
+      "adding": "Sending…",
+      "checking": "{count, plural, one {# photo is} other {# photos are}} still being checked.",
+      "failed": "This photo didn't arrive. Refresh the page and add it again.",
+      "notInDrive": "This file is no longer in Google Drive.",
+      "inBin": "This file is in the bin of Google Drive.",
+      "deleted": "Deleted.",
+      "toDelete": "Marked for deletion. It is removed from Google Drive as soon as Google answers.",
+      "notConnectedOwner": "Connect Google Drive in Settings to add photos.",
+      "notConnected": "Google Drive is not connected. Ask the owner.",
+      "refused": {
+        "not_a_photo": "That is not a photo or a PDF.",
+        "too_big": "That file is too big. The most is 4 MB.",
+        "cant_redraw": "This browser can't read that photo. Take it again as a JPEG, or use another browser.",
+        "drive_full": "The shop's Google Drive is full.",
+        "not_connected": "Google Drive is not connected.",
+        "not_allowed": "You can't do that.",
+        "not_found": "This customer is no longer there."
+      }
+    }
   },
   "Reports": {
     "title": "Reports",

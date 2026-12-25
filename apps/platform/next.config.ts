@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { signInProvider } from "@mango/db/auth/switch";
-import { securityHeaders } from "./lib/security-headers";
+import { FILE_CONTENT_POLICY, DRIVE_RETURN_REFERRER, DRIVE_RETURN_ROUTE, FILE_ROUTE, securityHeaders } from "./lib/security-headers";
 
 // The sign-in switch, checked as the config loads: a wrong value of
 // NEXT_PUBLIC_MW_SIGN_IN fails the build, not the first request (Neon step
@@ -10,6 +10,10 @@ import { securityHeaders } from "./lib/security-headers";
 signInProvider(process.env.NEXT_PUBLIC_MW_SIGN_IN);
 
 const nextConfig: NextConfig = {
+  // The build type-checks what the site ships. With every test in it the check
+  // needed more than the 2 GB Netlify's build has (25 Dec 2026); npm run
+  // typecheck, in CI, checks every file (tests/build-typecheck.test.ts).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // Shared workspace packages ship TypeScript source (no build step).
   transpilePackages: ["@mango/booking", "@mango/core", "@mango/db"],
   // The papers' PDF library reads files of its own: run it from
@@ -47,6 +51,16 @@ const nextConfig: NextConfig = {
           supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
           development: process.env.NODE_ENV === "development",
         }),
+      },
+      // A stored file: the stricter policy, after the one above (the later wins).
+      {
+        source: FILE_ROUTE,
+        headers: [{ key: "Content-Security-Policy", value: FILE_CONTENT_POLICY }],
+      },
+      // Google's return address, with a code and a state in it: no referrer at all.
+      {
+        source: DRIVE_RETURN_ROUTE,
+        headers: [{ key: "Referrer-Policy", value: DRIVE_RETURN_REFERRER }],
       },
     ];
   },

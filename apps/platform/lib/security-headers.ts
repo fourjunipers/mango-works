@@ -82,6 +82,23 @@ export function contentSecurityPolicy({
     .join("; ");
 }
 
+/**
+ * A stored file passed on by /api/files/<id> (file storage): nothing in it
+ * may load or run anything, whatever its bytes are, and no site frames it.
+ * next.config.ts sends it for that route, after the headers of every
+ * response: a route's own Content-Security-Policy would be replaced by the
+ * one above.
+ */
+export const FILE_CONTENT_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'";
+export const FILE_ROUTE = "/api/files/:id";
+/**
+ * Google's return address carries a one-time code and our state. A header a
+ * route sets itself loses against the app-wide one in next.config.ts, so the
+ * stricter referrer rule for this address is set there too.
+ */
+export const DRIVE_RETURN_ROUTE = "/api/storage/google/callback";
+export const DRIVE_RETURN_REFERRER = "no-referrer";
+
 export function securityHeaders(options: Options): Header[] {
   return [
     { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },

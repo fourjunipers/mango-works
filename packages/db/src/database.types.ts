@@ -355,14 +355,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
+                    "anonymised_at": string | null,"anonymised_by": string | null,"archived_at": string | null,"created_at": string,"created_by": string | null,"do_not_rent": boolean,"do_not_rent_at": string | null,"do_not_rent_by": string | null,"do_not_rent_reason": string | null,"email": string | null,"full_name": string,"id": string,"language": string | null,"line_id": string | null,"local_address": string | null,"marketplace_account_id": string | null,"merged_at": string | null,"merged_by": string | null,"merged_into_id": string | null,"nationality": string | null,"notes": string | null,"passport_number": string | null,"phone": string | null,"tags": (string)[],"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name": string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"passport_number"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
+                    "anonymised_at"?: string | null,"anonymised_by"?: string | null,"archived_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"do_not_rent"?: boolean,"do_not_rent_at"?: string | null,"do_not_rent_by"?: string | null,"do_not_rent_reason"?: string | null,"email"?: string | null,"full_name"?: string,"id"?: string,"language"?: string | null,"line_id"?: string | null,"local_address"?: string | null,"marketplace_account_id"?: string | null,"merged_at"?: string | null,"merged_by"?: string | null,"merged_into_id"?: string | null,"nationality"?: string | null,"notes"?: string | null,"passport_number"?: string | null,"phone"?: string | null,"tags"?: (string)[],"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -487,6 +487,76 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     },{
       foreignKeyName: "documents_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"file_access_log": {
+                  Row: {
+                    "action": string,"at": string,"file_id": string,"id": number,"tenant_id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"at"?: string,"file_id": string,"id"?: never,"tenant_id": string,"user_id": string
+                  }
+                  Update: {
+                    "action"?: string,"at"?: string,"file_id"?: string,"id"?: never,"tenant_id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "file_access_log_file_fkey"
+      columns: ["tenant_id","file_id"]
+isOneToOne: false
+      referencedRelation: "files"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "file_access_log_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "file_access_log_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"files": {
+                  Row: {
+                    "created_at": string,"created_by": string,"delete_problem": string | null,"delete_reason": string | null,"deleted_at": string | null,"deleted_by": string | null,"drive_file_id": string | null,"file_type": string,"folder_id": string,"gone_at": string | null,"id": string,"last_send_at": string,"last_try_at": string | null,"mime": string,"original_fingerprint": string | null,"problem": string | null,"ready_at": string | null,"record_id": string,"record_kind": string,"root_folder_id": string,"said_gone_by": string | null,"sends": NonNullable<Json>,"sha256": string | null,"size": number | null,"state": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at": string,"created_by": string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type": string,"folder_id": string,"gone_at"?: string | null,"id"?: string,"last_send_at": string,"last_try_at"?: string | null,"mime": string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_id": string,"record_kind": string,"root_folder_id": string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"delete_problem"?: string | null,"delete_reason"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"drive_file_id"?: string | null,"file_type"?: string,"folder_id"?: string,"gone_at"?: string | null,"id"?: string,"last_send_at"?: string,"last_try_at"?: string | null,"mime"?: string,"original_fingerprint"?: string | null,"problem"?: string | null,"ready_at"?: string | null,"record_id"?: string,"record_kind"?: string,"root_folder_id"?: string,"said_gone_by"?: string | null,"sends"?: NonNullable<Json>,"sha256"?: string | null,"size"?: number | null,"state"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "files_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_deleted_by_fkey"
+      columns: ["deleted_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_said_gone_by_fkey"
+      columns: ["said_gone_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "files_tenant_id_fkey"
       columns: ["tenant_id"]
 isOneToOne: false
       referencedRelation: "tenants"
@@ -2077,8 +2147,14 @@ isOneToOne: false
 "customer_view":
 { Args: { "p_customer_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"delete_file":
+{ Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "delete_price_template":
 { Args: { "p_template_id": string }; Returns: undefined
+                           },
+"disconnect_drive":
+{ Args: { "p_secret": string,"p_tenant_id": string }; Returns: Json
                            },
 "disconnect_listing":
 { Args: { "p_product_id": string }; Returns: Json
@@ -2086,11 +2162,17 @@ isOneToOne: false
 "document_view":
 { Args: { "p_document_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"drive_connection_status":
+{ Args: { "p_tenant_id": string }; Returns: Json
+                           },
 "edit_return_time":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "extend_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"files_to_delete":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "finish_outbox_message":
 { Args: { "p_attempt": number,"p_error"?: string,"p_id": number,"p_outcome": string,"p_retry_at"?: string }; Returns: Json
@@ -2127,6 +2209,9 @@ isOneToOne: false
                            },
 "move_unit":
 { Args: { "p_details"?: Json,"p_expected_bookings"?: number,"p_expected_updated_at"?: string,"p_location_id": string,"p_product_id": string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
+                           },
+"open_file":
+{ Args: { "p_file_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
                            },
 "open_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
@@ -2213,6 +2298,9 @@ isOneToOne: false
 "record_deposit":
 { Args: { "p_deposit": Json,"p_tenant_id": string }; Returns: Json
                            },
+"record_files":
+{ Args: { "p_record_id": string,"p_record_kind": string,"p_tenant_id": string }; Returns: Json
+                           },
 "record_odometer":
 { Args: { "p_at"?: string,"p_confirm_lower"?: boolean,"p_km": number,"p_note"?: string,"p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
@@ -2291,6 +2379,9 @@ isOneToOne: false
 "save_document_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
                            },
+"save_drive_connection":
+{ Args: { "p_account_email": string,"p_account_id": string,"p_binder": string,"p_secret": string,"p_state": string,"p_tenant_id": string,"p_token": string }; Returns: Json
+                           },
 "save_fleet_care_settings":
 { Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -2336,6 +2427,9 @@ isOneToOne: false
 "save_tax_profile":
 { Args: { "p_profile": Json,"p_tenant_id": string }; Returns: string
                            },
+"say_file_gone":
+{ Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
@@ -2354,8 +2448,14 @@ isOneToOne: false
 "staff_charges_with_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"start_drive_connection":
+{ Args: { "p_binder_hash": string,"p_secret": string,"p_state_hash": string,"p_tenant_id": string }; Returns: Json
+                           },
 "start_outbox_send":
 { Args: { "p_attempt": number,"p_id": number,"p_now"?: string }; Returns: Json
+                           },
+"start_upload":
+{ Args: { "p_file_type": string,"p_fingerprint": string,"p_mime": string,"p_record_id": string,"p_record_kind": string,"p_secret": string,"p_sha256": string,"p_size": number,"p_tenant_id": string }; Returns: Json
                            },
 "submit_product_to_catalog":
 { Args: { "p_cc"?: number,"p_make"?: string,"p_model"?: string,"p_note"?: string,"p_product_id": string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type": Database["public"]['Enums']["bike_type"],"p_year"?: number }; Returns: string
@@ -2968,6 +3068,15 @@ isOneToOne: true
 "create_shop_invite":
 { Args: { "p_shop_id": string }; Returns: string
                            },
+"drive_checked":
+{ Args: { "p_folder_ids"?: Json,"p_new_token"?: string,"p_outcome": string,"p_reason"?: string,"p_root_folder_id"?: string,"p_secret": string,"p_tenant_id": string,"p_token": string }; Returns: Json
+                           },
+"finish_delete":
+{ Args: { "p_file_id": string,"p_outcome": string,"p_problem"?: string,"p_readable_root"?: string,"p_secret": string }; Returns: Json
+                           },
+"finish_upload":
+{ Args: { "p_file_id": string,"p_mime"?: string,"p_outcome": string,"p_parents"?: Json,"p_readable_root"?: string,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
+                           },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -3000,8 +3109,17 @@ isOneToOne: true
               "free": number,"mode": string
             }[]
                            },
+"next_drive_check":
+{ Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
+                           },
+"next_file_work":
+{ Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string,"p_uploads_first"?: boolean }; Returns: Json
+                           },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string
+                           },
+"rekey_passport_numbers":
+{ Args: { "p_after": string,"p_key_id": string,"p_limit": number,"p_secret": string,"p_written": Json }; Returns: Json
                            },
 "rental_days":
 { Args: { "p_end": string,"p_start": string }; Returns: number
@@ -3021,6 +3139,9 @@ isOneToOne: true
 { Args: { "p_catalog_id"?: string,"p_cc_max"?: number,"p_cc_min"?: number,"p_end"?: string,"p_lat"?: number,"p_lng"?: number,"p_min_rating"?: number,"p_now"?: boolean,"p_passport_not_held"?: boolean,"p_price_max_day"?: number,"p_radius_km"?: number,"p_shop_id"?: string,"p_start"?: string,"p_transmission"?: Database["public"]['Enums']["transmission"],"p_type"?: Database["public"]['Enums']["bike_type"] }; Returns: {
               "bike_model_id": string,"boost": Database["public"]['Enums']["boost_level"],"catalog_id": string,"catalog_slug": string,"cc": number,"days": number,"deposit": number,"distance_km": number,"free_units": number,"make": string,"mode": string,"model": string,"per_day": number,"photo": string,"rating": number,"ready_today": boolean,"ready_updated_at": string,"review_count": number,"score": number,"shop_id": string,"shop_lat": number,"shop_lng": number,"shop_name": string,"shop_slug": string,"stock_photo": string,"total": number,"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"walkin_max_days": number,"year_from": number,"year_to": number
             }[]
+                           },
+"set_drive_id":
+{ Args: { "p_drive_file_id": string,"p_file_id": string,"p_secret": string }; Returns: Json
                            },
 "shop_coordinates":
 { Args: { "p_shop_id": string }; Returns: {

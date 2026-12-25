@@ -167,3 +167,77 @@ it("both callbacks are the cleaner, and every trace is refused", () => {
   expect(sentryOptions).not.toHaveProperty("tracesSampleRate");
   expect(sentryOptions).not.toHaveProperty("includeLocalVariables");
 });
+
+/**
+ * File storage (the building plan, revision 2, section 4): "Google's answers
+ * never go into an error. The Sentry filter also learns the look of Google's
+ * tokens." Made-up values of each look.
+ */
+describe("a file's id in the shop's Google Drive (the review of files-11, 24 Dec 2026, point 11)", () => {
+  const id = `1${randomBytes(24).toString("base64url")}`;
+  const call = `https://www.googleapis.com/drive/v3/files/${id}`;
+
+  it("goes from the path of a call to Google, wherever that address stands", () => {
+    const cut = "https://www.googleapis.com/drive/v3/files/[Filtered]";
+    expect(cleanAddress(`${call}?fields=id`)).toBe(cut);
+    expect(cleanText(`GET ${call}?alt=media failed`)).toBe(`GET ${cut} failed`);
+    const sent = cleanEvent(
+      event({
+        message: `fetch failed: ${call}`,
+        exception: { values: [{ type: "TypeError", value: `DELETE ${encodeURIComponent(call)}` }] },
+        contexts: { trace: { data: { "url.path": `/drive/v3/files/${id}` } } } as never,
+        breadcrumbs: [{ category: "http", data: { url: call, "http.method": "GET", status_code: 404 } }],
+      }),
+    );
+    expect(JSON.stringify(sent)).not.toContain(id);
+    expect(JSON.stringify(cleanBreadcrumb({ data: { url: call } }))).not.toContain(id);
+  });
+
+  it("our own addresses stay readable", () => {
+    expect(cleanAddress("https://site.test/api/files/0b0e8f0e-5a57-4b62-9d2e-0a8a3f0c1d11?shop=x")).toBe(
+      "https://site.test/api/files/0b0e8f0e-5a57-4b62-9d2e-0a8a3f0c1d11",
+    );
+    expect(cleanAddress("https://www.googleapis.com/drive/v3/files?fields=id")).toBe("https://www.googleapis.com/drive/v3/files");
+  });
+});
+
+describe("Google's tokens", () => {
+  const tail = randomBytes(40).toString("base64url");
+  const looks = {
+    "an access token": `ya29.a0${tail}`,
+    "a refresh token": `1//04${tail}`,
+    "an authorisation code": `4/0A${tail}`,
+    "a client secret": `GOCSPX-${tail.slice(0, 28)}`,
+    "an ID token": `eyJ${tail.slice(0, 20)}.eyJ${tail}.${tail.slice(0, 30)}`,
+  };
+
+  it.each(Object.entries(looks))("%s goes from any text", (_what, token) => {
+    for (const text of [`Google said: invalid token ${token}.`, `{"refresh_token":"${token}"}`, `token=${token}`, token]) {
+      const cleaned = cleanText(text);
+      expect(cleaned).not.toContain(token);
+      expect(cleaned).not.toContain(tail.slice(0, 16));
+    }
+  });
+
+  it("an error that quotes a Google token reaches Sentry without it", () => {
+    const token = looks["a refresh token"];
+    const sent = cleanEvent(
+      event({
+        message: `refresh failed for ${token}`,
+        exception: { values: [{ type: "Error", value: `invalid_grant: ${token}` }] },
+        extra: { body: `{"refresh_token":"${token}","access_token":"${looks["an access token"]}"}` },
+        breadcrumbs: [{ message: `POST https://oauth2.googleapis.com/token ${token}` }],
+      }),
+    );
+    const text = JSON.stringify(sent);
+    expect(text).not.toContain(token);
+    expect(text).not.toContain(looks["an access token"]);
+    expect(text).toContain("[Filtered]");
+  });
+
+  it.each(["version 1//2 of the page", "4/0 done", "eyJ is three letters", "ya29 alone", "Order 4/5 picked up"])(
+    "%s stays as it is",
+    (text) => expect(cleanText(text)).toBe(text),
+  );
+});
+

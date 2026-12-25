@@ -24,7 +24,9 @@
     "papers:pictures": "node --import ./scripts/ts-resolve.mjs scripts/papers-pictures.mts",
     "test:papers-built": "vitest run --config vitest.papers.config.mts",
     "papers:samples": "node --import ./scripts/ts-resolve.mjs scripts/papers-samples.mts",
-    "load:bsr-pricing": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/load-bsr-pricing.mts"
+    "load:bsr-pricing": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.local scripts/load-bsr-pricing.mts",
+    "drive-sitting": "node --import ./scripts/ts-resolve.mjs scripts/drive-sitting.mts",
+    "rekey-passport-numbers": "node --import ./scripts/ts-resolve.mjs --env-file-if-exists=.env.rekey scripts/rekey-passport-numbers.mts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

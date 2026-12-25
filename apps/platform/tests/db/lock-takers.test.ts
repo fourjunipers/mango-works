@@ -173,13 +173,16 @@ const REVIEWED: Record<string, string> = {
     "Its one customer row `for no key update`, as save_customer() takes it, and nothing else (root CLAUDE.md, lock order 3.6).",
   // ---- Customer merge (20270101002700)
   "platform.merge_customers":
-    "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
+    "No advisory lock. The shop's row and the rows of the users it writes `for key share`, the merged customer's orders `for no key update`, the coupons of their live uses `for no key update` (never `for update`), all their uses `for update nowait`, both customers (the kept one `for no key update`, the merged one `for update`), then the merged customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again; nothing that holds a file's row waits for a customer's row but the insert of a send's start, which holds the customer's key-share lock first), then their messages; each class in id order; read again under them (root CLAUDE.md, the Customer merge line).",
   // ---- The email faults (20270101003200)
   "platform.start_outbox_send":
     "Never waits. On a first try to another customer than the message names, that customer's row `for key share skip locked` (as the message's own key takes it next), then the one outbox row `for update skip locked`; read again under them. Busy: left for the next run. Customers before outbox rows, as merge_customers() (root CLAUDE.md, the outbox's sender).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
-    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`; then its writes: that row once, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+  // ---- File storage part 4 (20270101003620): the fourth guard
+  "platform_private.files_customer_guard":
+    "The file's customer `for key share`, then read in a new statement, before a new file's row or a file given to another customer. A send's start (start_upload()) holds that lock already when its insert gets here; the merge holds both customers when it moves a file. A finish, a delete by hand and the sweep change neither the record nor its kind, so they stop before the lock: nothing that holds only a file's row asks for a customer's.",
   "platform_private.orders_customer_guard":
     "The order's customer `for key share`, as the order's own foreign key takes it next, in every order function that writes the customer or holds or books the order (root CLAUDE.md, the Customer merge line).",
   "platform_private.rentals_customer_guard":
@@ -263,6 +266,51 @@ const REVIEWED: Record<string, string> = {
   // ---- Neon step 4.4 (20261223000100), reviewed with that PR.
   "platform_private.sync_admin_role":
     "Neon step 4.4, Moto Mangos' admin role at sign-in (the session-create after-hook, after the session's commit): reads our users row, Better Auth's user and shop_members with no lock; takes one row, the profile's, `for no key update`, and updates it only when the role changes (refuse_disabled_user() runs on that update and takes no lock). One row only, so no order to keep with link_user, disable_user or wipe_user, which take the users row and then this profile's. No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's (better-auth-role-sync.test.ts checks the rows it leaves free).",
+
+  // ---- File storage, part 1 (20270101003600). Building plan, revision 2,
+  // section 9: the shop's storage connection comes just before the files;
+  // no call to Google while a lock is held.
+  "platform.save_drive_connection":
+    "The one-time state's row (its delete), then the shop's connection row for update, then it looks for files with no lock: an upload's start holds that row for share, so no upload slips into an account that is being replaced. No advisory lock and no other row. Root CLAUDE.md, files.",
+  "platform.disconnect_drive":
+    "The shop's connection row for update, then the audit. Nothing else: it leaves the one-time states alone, which save_drive_connection() takes before the connection's row. Root CLAUDE.md, files.",
+
+  // ---- File storage, part 2 (20270101003610). Building plan, revision 2,
+  // section 9: record (light), connection (share), file's row. No advisory
+  // lock, no order, unit or product row; no call to Google under a lock.
+  "platform.start_upload":
+    "The customer's row for key share (class 3.6, as an order's key takes it), then the shop's connection row for share, then the file's row for no key update (found, or inserted). It holds nothing a customer merge or delete waits for but the key-share on the customer, which their stronger lock makes wait or waits for, in one direction only: it takes no order, coupon, use or user row afterwards. No advisory lock.",
+  "platform.delete_file":
+    "The file's row for no key update, then its update and the log line. Nothing else.",
+  "platform.say_file_gone":
+    "The file's row for no key update, then its update. Nothing else.",
+};
+
+/**
+ * File storage's server-only functions stand in schema public (the building
+ * plan, revision 2, section 3: anon gets no right on platform), so they are
+ * read by a list of their own, the same way. They are the functions of
+ * public that check the files secret; Moto Mangos' own functions there are
+ * not this list's.
+ */
+const REVIEWED_PUBLIC: Record<string, string> = {
+  "public.next_drive_check":
+    "One connection's row, for no key update skip locked: it never waits, and holds nothing else. The building plan, section 9 (the sweep's rule, for connections).",
+  "public.drive_checked":
+    "The shop's connection row for update, then its update and the audit. Nothing else.",
+
+  // ---- File storage, part 2 (20270101003610).
+  "public.set_drive_id":
+    "The file's row for no key update. Nothing else.",
+  "public.finish_upload":
+    "The finish takes only the file's row (for no key update). Nothing else.",
+  "public.next_file_work":
+    "The sweep: rows of files that never got an id, in id order, skip locked; then one file's row, for no key update skip locked. It never waits for a row, and reads the connection with no lock.",
+  "public.finish_delete":
+    "The file's row for no key update. Nothing else.",
+  // File storage part 4 (20270101003620), the key change.
+  "public.rekey_passport_numbers":
+    "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 };
 
 const LOCKS =
@@ -275,11 +323,13 @@ const code = (body: string) =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
-function lockTakers(): string[] {
+function lockTakers(schemas = "'platform', 'platform_private'", only = ""): string[] {
   const { out, failed } = sql(`
     select json_agg(json_build_object('name', n.nspname || '.' || p.proname, 'body', p.prosrc))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname in ('platform', 'platform_private') and p.prokind in ('f', 'p');`);
+    where n.nspname in (${schemas}) and p.prokind in ('f', 'p')
+      and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+      ${only};`);
   expect(failed).toBe("");
   const all = JSON.parse(out) as { name: string; body: string }[];
   return [
@@ -317,5 +367,18 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
     ).toEqual([]);
     for (const [name, reason] of Object.entries(REVIEWED))
       expect(reason.length, name).toBeGreaterThan(20);
+  });
+
+  // File storage: the functions in schema public (their own list, above).
+  it("schema public: no unreviewed lock taker; no stale line", () => {
+    const found = lockTakers("'public'", "and p.prosrc like '%require_files_secret%'");
+    expect(
+      found.filter((name) => !(name in REVIEWED_PUBLIC)),
+      "takes locks but is not on the reviewed list",
+    ).toEqual([]);
+    expect(
+      Object.keys(REVIEWED_PUBLIC).filter((name) => !found.includes(name)),
+      "on the reviewed list but takes no lock (or is gone)",
+    ).toEqual([]);
   });
 });
