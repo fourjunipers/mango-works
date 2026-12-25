@@ -189,6 +189,9 @@ async function stored(order: string) {
 const x = (page: Page, name: string) =>
   page.getByRole("button", { name: new RegExp(`^(Remove|ลบ) ${name}`) });
 const bike = (page: Page, name: string) => page.locator('[data-testid^="rental-"][data-stage]', { hasText: name });
+/** The price lines under a bike. */
+const prices = (page: Page, name: string) => bike(page, name).locator('[data-testid^="line-"]:not([data-testid^="line-remove"])');
+const charges = (page: Page) => page.getByRole("region", { name: "Charges" });
 const total = (page: Page) => page.getByRole("region", { name: "Totals" });
 const due = (page: Page) => page.getByRole("region", { name: "Payments" });
 /** The server actions the page sends: the first after an X works the figures out, the second removes. */
@@ -253,6 +256,21 @@ for (const width of WIDTHS) {
     await expect(page.getByTestId("history")).toContainText("Rental canceled");
     // Row 9: the only bike left has no X; the whole order is canceled from the dots.
     await expect(x(page, CB)).toHaveCount(0);
+    // One line of ฿3,300, not the old one struck through beside it: that is under Charges.
+    await expect(prices(page, CB)).toHaveCount(1);
+    await expect(prices(page, CB)).toContainText("3,300.00");
+    await expect(prices(page, CB)).not.toContainText("Canceled");
+    await expect(charges(page)).toContainText(/4,050\.00.*Canceled.*3,300\.00/);
+    // Other dates, another price: four days for ฿4,400, and still one line.
+    await page.getByRole("button", { name: "Change dates", exact: true }).click();
+    await sheet(page).getByLabel("Return: Date").first().fill(dayFromNow(7));
+    await sheet(page).getByTestId("dates-confirm").click();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(prices(page, CB)).toContainText("4,400.00");
+    await expect(prices(page, CB)).toHaveCount(1);
+    await expect(charges(page)).toContainText(/3,300\.00.*Canceled.*4,400\.00/);
+    await expect(total(page)).toContainText("4,400.00");
+    expect((await stored(order)).total).toBe(4400);
   });
 
   test(`rows 2 and 3 at ${width}: with money on the order the window comes, and Remove stores it`, async ({ page }) => {

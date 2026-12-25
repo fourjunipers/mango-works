@@ -634,15 +634,20 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     r.stage === "held" || r.stage === "draft" || r.stage === "reserved";
   // What was removed is in History, not on a page of an order that goes on.
   const hidesRemoved = status !== "canceled" && live.length > 0;
+  // Nor is a line that a new price made void, while its bike has one in force
+  // (Mark, 25 Dec 2026): Charges keeps it. What staff typed is no price of the bike.
+  const withoutOld = (own: OrderViewRead["lines"]) => {
+    const kept = own.filter((l) => byId.get(l.rental_id!)?.stage !== "canceled");
+    const typed = (l: OrderViewRead["lines"][number]) => chargeKindOf.get(l.charge_id) === "staff_charge";
+    return kept.some((l) => !l.void && !typed(l)) ? kept.filter((l) => !l.void || typed(l)) : kept;
+  };
 
   const rentals: RentalView[] = (hidesRemoved ? live : top).map((r) => {
     const own = oneLineForChange(
       read.lines.filter((l) => topOf(l.rental_id) === r.id),
       r.id,
     );
-    const lines = own
-      .filter((l) => !hidesRemoved || byId.get(l.rental_id!)?.stage !== "canceled")
-      .map(lineView);
+    const lines = (hidesRemoved ? withoutOld(own) : own).map(lineView);
     if (removes && beforePickup(r))
       for (const extra of read.rentals)
         if (extra.id !== r.id && topOf(extra.id) === r.id && beforePickup(extra)) {
