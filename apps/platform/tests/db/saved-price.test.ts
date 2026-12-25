@@ -27,7 +27,7 @@ import { readOrderHistory } from "@/lib/order-data";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, sql, sqlValue, type Db, type TestTenant } from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
-import { papers, switchOn, vatOf } from "./papers";
+import { brokenChecks, papers, switchOn, vatOf } from "./papers";
 
 vi.setConfig({ testTimeout: 90_000 });
 const as = vi.hoisted(() => ({ db: null as unknown }));
@@ -45,10 +45,19 @@ const settings = async (values: Record<string, unknown>) => {
   const { error } = await owner().rpc("save_pricing_settings", { p_tenant_id: shop.id, p_settings: values as never });
   if (error) throw new Error(error.message);
 };
+/** Prices with 7% VAT in them, as the plan's figures are. */
+const withVat = async (values: Record<string, unknown>) => {
+  const { data, error } = await owner().rpc("save_tax_profile", {
+    p_tenant_id: shop.id,
+    p_profile: { name: name("VAT 700"), rate_bp: 700 },
+  } as never);
+  if (error) throw new Error(error.message);
+  await settings({ ...values, tax_inclusive: true, default_tax_profile_id: data });
+};
 beforeAll(async () => {
   shop = await createTenant("savedprice", { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" });
   as.db = staff();
-  await settings({ deposit_mode: "none", coupons_enabled: true });
+  await withVat({ deposit_mode: "none", coupons_enabled: true });
   coupon = `S${Math.random().toString(36).slice(2, 9)}`.toUpperCase();
   const made = await owner().rpc("save_coupon", {
     p_tenant_id: shop.id,
@@ -200,6 +209,8 @@ async function adv(n: number, ago: number, paid: number) {
   // Booked ahead, then moved back as if it had been picked up on its day.
   const o = await book([{ product: bike.id, start, end }]);
   await pickUp(o.orderId);
+  // Money goes to the oldest charge first; the first month's was made on its day.
+  sql(`update platform.order_charges set created_at = '${start.toISOString()}' where order_id = '${o.orderId}' and due_at is null;`);
   if (paid) await pay(o.orderId, paid * 6_000);
   return { ...o, start, end, rental: o.rentals[0] };
 }
@@ -522,19 +533,21 @@ describe("the papers (rows 6 and 7)", () => {
     first = shop;
     shop = await createTenant("savedpapers", { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" });
     as.db = staff();
-    await settings({ deposit_mode: "none", coupons_enabled: false });
+    await withVat({ deposit_mode: "none", coupons_enabled: false });
     await switchOn(shop);
   }, 120_000);
   afterAll(async () => {
+    const broken = brokenChecks(shop);
     await deleteTenant(shop);
     shop = first;
     as.db = staff();
+    expect(broken).toEqual([]);
   });
   const refund = async (orderId: string, baht: number) => {
     const paid = sqlValue(`select id from platform.payments where order_id = '${orderId}' and kind = 'payment' order by created_at limit 1;`);
     const answer = await call("record_refund", {
       p_refund: { order_id: orderId, amount: thb(baht), method: "cash", payment_id: paid, idempotency_key: randomUUID() },
-    });
+    }, owner());
     expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   };
   it("row 6: the invoice stays; the refund's credit note is ฿90, for a price changed", async () => {
