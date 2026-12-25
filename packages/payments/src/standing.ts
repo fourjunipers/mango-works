@@ -1,19 +1,95 @@
 import type { Facts } from "./provider";
-import type { Money, Open, Standing } from "./types";
+import type {
+  Dispute,
+  Hold,
+  Money,
+  Open,
+  Payment,
+  Refund,
+  Standing,
+} from "./types";
 
 /**
  * A provider's facts with what is worked out from them, here only. Throws if
  * they have a hole: half an answer about money is none.
+ *
+ * Copied field by field, as the input is: a provider's code that leaves more
+ * in its facts (a customer's email, say) can't pass it on by accident. A new
+ * field in types.ts is added here too.
  */
 export function standingOf(facts: Facts): Standing {
   mustBeWhole(facts);
-  const payments = facts.payments.map((payment) => ({
-    ...payment,
-    leftToRefund: leftToRefund(payment),
-  }));
-  // The spread keeps kind, state and hold together; TypeScript loses that.
-  return { ...facts, payments, open: openOf(facts) } as Standing;
+  const { ref, reference, account, live, openedAt } = facts;
+  const { asked, page, lastRefusal, hold } = facts;
+  return {
+    ref,
+    reference,
+    account,
+    live,
+    openedAt,
+    asked: moneyOf(asked),
+    page: { address: page.address, closesAt: page.closesAt },
+    lastRefusal: lastRefusal && {
+      at: lastRefusal.at,
+      reason: lastRefusal.reason,
+    },
+    payments: facts.payments.map(paymentOf),
+    open: openOf(facts),
+    // `Facts` holds these three together; apart, TypeScript loses that.
+    kind: facts.kind,
+    state: facts.state,
+    hold: hold && holdOf(hold),
+  } as Standing;
 }
+
+const moneyOf = ({ amount, currency }: Money): Money => ({ amount, currency });
+
+const movedOf = (moved: { amount: number; at: string } | null) =>
+  moved && { amount: moved.amount, at: moved.at };
+
+const holdOf = (hold: Hold): Hold => ({
+  ...moneyOf(hold),
+  ref: hold.ref,
+  placedAt: hold.placedAt,
+  endsAt: hold.endsAt,
+  taken: movedOf(hold.taken),
+  letGo: hold.letGo && {
+    amount: hold.letGo.amount,
+    at: hold.letGo.at,
+    why: hold.letGo.why,
+  },
+});
+
+const paymentOf = (payment: Facts["payments"][number]): Payment => ({
+  ...moneyOf(payment),
+  ref: payment.ref,
+  method: payment.method,
+  paidAt: payment.paidAt,
+  fromHold: payment.fromHold,
+  leftToRefund: leftToRefund(payment),
+  refunds: payment.refunds.map(refundOf),
+  disputes: payment.disputes.map(disputeOf),
+});
+
+const refundOf = (refund: Refund): Refund => ({
+  ...moneyOf(refund),
+  ref: refund.ref,
+  reference: refund.reference,
+  state: refund.state,
+  askedAt: refund.askedAt,
+  doneAt: refund.doneAt,
+  why: refund.why,
+});
+
+const disputeOf = (dispute: Dispute): Dispute => ({
+  ...moneyOf(dispute),
+  ref: dispute.ref,
+  state: dispute.state,
+  openedAt: dispute.openedAt,
+  answerBy: dispute.answerBy,
+  withdrawn: movedOf(dispute.withdrawn),
+  returned: movedOf(dispute.returned),
+});
 
 function mustBeWhole({ state, asked, hold, payments }: Facts) {
   const sums: Money[] = [asked, ...(hold ? [hold] : [])];

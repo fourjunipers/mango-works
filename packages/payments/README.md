@@ -37,6 +37,8 @@ states and the answer are in `src/types.ts`, which screens may import as `@mango
   the call. A new time under the old key is `key_reused`.
 - **`no_answer` is the only refusal after which money may have moved.**
 - **No state is final.** `expired` can become `paid`, `done` can become `failed`.
+  A page that is `canceled` and one that is `expired` are treated alike.
+- **A second press while the first is on its way is `no_answer`, never `busy`.**
 - **Money that has arrived is always written.** `compare(standing, row)` says
   `write: true` also for another amount than our page asked for: written as it
   arrived, with a red line (`wrong_amount`). `write: false` is only for what
@@ -47,6 +49,17 @@ states and the answer are in `src/types.ts`, which screens may import as `@mango
   an offset), or it is `invalid_request`.
 - A refusal is a code and nothing else. What a provider throws goes no
   further, so no key, card number or name can reach an error or a log.
+
+## For the parts that build on this (not built here)
+
+- Part 1 takes "is this site live" from the shop's account row, never from
+  `PAYMENTS_ENVIRONMENT`.
+- Part 1 drops an answer that was asked for earlier than the one already
+  written.
+- Part 5 asks "what changed since" from a few minutes earlier than the last
+  `until`.
+- Part 7 looks for our `reference` before a refund is sent again after 24
+  hours.
 
 ## The pretend provider
 

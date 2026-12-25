@@ -42,7 +42,9 @@ export type Fault =
   /** Refused, and nothing happened. */
   | { refuse: RefusalCode }
   /** This happens in the moment before the provider acts. */
-  | { meanwhile: () => void };
+  | { meanwhile: () => void }
+  /** The provider has the call and its key, and takes this long to act. */
+  | { whileOnItsWay: () => Promise<void> };
 
 export type Call = Exclude<keyof Provider, "abilities">;
 
@@ -120,6 +122,8 @@ export function newPretendWorld(options: WorldOptions = {}) {
     string,
     { at: number; asked: string; refusal: Refusal | null; page: string }
   >();
+  /** Keys of calls the provider is at right now. */
+  const inUse = new Set<string>();
   const changes: { at: number; page: Page }[] = [];
   const post: { due: number; message: SentMessage }[] = [];
   const deliveries: Delivery[] = [];
@@ -318,14 +322,20 @@ export function newPretendWorld(options: WorldOptions = {}) {
 
   // The eight calls --------------------------------------------------------------
   /** One call: the site is asked, time has passed, and a fault may be due. */
-  async function call<T>(name: Call, act: () => T | Refusal) {
+  async function call<T>(name: Call, act: () => T | Refusal, key?: string) {
     refusePretendOnRealSite();
+    // Not `busy`: the first call with this key may be moving the money.
+    if (key && inUse.has(key)) return refused("no_answer");
     const fault = faults.get(name)?.shift();
     if (fault === "line_cut_before") return new Promise<never>(() => {});
     if (fault === "error_before") throw dirtyError();
     if (typeof fault === "object" && "refuse" in fault)
       return refused(fault.refuse);
-    if (typeof fault === "object") fault.meanwhile();
+    if (typeof fault === "object" && "meanwhile" in fault) fault.meanwhile();
+    if (typeof fault === "object" && "whileOnItsWay" in fault) {
+      if (key) inUse.add(key);
+      await fault.whileOnItsWay().finally(() => key && inUse.delete(key));
+    }
     timeTells();
     const answer = act();
     if (fault === "line_cut_after") return new Promise<never>(() => {});
@@ -341,6 +351,8 @@ export function newPretendWorld(options: WorldOptions = {}) {
       return page.reference === null ? refused("not_ours") : page;
     }
 
+    const keyOf = (key: string) => JSON.stringify([account, key]);
+
     /**
      * The same key: what was answered the first time, a refusal too. The
      * page itself is told as it stands now.
@@ -350,7 +362,7 @@ export function newPretendWorld(options: WorldOptions = {}) {
       { key, ...asked }: { key: string },
       act: () => Page | Refusal,
     ): FactsAnswer {
-      const id = JSON.stringify([account, key]);
+      const id = keyOf(key);
       const text = JSON.stringify([name, asked]);
       const before = keys.get(id);
       if (before && now() - before.at < KEYS_KEPT) {
@@ -377,7 +389,11 @@ export function newPretendWorld(options: WorldOptions = {}) {
       abilities,
 
       openPage: (input) =>
-        call("openPage", () => once("openPage", input, () => open(input))),
+        call(
+          "openPage",
+          () => once("openPage", input, () => open(input)),
+          keyOf(input.key),
+        ),
 
       closePage: (ref) =>
         call("closePage", (): FactsAnswer => {
@@ -400,30 +416,38 @@ export function newPretendWorld(options: WorldOptions = {}) {
         }),
 
       takeFromHold: (input) =>
-        call("takeFromHold", () =>
-          once(
-            "takeFromHold",
-            input,
-            onPage(input.ref, (page) => take(page, input.amount)),
-          ),
+        call(
+          "takeFromHold",
+          () =>
+            once(
+              "takeFromHold",
+              input,
+              onPage(input.ref, (page) => take(page, input.amount)),
+            ),
+          keyOf(input.key),
         ),
 
       letGoHold: (input) =>
-        call("letGoHold", () =>
-          once("letGoHold", input, onPage(input.ref, letGo)),
+        call(
+          "letGoHold",
+          () => once("letGoHold", input, onPage(input.ref, letGo)),
+          keyOf(input.key),
         ),
 
       refund: (input) =>
-        call("refund", () =>
-          once("refund", input, () => {
-            const at = find(({ ref }) => ref === input.payment);
-            if (at?.page.account !== account) return refused("not_found");
-            if (at.page.reference === null) return refused("not_ours");
-            return (
-              giveBack(at.page, at.payment, input.amount, input.reference) ??
-              at.page
-            );
-          }),
+        call(
+          "refund",
+          () =>
+            once("refund", input, () => {
+              const at = find(({ ref }) => ref === input.payment);
+              if (at?.page.account !== account) return refused("not_found");
+              if (at.page.reference === null) return refused("not_ours");
+              return (
+                giveBack(at.page, at.payment, input.amount, input.reference) ??
+                at.page
+              );
+            }),
+          keyOf(input.key),
         ),
 
       readMessage: (body, headers) =>

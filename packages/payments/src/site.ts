@@ -13,7 +13,8 @@ import { PaymentsSetupError } from "./errors";
 type Env = Record<string, string | undefined>;
 
 const NOT_LIVE = ["local", "test", "preview", "staging"];
-const REAL_KEY = /^\s*(sk|rk|pk)_live_/;
+/** Wherever in a value it begins: in quotes, after a space or "Bearer ". */
+const REAL_KEY = /(^|[^A-Za-z0-9])(sk|rk|pk)_live_/;
 
 export function pretendMayRunHere(env: Env = process.env): boolean {
   return (

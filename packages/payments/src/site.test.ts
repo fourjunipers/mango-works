@@ -16,6 +16,16 @@ describe("the pretend provider never runs where the real one is meant", () => {
       "called staging, but its papers are real",
       { PAYMENTS_ENVIRONMENT: "staging", PAPERS_ENVIRONMENT: "live" },
     ],
+    ...[
+      '"rk_live_MadeUp"',
+      "'sk_live_MadeUp'",
+      "  rk_live_MadeUp",
+      "Bearer rk_live_MadeUp",
+      '{"key":"rk_live_MadeUp"}',
+    ].map((value) => [
+      `a real key written as ${value}`,
+      { PAYMENTS_ENVIRONMENT: "staging", ANY_NAME: value },
+    ]),
     ...["sk", "rk", "pk"].map((kind) => [
       `called staging, but a real ${kind} key lies there`,
       { PAYMENTS_ENVIRONMENT: "staging", ANY_NAME: `${kind}_live_MadeUp` },

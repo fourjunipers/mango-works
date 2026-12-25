@@ -184,12 +184,20 @@ export function clientFor(
     },
 
     async readMessage(body, headers) {
-      return ask(() => provider.readMessage(body, headers));
+      return ask(async () => {
+        const answer = await provider.readMessage(body, headers);
+        return answer.ok ? { ok: true as const, about: answer.about } : answer;
+      });
     },
 
     async changedSince(since) {
       if (!isTime(since)) return refused("invalid_request");
-      return ask(() => provider.changedSince(since));
+      return ask(async () => {
+        const answer = await provider.changedSince(since);
+        if (!answer.ok) return answer;
+        const { refs, until } = answer;
+        return { ok: true as const, refs: [...refs], until };
+      });
     },
   });
 }
