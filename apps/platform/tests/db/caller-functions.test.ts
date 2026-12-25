@@ -962,6 +962,19 @@ const DENIED_WITHOUT_SECRET = [
   "function show_booking_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",
   "function show_booking_page(text,text,jsonb) [random] => 42501 booking_not_allowed",
   "function show_booking_page(text,text,jsonb) [shop] => 42501 booking_not_allowed",
+  // Paying when booking (20270101003970): its two doors, the same way.
+  "function booking_page_for_key(text,text,uuid) [model] => 42501 booking_not_allowed",
+  "function booking_page_for_key(text,text,uuid) [nulls] => 42501 booking_not_allowed",
+  "function booking_page_for_key(text,text,uuid) [random] => 42501 booking_not_allowed",
+  "function booking_page_for_key(text,text,uuid) [shop] => 42501 booking_not_allowed",
+  "function booking_page_standing(text,text,uuid) [model] => 42501 booking_not_allowed",
+  "function booking_page_standing(text,text,uuid) [nulls] => 42501 booking_not_allowed",
+  "function booking_page_standing(text,text,uuid) [random] => 42501 booking_not_allowed",
+  "function booking_page_standing(text,text,uuid) [shop] => 42501 booking_not_allowed",
+  "function stop_booking_page_payment(text,text,uuid) [model] => 42501 booking_not_allowed",
+  "function stop_booking_page_payment(text,text,uuid) [nulls] => 42501 booking_not_allowed",
+  "function stop_booking_page_payment(text,text,uuid) [random] => 42501 booking_not_allowed",
+  "function stop_booking_page_payment(text,text,uuid) [shop] => 42501 booking_not_allowed",
 ];
 
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {

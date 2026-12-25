@@ -63,7 +63,7 @@ const REVIEWED: Record<string, string> = {
 
   // ---- The shop's own booking page (20270101003900).
   "platform_private.booking_page_order":
-    "The shop's page lock (`1a04`, before class 1: only this function takes it, first, so nothing that holds another lock waits for it), then class 1 with keys sorted, then the new customer's insert and create_order(), which takes its own locks in its own order (its stock locks are in hand already). Root CLAUDE.md, the booking page.",
+    "The shop's page lock (`1a04`, before class 1: only this function takes it, first, so nothing that holds another lock waits for it), then class 1 with keys sorted, then the new customer's insert and create_order(), which takes its own locks in its own order (its stock locks are in hand already). With payment (20270101003970) it then sets the hold's end on the order it just inserted and on its held reservation. Root CLAUDE.md, the booking page.",
   "platform_private.forget_booking_page_requests":
     "Rows of booking_page_requests a day old, `for update skip locked`: it never waits. Last of all in a booking.",
 
@@ -359,6 +359,8 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 
   // ---- Payment books (20270101003760).
+  "public.stop_booking_page_payment":
+    "As an order function: the stock locks of the order's reservations, the unit locks, the order's row for no key update, the payment pages read under it, then cancel_reservation(). Never the page's lock `1a04`. booking-page-pay-races.test.ts.",
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
 
@@ -433,7 +435,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments)_secret'");
+    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments|booking)_secret'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",

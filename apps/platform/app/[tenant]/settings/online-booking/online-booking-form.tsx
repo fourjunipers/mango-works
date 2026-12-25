@@ -2,17 +2,17 @@
 
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ActionForm, CheckboxInput, Panel, TextArea, TextInput } from "@/components/action-form";
+import { ActionForm, CheckboxInput, Panel, RadioList, TextArea, TextInput } from "@/components/action-form";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { filledIn, ruleField } from "@/lib/booking-rules";
-import { CANCEL_TEXT_MOST, type OnlineBookingRead } from "@/lib/online-booking";
+import { CANCEL_TEXT_MOST, nobodyCanPay, payChoice, type OnlineBookingRead } from "@/lib/online-booking";
 import { saveOnlineBookingAction } from "./actions";
 
 /**
  * Settings › Online booking. The time between and the notice are always a
  * number: 24 filled in where nothing is stored, and said to count once saved.
- * What is paid now has one answer in this part, so it is a line and no choice.
+ * What the customer pays when booking is a choice only where payments are set up.
  */
 export function OnlineBookingForm({
   slug,
@@ -47,10 +47,7 @@ export function OnlineBookingForm({
             </p>
           )}
           <Address address={address} />
-          <div>
-            <p className="text-sm font-medium">{t("page.payNow")}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{t("page.payNothing")}</p>
-          </div>
+          <PayWhenBooking pay={settings.pay} />
         </div>
       </Panel>
       <Panel title={t("when.title")} intro={t("when.intro")}>
@@ -94,6 +91,42 @@ export function OnlineBookingForm({
         </div>
       </Panel>
     </ActionForm>
+  );
+}
+
+function PayWhenBooking({ pay }: { pay: OnlineBookingRead["pay"] }) {
+  const t = useTranslations("Settings.onlineBooking.page");
+  const start = payChoice(pay);
+  const [choice, setChoice] = useState<string>(start.choice);
+  const help = (text: string) => (pay.can_pay ? text : t("payNotSetUp"));
+  return (
+    <div
+      onChange={({ target }) => {
+        if (target instanceof HTMLInputElement && target.name === "pay_now") setChoice(target.value);
+      }}
+    >
+      <p className="mb-2 text-sm font-medium">{t("payNow")}</p>
+      {nobodyCanPay(pay) && (
+        <p role="alert" className="mb-2 text-sm text-destructive">
+          {t("payEnded")}
+        </p>
+      )}
+      <RadioList
+        name="pay_now"
+        legend={t("payNow")}
+        defaultValue={start.choice}
+        options={[
+          { value: "nothing", label: t("payNothing"), help: t("payNothingHelp") },
+          { value: "share", label: t("payShare"), help: help(t("payShareHelp")), disabled: !pay.can_pay },
+          { value: "all", label: t("payAll"), help: help(t("payAllHelp")), disabled: !pay.can_pay },
+        ]}
+      />
+      {choice === "share" && (
+        <div className="mt-3 max-w-40">
+          <TextInput name="pay_percent" label={t("payPercent")} required inputMode="numeric" maxLength={2} defaultValue={start.percent} />
+        </div>
+      )}
+    </div>
   );
 }
 

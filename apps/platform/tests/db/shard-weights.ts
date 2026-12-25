@@ -270,6 +270,10 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/booking-mails.test.ts": 20,
   "tests/db/booking-page-book.test.ts": 78,
   "tests/db/booking-page-doors.test.ts": 14,
+  // Paying when booking: a first guess beside the page's own files.
+  "tests/db/booking-page-pay-races.test.ts": 30,
+  "tests/db/booking-page-pay-server.test.ts": 60,
+  "tests/db/booking-page-pay.test.ts": 60,
   "tests/db/booking-page-server.test.ts": 18,
   "tests/db/booking-page-settings.test.ts": 6,
   "tests/db/product-photos.test.ts": 14,
