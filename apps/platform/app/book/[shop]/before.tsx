@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { PageRead } from "@mango/booking/booking-page";
-import { bookedBefore } from "@/lib/booking-page-memory";
+import { bookedBefore, phoneStore } from "@/lib/booking-page-memory";
 import { Done } from "./done";
 
 const never = () => () => undefined;
@@ -11,7 +11,7 @@ const never = () => () => undefined;
 export function Before({ shop, currency, place }: { shop: string; currency: string; place: PageRead["place"] }) {
   const kept = useSyncExternalStore(
     never,
-    () => JSON.stringify(bookedBefore(window.localStorage, shop, Date.now())),
+    () => JSON.stringify(bookedBefore(phoneStore(), shop, Date.now())),
     () => "null",
   );
   const booked = JSON.parse(kept) as ReturnType<typeof bookedBefore>;

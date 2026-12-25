@@ -8,7 +8,7 @@ import type { PageAnswer, PageChoice, PageRead, WallTimes } from "@mango/booking
 import { Field, inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { readDetails, type DetailErrors, type Typed } from "@/lib/booking-page-form";
-import { keyFor, remember, type Booked } from "@/lib/booking-page-memory";
+import { keyFor, phoneStore, remember, type Booked } from "@/lib/booking-page-memory";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
 import { bookAction } from "./actions";
 import { AskLink } from "./ask-link";
@@ -75,7 +75,7 @@ export function Details({
     if (Object.keys(found).length > 0) return;
     const extras = chosen.map((extra) => extra.id);
     const what = [choice.id, bikes, times.from, times.to, ...extras].join(" ");
-    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(localStorageOrNone(), shop, what, Date.now()) };
+    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(phoneStore(), shop, what, Date.now()) };
     setTrouble(undefined);
     startTransition(async () => {
       let answer: PageAnswer;
@@ -90,7 +90,7 @@ export function Details({
       }
       if (answer.ok) {
         const done = { code: answer.code, bike: choice.name, bikes, from: times.from, to: times.to, ...sums };
-        remember(localStorageOrNone(), shop, done, Date.now());
+        remember(phoneStore(), shop, done, Date.now());
         setBooked(done);
         return;
       }
@@ -198,13 +198,4 @@ export function Details({
       </div>
     </form>
   );
-}
-
-/** Reading window.localStorage itself throws where a browser forbids it. */
-function localStorageOrNone(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
-  try {
-    return window.localStorage;
-  } catch {
-    return { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
-  }
 }

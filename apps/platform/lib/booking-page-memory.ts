@@ -8,6 +8,15 @@
 const KEEP = 23 * 3_600_000;
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+/** The browser's own store. Only asking for it throws where it is forbidden. */
+export function phoneStore(): Store {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+  }
+}
+
 export type Booked = {
   code: string;
   bike: string;

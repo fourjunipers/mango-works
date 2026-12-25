@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { bookedBefore, keyFor, remember, type Booked } from "./booking-page-memory";
+import { describe, expect, it, vi } from "vitest";
+import { bookedBefore, keyFor, phoneStore, remember, type Booked } from "./booking-page-memory";
 
 const HOUR = 3_600_000;
 const store = () => {
@@ -37,6 +37,9 @@ describe("the key for a repeat", () => {
     const broken = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => {} };
     expect(keyFor(broken, "bsr", "a", 0)).toMatch(/^[0-9a-f]{8}-/);
     expect(bookedBefore(broken, "bsr", 0)).toBeNull();
+    vi.stubGlobal("window", { get localStorage() { throw new Error("SecurityError"); } });
+    expect(bookedBefore(phoneStore(), "bsr", 0)).toBeNull();
+    vi.unstubAllGlobals();
     const s = store();
     s.kept.set("mw_book_bsr", "{nonsense");
     s.kept.set("mw_booked_bsr", "null");

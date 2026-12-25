@@ -33,7 +33,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getFleet, getLocationClosures, getProductStock } from "@/lib/fleet-data";
 import { getBookingRules } from "@/lib/booking-rules-data";
 import { saveBookingRules, type BookingRulesDb } from "@/lib/booking-rules-save";
-import { ruleField, filledIn, ruleText } from "@/lib/booking-rules";
+import { ruleField, ruleText } from "@/lib/booking-rules";
 import { getCoupon, getCouponProducts, getCoupons } from "@/lib/coupons-data";
 import { couponDraft, couponPayload } from "@/lib/coupon-form";
 import { saveCoupon, type CouponSaveDb } from "@/lib/coupon-save";
