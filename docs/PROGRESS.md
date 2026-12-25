@@ -32,6 +32,109 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)
+
+One branch for the next seven sections, on top of the night join (its seventh round, `a8ca4fd`; main `97d3a06`): money rules (`dfdc476`, and `c5901dc`, money-3), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
+
+- **Numbers** (was, is; the parts' own sections may say the old one): money 3300, `20270101003660`; rights 3320, 3330 and 3340 (new stack only), `...3670`, `...3680` and `...3685`; one payment 3510, `...3690`; credit card 3740, `...3700`; cancel note 3500, `...3705`; bike list 3770, `...3710`.
+- **The order page is the newer design**; the money rules, the credit card and the papers' panel were put into it. Refund and "Keep the money" are offered only while something is paid too much, never on an archived order. The refund window's words say "paid too much", not "credit".
+- **Built at the join:** a payment, a refund or a deposit answered `key_reused` says "This was saved already with another amount. Look at the list below.", the order is read again and nothing is sent again. An archived order with money paid too much says to unarchive it first, not "Ask a manager".
+- **Tests:** the made-up people of the browser tests sign in more often than an email may in 15 minutes (rights' new limit), so `forgetTries()` clears the count on the test's own stack.
+- **`unit_choices()` read at the join** (it had no review of its own): no fault found. It writes and locks nothing, refuses another shop's rental as not found, refuses an online order still held (`online_hold`, by `order_caller()`), names no customer, and its five underlying functions are the ones it was written against. Its own known limits stand in its section below.
+- **Who may call what**, compared before and after these migrations on both stacks: no function made again lost or gained a caller, but Better Auth's login role on the new stack, which may no longer call `disable_user()` and `wipe_user()` (the reason stands in `20270101003685`).
+- **Known limit, older than this join:** once a part of a deposit was given back, the deposit card has no "Give back or keep" for the rest.
+- **CI:** the new stack's database tests run in 14 parts (12 before), split by the measured times of runs 51772180088 and 51798562795. The browser tests of the built apps are cut by time too: `handover.spec.ts` has a part of its own.
+- 536 functions, aggregate `b5917ea75adee79bc6d2a103638bcb2c`, line by line the same on a new stack and on a Supabase stack, both from nothing (155 migrations, and 7 more of the new stack alone). The sum here: the md5 of `schema.name(arguments) md5(body)` for each function of `platform`, `platform_private` and `public`, sorted, one a line, extensions left out; not the sum of the earlier sections. `database.types.ts` is what the CLI makes.
+
+## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
+
+Part H of the one order page (`one-order-page.md` §20.3). One new read, `platform.unit_choices(p_tenant_id, p_request)`, migration `20270101003710` (a number for now). No screen yet, and no existing function is created again.
+
+- For a rental on an order, or a line of New order not stored yet: every bike of the model at the place that is active or in maintenance, whether it is free, and what keeps it if not (`this_order`, `late`, `workshop`, `order`). Owner, manager and staff; no customer in the answer; no lock, no write.
+- "Free" is `unit_free_except()` with `unit_on_order()`, never a rule of its own. `apps/platform/tests/db/unit-choices.test.ts` tries every bike of a made-up fleet through `assign_order_units()` and `create_order()` and holds `free` to their answers.
+- **Known limits:** when an order was saved short, `reserve_core()` keeps that many free bikes back from new orders (`unavailable`); that rule counts bikes and names none, so such a bike is free in the list and Reserve still refuses. A bike marked lost, sold or retired is not in the list, even when it is the order's own.
+- The migration refuses to run if `free_units()`, `unit_free_except()`, `unit_on_order()`, `assign_units()` or `assign_order_units()` is not the text it was written against.
+
+## Photos of a customer's documents and the passport number (branch `platform/customer-photos`, 25 Dec 2026, reviewed, not merged)
+
+- Built: the documents block on the customer's page, the same photo field on Add customer and on an order, the passport number on the form, the page and the merge page, the merge's question which number stays, and what a delete takes with it. No migration. With file storage switched off for the site nothing of it shows.
+- **For a later database part: `merge_customers()` takes the choice of the passport number itself, in one step.** Today our server first saves the chosen number on the kept customer and then merges (`sendMerge()`, `lib/customer-merge-data.ts`). If the merge is then refused, the first number is put back; if that fails too, the page says that the number was changed and must be checked. If our server stops in between, or the answer to the save or to the merge is lost, the kept customer can hold the chosen number with nothing merged, and only the lost merge answer tells the person to look.
+- The help pages don't name the documents yet: they wait until file storage is switched on.
+
+## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
+
+Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.
+
+- **Each line says how many are free for its own dates**, the order's other lines taken off, in one call for all lines (`freeForLines()`, `lib/free-count.ts`, `lib/free-count-data.ts`; the numbers are `platform.availability()`'s). None free: which order has it until when, or that it is in repair. A help, not a promise: `create_order()` decides as before.
+- **Reserve and Hold** are grey when a line is short and the shop doesn't overbook, or when the plate chosen is taken; with overbooking on, "Reserve, 1 short".
+- **The order page**: a draft says it holds nothing and counts each line live; an order saved short keeps a red line, read from the database, until it has its vehicle (`lib/saved-counts-data.ts`). A draft refused at Reserve names the order in the way.
+- **Save as draft** sent the chosen plate, and `create_order()` refuses a draft that names one (`invalid_request`). It is left out now.
+- **The pencil** (`packages/core/src/line-price.ts`): the price typed is per day, hour, week or month, as the line shows it; the server works out the total. It replaces "Change price", its two fields and the optional reason. Only lower prices: higher ones come with part G.
+- **Known limits.** Where two lines of one model only partly overlap, or stand closer than the shop's time between rentals, the count can say 1 too many; Reserve then refuses in words.
+- **While a line is short** the page counts again every 30 seconds, and at once when staff come back to the window (`lib/recount.ts`).
+- **A plate chosen is judged by the time its bike is blocked**, the time between rentals included, as Reserve does. "MW Online Booking Rules" (`20270101003640`) takes that time away for staff: `gapBindsStaff()` in `lib/free-count-data.ts` asks the database which rule is in force, so the count is right before and after that migration. Remove it once the migration is live.
+- **Speed:** one call for 10 lines, on a local stack: 38 ms when free, 88 ms when all are short.
+- **Joined with the simpler order page** (`order-page-4`, which holds `lost-answers-10`): a draft refused at Reserve says so on the page, there is no window any more.
+
+## A simpler order page, parts A and B (branch `platform/order-page-fixes`, 25 Dec 2026, in review)
+
+The plan is one-order-page.md; the deposit in "To pay", one payment window and the new layout are later parts.
+
+- **Words.** Reserve reserves at once; a window only when the total, the deposit, a line or the VAT rate changed since the page was read, and it names which (`lib/reserve-seen.ts`; Reserve is refused `total_changed` when any of them is not what was shown). "Refund" shows only when money was paid too much. A held order says when the hold ends and what comes after. The order's code shows only on an order from the booking page. A payment's row names no person and no VAT (the person is in History; the VAT is not, only on the paper and in the reports).
+- **Cancel order** asks one question. With money paid: Refund, Keep the money ("Write off credit" before), Decide later, by the shop's two switches. The cancel and the money are two calls. A deposit is never that money: it is named apart, with an offer to give it back.
+- **Keep the money** keeps only the amount the screen said (`lib/keep-the-money.ts`); sales don't change (`tests/db/cancel-money.test.ts`).
+- **The reason** (`orders.cancel_note`, migration `20270101003705`): optional, own words, at most 500 characters. Written by `cancel_order()`, which has a fifth parameter; emptied by `restore_order()`. A customer's delete leaves it, as it leaves an order's notes.
+- **Known:** the shop setting "no-show wait" is no longer used by the staff app (nobody picks "no-show" there); the reports still say "Credit written off", and Return early, a swap, a charge's row and the customer's page still say "credit"; the refund window, Cancel rental and the staff settings say "paid too much". A cancel does not release a card hold: the windows say that it is still open. A refund when nothing was paid too much comes back as a part of its own.
+
+## 25 Dec 2026: Credit card at the counter (branch `platform/counter-fixes`, not merged)
+
+Migration `20270101003700`; `docs/platform/credit-card-functions.md` lists each function's change.
+
+- Staff note a payment taken on the bank's terminal, and its refund, as "Credit card" (`terminal`). `card` stays a payment a provider confirmed; the screens call it "Card (online)" now, papers keep "Card".
+- Never for a deposit (`payments_terminal_check`). A refund by it names the terminal payment it gives back.
+- Not cash: the cash close lists it under the other takings. It has its own line and filter in Sales, and its word in the file, in History and on the papers.
+- The refund window starts on the latest payment that has the whole credit left, and suggests Credit card if that one was by card. The way never changes to another by itself after that: Credit card on a credit of a cash payment is said to be wrong, and staff choose. The list shows what is left of each payment.
+- Papers stay at template version 1: a paper keeps the code of its way, the words come from a list, and one entry was added.
+- "Own dates" in Reports is "Select dates".
+
+## The rental and its deposit in one call (branch `platform/one-payment`, 25 Dec 2026, in review)
+
+Database only, one new function, none changed: `platform.take_order_money(p_tenant_id, p_request)`, migration `20270101003690`. No screen calls it yet (the payment window comes later).
+
+- **Both or neither.** It takes the order's row once and calls the cores `record_payment()` and `record_deposit()`; a refused part undoes the other, and the answer names it (`part`). One part alone is allowed.
+- **Sent again** with the same keys: the first answer, nothing twice. A key that is known while the request is not the same whole one: `key_reused`, with `stored: true` when that part is stored exactly as asked (so the other part is the one missing).
+- **A deposit is taken in cash, by transfer or "other" only**, named in this function, so that a way added for rentals never reaches a deposit through it.
+- Both rows get one time, so they fall on one business day. Two papers, made in one step by `payments_paper`: if one can't be made, both are "missing", and the money stays.
+- **Rule for the window:** after a lost answer the same request is sent, unchanged. A part taken out of it while the other keeps its key gets an answer about that part alone.
+- Tests: `take-order-money.test.ts`, `take-order-money-races.test.ts`. Where a refusal is the cores' own (archived, canceled, a hold that has run out), the test compares with today's two functions on a twin order.
+
+## 25 Dec 2026: Sign-in, rights and Moto Mangos (branch `platform/rights-fixes`, not merged)
+
+Migrations `20270101003670` (platform), `20270101003680` (Moto Mangos) and `20270101003685` (new stack only). Numbered at the second join (they were `3320`, `3330` and `3340`).
+
+- **Locking a person** (`disable_user()`) always holds, and `enable_user()` is the way back: `docs/platform/lock-a-person.md`. Every reader of the caller's own membership leaves a locked person out; `locked-member.test.ts` calls every function and reads every table as one.
+- **A change of a member's role** asks for a sign-in of the last 10 minutes, as removing one does. The team list gives addresses to owners, managers and staff only.
+- **Sign-in tries** are counted in the database per address and per email (`platform_private.tries`). They count from the day of the move to the new stack; on Supabase its own limits apply. Better Auth's own counter reads Netlify's client address header.
+- **An emailed sign-in link** opens a page with a button, in both apps; the button, an ordinary form to `/auth/confirm/finish`, signs in. Our own mail templates in Supabase are needed for it: `docs/platform/sign-in-mail.md`.
+- **On Supabase, an address's first confirmation by link** ends the password the account had.
+- **Moto Mangos:** a visitor's role writes no table in `public`. A shop reads a customer's profile while the bike is out and until 14 days after the booked end. Every admin action leaves a record (`public.admin_actions`, Admin › Record). Google reviews are counted over all servers (10 a minute and 40 a day per address, 300 a day for all). Texts have a limit on their length.
+- **What jobs and renewals cost is off for every shop**, and Settings has no card for it (`tenants.track_maintenance_costs`; the component and the functions stay). Saved costs stay saved.
+- **The demo's platform admin** has its own password, `DEMO_ADMIN_PASSWORD`; without it the seed makes none.
+- To try on staging before the release: the list in this branch's report to the coordinator, and `docs/platform/sign-in-mail.md`.
+- Thai to review (Korn): the lines of this branch in `messages/th.json` of both apps (role change, too many tries, the sign-in page with the button, a renewal that can't be saved, the Cash report's note). The other eight languages of Moto Mangos' sign-in page are our own translations.
+
+## 25 Dec 2026: Money rules (branch `platform/money-fixes`, not merged)
+
+Migration `20270101003660`; `docs/platform/money-fixes-functions.md` lists each function's change.
+
+- A change of a paid charge names every live difference beside it (`replace_charges()`), else `charges_changed`.
+- An archived order takes no refund and no deposit from staff; the order page offers neither.
+- A ledger key is a repeat only of the same amount, method and deposit; anything else is `key_reused`. A screen that sends a key again reads `key_reused` as "saved already".
+- Staff record no payment and no new deposit on a hold that has run out. What the server reports there is recorded and flagged (`orders.money_after_hold_at`), and the order page says so. Take payment on a draft says that no vehicle is reserved.
+- Cash close: an opening float below what the last close left needs a note, in the database too.
+- Dashboard, owners and managers: "Canceled orders that still hold money" (`canceled_orders_holding()`, the figures of `money_owed()`).
+- The service role can't delete a charge. An order function's error is logged by its code and the function's name.
+
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
 One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.
@@ -1659,7 +1762,7 @@ Row 4.7 of `docs/platform/neon-move-plan.md` §8b.9, plus Mark's additions of 12
     - **(f) open:** the JS check (`isPlaceholderEmail`) decides (coordinator, 12 Dec 2026); nothing built in SQL. **The next migration that touches `link_user` must leave one place deciding** (make the two sides agree, or remove one of them, with a test), after Mark's go and a Fable review.
     - **GoTrue's verify address (switch off): open until Mark confirms** that Supabase's "Secure email change" is on, on staging and on live (runbook §11).
     - **(e) open, not fixed:** a LINE user whose LINE account has a real but unverified email, who once signs in by email link with that address, loses the LINE link for good.
-    - **Rate limiting on Netlify: open, before stage 8** (found 12 Dec 2026). Better Auth counts sign-ins per client from `x-forwarded-for`, and only when that header holds exactly one address (with no trusted proxies set). Where it can't, every visitor shares one bucket per path: 3 sign-ins per 10 s for the whole site, per function instance (its store is in memory). What Netlify sends is not checked yet. **To do (coordinator, 12 Dec 2026):** read the `x-forwarded-for` header Netlify sends on the `neon-staging` branch deploy; if it can hold more than one address, set Better Auth to Netlify's own client-address header (`advanced.ipAddress.ipAddressHeaders`), with a Fable review (shared sign-in code). Not changed here.
+    - **Rate limiting on Netlify: done in code 25 Dec 2026** (Netlify's own client address header, and our count in the database); what Netlify sends is still to be checked on staging. Found 12 Dec 2026. Better Auth counts sign-ins per client from `x-forwarded-for`, and only when that header holds exactly one address (with no trusted proxies set). Where it can't, every visitor shares one bucket per path: 3 sign-ins per 10 s for the whole site, per function instance (its store is in memory). What Netlify sends is not checked yet.
     - The Thai email-change line is in `docs/platform/thai-review-products.md` for Korn (doesn't block merge).
     - **The platform's live address: decided (Mark, 12 Dec 2026):** `https://www.dummyducky.com`, the bare `dummyducky.com` redirecting to `www` (as Moto Mangos does). The runbook carries it (`MW_SITE_URL`, both callbacks, the key file `https://www.dummyducky.com/.well-known/jwks/v1.json`). The platform's name, and so its domain, may still change before stage 8; nothing is registered for it on live until then.
     - **Fable's non-blocking points on `93aeb59`, for the next PR that touches that code (not fixed here):** (1) `apps/*/proxy.ts` also runs on `/auth/api/verify-email`, so a refused link opened in another user's session, with a cookie cache older than 5 minutes, can still carry that browser's own refreshed session cookie. Harmless, but "no cookie is set" is true of the hook only, and no test covers a stale cache. (2) `testing/fake-providers-guard.test.mts`: an app file importing `@mango/db/testing/built-app` is caught only by the build-output check, not by the name check; add that import path to the names.

@@ -22,7 +22,10 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   // browser, signed in to another account too, so the message is shown
   // whoever is signed in.
   const unconfirmed = error === "signout";
-  if (!unconfirmed && error !== "email-change" && (await getUser()))
+  // Signing in again while signed in (a new role needs a sign-in of the last
+  // 10 minutes): the form, and why a try failed.
+  const again = params.again === "1";
+  if (!unconfirmed && !again && error !== "email-change" && (await getUser()))
     redirect(next);
   // A sign-out that could not be confirmed stays here too, and says what is
   // true of this device: signed out, or perhaps not (a session is still
@@ -62,6 +65,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         <LoginForm
           providers={enabledProviders()}
           next={next}
+          again={again}
           error={
             error === "signin" ||
             error === "link" ||

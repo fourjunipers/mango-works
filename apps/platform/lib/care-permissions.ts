@@ -1,4 +1,4 @@
-import type { Role } from "./roles";
+import { canManageFleet, type Role } from "./roles";
 
 /**
  * Who may do what in fleet care. The one place in the app: every screen and
@@ -55,4 +55,13 @@ export function mayJobCost(role: Role, settings: JobCostSettings): boolean {
     settings.track &&
     (canCare(role, "cost") || (role === "staff" && settings.staff))
   );
+}
+
+/**
+ * Whether this role sees and enters what a tax or insurance record cost:
+ * owners and managers, while the shop tracks costs. A cost saved before stays
+ * saved.
+ */
+export function mayRenewalCost(role: Role, settings: JobCostSettings): boolean {
+  return settings.track && canManageFleet(role);
 }

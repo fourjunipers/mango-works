@@ -115,6 +115,14 @@ export type RecordFile = {
 };
 
 /**
+ * How many of a record's files are in the shop's Drive: what a merge moves
+ * and a delete removes, as the pages say it. Not one still being checked,
+ * one that never arrived, or one Drive no longer has.
+ */
+export const inDriveCount = (files: readonly RecordFile[]) =>
+  files.filter((file) => file.state === "ready" && file.problem !== "not_in_drive").length;
+
+/**
  * A record's files, for its page: owner, manager and staff.
  */
 export async function recordFiles(

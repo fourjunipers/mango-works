@@ -1043,14 +1043,14 @@ isOneToOne: false
                   ]
                 },"orders": {
                   Row: {
-                    "archived_at": string | null,"cancel_reason": string | null,"canceled_at": string | null,"cancelled_by": string | null,"channel": string,"charge_rules": NonNullable<Json>,"code": string,"coupon_amount": number | null,"coupon_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string | null,"hold_expires_at": string | null,"id": string,"idempotency_key": string | null,"mode": string,"no_show": boolean,"notes": string | null,"number": number | null,"payment_after_archive_at": string | null,"request_status": string | null,"status": string,"tenant_id": string,"unarchived_at": string | null,"updated_at": string
+                    "archived_at": string | null,"cancel_note": string | null,"cancel_reason": string | null,"canceled_at": string | null,"cancelled_by": string | null,"channel": string,"charge_rules": NonNullable<Json>,"code": string,"coupon_amount": number | null,"coupon_id": string | null,"created_at": string,"created_by": string | null,"currency": string,"customer_id": string | null,"hold_expires_at": string | null,"id": string,"idempotency_key": string | null,"mode": string,"money_after_hold_at": string | null,"no_show": boolean,"notes": string | null,"number": number | null,"payment_after_archive_at": string | null,"request_status": string | null,"status": string,"tenant_id": string,"unarchived_at": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "archived_at"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel": string,"charge_rules"?: NonNullable<Json>,"code": string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode": string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status": string,"tenant_id": string,"unarchived_at"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"cancel_note"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel": string,"charge_rules"?: NonNullable<Json>,"code": string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency": string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode": string,"money_after_hold_at"?: string | null,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status": string,"tenant_id": string,"unarchived_at"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "archived_at"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel"?: string,"charge_rules"?: NonNullable<Json>,"code"?: string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode"?: string,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status"?: string,"tenant_id"?: string,"unarchived_at"?: string | null,"updated_at"?: string
+                    "archived_at"?: string | null,"cancel_note"?: string | null,"cancel_reason"?: string | null,"canceled_at"?: string | null,"cancelled_by"?: string | null,"channel"?: string,"charge_rules"?: NonNullable<Json>,"code"?: string,"coupon_amount"?: number | null,"coupon_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"customer_id"?: string | null,"hold_expires_at"?: string | null,"id"?: string,"idempotency_key"?: string | null,"mode"?: string,"money_after_hold_at"?: string | null,"no_show"?: boolean,"notes"?: string | null,"number"?: number | null,"payment_after_archive_at"?: string | null,"request_status"?: string | null,"status"?: string,"tenant_id"?: string,"unarchived_at"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2065,10 +2065,13 @@ isOneToOne: false
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
 "cancel_order":
-{ Args: { "p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
+{ Args: { "p_cancel_note"?: string,"p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "cancel_rental":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"canceled_orders_holding":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "cash_close_preview":
 { Args: { "p_location_id": string,"p_tenant_id": string }; Returns: Json
@@ -2481,6 +2484,12 @@ isOneToOne: false
 "swap_rental_unit":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"take_order_money":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"take_public_try":
+{ Args: { "p_key": string,"p_limit": number,"p_seconds": number }; Returns: boolean
+                           },
 "tenant_members":
 { Args: { "p_tenant_id": string }; Returns: {
               "created_at": string,"email": string,"membership_id": string,"name": string,"role": Database["platform"]['Enums']["platform_role"],"user_id": string
@@ -2497,6 +2506,9 @@ isOneToOne: false
                            },
 "unit_charge_target":
 { Args: { "p_tenant_id": string,"p_unit_id": string }; Returns: Json
+                           },
+"unit_choices":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "unreserve_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2534,7 +2546,27 @@ isOneToOne: false
           }
         },"public": {
           Tables: {
-            "bike_catalog": {
+            "admin_actions": {
+                  Row: {
+                    "action": string,"actor_id": string,"at": string,"detail": string | null,"id": number,"of_id": number | null,"state": string,"subject": string,"subject_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id": string,"at"?: string,"detail"?: string | null,"id"?: never,"of_id"?: number | null,"state": string,"subject": string,"subject_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string,"at"?: string,"detail"?: string | null,"id"?: never,"of_id"?: number | null,"state"?: string,"subject"?: string,"subject_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "admin_actions_of_id_fkey"
+      columns: ["of_id"]
+isOneToOne: true
+      referencedRelation: "admin_actions"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"bike_catalog": {
                   Row: {
                     "abs": boolean | null,"cc": number,"created_at": string,"description": string | null,"id": string,"key_type": Database["public"]['Enums']["key_type"] | null,"make": string,"model": string,"request_note": string | null,"requested_by_shop_id": string | null,"requested_by_tenant_id": string | null,"review_notes": string | null,"reviewed_at": string | null,"slug": string,"specs": NonNullable<Json>,"status": Database["public"]['Enums']["catalog_status"],"stock_photo": string | null,"transmission": Database["public"]['Enums']["transmission"],"type": Database["public"]['Enums']["bike_type"],"underseat_storage": boolean | null,"updated_at": string,"usb_charger": boolean | null,"vehicle_type": string,"year_from": number | null,"year_to": number | null
                   }

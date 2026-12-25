@@ -1860,6 +1860,26 @@ describe("functions, as tenant A's owner and as an outsider", () => {
     }
   });
 
+  it("learns nothing of tenant B's bikes or orders from the bike list, asked in B's name or in A's", async () => {
+    const rental = b.checkedOut.rentalId;
+    const line = {
+      product_id: b.modelId,
+      location_id: b.locationId,
+      starts_at: "2027-08-01T03:00:00Z",
+      ends_at: "2027-08-03T03:00:00Z",
+    };
+    for (const { who, db } of callers())
+      for (const request of [{ rental_id: rental }, line]) {
+        const list = await db.rpc("unit_choices", { p_tenant_id: b.id, p_request: request });
+        expect(list.data, who).toEqual({ ok: false, reason: "not_allowed" });
+      }
+    const owner = a.members.owner.db;
+    const theirs = await owner.rpc("unit_choices", { p_tenant_id: a.id, p_request: { rental_id: rental } });
+    expect(theirs.data).toEqual({ ok: false, reason: "not_found" });
+    const model = await owner.rpc("unit_choices", { p_tenant_id: a.id, p_request: line });
+    expect(model.error?.message).toBe("product_not_found");
+  });
+
   it("can't change or remove tenant B's members", async () => {
     const target = b.members.staff.membershipId;
     for (const { db } of callers()) {

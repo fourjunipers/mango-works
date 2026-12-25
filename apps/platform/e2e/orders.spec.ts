@@ -183,19 +183,7 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   test.setTimeout(120_000);
   await signInAs(page, demo.bsrStaff, `/${BSR}/new-order`);
   const day = farDay();
-  const first = await reserveOne(
-    page,
-    FAZZIO,
-    { date: day, time: "10:00", days: 3 },
-    "DEMO-015",
-  );
-  const number = (await page
-    .getByRole("heading", { level: 1 })
-    .textContent())!.replace(/\D/g, "");
-  expect(number).not.toBe("");
-
-  // The same bike, overlapping by a day.
-  await page.goto(`/${BSR}/new-order`);
+  // An order for the bike, not sent yet: it is free, and Reserve is offered.
   await newCustomer(page, who("Overlap"));
   await addProduct(page, FAZZIO);
   await setWhen(page, "Pickup", dayAfter(day, 2), "10:00");
@@ -204,7 +192,26 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
     .getByLabel("Vehicle", { exact: true })
     .selectOption({ label: "DEMO-015" });
   await expect(page.getByTestId("new-total")).toBeVisible();
-  await page.getByRole("button", { name: "Reserve" }).click();
+  const reserve = page.getByTestId("new-reserve");
+  await expect(page.getByTestId("line-free")).toHaveAttribute("data-short", "false");
+  await expect(reserve).toBeEnabled();
+
+  // A colleague takes the same bike first, overlapping by a day.
+  const colleague = await page.context().newPage();
+  await colleague.goto(`/${BSR}/new-order`);
+  const first = await reserveOne(
+    colleague,
+    FAZZIO,
+    { date: day, time: "10:00", days: 3 },
+    "DEMO-015",
+  );
+  const number = (await colleague
+    .getByRole("heading", { level: 1 })
+    .textContent())!.replace(/\D/g, "");
+  expect(number).not.toBe("");
+  await colleague.close();
+
+  await reserve.click();
   const refusal = page.getByTestId("refusal");
   await expect(refusal).toHaveText(
     new RegExp(
@@ -216,6 +223,9 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   await expect(refusal).toBeFocused();
   await expect(page).toHaveURL(/\/new-order$/);
   expect(first).toContain("/orders/");
+  // The line is counted again: who has the bike, and no Reserve to press.
+  await expect(page.getByTestId("line-free")).toContainText(`#${number} has it until`);
+  await expect(reserve).toBeDisabled();
 });
 
 test("add to order: gear on a reserved order gets its own charge", async ({
@@ -254,9 +264,9 @@ test("a hold that runs out: the page says so and the order turns draft", async (
   const holdDay = farDay();
   await setWhen(page, "Pickup", holdDay, "11:00");
   await setWhen(page, "Return", dayAfter(holdDay), "11:00");
-  const url = await placeOrder(page, /^Hold for/);
+  const url = await placeOrder(page, /^Hold until/);
   await expect(status(page)).toHaveText("Held");
-  await expect(page.getByTestId("order-meta")).toContainText("Held until");
+  await expect(page.getByTestId("held-until")).toContainText("Held until");
 
   // The hold runs out (as if its minutes had passed).
   const orderId = orderIdOf(url);
@@ -524,7 +534,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       .eq("order_id", orderIdOf(url));
     if (moved.error) throw moved.error;
 
-    // Staff: no revert, refund or write-off while the settings are off; no archive ever.
+    // Staff: no revert or refund while the settings are off; no archive ever.
     await page.getByRole("button", { name: "More actions" }).click();
     const menu = page.getByRole("menu");
     await expect(
@@ -532,8 +542,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     ).toBeVisible();
     for (const hidden of [
       "Undo the last step",
-      "Refund credit",
-      "Write off credit",
+      "Refund",
       "Archive",
     ])
       await expect(menu.getByRole("menuitem", { name: hidden })).toHaveCount(0);

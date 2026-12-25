@@ -68,6 +68,7 @@ describe("the rest that is said", () => {
   it("nothing to say: two empty customers", () => {
     expect(mergePlan(side(A), side(B))).toEqual({
       orders: 0, lost: [], filled: [], notes: false, tags: false, comesBack: false, account: false, doNotRent: null,
+      askNumber: false, photos: 0,
     });
   });
 

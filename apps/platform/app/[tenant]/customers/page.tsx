@@ -4,9 +4,11 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Plus } from "lucide-react";
 import { createClient } from "@mango/db/platform-server";
 import { CustomersClosed } from "@/components/customer/closed";
+import { FilesLeft } from "@/components/customer/delete-screen";
 import { PageHeader } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
-import { wasDeleted } from "@/lib/customer-delete-data";
+import { photosOnTheirWay, wasDeleted } from "@/lib/customer-delete-data";
+import { filesConfig } from "@/lib/files/config";
 import { canSeeCustomers, isCustomerId, noQuery } from "@/lib/customers";
 import { readCustomerList } from "@/lib/customers-data";
 import { requireMembership } from "@/lib/session";
@@ -40,6 +42,10 @@ export default async function CustomersPage({
     typeof deleted === "string" &&
     isCustomerId(deleted) &&
     (await wasDeleted(await createClient(), membership.tenant.id, deleted));
+  const left =
+    gone && filesConfig()
+      ? await photosOnTheirWay(await createClient(), membership.tenant.id, deleted)
+      : 0;
   return (
     <>
       <PageHeader
@@ -57,13 +63,14 @@ export default async function CustomersPage({
         }
       />
       {gone && (
-        <p
+        <div
           role="status"
           data-testid="customer-deleted"
           className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
         >
-          {t("delete.done")}
-        </p>
+          <p>{t("delete.done")}</p>
+          <FilesLeft slug={slug} count={left} />
+        </div>
       )}
       {answer.ok ? (
         <CustomerList slug={slug} first={answer} />

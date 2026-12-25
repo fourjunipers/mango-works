@@ -1,8 +1,10 @@
 import "server-only";
 import {
   FreshSessionRequired,
+  RecentSignInRequired,
   SignInUnavailable,
   requireFreshSession,
+  requireRecentSignIn,
 } from "@mango/db/auth/server";
 
 /**
@@ -19,6 +21,26 @@ export async function mustSignInAgain(): Promise<boolean | "unavailable"> {
     return false;
   } catch (error) {
     if (error instanceof FreshSessionRequired) return true;
+    if (error instanceof SignInUnavailable) return "unavailable";
+    throw error;
+  }
+}
+
+/** How old a sign-in may be for a change of role, in minutes. */
+const RECENT_MINUTES = 10;
+
+/**
+ * For a change of role: a fresh session, as above, whose sign-in is at most
+ * 10 minutes old. False: go on. "old": signed in longer ago; "none": not
+ * signed in; "unavailable": nobody knows. Any other failure is thrown.
+ */
+export async function mustSignInRecently(): Promise<false | "old" | "none" | "unavailable"> {
+  try {
+    await requireRecentSignIn(RECENT_MINUTES);
+    return false;
+  } catch (error) {
+    if (error instanceof RecentSignInRequired) return "old";
+    if (error instanceof FreshSessionRequired) return "none";
     if (error instanceof SignInUnavailable) return "unavailable";
     throw error;
   }

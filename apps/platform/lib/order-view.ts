@@ -69,7 +69,6 @@ export type MainAction = {
 export type MoreActionKey =
   | "take_payment"
   | "refund"
-  | "write_off"
   | "add_products"
   | "coupon"
   | "unreserve"
@@ -81,7 +80,7 @@ export type MoreActionKey =
 /** An entry in the header's "…" menu; a disabled one says why. */
 export type MoreAction = {
   action: MoreActionKey;
-  disabledReason?: "vehicle_out" | "no_credit";
+  disabledReason?: "vehicle_out";
 };
 
 export type RentalActionKey =
@@ -296,7 +295,7 @@ export type PaymentKind =
   | "credit_write_off";
 
 export type PaymentMethod =
-  "cash" | "transfer" | "card" | "promptpay" | "deposit" | "other";
+  "cash" | "transfer" | "card" | "promptpay" | "terminal" | "deposit" | "other";
 
 export type PaymentEntry = {
   id: string;
@@ -435,67 +434,13 @@ export type CancelView = {
   at: string;
   by: CancelledBy;
   reason: CancelReason;
+  /** Why, in the shop's own words, when they gave a reason. */
   note: string | null;
   /** "" for a person with no name; null when no person did it. */
   recordedBy: string | null;
   /** What was paid and stays on the order as credit. */
   credit: number;
 };
-
-/** Who staff may say cancelled (§9.2 answer 9): never `system`. */
-export const staffCancelledBy = [
-  "customer",
-  "shop",
-] as const satisfies readonly CancelledBy[];
-
-/** The reasons staff may pick: never `expired`. */
-export const staffCancelReasons = [
-  "customer_request",
-  "shop_request",
-  "no_show",
-  "other",
-] as const satisfies readonly CancelReason[];
-export type StaffCancelReason = (typeof staffCancelReasons)[number];
-
-/**
- * From when a no-show may be marked: null means at any time (every channel
- * but Moto Mangos, §9.2 answer 9); on a Moto Mangos order, the pickup time
- * plus the shop's no-show wait (tenants.no_show_wait_minutes, its own
- * setting from charge rules CR2, plan Q3; it was the late-return grace:
- * 3m-open-points point 3, decided by Mark 26 Nov 2026), because a Moto
- * Mangos no-show keeps the renter's fee.
- */
-export function noShowFrom(
-  channel: OrderChannel,
-  pickupAt: string,
-  noShowWaitMinutes: number,
-): Date | null {
-  if (channel !== "marketplace") return null;
-  return new Date(Date.parse(pickupAt) + noShowWaitMinutes * 60_000);
-}
-
-export type CancelReasonOption = {
-  reason: StaffCancelReason;
-  available: boolean;
-  /** Set when not available yet: the moment it becomes so. */
-  from: Date | null;
-};
-
-/** The cancel dialog's reasons, each with whether it can be picked now. */
-export function cancelReasonOptions(input: {
-  channel: OrderChannel;
-  pickupAt: string;
-  noShowWaitMinutes: number;
-  now: Date;
-}): CancelReasonOption[] {
-  const from = noShowFrom(input.channel, input.pickupAt, input.noShowWaitMinutes);
-  return staffCancelReasons.map((reason) => {
-    if (reason !== "no_show" || from === null)
-      return { reason, available: true, from: null };
-    const available = input.now.getTime() >= from.getTime();
-    return { reason, available, from: available ? null : from };
-  });
-}
 
 // ------------------------------------------------------------ the product's other orders
 
@@ -535,6 +480,8 @@ export type OrderView = {
   firstPickupAt: string;
   lastReturnAt: string;
   holdExpiresAt: string | null;
+  /** When the server last recorded money after the hold had run out. */
+  moneyAfterHoldAt: string | null;
   customer: CustomerView | null;
   rentals: RentalView[];
   /** Lines on no rental: items for sale, services, custom lines. */
@@ -544,8 +491,6 @@ export type OrderView = {
   payments: PaymentsView;
   deposits: DepositView[];
   cancel: CancelView | null;
-  /** The shop's no-show wait (tenants.no_show_wait_minutes), for the Moto Mangos no-show rule. */
-  noShowWaitMinutes: number;
   /**
    * The charge rules the order was made with (orders.charge_rules, fixed
    * then; charge-rules-plan §7.1): the page's rule line. Never the shop's

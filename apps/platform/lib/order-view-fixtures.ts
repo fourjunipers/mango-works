@@ -97,7 +97,6 @@ const customers = {
 
 const noCancel = {
   cancel: null,
-  noShowWaitMinutes: 60,
   returnLocationName: null,
   chargeRules: DEFAULT_RULES,
 };
@@ -121,6 +120,7 @@ export const reservedOrder: OrderView = {
   firstPickupAt: bkk("2026-11-28 09:00"),
   lastReturnAt: bkk("2026-12-05 09:00"),
   holdExpiresAt: null,
+  moneyAfterHoldAt: null,
   customer: customers.lukas,
   rentals: [
     {
@@ -220,7 +220,6 @@ export const reservedOrder: OrderView = {
   main: { action: "pick_up", rentalId: "ren-1050-1", productName: null },
   more: [
     { action: "take_payment" },
-    { action: "refund", disabledReason: "no_credit" },
     { action: "add_products" },
     { action: "cancel_order" },
   ],
@@ -279,6 +278,7 @@ export const longRentalOrder: OrderView = {
   firstPickupAt: bkk("2026-10-26 10:00"),
   lastReturnAt: bkk("2027-01-26 10:00"),
   holdExpiresAt: null,
+  moneyAfterHoldAt: null,
   customer: customers.priya,
   rentals: [
     {
@@ -373,7 +373,6 @@ export const longRentalOrder: OrderView = {
   main: { action: "return", rentalId: "ren-1031-1", productName: null },
   more: [
     { action: "take_payment" },
-    { action: "refund", disabledReason: "no_credit" },
     { action: "add_products" },
     { action: "cancel_order", disabledReason: "vehicle_out" },
   ],
@@ -404,6 +403,7 @@ export const returnedOrder: OrderView = {
   firstPickupAt: bkk("2026-11-18 10:00"),
   lastReturnAt: bkk("2026-11-25 12:00"),
   holdExpiresAt: null,
+  moneyAfterHoldAt: null,
   customer: customers.tom,
   rentals: [
     {
@@ -609,7 +609,7 @@ export const returnedOrder: OrderView = {
     },
   ],
   main: { action: "archive", rentalId: null, productName: null },
-  more: [{ action: "refund", disabledReason: "no_credit" }],
+  more: [],
   notes: null,
 };
 
@@ -632,6 +632,7 @@ export const canceledOrder: OrderView = {
   firstPickupAt: bkk("2026-12-01 09:00"),
   lastReturnAt: bkk("2026-12-04 09:00"),
   holdExpiresAt: null,
+  moneyAfterHoldAt: null,
   customer: customers.sara,
   rentals: [
     {
@@ -721,10 +722,9 @@ export const canceledOrder: OrderView = {
     recordedBy: "Ploy",
     credit: 60000,
   },
-  noShowWaitMinutes: 60,
   chargeRules: DEFAULT_RULES,
   main: { action: "restore", rentalId: null, productName: null },
-  more: [{ action: "refund" }, { action: "write_off" }],
+  more: [{ action: "refund" }],
   notes: "Flight changed; may book again in January.",
 };
 
@@ -733,9 +733,7 @@ export const canceledOrder: OrderView = {
 /**
  * #1047: booked on Moto Mangos (no staff member made it), pickup at 09:30
  * today and the renter not in yet. The fee the renter paid online is the
- * negative line (decision 38); the shop collects the rest at pickup. At the
- * fixture's clock a no-show can't be marked until 10:30 (pickup plus 60
- * minutes' grace).
+ * negative line (decision 38); the shop collects the rest at pickup.
  */
 export const motoMangosOrder: OrderView = {
   ...noCancel,
@@ -753,6 +751,7 @@ export const motoMangosOrder: OrderView = {
   firstPickupAt: bkk("2026-11-26 09:30"),
   lastReturnAt: bkk("2026-12-01 09:30"),
   holdExpiresAt: null,
+  moneyAfterHoldAt: null,
   customer: customers.mei,
   rentals: [
     {

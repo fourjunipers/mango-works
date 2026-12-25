@@ -238,11 +238,13 @@ describe("the Cash page", () => {
       today({
         other_takings: [
           { method: "transfer", received: thb(2000), refunded: thb(100) },
+          { method: "terminal", received: thb(3600), refunded: thb(500) },
           { method: "deposit", received: thb(500), refunded: 0 },
         ],
       }),
     );
     expect(page).toContain("Transfer Received ฿2,000 · Refunded ฿100");
+    expect(page).toContain("Credit card Received ฿3,600 · Refunded ฿500");
     expect(page).toContain("Kept from deposits Received ฿500");
   });
   it("reads in Thai", () => {

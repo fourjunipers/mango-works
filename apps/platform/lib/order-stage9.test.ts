@@ -17,6 +17,8 @@ import {
 import {
   depositSourcesOf,
   holdRanOut,
+  moneyAfterHold,
+  nothingReserved,
   revertChoices,
 } from "./order-page";
 import {
@@ -88,10 +90,10 @@ describe("refusals in words", () => {
       refusalWords({ ok: false, reason: "credit_changed", owed: 10000 }, fmt),
     ).toEqual({ key: "credit_changed", values: { owed: "M(10000)" } });
     expect((en.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
     );
     expect((th.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
+      "ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
     );
   });
 
@@ -141,6 +143,30 @@ describe("refusals in words", () => {
       for (const key of ["total_changed_cancel", "rental_canceled"])
         expect(m.OrderActions.refusal, key).toHaveProperty(key);
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
+  });
+
+  it("a payment, a refund or a deposit whose key was saved with another amount: said so, in its own words", () => {
+    for (const action of ["money", "take_money"] as const)
+      expect(refusalMessageKey("key_reused", { action }), action).toBe("key_reused_money");
+    // An extra charge keeps its own.
+    expect(refusalMessageKey("key_reused", { action: "add_charge" })).toBe("key_reused");
+    expect((en.OrderActions.refusal as Record<string, string>).key_reused_money).toBe(
+      "This was saved already with another amount. Look at the list below.",
+    );
+    expect(th.OrderActions.refusal).toHaveProperty("key_reused_money");
+  });
+
+  it("money for a run-out hold: not recorded, and what to do first, for an order of the counter and one made online", () => {
+    expect(refusalMessageKey("hold_expired", { action: "take_money" })).toBe("hold_expired_money");
+    expect(refusalMessageKey("hold_expired", { action: "take_money", online: true })).toBe(
+      "hold_expired_money_online",
+    );
+    expect(refusalMessageKey("order_archived", { action: "take_money" })).toBe("order_archived");
+    for (const messages of [en, th]) {
+      const words = messages.OrderActions.refusal as Record<string, string>;
+      expect(words.hold_expired_money).toBeTruthy();
+      expect(words.hold_expired_money_online).toBeTruthy();
+    }
   });
 
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
@@ -433,12 +459,12 @@ const rentalView = (id: string, stage: RentalView["stage"]): RentalView => ({
 describe("the order page's dialogs", () => {
   it("draws a deposit return or keep on what is left of each deposit taken", () => {
     const rows = [
-      { id: "in1", kind: "deposit_in", amount: 5000, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
-      { id: "out1", kind: "deposit_out", amount: 2000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "cap1", kind: "deposit_capture", amount: 1000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "in2", kind: "deposit_in", amount: 3000, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
-      { id: "out2", kind: "deposit_out", amount: 3000, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
-      { id: "pay", kind: "payment", amount: 9999, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "in1", kind: "deposit_in", amount: 5000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "out1", kind: "deposit_out", amount: 2000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "cap1", kind: "deposit_capture", amount: 1000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "in2", kind: "deposit_in", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
+      { id: "out2", kind: "deposit_out", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
+      { id: "pay", kind: "payment", amount: 9999, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
     ];
     expect(depositSourcesOf(rows)).toEqual([
       { id: "in1", amount: 5000, left: 2000, at: "2026-12-01T00:00:00Z" },
@@ -465,6 +491,24 @@ describe("the order page's dialogs", () => {
     expect(holdRanOut({ status: "held", holdExpiresAt: "2026-12-02T05:01:00Z" }, now)).toBe(false);
     expect(holdRanOut({ status: "draft", holdExpiresAt: "2026-12-02T04:59:00Z" }, now)).toBe(false);
     expect(holdRanOut({ status: "held", holdExpiresAt: null }, now)).toBe(false);
+  });
+
+  it("says money came in after the hold until a vehicle is reserved again", () => {
+    const moneyAfterHoldAt = "2026-12-02T05:00:00Z";
+    for (const status of ["held", "draft", "canceled"] as const) {
+      expect(moneyAfterHold({ status, moneyAfterHoldAt })).toBe(true);
+      expect(moneyAfterHold({ status, moneyAfterHoldAt: null })).toBe(false);
+    }
+    for (const status of ["reserved", "picked_up", "returned", "archived"] as const)
+      expect(moneyAfterHold({ status, moneyAfterHoldAt })).toBe(false);
+  });
+
+  it("says that no vehicle is reserved when money is taken for a draft, and only then", () => {
+    expect(nothingReserved({ status: "draft" }, "payment")).toBe(true);
+    expect(nothingReserved({ status: "draft" }, "deposit_in")).toBe(true);
+    expect(nothingReserved({ status: "draft" }, "refund")).toBe(false);
+    for (const status of ["held", "reserved", "picked_up", "canceled"] as const)
+      expect(nothingReserved({ status }, "payment")).toBe(false);
   });
 });
 

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const storage = vi.hoisted(() => ({ on: false }));
+vi.mock("./files/config", () => ({ filesConfig: () => (storage.on ? {} : null) }));
+
 /** The delete page's read, and the delete call's answers and errors, with a stand-in client. */
 vi.mock("server-only", () => ({}));
-const { readDeleteCustomer, sendDelete, wasDeleted } = await import("./customer-delete-data");
+const { photosOnTheirWay, readDeleteCustomer, sendDelete, wasDeleted } = await import("./customer-delete-data");
 const { afterLostDelete, deleteReasons, moneyKey } = await import("./customer-delete");
 const { nothingWritten } = await import("./customer-write");
 
@@ -29,6 +32,7 @@ const failed = (code?: string): Answer => ({ data: null, count: null, error: { c
 
 let log: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  storage.on = false;
   log = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -84,6 +88,39 @@ const sent = (acknowledge_money: boolean) => [
   "anonymise_customer",
   { p_tenant_id: "t1", p_request: { customer_id: ID, expected_updated_at: AT, acknowledge_money } },
 ];
+
+describe("the documents", () => {
+  const withFiles = (answer: unknown) => ({ ...client(found()), rpc: async () => answer }) as unknown as Client;
+  const files = (n: number) => ({ data: { ok: true, files: [...Array.from({ length: n }, (_, i) => ({ id: `f${i}`, state: "ready" })), { id: "x", state: "failed" }, { id: "y", state: "uploading" }, { id: "z", state: "ready", problem: "not_in_drive" }] }, error: null });
+
+  it("how many photos in Drive go, only while file storage is on; one that can't be counted is no page", async () => {
+    storage.on = true;
+    expect(await readDeleteCustomer(withFiles(files(2)), "t1", ID)).toMatchObject({ ok: true, customer: { photos: 2 } });
+    expect(await readDeleteCustomer(withFiles({ data: null, error: { message: "x" } }), "t1", ID)).toEqual({ ok: false, reason: "read_failed" });
+    storage.on = false;
+    const off = await readDeleteCustomer(withFiles(files(2)), "t1", ID);
+    expect(off.ok && "photos" in off.customer).toBe(false);
+  });
+
+  it("files_left is handed on; none is no line, and none said is not known", async () => {
+    storage.on = true;
+    expect(await caller({ ok: true, id: ID, files_left: 2 }).send()).toEqual({ ok: true, filesLeft: 2 });
+    expect(await caller({ ok: true, id: ID, files_left: 0 }).send()).toEqual({ ok: true });
+    for (const files_left of [undefined, "2", -1]) expect(await caller({ ok: true, id: ID, files_left }).send()).toEqual({ ok: true, filesLeft: null });
+    storage.on = false;
+    expect(await caller({ ok: true, id: ID, files_left: 2 }).send()).toEqual({ ok: true });
+  });
+
+  it("the list's line afterwards counts this customer's only, from the database", async () => {
+    const waiting = (rows: object[]) => ({ rpc: async () => ({ data: { ok: true, files: rows }, error: null }) }) as unknown as Client;
+    const row = { record_kind: "customer", record_id: ID };
+    storage.on = true;
+    expect(await photosOnTheirWay(waiting([row, row, { ...row, record_id: "other" }]), "t1", ID)).toBe(2);
+    expect(await photosOnTheirWay({ rpc: async () => ({ data: null, error: { message: "x" } }) } as unknown as Client, "t1", ID), "a list that can't be read").toBeNull();
+    storage.on = false;
+    expect(await photosOnTheirWay(waiting([row]), "t1", ID)).toBe(0);
+  });
+});
 
 describe("the call", () => {
   it("asks first with nothing acknowledged, updated_at to the microsecond", async () => {

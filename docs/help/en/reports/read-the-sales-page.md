@@ -4,7 +4,7 @@ summary: What the sales figure counts, how periods are compared, and how to filt
 roles: [owner, manager]
 keywords: [sales, report, revenue, income, vat, period, compare, last month, deposit, filter, ยอดขาย, รายงาน, รายได้, เทียบเดือน, ช่วงเวลา, เงินมัดจำ, ตัวกรอง]
 screens: [/[tenant]/reports/sales]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Read the Sales page
@@ -18,9 +18,9 @@ Owners and managers. Nobody else has the link, and the address answers them "Pag
 ## Steps
 
 1. Open **Reports**: in the sidebar on a computer, on "You and this device" on a phone. Or tap **Today** or **This month** on the Dashboard's **Sales** card.
-2. Choose **Today**, **This week**, **This month** or **This year**. For other dates press **Own dates**, choose the **First day** and the **Last day**, and press **Show**. 366 days at most.
+2. Choose **Today**, **This week**, **This month** or **This year**. For other dates press **Select dates**, choose the **First day** and the **Last day**, and press **Show**. 366 days at most.
 3. Read **Sales** at the top, then **VAT in it**, **Before VAT** and **Orders that paid**.
-4. **By method** shows what was received and refunded by cash, card and so on. Money kept from a deposit, and money the bank took back, have lines of their own. The lines come to the sales figure.
+4. **By method** shows what was received and refunded by cash, credit card and so on. **Credit card** is the bank's terminal on the counter; **Card (online)** is a payment made online. Money kept from a deposit, and money the bank took back, have lines of their own. The lines come to the sales figure.
 5. **Deposits, not sales** shows deposits apart.
 6. **Day by day** (or **Month by month** above 31 days): press a line to open it.
 7. **Every payment** is the list behind the figures. Press a row to open its order. Press **Show 50 more** for the next ones.
@@ -33,11 +33,11 @@ Press **Filters** to choose a location (if you have several), a **Method**, or w
 
 - Today with yesterday, this week with the same weekdays of last week, this year with the same dates last year.
 - This month with the same dates of last month: 1 to 23 December with 1 to 23 November.
-- Own dates with the same number of days just before.
+- Dates you select with the same number of days just before.
 - Today is still running, and the earlier period ends with a whole day. The page says so: **"not finished: today is still running"**.
 - With locations in several time zones a day is over when it is over at all of them. Until then the page says **"not finished: the last day is still running at one of the locations"**.
 - When last month is shorter, it stops at its last day: 1 to 31 March is compared with 1 to 28 February.
-- When last month is longer, its last day is left out: on 30 April, "This month" is compared with 1 to 30 March, so 31 March is not in it. To compare whole months, open each with **Own dates**.
+- When last month is longer, its last day is left out: on 30 April, "This month" is compared with 1 to 30 March, so 31 March is not in it. To compare whole months, open each with **Select dates**.
 
 ## Why the VAT can differ by 0.01
 

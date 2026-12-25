@@ -224,9 +224,9 @@ export function cancelFigures(input: CancelInput): CancelFigures {
  * it out: each rental's own, less the canceled ones', and what the charges
  * ask beyond that, unless every rental is canceled.
  */
-function depositAsked(
+export function depositAsked(
   charges: readonly number[],
-  lines: readonly Line[],
+  lines: readonly Pick<Line, "rental" | "deposit">[],
   rentals: CancelInput["rentals"],
   gone: ReadonlySet<string>,
 ): number {

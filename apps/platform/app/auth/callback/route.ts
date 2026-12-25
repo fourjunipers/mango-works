@@ -20,5 +20,6 @@ export async function GET(request: NextRequest) {
   const login = new URL("/login", origin);
   login.searchParams.set("error", "signin");
   login.searchParams.set("next", next);
+  if (searchParams.get("again") === "1") login.searchParams.set("again", "1");
   return NextResponse.redirect(login);
 }

@@ -112,3 +112,15 @@ export function securityHeaders(options: Options): Header[] {
     { key: "Strict-Transport-Security", value: "max-age=31536000" },
   ];
 }
+
+/**
+ * The page an emailed sign-in link opens (app/auth/confirm): the link is in
+ * its address, so the address goes to no other site, no search engine and no
+ * store. Not `no-referrer`: the browser would then send the button's request
+ * with no origin, and an older browser's is then refused (fromOwnPage()).
+ */
+export const EMAIL_LINK_HEADERS: Header[] = [
+  { key: "Referrer-Policy", value: "same-origin" },
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+  { key: "Cache-Control", value: "private, no-store" },
+];

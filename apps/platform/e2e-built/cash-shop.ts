@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { Browser, Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
-import { address, ownClientAddress } from "./steps";
+import { address, forgetTries, ownClientAddress } from "./steps";
 import { FIXED_PLACES } from "../tests/midday-zone";
 
 export type Role = "owner" | "manager" | "staff" | "mechanic" | "driver";
@@ -261,6 +261,7 @@ export class CashShop {
       if (m.type() === "error") errors.push(m.text());
     });
     page.on("pageerror", (e) => errors.push(String(e)));
+    await forgetTries();
     await page.goto("/login");
     await page.getByLabel("Email").fill(this.people[role].email);
     await page.getByLabel("Password").fill(PASSWORD);

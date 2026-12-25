@@ -82,6 +82,48 @@ describe("requireFreshSession, Better Auth", () => {
   });
 });
 
+describe("requireRecentSignIn, Better Auth", () => {
+  const now = Date.now();
+  const ago = (minutes: number) => new Date(now - minutes * 60_000);
+  const session = (createdAt: unknown) =>
+    auth.getSession.mockResolvedValue({
+      response: {
+        user: { id: "u1", email: "a@b.test" },
+        // Renewed a minute ago, whenever it began.
+        session: { createdAt, updatedAt: ago(1) },
+      },
+      headers: new Headers(),
+    });
+
+  it("a session begun 9 minutes ago: the user, read past the cookie cache", async () => {
+    session(ago(9));
+    await expect(server.requireRecentSignIn(10)).resolves.toEqual({ id: "u1", email: "a@b.test" });
+    expect(auth.getSession.mock.calls.every(([o]) => o.query.disableCookieCache === true)).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ["11 minutes ago", ago(11)],
+    ["yesterday, renewed a minute ago", ago(1440)],
+    ["at no time it can say", undefined],
+    ["at a time that can't be read", "soon"],
+    ["at a time that lies ahead", ago(-5)],
+  ])("begun %s: not recent", async (_, createdAt) => {
+    session(createdAt);
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+  });
+
+  it("no session, a failed read and a wrong setting are what requireFreshSession() says", async () => {
+    auth.getSession.mockResolvedValue({ response: null, headers: new Headers() });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.FreshSessionRequired);
+    auth.getSession.mockRejectedValue(new APIError("INTERNAL_SERVER_ERROR", { message: "x" }));
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.SignInUnavailable);
+    made.error = new Error("BETTER_AUTH_SECRET is not set");
+    await expect(server.requireRecentSignIn(10)).rejects.toBe(made.error);
+  });
+});
+
 describe("signOut, Better Auth", () => {
   it("this device only is what it does anyway: the same call either way", async () => {
     auth.signOut.mockResolvedValue({ headers: new Headers() });

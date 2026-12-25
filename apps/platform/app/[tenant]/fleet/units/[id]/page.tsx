@@ -15,7 +15,7 @@ import { UnitSticker } from "@/components/fleet/unit-sticker";
 import { PageHeader } from "@/components/page";
 import { ScrollTo } from "@/components/scroll-to";
 import { requireArea } from "@/lib/access";
-import { canCare } from "@/lib/care-permissions";
+import { canCare, mayRenewalCost } from "@/lib/care-permissions";
 import { formatDistance, fromKm } from "@/lib/distance";
 import { hasLeftFleet } from "@/lib/fleet";
 import {
@@ -32,6 +32,7 @@ import {
 import { inventoryModelOptions } from "@/lib/model-options";
 import { formatMoney, moneyInputValue } from "@/lib/money";
 import { currentRenewals, parseIsoDate } from "@/lib/renewals";
+import { getJobCostSettings } from "@/lib/job-data";
 import { canManageFleet, canWorkOnUnits } from "@/lib/roles";
 import { dateInZone, formatInstant } from "@/lib/shop-time";
 import { getUnitBookings } from "@/lib/unit-bookings-data";
@@ -90,6 +91,7 @@ export default async function UnitPage({
     upcomingBookings,
     bookings,
     orderSettings,
+    costSettings,
   ] = await Promise.all([
     getTranslations("Fleet"),
     getTranslations("Fleet.unit"),
@@ -104,12 +106,14 @@ export default async function UnitPage({
     manage ? countUnitUpcomingBookings(tenant.id, id) : 0,
     getUnitBookings(tenant.id, id, new Date()),
     readShopOrderSettings(tenant.id),
+    getJobCostSettings(tenant.id),
   ]);
   if (!unit) notFound();
   const model = fleet.find((m) => m.id === unit.product_id);
   const location = locations.find((l) => l.id === unit.location_id);
   const zone = location?.timezone ?? tenant.timezone;
-  const costs = manage
+  const showCost = mayRenewalCost(role, costSettings);
+  const costs = showCost
     ? await getRenewalCosts(
         tenant.id,
         renewals.map((r) => r.id),
@@ -440,7 +444,7 @@ export default async function UnitPage({
                             <CorrectRenewal
                               slug={slug}
                               currency={tenant.currency}
-                              showCost={manage}
+                              showCost={showCost}
                               label={`${t(`renewals.kind.${record.kind}`)}, ${longDate(record.expires_at)}`}
                               values={{
                                 id: record.id,
@@ -475,7 +479,7 @@ export default async function UnitPage({
                   slug={slug}
                   id={unit.id}
                   currency={tenant.currency}
-                  showCost={manage}
+                  showCost={showCost}
                 />
               </div>
             )}

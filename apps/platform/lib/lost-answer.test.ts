@@ -89,7 +89,7 @@ describe("what a refusal says of it", () => {
   it("after a lost answer: a refusal given before the ledger looked for the key says nothing of the first press", () => {
     for (const reason of ["no_answer", "try_again", "server_error", "not_allowed"])
       expect(stillInDoubt(reason, true), reason).toBe(true);
-    for (const reason of ["overpayment", "order_archived", "deposit_exceeded", "credit_changed"])
+    for (const reason of ["overpayment", "order_archived", "deposit_exceeded", "credit_changed", "key_reused"])
       expect(stillInDoubt(reason, true), reason).toBe(false);
   });
 

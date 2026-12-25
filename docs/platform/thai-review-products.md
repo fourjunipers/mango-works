@@ -1505,7 +1505,7 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.payments.kind.credit_write_off` | Credit written off | ตัดเครดิตทิ้ง |
 | `OrderPage.payments.method.cash` | Cash | เงินสด |
 | `OrderPage.payments.method.transfer` | Transfer | โอนเงิน |
-| `OrderPage.payments.method.card` | Card | บัตร |
+| `OrderPage.payments.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `OrderPage.payments.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `OrderPage.payments.method.deposit` | From the deposit | หักจากเงินมัดจำ |
 | `OrderPage.payments.method.other` | Other | อื่น ๆ |
@@ -1552,8 +1552,8 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.cancel.note` | What happened | เกิดอะไรขึ้น |
 | `OrderPage.cancel.byChoice.customer` | Customer | ลูกค้า |
 | `OrderPage.cancel.byChoice.shop` | Shop | ร้าน |
-| `OrderPage.cancel.credit` | {amount} already paid stays on the order as credit. Refund it from Payments. | ยอด {amount} ที่ชำระแล้วจะเป็นเครดิตในออเดอร์ คืนเงินได้ที่การชำระเงิน |
-| `OrderPage.cancel.holdReleased` | The card hold is released. | การกันวงเงินบัตรจะถูกปลด |
+| `OrderPage.cancel.credit` | {amount} will then be paid too much. Refund it from Payments. | จะมียอดชำระเกิน {amount} คืนเงินได้ที่การชำระเงิน |
+| `OrderPage.cancel.holdOpen` | The hold on the card is still open after this. It has to be released. | การกันวงเงินบัตรจะยังคงอยู่หลังจากนี้ และต้องปลดวงเงินเอง |
 | `OrderPage.cancel.confirmOrder` | Cancel order | ยกเลิกออเดอร์ |
 | `OrderPage.cancel.confirmRental` | Cancel rental | ยกเลิกการเช่า |
 | `OrderPage.cancel.back` | Back | กลับ |
@@ -1831,7 +1831,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.refusal.order_archived` | The order is archived: unarchive it first. | คำสั่งซื้อนี้ถูกเก็บถาวรแล้ว โปรดยกเลิกการเก็บถาวรก่อน |
 | `OrderActions.refusal.idempotency_key_required` | The request was incomplete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.refund_exceeds_payment` | That is more than is left of the payment. | จำนวนเงินมากกว่ายอดคงเหลือของการชำระเงินนั้น |
-| `OrderActions.refusal.refund_credit_first` | Refund the order's credit first. | โปรดคืนเครดิตของคำสั่งซื้อก่อน |
+| `OrderActions.refusal.refund_credit_first` | Refund what was paid too much first. | โปรดคืนเงินที่ชำระเกินก่อน |
 | `OrderActions.refusal.invalid_payment` | That payment isn't one of this order's. | การชำระเงินนั้นไม่ใช่ของคำสั่งซื้อนี้ |
 | `OrderActions.refusal.invalid_charge` | That charge isn't valid for this. Reload and try again. | ค่าใช้จ่ายนั้นใช้ไม่ได้สำหรับรายการนี้ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.invalid_deposit` | That deposit isn't one of this order's. | เงินมัดจำนั้นไม่ใช่ของคำสั่งซื้อนี้ |
@@ -1841,7 +1841,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.refusal.already_reversed` | That was already reversed. | รายการนั้นถูกกลับรายการไปแล้ว |
 | `OrderActions.refusal.chargeback_exceeds_payment` | That is more than the payment. | จำนวนเงินมากกว่าการชำระเงิน |
 | `OrderActions.refusal.write_off_not_kept` | That credit can't be written off now. | ไม่สามารถตัดจำหน่ายเครดิตนั้นได้ในตอนนี้ |
-| `OrderActions.refusal.credit_refunded` | That credit was refunded already. | เครดิตนั้นถูกคืนเงินไปแล้ว |
+| `OrderActions.refusal.credit_refunded` | What was paid too much was refunded already. | เงินที่ชำระเกินถูกคืนไปแล้ว |
 | `OrderActions.refusal.dates_invalid` | Each return must be after its pickup. | เวลาคืนรถต้องอยู่หลังเวลารับรถ |
 | `OrderActions.refusal.invalid_request` | The request wasn't complete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.invalid_customer` | Check the customer's phone and email. | โปรดตรวจสอบเบอร์โทรและอีเมลของลูกค้า |
@@ -1862,7 +1862,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.money.record` | Record | บันทึก |
 | `OrderActions.money.refundConfirm` | Record refund | บันทึกการคืนเงิน |
 | `OrderActions.money.refundOf` | Refund of | คืนเงินจากการชำระ |
-| `OrderActions.money.refundAny` | Any payment with credit left | การชำระใดก็ได้ที่ยังมีเครดิตเหลือ |
+| `OrderActions.money.refundAny` | Any payment with money paid too much | การชำระใดก็ได้ที่มีเงินชำระเกิน |
 | `OrderActions.money.creditNow` | Credit on the order: {amount}. | เครดิตในคำสั่งซื้อ: {amount} |
 | `OrderActions.money.dueNow` | Due now {now} · due later {later}. The deposit is never part of this. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} ไม่รวมเงินมัดจำ |
 | `OrderActions.money.depositApart` | The deposit is kept apart: never part of the total or what is due. | เงินมัดจำแยกต่างหาก ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ |
@@ -2083,7 +2083,7 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | `Settings.orders.archive.title` | Archiving | การเก็บเข้าคลัง |
 | `Settings.orders.archive.intro` | Finished orders leave the everyday lists on their own once everything is back and settled. | ออเดอร์ที่เสร็จแล้วจะออกจากรายการประจำวันเองเมื่อคืนรถครบและชำระเงินเรียบร้อย |
 | `Settings.orders.archive.days` | Archive settled orders after (days) | เก็บออเดอร์ที่ชำระครบเข้าคลังหลังจาก (วัน) |
-| `Settings.orders.archive.daysHelp` | Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own. | จำนวนวันหลังคืนรถครั้งสุดท้าย 1 ถึง 365 ออเดอร์ที่ยังค้างชำระหรือมีเครดิตเหลือจะไม่ถูกเก็บเข้าคลังเอง |
+| `Settings.orders.archive.daysHelp` | Days after the last return, 1 to 365. An order with money owed or paid too much is never archived on its own. | จำนวนวันหลังคืนรถครั้งสุดท้าย 1 ถึง 365 ออเดอร์ที่ยังค้างชำระหรือมีเงินชำระเกินจะไม่ถูกเก็บเข้าคลังเอง |
 | `Settings.orders.swap.title` | Swapping a vehicle mid-rental | การเปลี่ยนรถระหว่างเช่า |
 | `Settings.orders.swap.intro` | The choices staff get when they swap a vehicle that is out, and which is picked first. | ตัวเลือกที่พนักงานใช้ได้เมื่อเปลี่ยนรถที่ออกไปแล้ว และตัวเลือกที่เลือกไว้ก่อน |
 | `Settings.orders.swap.options` | How the new vehicle may be charged | วิธีคิดเงินรถคันใหม่ที่ใช้ได้ |
@@ -2104,7 +2104,7 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | `Settings.orders.permissions.staff_can_revert` | Undo the last step of an order | ย้อนขั้นตอนล่าสุดของออเดอร์ |
 | `Settings.orders.permissions.staff_can_revert_help` | Back from picked up to reserved, or from returned to picked up. | ย้อนจากรับรถแล้วเป็นจองแล้ว หรือจากคืนรถแล้วเป็นรับรถแล้ว |
 | `Settings.orders.permissions.staff_can_refund` | Refund money | คืนเงิน |
-| `Settings.orders.permissions.staff_can_refund_help` | Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund. | ปิด: การคืนรถก่อนกำหนดหรือเปลี่ยนเป็นรถที่ถูกกว่าโดยพนักงานจะเก็บเป็นเครดิตไว้ให้ผู้จัดการคืนเงิน |
+| `Settings.orders.permissions.staff_can_refund_help` | Off: after an early return or a cheaper swap by staff, what is paid too much waits for a manager to refund it. | ปิด: เมื่อพนักงานรับคืนรถก่อนกำหนดหรือเปลี่ยนเป็นรถที่ถูกกว่า เงินที่ชำระเกินจะรอให้ผู้จัดการคืน |
 | `Settings.orders.permissions.staff_can_write_off_credit` | Write off a credit | ตัดเครดิตทิ้ง |
 | `Settings.orders.permissions.staff_can_write_off_credit_help` | Close an order’s leftover credit without paying it back. | ปิดเครดิตที่เหลือของออเดอร์โดยไม่คืนเงิน |
 | `Settings.orders.errors.timeStep` | Choose one of the listed steps. | กรุณาเลือกช่วงเวลาจากรายการ |
@@ -2504,7 +2504,7 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 | --- | --- | --- |
 | `OrderActions.money.refundOwedWarning` | This makes {amount} owed again. | การคืนเงินนี้ทำให้มียอดค้างชำระอีก {amount} |
 | `OrderActions.money.refundOwedConfirm` | Refund and make {amount} owed again | คืนเงินและให้มียอดค้างชำระอีก {amount} |
-| `OrderActions.refusal.credit_changed` | The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
+| `OrderActions.refusal.credit_changed` | What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
 
 ## Issue 153: New order's "Price again" (15 Dec 2026)
 
@@ -2926,7 +2926,7 @@ Every new or changed line of the pull request in `en.json` and `th.json`. A line
 | `Cash.past.floatLess` | {amount} less float than the last close had left. | เงินทอนน้อยกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
 | `Cash.past.floatMore` | {amount} more float than the last close had left. | เงินทอนมากกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
 | `Cash.method.transfer` | Transfer | โอนเงิน |
-| `Cash.method.card` | Card | บัตร |
+| `Cash.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `Cash.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `Cash.method.deposit` | Kept from deposits | หักจากเงินมัดจำ |
 
@@ -3147,7 +3147,7 @@ Every line of the section `Reports` in `en.json` and `th.json`. A line used unde
 | `Reports.period.week` | This week | สัปดาห์นี้ |
 | `Reports.period.month` | This month | เดือนนี้ |
 | `Reports.period.year` | This year | ปีนี้ |
-| `Reports.period.own` | Own dates | กำหนดเอง |
+| `Reports.period.own` | Select dates | เลือกวันที่ |
 | `Reports.period.range` | {from} to {to} | {from} ถึง {to} |
 | `Reports.period.unfinished.today`, `Reports.compare.note.today` | not finished: today is still running | ยังไม่ครบ: วันนี้ยังไม่จบ |
 | `Reports.period.unfinished.elsewhere`, `Reports.compare.note.elsewhere` | not finished: the last day is still running at one of the locations | ยังไม่ครบ: วันสุดท้ายยังไม่จบในบางสาขา |
@@ -3183,7 +3183,7 @@ Every line of the section `Reports` in `en.json` and `th.json`. A line used unde
 | `Reports.filters.methodNote` | Rows without a method are left out: deposits the shop kept, money taken back or returned by the bank, and credit written off. | ไม่รวมรายการที่ไม่มีวิธีชำระเงิน ได้แก่ เงินมัดจำที่ร้านเก็บไว้ เงินที่ธนาคารดึงกลับหรือส่งคืน และเครดิตที่ตัดทิ้ง |
 | `Reports.method.cash` | Cash | เงินสด |
 | `Reports.method.transfer` | Transfer | โอนเงิน |
-| `Reports.method.card` | Card | บัตร |
+| `Reports.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `Reports.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `Reports.method.deposit` | From a deposit | หักจากเงินมัดจำ |
 | `Reports.method.other`, `Reports.cashOut.kind.other` | Other | อื่น ๆ |
@@ -3675,3 +3675,216 @@ Branch `platform/file-storage`. One line under the Connect button. Google's own 
 | Key | English | Thai |
 | --- | --- | --- |
 | `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |
+
+## Credit card at the counter, and Select dates (25 Dec 2026)
+
+New or changed Thai, a draft for Korn.
+
+| Where | English | Thai |
+| --- | --- | --- |
+| The way of paying: `OrderPage.payments.method.terminal`, `Cash.method.terminal`, `Reports.method.terminal`, and on papers | Credit card | บัตรเครดิต |
+| A payment made online (was Card, บัตร): `….method.card` in the same three; papers keep บัตร / Card | Card (online) | บัตร (ออนไลน์) |
+| `OrderActions.money.terminalFirst` | First on the terminal. This only notes it. | คืนเงินที่เครื่องรูดบัตรก่อน ตรงนี้เป็นเพียงการบันทึก |
+| `OrderActions.money.refundChooseCard` | Choose the card payment | เลือกการชำระด้วยบัตรเครดิต |
+| `OrderActions.money.refundLeft` | {left} left of {amount} | เหลือ {left} จาก {amount} |
+| `OrderActions.money.cardNotForCredit` | What was paid too much belongs to a payment {paid}. Credit card can't be noted for it: give it back in cash or by transfer. | เงินที่ชำระเกินเป็นของการชำระ{paid} จึงบันทึกเป็นบัตรเครดิตไม่ได้ ให้คืนเป็นเงินสดหรือโอนเงิน |
+| `OrderActions.money.cardNotForPayment` | This payment was {paid}. Credit card can't be noted for it: give it back in cash or by transfer. | รายการนี้ชำระ{paid} จึงบันทึกเป็นบัตรเครดิตไม่ได้ ให้คืนเป็นเงินสดหรือโอนเงิน |
+| `OrderActions.paidBy` (what {paid} becomes) | made in cash / by transfer / by card online / by PromptPay / by credit card / from the deposit / another way | ด้วยเงินสด / ด้วยการโอนเงิน / ด้วยบัตรออนไลน์ / ด้วยพร้อมเพย์ / ด้วยบัตรเครดิต / จากเงินมัดจำ / ด้วยวิธีอื่น |
+| `Reports.period.own` (was Own dates, กำหนดเอง) | Select dates | เลือกวันที่ |
+
+Help, changed sentences in `docs/help/th`: `orders/take-a-payment.md` (summary, the second paragraph, step 4), `orders/refund-or-write-off-credit.md` (steps 4 and 5), `orders/security-deposit.md` (what staff take a deposit as), `cash/what-the-drawer-figure-means.md` (what is not in the drawer), `reports/read-the-sales-page.md` (steps 2 and 4, the comparisons), `reports/compare-with-the-cash-close.md` (step 1).
+
+## New order: the free count and the pencil (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbers stand without a counting word ("ว่าง 2", "ขาด 1") because the same line counts motorbikes and helmets.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.price_unit_changed` | This price no longer fits: the rental is priced another way now. Type it again, or undo the change. | ราคานี้ใช้ไม่ได้แล้ว เพราะการเช่าคิดราคาเป็นแบบอื่น พิมพ์ราคาใหม่อีกครั้ง หรือยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.reserveShort` | Reserve, {count} short | จอง (ขาด {count}) |
+| `NewOrderForm.hold` | Hold until {time} | กันรถไว้ถึง {time} |
+| `NewOrderForm.draftPlate` | A draft holds no vehicle, so the vehicle you chose isn't kept. | แบบร่างไม่กันรถไว้ รถคันที่เลือกจึงไม่ถูกเก็บไว้ |
+| `NewOrderForm.price.label.hour` | Price an hour | ราคาต่อชั่วโมง |
+| `NewOrderForm.price.label.day` | Price a day | ราคาต่อวัน |
+| `NewOrderForm.price.label.week` | Price a week | ราคาต่อสัปดาห์ |
+| `NewOrderForm.price.label.month` | Price a month | ราคาต่อเดือน |
+| `NewOrderForm.price.label.rental` | Price | ราคา |
+| `NewOrderForm.price.each.hour` | {price} an hour | {price} ต่อชั่วโมง |
+| `NewOrderForm.price.each.day` | {price} a day | {price} ต่อวัน |
+| `NewOrderForm.price.each.week` | {price} a week | {price} ต่อสัปดาห์ |
+| `NewOrderForm.price.each.month` | {price} a month | {price} ต่อเดือน |
+| `NewOrderForm.price.each.rental` | {price} | {price} |
+| `NewOrderForm.price.count.hour` | {count, plural, one {# hour} other {# hours}} | {count, plural, other {# ชั่วโมง}} |
+| `NewOrderForm.price.count.day` | {count, plural, one {# day} other {# days}} | {count, plural, other {# วัน}} |
+| `NewOrderForm.price.count.week` | {count, plural, one {# week} other {# weeks}} | {count, plural, other {# สัปดาห์}} |
+| `NewOrderForm.price.count.month` | {count, plural, one {# month} other {# months}} | {count, plural, other {# เดือน}} |
+| `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
+| `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
+| `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
+| `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
+| `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
+| `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
+| `NewOrderForm.price.per.day` | per day | ต่อวัน |
+| `NewOrderForm.price.per.week` | per week | ต่อสัปดาห์ |
+| `NewOrderForm.price.per.month` | per month | ต่อเดือน |
+| `NewOrderForm.price.per.rental` | one price for the whole rental | ราคาเดียวตลอดการเช่า |
+| `FreeCount.free` | {count} free | ว่าง {count} |
+| `FreeCount.none` | None free for these dates. | ไม่มีว่างในช่วงวันนี้ |
+| `FreeCount.only` | Only {count} free for these dates. | ว่างเพียง {count} ในช่วงวันนี้ |
+| `FreeCount.taken` | This vehicle isn't free for these dates. | รถคันนี้ไม่ว่างในช่วงวันนี้ |
+| `FreeCount.twice` | This vehicle is already on this order for these dates. | รถคันนี้อยู่ในคำสั่งซื้อนี้แล้วในช่วงวันเดียวกัน |
+| `FreeCount.ownLast` | The last one is on another line of this order. | ชิ้นสุดท้ายอยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.ownRest` | The rest is on other lines of this order. | ที่เหลืออยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.another` | Another order | คำสั่งซื้ออื่น |
+| `FreeCount.has` | {who} has it until {time}. | {who} ใช้อยู่ถึง {time} |
+| `FreeCount.first` | The first one is with {who} until {time}. | คันแรกที่จะว่างอยู่กับ {who} ถึง {time} |
+| `FreeCount.holds` | {who} holds it until {time}. | {who} กันรถไว้ถึง {time} |
+| `FreeCount.holdsFirst` | {who} holds the first one until {time}. | {who} กันคันแรกไว้ถึง {time} |
+| `FreeCount.keptAfter` | With the time between rentals, {who} keeps it until {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ใช้รถคันนี้ถึง {time} |
+| `FreeCount.neededBefore` | With the time between rentals, {who} needs it back by {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ต้องใช้รถคันนี้ ต้องคืนภายใน {time} |
+| `FreeCount.late` | {who} has it and is late: it was due back {time}. | {who} ยังไม่คืน เลยกำหนดคืน {time} |
+| `FreeCount.waiting` | {who} is still waiting for one. | {who} ยังรอรถอยู่ |
+| `FreeCount.one` | One | หนึ่งคัน |
+| `FreeCount.repair` | {who} is in repair. | {who} กำลังซ่อม |
+| `FreeCount.repairUntil` | {who} is in repair until {time}. | {who} กำลังซ่อมถึง {time} |
+| `FreeCount.repairMany` | {count} are in repair. | กำลังซ่อม {count} คัน |
+| `FreeCount.draft` | This draft holds no vehicle: others can still book it. Each line says how many are free now. | แบบร่างนี้ยังไม่กันรถไว้ คนอื่นยังจองได้ แต่ละรายการบอกจำนวนที่ว่างตอนนี้ |
+| `FreeCount.still` | Still {count} short. | ยังขาดอยู่ {count} |
+| `FreeCount.freeNow` | {count} free now. | ตอนนี้ว่าง {count} |
+| `FreeCount.freeNowSet` | {count} free now: set it with “Change bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “เปลี่ยนรถ” |
+
+Help, `docs/help/th/orders/create-an-order.md`: steps 3 and 6, the paragraph on changing a price, the section "เมื่อมีว่างไม่พอ", and the sentence on a draft.
+
+## The order page's words (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.more.refund`, `OrderActions.money.refundTitle` | Refund | คืนเงิน |
+| `OrderPage.header.heldDraft` | Held until {time}. Then the bikes are free again and this becomes a draft. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะกลับเป็นฉบับร่าง |
+| `OrderPage.header.heldCanceled` | Held until {time}. Then the bikes are free again and this order is canceled. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะถูกยกเลิก |
+| `OrderPage.totals.deposit` | Security deposit | เงินมัดจำ |
+| `OrderActions.money.dueNow` | Due now {now} · due later {later}. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} |
+| `OrderChanges.reserve.priceNow` | The price is now {now} (was {was}) | ราคาตอนนี้คือ {now} (เดิม {was}) |
+| `OrderChanges.reserve.lineNow` | {name}: now {now} (was {was}) | {name}: ตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.periodNow` | {name} from {date}: now {now} (was {was}) | {name} ตั้งแต่ {date}: ตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.depositNow` | The deposit is now {now} (was {was}) | เงินมัดจำตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.vatChanged` | The VAT rate has changed. | อัตรา VAT เปลี่ยนไปแล้ว |
+| `OrderChanges.reserve.confirm` | Reserve for {amount} | จองในราคา {amount} |
+| `OrderChanges.reserve.holdConfirm` | Hold for {amount} | กันรถในราคา {amount} |
+
+Help, one or two sentences each in `docs/help/th/orders/`: `security-deposit.md`, `take-a-payment.md`, `create-an-order.md`, `find-an-order.md`, `undo-archive-and-restore.md`, `refund-or-write-off-credit.md`.
+
+## Cancel order and "Paid too much" (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.orders.permissions.staff_can_write_off_credit` | Keep the money | เก็บเงินไว้ |
+| `Settings.orders.permissions.staff_can_write_off_credit_help` | Keep what a customer paid too much, without paying it back. | เก็บเงินที่ลูกค้าชำระเกินไว้โดยไม่คืนเงิน |
+| `OrderPage.payments.kind.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.titleOrder` | Cancel order #{number}? | ยกเลิกออเดอร์ #{number} หรือไม่ |
+| `OrderPage.cancel.titleDraft` | Cancel this order? | ยกเลิกออเดอร์นี้หรือไม่ |
+| `OrderPage.cancel.bikesFree` | The bikes will be free again. | รถจะว่างอีกครั้ง |
+| `OrderActions.refusal.refund_other_payment` | What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or "Any payment with money paid too much". | เงินที่ชำระเกินเป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้ง แล้วเลือกการชำระรายการนั้น หรือ "การชำระใดก็ได้ที่มีเงินชำระเกิน" |
+| `OrderActions.money.refundOtherPayment` | What was paid too much belongs to the payment of {payment}. Refund that one? | เงินที่ชำระเกินเป็นของการชำระเงิน {payment} คืนเงินจากรายการนั้นหรือไม่ |
+| `OrderPage.cancel.paid` | {amount} is paid on this order: | ออเดอร์นี้ชำระแล้ว {amount}: |
+| `OrderPage.cancel.paidOnly` | {amount} is paid on this order. | ออเดอร์นี้ชำระแล้ว {amount} |
+| `OrderPage.cancel.refund` | Refund {amount} | คืนเงิน {amount} |
+| `OrderPage.cancel.refundHelp` | Next you say how it goes back: cash, transfer. | ขั้นต่อไปเลือกว่าคืนอย่างไร: เงินสด หรือโอนเงิน |
+| `OrderPage.cancel.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.cancel.keepHelp` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderPage.cancel.later` | Decide later | ตัดสินใจภายหลัง |
+| `OrderPage.cancel.laterHelp` | It stays on the order as “Paid too much”. | จะแสดงในออเดอร์ว่า “ชำระเกิน” |
+| `OrderPage.cancel.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.cancel.depositApart` | It is not part of the {paid}. | ไม่รวมอยู่ใน {paid} |
+| `OrderPage.cancel.giveBack` | Give the deposit back next | คืนเงินมัดจำเป็นขั้นต่อไป |
+| `OrderPage.canceled.plain` | Canceled {time}. | ยกเลิกเมื่อ {time} |
+| `OrderPage.canceled.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.canceled.giveBack` | Give the deposit back | คืนเงินมัดจำ |
+| `OrderPage.paidTooMuch.label` | Paid too much | ชำระเกิน |
+| `OrderPage.paidTooMuch.refund` | Refund | คืนเงิน |
+| `OrderPage.paidTooMuch.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.paidTooMuch.askManager` | Ask a manager to refund it. | ขอให้ผู้จัดการคืนเงิน |
+| `OrderActions.refusal.credit` | Money was paid too much on this order: refund it or keep the money first. | ออเดอร์นี้มีเงินที่ชำระเกิน โปรดคืนเงินหรือเก็บเงินไว้ก่อน |
+| `OrderActions.refusal.no_credit` | Nothing is paid too much on this order. | ออเดอร์นี้ไม่มีเงินที่ชำระเกิน |
+| `OrderActions.refusal.write_off_not_kept` | That money can't be kept now. | ตอนนี้เก็บเงินนั้นไว้ไม่ได้ |
+| `OrderActions.refusal.keep_changed` | {amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again. | ตอนนี้ชำระเกิน {amount} ซึ่งไม่ตรงกับที่หน้าจอแสดง ยังไม่ได้เก็บเงินไว้ โปรดดูออเดอร์แล้วเลือกอีกครั้ง |
+| `OrderActions.money.creditNow` | Paid too much: {amount}. | ชำระเกิน: {amount} |
+| `OrderActions.step.write_off.title` | Keep the money | เก็บเงินไว้ |
+| `OrderActions.step.write_off.intro` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderActions.step.write_off.confirm` | Keep {amount} | เก็บ {amount} ไว้ |
+| `OrderActions.history.event.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.reason` | Reason, if you want to give one | เหตุผล หากต้องการระบุ |
+| `OrderPage.cancel.reasonExample` | For example: flight moved, no-show | เช่น เที่ยวบินเลื่อน ลูกค้าไม่มา |
+| `OrderPage.canceled.note` | Reason: {note} | เหตุผล: {note} |
+
+Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.
+
+## Money saved already with another amount (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. For a payment, a refund and a deposit.
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `OrderActions.refusal.key_reused_money` | This was saved already with another amount. Look at the list below. | รายการนี้บันทึกไปแล้วด้วยจำนวนเงินอื่น โปรดดูรายการด้านล่าง |
+
+## Money rules, sign-in, and the customer's documents: lines that had no place here yet (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn, found missing from this list when the parts were put together.
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `Login.tooManyTries` | Too many tries. Wait 15 minutes, or sign in another way. | ลองหลายครั้งเกินไป โปรดรอ 15 นาที หรือเข้าสู่ระบบด้วยวิธีอื่น |
+| `Login.confirmTitle` | Sign in to Mango Works | เข้าสู่ระบบ Mango Works |
+| `Login.confirmIntro` | Press the button to finish signing in. | กดปุ่มเพื่อเข้าสู่ระบบให้เสร็จ |
+| `Team.errorRecentSignIn` | To change a role, sign in again first (your sign-in is older than 10 minutes). | หากต้องการเปลี่ยนบทบาท โปรดเข้าสู่ระบบอีกครั้งก่อน (คุณเข้าสู่ระบบมานานกว่า 10 นาทีแล้ว) |
+| `FormErrors.invalid_renewal` | This record couldn’t be saved. Check its type and its dates. | บันทึกรายการนี้ไม่ได้ กรุณาตรวจประเภทและวันที่ |
+| `FleetCare.refusal.invalid_renewal` | This record can't be saved like this. Check its kind and dates. | บันทึกแบบนี้ไม่ได้ ตรวจสอบประเภทและวันที่ |
+| `OrderActions.refusal.hold_expired_money` | The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it. | การกันรถหมดเวลาแล้ว จึงยังไม่ได้บันทึกเงินนี้ โปรดกันรถหรือจองอีกครั้งก่อน แล้วค่อยบันทึกเงิน |
+| `OrderActions.refusal.hold_expired_money_online` | The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there. | การกันรถหมดเวลาแล้ว จึงยังไม่ได้บันทึกเงินนี้ คำสั่งซื้อออนไลน์นี้กันรถอีกครั้งไม่ได้ โปรดสร้างคำสั่งซื้อใหม่ แล้วบันทึกเงินที่นั่น |
+| `OrderActions.hold.moneyAfter` | Money came in after the hold ran out. Check that the vehicle is still free. | มีเงินเข้าหลังจากการกันรถหมดเวลา โปรดตรวจสอบว่ารถยังว่างอยู่ |
+| `OrderActions.money.nothingReserved` | No vehicle is reserved. Reserve the order first. | ยังไม่ได้จองรถ โปรดจองคำสั่งซื้อก่อน |
+| `Customers.field.passport_number` | Passport number | เลขหนังสือเดินทาง |
+| `Customers.form.problem.numberLetters` | Use only the letters A to Z, digits, spaces, / and -. | ใช้ได้เฉพาะตัวอักษร A ถึง Z ตัวเลข เว้นวรรค / และ - |
+| `Customers.merge.photos` | {count, plural, one {# document photo moves} other {# document photos move}}. | {count, plural, other {ย้ายรูปเอกสาร # รูป}} |
+| `Customers.merge.whichNumber` | Which passport number stays? | จะเก็บเลขหนังสือเดินทางไหนไว้ |
+| `Customers.merge.numberOf` | {number}, {name} | {number}, {name} |
+| `Customers.merge.numberUnreadable` | {name}: this number can't be read any more | {name}: อ่านเลขนี้ไม่ได้แล้ว |
+| `Customers.merge.numberOther` | The other number will be lost. | อีกเลขหนึ่งจะหายไป |
+| `Customers.merge.numberNeeded` | Choose which passport number stays. | โปรดเลือกว่าจะเก็บเลขหนังสือเดินทางไหนไว้ |
+| `Customers.merge.notShown` | can't be shown here | แสดงที่นี่ไม่ได้ |
+| `Customers.merge.numberChanged` | {name}'s passport number was changed. Check it. | เลขหนังสือเดินทางของ {name} ถูกเปลี่ยนไปแล้ว โปรดตรวจสอบ |
+| `Customers.delete.erased.number` | The passport number | เลขหนังสือเดินทาง |
+| `Customers.delete.erased.photos` | {count, plural, one {# document photo} other {# document photos}}, from Google Drive too | รูปเอกสาร {count, plural, other {# รูป}} รวมถึงใน Google Drive |
+| `Customers.delete.filesLeft` | {count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive. | กำลังลบรูปออกจาก Google Drive อีก {count, plural, other {# รูป}} |
+| `Customers.delete.filesLeftLink` | See what is left in Settings | ดูรูปที่ยังเหลือในการตั้งค่า |
+| `Customers.delete.filesLeftUnknown` | We couldn't check whether photos are still in Google Drive. | ตรวจสอบไม่ได้ว่ายังมีรูปเหลืออยู่ใน Google Drive หรือไม่ |
+| `Customers.number.unreadable` | Can't be read, type it again. | อ่านเลขนี้ไม่ได้ โปรดพิมพ์ใหม่ |
+| `Customers.number.failed` | The passport number couldn't be read. Refresh the page. | อ่านเลขหนังสือเดินทางไม่สำเร็จ โปรดโหลดหน้าใหม่ |
+| `Customers.number.help` | As printed in the passport. You can leave it empty. | ตามที่พิมพ์ในหนังสือเดินทาง ไม่ใส่ก็ได้ |
+| `Files.photos.take` | Take photo | ถ่ายรูป |
+| `Files.photos.choose` | Choose from phone | เลือกจากโทรศัพท์ |
+| `Files.photos.chooseFile` | Choose a file | เลือกไฟล์ |
+| `Files.photos.count` | {count, plural, one {# photo} other {# photos}} | {count, plural, other {# รูป}} |
+| `Files.photos.waiting` | They are sent when you save the customer. | รูปจะถูกส่งเมื่อบันทึกลูกค้า |
+| `Files.photos.removeOne` | Remove {type} | นำ{type}ออก |
+| `Files.photos.sending` | Customer saved. Sending photo {number} of {count}… | บันทึกลูกค้าแล้ว กำลังส่งรูปที่ {number} จาก {count}… |
+| `Files.photos.notArrived` | {count, plural, one {The customer is saved, but # photo didn't arrive. Add it again on their page.} other {The customer is saved, but # photos didn't arrive. Add them again on their page.}} | บันทึกลูกค้าแล้ว แต่มี {count, plural, other {# รูป}}ที่ส่งไม่ถึง โปรดเพิ่มอีกครั้งในหน้าของลูกค้า |
+| `Files.photos.notArrivedOne` | {type}: {why} | {type} สาเหตุ: {why} |
+| `Files.photos.openCustomer` | Open the customer | เปิดหน้าลูกค้า |
+| `Files.photos.listFailed` | The photos couldn't be read. Refresh the page. | อ่านรูปไม่ได้ โปรดโหลดหน้าใหม่ |
+| `Reports.holding.title` | Canceled orders that still hold money | คำสั่งซื้อที่ยกเลิกแล้วแต่ยังมีเงินค้างอยู่ |
+| `Reports.cashOut.note` | Only cash from the drawer, so never take this off a profit. | เฉพาะเงินสดจากลิ้นชักเท่านั้น อย่านำยอดนี้ไปหักจากกำไร |
+
+Moto Mangos, `apps/marketplace/messages/th.json`:
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `Login.tooManyTries` | Too many tries. Wait 15 minutes, or sign in another way. | ลองหลายครั้งเกินไป โปรดรอ 15 นาที หรือเข้าสู่ระบบด้วยวิธีอื่น |
+| `Login.confirmTitle` | Sign in to Moto Mangos | เข้าสู่ระบบ Moto Mangos |
+| `Login.confirmIntro` | Press the button to finish signing in. | กดปุ่มเพื่อเข้าสู่ระบบให้เสร็จ |
+| `Login.confirmButton` | Sign in | เข้าสู่ระบบ |

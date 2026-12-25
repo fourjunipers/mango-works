@@ -1,14 +1,15 @@
 /**
  * changeMember() changes who has access, so it asks for a fresh session
  * (neon-move-plan.md §8b.5): after the input is parsed, before any database
- * call. Without one, "please sign in again" and nothing changed.
+ * call. Without one, "please sign in again" and nothing changed. A new role
+ * needs a sign-in of the last 10 minutes as well; a removal does not.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../messages/en.json";
 import th from "../../../messages/th.json";
 
 const state = vi.hoisted(() => ({
-  fresh: "yes" as "yes" | "none" | "down" | "broken",
+  fresh: "yes" as "yes" | "none" | "old" | "down" | "broken",
   rpcError: null as null | { code: string; message: string },
   /** What was asked, in order. */
   calls: [] as unknown[],
@@ -17,8 +18,18 @@ const state = vi.hoisted(() => ({
 vi.mock("@mango/db/auth/server", () => {
   class FreshSessionRequired extends Error {}
   class SignInUnavailable extends Error {}
+  class RecentSignInRequired extends Error {}
   return {
     FreshSessionRequired,
+    RecentSignInRequired,
+    requireRecentSignIn: async (minutes: number) => {
+      state.calls.push(["recent", minutes]);
+      if (state.fresh === "none") throw new FreshSessionRequired();
+      if (state.fresh === "old") throw new RecentSignInRequired();
+      if (state.fresh === "down") throw new SignInUnavailable();
+      if (state.fresh === "broken") throw new Error("connection lost");
+      return { id: "u-1", email: null };
+    },
     SignInUnavailable,
     requireFreshSession: async () => {
       state.calls.push("fresh");
@@ -61,6 +72,9 @@ const toStaff = {
   role: "staff",
 };
 const remove = { slug: "shop", membershipId: id, intent: "remove" };
+/** What each asks of the sign-in, before anything else. */
+const asks = (fields: { intent: string }) =>
+  fields.intent === "role" ? ["recent", 10] : "fresh";
 
 beforeEach(() => {
   state.fresh = "yes";
@@ -79,7 +93,7 @@ describe("changeMember()", () => {
       expect(await changeMember({}, form(fields))).toEqual({
         error: "errorSignInAgain",
       });
-      expect(state.calls).toEqual(["fresh"]);
+      expect(state.calls).toEqual([asks(fields)]);
     },
   );
 
@@ -93,10 +107,22 @@ describe("changeMember()", () => {
       expect(await changeMember({}, form(fields))).toEqual({
         error: "errorGeneric",
       });
-      expect(state.calls).toEqual(["fresh"]);
+      expect(state.calls).toEqual([asks(fields)]);
       expect(en.Team.errorGeneric).toContain("Please try again");
     },
   );
+
+  it("a new role with a sign-in older than 10 minutes: sign in again first, nothing read or changed; a removal goes on", async () => {
+    state.fresh = "old";
+    expect(await changeMember({}, form(toStaff))).toEqual({
+      error: "errorRecentSignIn",
+    });
+    expect(state.calls).toEqual([["recent", 10]]);
+    expect(await changeMember({}, form(remove))).toEqual({ ok: true });
+    expect(en.Team.errorRecentSignIn).toContain("10 minutes");
+    expect(th.Team.errorRecentSignIn).toContain("10 นาที");
+    expect(th.Team.signInAgain).not.toBe(en.Team.signInAgain);
+  });
 
   it("the answer has words in both languages", () => {
     expect(en.Team).toHaveProperty("errorSignInAgain", "Please sign in again.");
@@ -106,7 +132,7 @@ describe("changeMember()", () => {
   it("the fresh session is asked for first, then the change is made", async () => {
     expect(await changeMember({}, form(toStaff))).toEqual({ ok: true });
     expect(state.calls).toEqual([
-      "fresh",
+      ["recent", 10],
       ["membership", "shop"],
       ["set_member_role", { p_membership_id: id, p_role: "staff" }],
       ["revalidate", "/shop"],
@@ -133,7 +159,7 @@ describe("changeMember()", () => {
     await expect(changeMember({}, form(toStaff))).rejects.toThrow(
       "connection lost",
     );
-    expect(state.calls).toEqual(["fresh"]);
+    expect(state.calls).toEqual([["recent", 10]]);
   });
 
   it("the database's refusal still has its own words", async () => {

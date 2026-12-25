@@ -28,7 +28,7 @@ import {
 } from "@/lib/customers";
 import type { DeleteAnswer } from "@/lib/customer-delete";
 import { sendDelete, type DeleteRequest } from "@/lib/customer-delete-data";
-import { isMergeDetail, type MergeRefusal } from "@/lib/customer-merge";
+import { isMergeField, type MergeRefusal } from "@/lib/customer-merge";
 import { sendMerge, type MergeRequest } from "@/lib/customer-merge-data";
 import {
   customerCall,
@@ -36,6 +36,10 @@ import {
   readCustomerOrders,
   readDuplicates,
 } from "@/lib/customers-data";
+import { filesConfig } from "@/lib/files/config";
+import { removeCustomerPhotos } from "@/lib/files/customer-delete-work";
+import { numberToSave } from "@/lib/files/customer-number";
+import { customerPhotoList, type CustomerPhotos } from "@/lib/files/customer-photos";
 import { requireMembership } from "@/lib/session";
 
 /**
@@ -86,6 +90,13 @@ export async function moreCustomerOrders(
   return page;
 }
 
+/** The photo field of a customer just added on an order; null: nothing of it shows. */
+export async function customerPhotos(slug: string, id: string): Promise<CustomerPhotos | "failed" | null> {
+  const m = await member(slug);
+  if (!m || !isCustomerId(id)) return null;
+  return customerPhotoList(m.membership, id);
+}
+
 /** Customers who may be the one being added or edited: shown, never a block. */
 export async function findDuplicates(
   slug: string,
@@ -103,6 +114,9 @@ export async function findDuplicates(
 
 const detailColumns =
   "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, updated_at, merged_into_id, anonymised_at";
+/** With the passport number, locked, to see whether there is one: not read while file storage is off. */
+const withNumber = `${detailColumns}, passport_number` as const;
+const columnsNow = () => (filesConfig() ? withNumber : (detailColumns as typeof withNumber));
 
 /**
  * Customers who may be the new one being typed, on New order's quick add
@@ -128,7 +142,7 @@ export async function checkExisting(
   // At most five (customer_duplicates()).
   const { data, error } = await m.db
     .from("customers")
-    .select(detailColumns)
+    .select(columnsNow())
     .eq("tenant_id", m.tenantId)
     .in("id", found.rows.map((row) => row.id));
   if (error) return { ok: false, reason: reasonOfError(error, "possible duplicates") };
@@ -167,7 +181,7 @@ export async function addCustomerDetails(
   if (!isCustomerId(input.id) || !input.expectedUpdatedAt) return invalid;
   const { data, error } = await m.db
     .from("customers")
-    .select(detailColumns)
+    .select(columnsNow())
     .eq("tenant_id", m.tenantId)
     .eq("id", input.id);
   if (error) return { ok: false, reason: reasonOfError(error, "customer details") };
@@ -181,17 +195,21 @@ export async function addCustomerDetails(
     if (typeof value === "string") typed[field] = value;
   }
   if (Array.isArray(input.details?.tags)) typed.tags = input.details.tags;
+  if (typeof input.details?.passport_number === "string")
+    typed.passport_number = input.details.passport_number;
   const asked = detailsToAdd(typed, detailFields);
   if (Object.keys(asked).length === 0) return invalid;
-  const details = detailsToAdd(typed, emptyDetails(row));
+  const { passport_number: number, ...details } = detailsToAdd(typed, emptyDetails(row));
   if (
     row.updated_at !== input.expectedUpdatedAt ||
-    Object.keys(details).length !== Object.keys(asked).length
+    Object.keys(details).length + (number === undefined ? 0 : 1) !== Object.keys(asked).length
   )
     return { ok: false, reason: "stale" };
+  const locked = number === undefined ? null : await numberToSave(m.db, m.tenantId, undefined, number);
+  if (locked && !locked.ok) return locked;
   const saved = await customerCall(m.db, "save_customer", {
     p_tenant_id: m.tenantId,
-    p_customer: { id: input.id, expected_updated_at: input.expectedUpdatedAt, ...details },
+    p_customer: { id: input.id, expected_updated_at: input.expectedUpdatedAt, ...details, ...locked?.field },
   });
   if (!saved.ok) return saved;
   changed(slug);
@@ -224,6 +242,12 @@ export async function saveCustomer(
     if (typeof value === "string") fields[field] = field === "notes" ? value : value.trim();
   }
   if (Array.isArray(input.changes?.tags)) fields.tags = input.changes.tags;
+  const number = input.changes?.passport_number;
+  if (typeof number === "string") {
+    const locked = await numberToSave(m.db, m.tenantId, input.id, number);
+    if (!locked.ok) return locked;
+    Object.assign(fields, locked.field);
+  }
   const saved = await customerCall<{ id: string }>(m.db, "save_customer", {
     p_tenant_id: m.tenantId,
     p_customer: {
@@ -290,7 +314,7 @@ export async function mergeCustomers(
 ): Promise<{ ok: true } | MergeRefusal> {
   const m = await member(slug);
   if (!m || !managesCustomers(m.membership.role)) return { ok: false, reason: "not_allowed" };
-  const { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted } = input;
+  const { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted, numberOf } = input;
   if (
     !isCustomerId(text(keepId)) ||
     !isCustomerId(text(mergeId)) ||
@@ -304,9 +328,11 @@ export async function mergeCustomers(
     mergeId,
     keepUpdatedAt,
     mergeUpdatedAt,
-    accepted: accepted.filter(isMergeDetail),
+    accepted: accepted.filter(isMergeField),
+    ...(isCustomerId(text(numberOf)) ? { numberOf } : {}),
   });
-  if (answer.ok) changed(slug);
+  // With the other number chosen the kept customer was saved, whatever the merge said.
+  if (answer.ok || numberOf === mergeId) changed(slug);
   return answer;
 }
 
@@ -328,7 +354,7 @@ export async function deleteCustomer(slug: string, input: DeleteRequest): Promis
   const answer = await sendDelete(m.db, m.tenantId, { customerId, expectedUpdatedAt, accepted });
   // Deleted already: by a press whose answer was lost, or by somebody else.
   if (answer.ok || answer.reason === "anonymised") changed(slug);
-  return answer;
+  return answer.ok ? removeCustomerPhotos(m.tenantId, customerId, answer) : answer;
 }
 
 /** Every page that shows a customer is read again. */

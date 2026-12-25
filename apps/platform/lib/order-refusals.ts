@@ -119,6 +119,8 @@ export const refusalReasons = [
   "already_reversed",
   "chargeback_exceeds_payment",
   "write_off_not_kept",
+  // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
+  "keep_changed",
   "credit_refunded",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,
@@ -139,6 +141,9 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // The price typed was per day and the line is priced per month now, or
+  // the other way round (New order's pencil; nothing sent)
+  "price_unit_changed",
   // Return early recalculated on a rental billed at two VAT rates: its
   // price isn't built yet (issue 259 items 1 and 2; the app refuses it,
   // nothing sent): staff can keep the special price
@@ -274,7 +279,9 @@ export type RefusalContext = {
     | "void_charge"
     | "unit_charge"
     // A payment, a refund or a deposit, in its own dialog (lib/lost-answer.ts)
-    | "money";
+    | "money"
+    // Take payment, Take deposit
+    | "take_money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
   /** The order's status: only a draft or a held order can take its coupon off. */
@@ -309,6 +316,8 @@ export function refusalMessageKey(
   { action, online, status, closed, unread }: RefusalContext = {},
 ) {
   if (reason === "hold_expired") {
+    // Nothing was settled there: the order is no draft yet.
+    if (action === "take_money") return online ? "hold_expired_money_online" : "hold_expired_money";
     if (action === "cancel_rental")
       return online ? "hold_expired_cancel_online" : "hold_expired_cancel";
     if (online) return "hold_expired_online";
@@ -328,6 +337,9 @@ export function refusalMessageKey(
     (status === "draft" || status === "held")
   )
     return "coupon_not_valid_dates";
+  // Its key is in the ledger with another amount: nothing more was saved now.
+  if (reason === "key_reused" && (action === "money" || action === "take_money"))
+    return "key_reused_money";
   if (reason === "no_answer") {
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";

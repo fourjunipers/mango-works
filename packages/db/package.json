@@ -7,6 +7,7 @@
   "exports": {
     "./admin": "./src/admin.ts",
     "./auth/browser": "./src/auth/browser.ts",
+    "./auth/email-link": "./src/auth/email-link.ts",
     "./auth/proxy": "./src/auth/proxy.ts",
     "./auth/route": "./src/auth/route.ts",
     "./auth/server": "./src/auth/server.ts",
@@ -57,6 +58,7 @@
     "users:remove": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON users/remove-user.mts"
   },
   "dependencies": {
+    "@mango/core": "*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.118.0",
     "bcryptjs": "3.0.3",

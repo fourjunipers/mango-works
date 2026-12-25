@@ -101,15 +101,29 @@ describe("papers 1.R: a credit that belongs to another payment (refund_other_pay
       (m.OrderActions.money as Record<string, string>).refundOtherYes,
     ];
     expect(words(en)).toEqual([
-      "This credit belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with credit left\".",
-      "This credit belongs to the payment of {payment}. Refund that one?",
+      "What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with money paid too much\".",
+      "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "Refund that payment",
     ]);
     expect(words(th as typeof en)).toEqual([
-      "เครดิตนี้เป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้ง แล้วเลือกการชำระรายการนั้น หรือ \"การชำระใดก็ได้ที่ยังมีเครดิตเหลือ\"",
-      "เครดิตนี้เป็นของการชำระเงิน {payment} คืนเงินจากรายการนั้นหรือไม่",
+      "เงินที่ชำระเกินเป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้ง แล้วเลือกการชำระรายการนั้น หรือ \"การชำระใดก็ได้ที่มีเงินชำระเกิน\"",
+      "เงินที่ชำระเกินเป็นของการชำระเงิน {payment} คืนเงินจากรายการนั้นหรือไม่",
       "คืนเงินจากการชำระรายการนั้น",
     ]);
+    // One word for it in the refund window: "paid too much", never "credit".
+    for (const [m, credit] of [[en, /credit/i], [th as typeof en, /เครดิต/]] as const)
+      for (const text of [
+        ...words(m),
+        m.OrderActions.money.refundAny,
+        m.OrderActions.money.creditNow,
+        m.OrderActions.refusal.refund_credit_first,
+        m.OrderActions.refusal.credit_refunded,
+        m.OrderActions.refusal.credit_changed,
+        m.OrderPage.cancel.credit,
+        m.Settings.orders.archive.daysHelp,
+        ...Object.values(m.Settings.orders.permissions),
+      ])
+        expect(text).not.toMatch(credit);
     for (const text of [...words(en), ...words(th as typeof en)])
       expect(text).not.toContain("\u2014");
   });

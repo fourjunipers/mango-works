@@ -146,12 +146,12 @@ afterAll(async () => {
 });
 
 describe("who sees a job's costs", () => {
-  it("a new shop tracks costs and keeps them from staff", () => {
+  it("a new shop does not track costs, and would keep them from staff", () => {
     expect(
       sqlValue(
         `select string_agg(track_maintenance_costs || ' ' || staff_can_see_job_costs, ', ') from platform.tenants where id in ('${bangkok.id}', '${newYork.id}', '${saigon.id}');`,
       ),
-    ).toBe("true false, true false, true false");
+    ).toBe("false false, false false, false false");
   });
 
   const cases: [boolean, boolean, Role[]][] = [
@@ -208,6 +208,7 @@ describe("who sees a job's costs", () => {
   );
 
   it("each shop's owner sees their own amounts, in their own currency, and no other shop's", async () => {
+    for (const shop of [newYork, saigon]) settings(shop, true, false);
     expect(await costsSeen(newYork.members.owner.db)).toEqual([
       {
         tenant_id: newYork.id,

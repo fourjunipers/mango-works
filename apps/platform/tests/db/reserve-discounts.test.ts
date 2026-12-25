@@ -21,6 +21,8 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { changeContext, repriceBooking, type ChangeContext, type Repriced } from "@/lib/order-changes";
 import { confirmReserve, type ConfirmSend } from "@/lib/order-edit-confirm";
+import type { OrderViewRead } from "@/lib/order-view-read";
+import { sameSeen, seenAfter, seenChanges, seenOf } from "@/lib/reserve-seen";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
 import { customer, minutes, vehicle } from "./order-status";
@@ -740,6 +742,106 @@ describe("today's prices at Reserve and Hold (Q1)", () => {
         expect(liveUses(o.orderId)).toBe(String(thb(70)));
       });
     }
+});
+
+// ------------------------------------------------------------------ nothing stored that nobody has seen
+
+// Mark, 25 Dec 2026: the total alone does not say that the deposit, or two
+// bikes against each other, moved. The page's Reserve is held to them too.
+describe("Reserve and Hold: the same total, another deposit or other lines", () => {
+  async function depositOf(baht: number | null) {
+    const { error } = await owner().rpc("save_pricing_settings", {
+      p_tenant_id: shop.id,
+      p_settings: {
+        ...(baht === null ? { deposit_mode: "none" } : { deposit_mode: "fixed_per_order", deposit_amount: thb(baht) }),
+        returning_enabled: true,
+        returning_percent_bp: 1000,
+        returning_rentals_needed: 1,
+        coupons_enabled: true,
+      } as never,
+    });
+    if (error) throw new Error(error.message);
+  }
+  /** What the page shows, and what Reserve would store now. */
+  async function both(orderId: string) {
+    const ctx = await ctxOf(orderId);
+    const r = await preview(orderId);
+    const read = ctx.read as Extract<OrderViewRead, { ok: true }>;
+    return { r, page: seenOf(read), now: seenAfter(read, r.replace, r.charges, ctx.rentals) };
+  }
+  const draft = (products: string[], coupon?: Coupon) =>
+    made({ start: day(1), end: day(3), status: "draft", products, coupon });
+
+  for (const how of hows) {
+    it(`${how}: nothing changed: the very same figures, a coupon and a deposit on it, and they are what is stored`, async () => {
+      await depositOf(2000);
+      try {
+        const [a, b, coupon] = await Promise.all([ownBike(), ownBike(), percentCoupon(7)]);
+        const o = await draft([a, b], coupon);
+        const { r, page, now } = await both(o.orderId);
+        expect(page.deposit).toBe(thb(2000));
+        expect(page.lines).toHaveLength(2);
+        expect(sameSeen(page, now)).toBe(true);
+        const confirmed = await confirmReserve(await ctxOf(o.orderId), how, { ...shownOf(r), seen: page }, send);
+        expect(confirmed).toMatchObject({ sent: true, answer: { ok: true } });
+        expect(sameSeen(seenOf((await ctxOf(o.orderId)).read), page)).toBe(true);
+      } finally {
+        await depositOf(null);
+      }
+    });
+
+    it(`${how}: the deposit went from ฿2,000 to ฿3,000 at the same ฿600: named, and refused total_changed with what the page showed`, async () => {
+      await depositOf(2000);
+      try {
+        const o = await draft([await ownBike()]);
+        await depositOf(3000);
+        const { r, page, now } = await both(o.orderId);
+        expect([r.total, r.was]).toEqual([thb(600), thb(600)]);
+        expect(seenChanges(page, now)).toEqual({ deposit: { was: thb(2000), now: thb(3000) }, lines: [], vat: false });
+        const before = written(o.orderId);
+        expect(await confirmReserve(await ctxOf(o.orderId), how, { ...shownOf(r), seen: page }, send)).toEqual({
+          sent: false,
+          answer: { ok: false, reason: "total_changed" },
+        });
+        expect(written(o.orderId)).toBe(before);
+      } finally {
+        await depositOf(null);
+      }
+    });
+
+    it(`${how}: one bike ฿50 a day up and another ฿50 down: both named, refused, then stored once shown`, async () => {
+      const [a, b] = await Promise.all([ownBike(), ownBike()]);
+      const o = await draft([a, b]);
+      await Promise.all([priceBike(a, 350), priceBike(b, 250)]);
+      const { r, page, now } = await both(o.orderId);
+      expect([r.total, r.was]).toEqual([thb(1200), thb(1200)]);
+      expect(seenChanges(page, now).lines.map((l) => [l.was, l.now]).sort()).toEqual([
+        [thb(600), thb(500)],
+        [thb(600), thb(700)],
+      ]);
+      expect(await confirmReserve(await ctxOf(o.orderId), how, { ...shownOf(r), seen: page }, send)).toMatchObject({
+        sent: false,
+        answer: { reason: "total_changed" },
+      });
+      expect(await confirmReserve(await ctxOf(o.orderId), how, { ...shownOf(r), seen: now }, send)).toMatchObject({
+        sent: true,
+        answer: { ok: true },
+      });
+    });
+  }
+
+  it("a paid draft: its deposit stays as it was asked, so a raised one is no change", async () => {
+    await depositOf(2000);
+    try {
+      const o = await made({ start: day(1), end: day(3), status: "booked", products: [await ownBike()] });
+      await pay(o.orderId, thb(600));
+      expect(await call("unreserve_order", { p_order_id: o.orderId })).toMatchObject({ ok: true });
+      const { page, now } = await both(o.orderId);
+      expect(sameSeen(page, now)).toBe(true);
+    } finally {
+      await depositOf(null);
+    }
+  });
 });
 
 // ------------------------------------------------------------------ the request
