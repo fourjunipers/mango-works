@@ -176,6 +176,14 @@ const taken = (orderId: string, baht: number, covers: number) =>
     await c.query("commit");
   });
 
+/** The Click's own deposit, as the shop's product says it. */
+const clickDeposit = (baht: number) =>
+  rows(
+    `update platform.product_pricing g set deposit = $2 from platform.products p
+     where p.id = g.product_id and p.tenant_id = $1 and p.name = $3 returning g.product_id`,
+    [SHOP.id, baht * 100, CLICK],
+  );
+
 /** Set to a folder to keep pictures of the screens, to look at them. */
 const SHOTS = process.env.DEPOSIT_SHOTS;
 const shot = async (page: Page, name: string) => {
@@ -280,5 +288,23 @@ for (const width of [375, 1280])
       new RegExp(en.OrderActions.history.depositSetNone),
     );
     await noSideways(page);
+
+    // "As set for the bikes": each bike's own deposit of today, said and then
+    // stored as said, not what the order's lines say from when it was booked.
+    await clickDeposit(5000);
+    try {
+      window = await pencil(page, words.pencil.bikes);
+      await expect(window.getByTestId("pencil-deposit")).toHaveText(
+        `Deposit ${M(5000)}, ${M(1000)} taken: ${M(4000)} more to pay.`,
+      );
+      await noSideways(page);
+      await save(page);
+      await expect(toPay(page)).toHaveText(`${M(4000)}`);
+      expect(
+        await rows("select deposit_asked::int from platform.rentals where order_id = $1", [orderId]),
+      ).toEqual([{ deposit_asked: 500000 }]);
+    } finally {
+      await clickDeposit(2000);
+    }
     expect(errors).toEqual([]);
   });
