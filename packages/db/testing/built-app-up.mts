@@ -57,6 +57,14 @@ if (apps.length === 0) {
   process.exit(2);
 }
 
+// The booking pages are open when the test names a secret for them
+// (MW_BUILT_APP_BOOKING_SECRET, made up per run; its SHA-256 goes into the
+// stack by the test itself).
+const booking = process.env.MW_BUILT_APP_BOOKING_SECRET;
+const more: Record<string, string> = booking
+  ? { BOOKING_ENVIRONMENT: "test", BOOKING_DB_SECRET: booking }
+  : {};
+
 const proxy = await startPassThroughProxy();
 const running: RunningApp[] = [];
 const stop = async () => {
@@ -78,6 +86,7 @@ try {
         build,
         fakeProviders,
         sentryDsn,
+        more: name === "platform" ? more : {},
         mailFile: mailDir ? join(mailDir, `${name}.jsonl`) : undefined,
         echo: (chunk) => process.stderr.write(chunk),
       }),

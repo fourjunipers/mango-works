@@ -18,6 +18,10 @@ describe("next.config.ts and the sign-in switch (fix d)", () => {
     await expect(load()).resolves.toBeTruthy();
   });
 
+  it("a development server doesn't print what a form sent: a passport number may be in it", async () => {
+    expect((await load()).logging).toMatchObject({ serverFunctions: false });
+  });
+
   it.each(["betterauth", "Better-Auth", "on", "true"])("refuses %j", async (value) => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", value);
     await expect(load()).rejects.toThrow(/NEXT_PUBLIC_MW_SIGN_IN/);

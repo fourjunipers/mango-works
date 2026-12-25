@@ -158,7 +158,7 @@ describe("the 8 built-in tasks", () => {
     ).toBe("0");
   });
 
-  it("a shop starts with costs tracked and warnings at 300 km and 7 days", async () => {
+  it("a shop starts with costs not tracked and warnings at 300 km and 7 days", async () => {
     const { data, error } = await shop.members.staff.db
       .from("tenants")
       .select("track_maintenance_costs, service_warn_km, service_warn_days")
@@ -166,7 +166,7 @@ describe("the 8 built-in tasks", () => {
     expect(error).toBeNull();
     expect(data).toEqual([
       {
-        track_maintenance_costs: true,
+        track_maintenance_costs: false,
         service_warn_km: 300,
         service_warn_days: 7,
       },

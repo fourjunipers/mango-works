@@ -10,6 +10,7 @@
  * through one would skip a row or call every form stale.
  */
 import { canBooking } from "./booking-permissions";
+import { PASSPORT_NUMBER_LETTERS, PASSPORT_NUMBER_MAX } from "./files/passport-shape";
 import type { OrderListRow } from "./order-list";
 import type { Role } from "./roles";
 import { isOrderTryAgain } from "./try-again";
@@ -265,9 +266,17 @@ export const textFields = [
   "notes",
 ] as const;
 export type TextField = (typeof textFields)[number];
-export type CustomerField = TextField | "tags";
+/**
+ * The passport number is no text field: what is typed is locked by our
+ * server before the database gets it (lib/files/customer-number.ts), and it
+ * is missing here while file storage is off for the site.
+ */
+export type CustomerField = TextField | "tags" | "passport_number";
 
-export type CustomerValues = Record<TextField, string> & { tags: string[] };
+export type CustomerValues = Record<TextField, string> & {
+  tags: string[];
+  passport_number?: string;
+};
 
 export const emptyCustomer: CustomerValues = {
   full_name: "",
@@ -294,12 +303,22 @@ export type DetailField = Exclude<CustomerField, "full_name">;
 export const detailFields = [
   ...textFields.filter((field) => field !== "full_name"),
   "tags",
+  "passport_number",
 ] as DetailField[];
 
-/** The fields with nothing in them: the only ones details are added to. */
-export const emptyDetails = (c: CustomerFields): DetailField[] =>
+/**
+ * The fields with nothing in them: the only ones details are added to. A
+ * passport number that was not read (file storage is off) is not "empty".
+ */
+export const emptyDetails = (
+  c: CustomerFields & { passport_number?: string | null },
+): DetailField[] =>
   detailFields.filter((field) =>
-    field === "tags" ? c.tags.length === 0 : !(c[field] ?? "").trim(),
+    field === "tags"
+      ? c.tags.length === 0
+      : field === "passport_number"
+        ? c.passport_number === null
+        : !(c[field] ?? "").trim(),
   );
 
 /** What was typed and is empty there: a value there is never replaced. */
@@ -330,7 +349,7 @@ export function shownValues(
   return { ...saved, ...edits };
 }
 
-const same = (a: string | string[], b: string | string[]) =>
+const same = (a: string | string[] | undefined, b: string | string[] | undefined) =>
   JSON.stringify(a) === JSON.stringify(b);
 
 /** Only the fields that differ from the saved copy: the ones that are sent. */
@@ -359,7 +378,7 @@ export function savedElsewhere(
     (Object.keys(changedFields(latest, edits)) as CustomerField[])
       .filter((field) => !same(opened[field], latest[field]))
       .map((field) => {
-        const value = latest[field];
+        const value = latest[field] ?? "";
         return [field, Array.isArray(value) ? value.join(", ") : value];
       }),
   );
@@ -371,6 +390,7 @@ export const fieldProblems = [
   "emailInvalid",
   "tagTooLong",
   "tooManyTags",
+  "numberLetters",
 ] as const;
 export type FieldProblem = (typeof fieldProblems)[number];
 
@@ -407,6 +427,10 @@ export function customerProblems(
   const email = values.email.trim();
   if (email && !problems.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
     problems.email = "emailInvalid";
+  const number = (values.passport_number ?? "").trim();
+  if (lengthOf(number) > PASSPORT_NUMBER_MAX) problems.passport_number = "tooLong";
+  else if (number && !PASSPORT_NUMBER_LETTERS.test(number))
+    problems.passport_number = "numberLetters";
   return problems;
 }
 

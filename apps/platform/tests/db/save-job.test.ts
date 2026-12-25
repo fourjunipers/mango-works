@@ -162,6 +162,8 @@ beforeAll(async () => {
     createTenant("save-job-us", NEW_YORK_SHOP),
     createUser("save-job-stranger"),
   ]);
+  // A new shop doesn't track costs.
+  for (const each of [shop, newYork]) costSettings(each.id, true, false);
   tasks = await builtInTasks(shop);
   model = await addModel(shop);
   setStaff(shop, "staff_can_revert", true);

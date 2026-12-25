@@ -18,9 +18,9 @@ export const placeSearchEnabled = () => !!process.env.GOOGLE_PLACES_SERVER_KEY;
 const limited = createRateLimit(60);
 
 /**
- * One budget per caller for every route that spends Google Places money
- * (place search, a place's location, a shop's Google reviews). In memory,
- * so per server instance: see createRateLimit.
+ * One budget per caller for place search and a place's location. In memory,
+ * so per server instance: see createRateLimit. A shop's Google reviews are
+ * counted in the database (lib/public-tries.ts).
  */
 export function overLimit(request: Request) {
   return !limited(callerKey(request.headers));

@@ -33,7 +33,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getFleet, getLocationClosures, getProductStock } from "@/lib/fleet-data";
 import { getBookingRules } from "@/lib/booking-rules-data";
 import { saveBookingRules, type BookingRulesDb } from "@/lib/booking-rules-save";
-import { ruleField, filledIn, ruleText } from "@/lib/booking-rules";
+import { ruleField, ruleText } from "@/lib/booking-rules";
 import { getCoupon, getCouponProducts, getCoupons } from "@/lib/coupons-data";
 import { couponDraft, couponPayload } from "@/lib/coupon-form";
 import { saveCoupon, type CouponSaveDb } from "@/lib/coupon-save";
@@ -205,13 +205,10 @@ describe("reads that build a save, past 1,000 (issue 229)", () => {
     const form = new Map<string, string>([
       ["allow_overbooking", read.shop.allow_overbooking ? "on" : ""],
       ["hold_minutes", String(read.shop.hold_minutes)],
-      ["buffer_after_hours", filledIn.timeBetween(read.shop.buffer_after_minutes).text],
     ]);
     for (const l of read.locations)
       for (const rule of ["booking_cutoff_minutes", "min_days_advance", "min_days_walkin"] as const)
         form.set(ruleField.location(l.id, rule), ruleText.whole(l[rule]));
-    for (const l of read.locations)
-      form.set(ruleField.location(l.id, "min_notice_hours"), filledIn.notice(l.min_notice_hours).text);
     for (const v of read.vehicles)
       for (const rule of ["min_days_advance", "min_days_walkin"] as const)
         form.set(ruleField.vehicle(v.id, rule), ruleText.whole(v[rule]));

@@ -217,17 +217,22 @@ const FUNCTIONS = [
   // 20270101003640 gave it a body of its own: the time between online bookings.
   'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 8ce225b1593d630aa339c484184eb13c',
   'platform.booking_inputs(uuid, uuid, uuid[]) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 11d9e0edbbcfe47e43592b51ee33f304',
-  'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 55dd3a1487d203ccd231f3b1acbe0644',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 9d4b34a088f75787c3aaa68fc1371eac',
   // 20270101001650 gave it a body of its own: who counts as the server.
   'platform_private.audit(uuid, text, text, text, jsonb, jsonb) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca29fdb4abd9c799742cc96f489e0f55',
   'platform_private.audit_row() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 030a2c9854d2d6f4e1ab5c9be90e943e',
   // 20270101001650 gave it a body of its own: named zones only.
   'platform_private.check_timezone() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body eb4048e222a3fd21b216754024811b9e',
-  'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body f3eb4bf4474fa6d59142fa31e23182d9',
-  'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 83c7fb13a2499b93745b2a3133091fe8',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 51715f182efe82ce2397565fb46a4646',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 46262fce5fa37467d298615bc658c56d',
   'platform_private.is_platform_admin() | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca657fa115c45cc8086b115a9e175a03',
-  'platform_private.my_role(uuid) | sql s definer called not-leakproof u 100 0 | platform.platform_role | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 1268db8e0d491581100a0bb7768ac11c',
-  'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 18ba8c44cf6a59ae2a9a43e512242641',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.my_role(uuid) | sql s definer called not-leakproof u 100 0 | platform.platform_role | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body c869524e4d2fa5a065e569344fe5c75e',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 5613fd0686a9528df622dce33485d62c',
   'platform_private.platform_admins_audit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2d22154a50c116eac9e14643515a3ffe',
   'platform_private.product_listings_switch_event() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2cb3efaf879fbd6129f28c453bd4cdde',
   // 20270101001650 gave it a body of its own: the caller, the product and the place first.
@@ -893,7 +898,7 @@ const DENIED_WITHOUT_SECRET = [
   "function set_drive_id(text,uuid,text) [nulls] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [random] => 42501 files_not_allowed",
   "function set_drive_id(text,uuid,text) [shop] => 42501 files_not_allowed",
-  // Payment books' three (20270101003800), the same way.
+  // Payment books' three (20270101003760), the same way.
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [model] => 42501 payments_not_allowed",
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [nulls] => 42501 payments_not_allowed",
   "function level_payment(text,uuid,timestamp with time zone,jsonb) [random] => 42501 payments_not_allowed",
@@ -935,6 +940,15 @@ const DENIED_WITHOUT_SECRET = [
   "function payment_pages_to_look_at(text,integer) [nulls] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [random] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [shop] => 42501 payments_not_allowed",
+  // The booking page's two doors (20270101003900), the same way.
+  "function book_from_page(text,text,jsonb) [model] => 42501 booking_not_allowed",
+  "function book_from_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",
+  "function book_from_page(text,text,jsonb) [random] => 42501 booking_not_allowed",
+  "function book_from_page(text,text,jsonb) [shop] => 42501 booking_not_allowed",
+  "function show_booking_page(text,text,jsonb) [model] => 42501 booking_not_allowed",
+  "function show_booking_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",
+  "function show_booking_page(text,text,jsonb) [random] => 42501 booking_not_allowed",
+  "function show_booking_page(text,text,jsonb) [shop] => 42501 booking_not_allowed",
 ];
 
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {

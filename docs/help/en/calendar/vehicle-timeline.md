@@ -4,7 +4,7 @@ summary: Read every vehicle's bookings for two weeks, and drag a booking to chan
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [calendar, timeline, gantt, vehicles, drag booking, change bike, extend by drag, move booking, ปฏิทิน, ตารางรถ, รายคัน, ลากการจอง, เปลี่ยนรถ, ขยายเวลาเช่า]
 screens: [/[tenant]/calendar]
-updated: 2026-12-05
+updated: 2026-12-25
 ---
 
 # See and change bookings on the vehicle timeline
@@ -24,9 +24,9 @@ Who can do this: everyone in the shop can see the timeline. Owners, managers and
 
 1. Drag the booking onto another vehicle's row.
 2. The order page opens with the change filled in:
-   - Before pickup, **Change bike**: the booking moves to another vehicle of the same model at the same place, at the same price.
+   - Before pickup, the list of bikes opens at the one you dropped it on. Press that bike: the booking moves to another vehicle of the same model at the same place, at the same price.
    - While the rental is out, **Swap vehicle**: at the same price only the vehicle changes; a vehicle with another price carries the same percentage off.
-3. Check the dialog and confirm it. Press **Back** to leave the booking as it was.
+3. For a swap, check the dialog and confirm it. Press **Back**, or **Close** on the list of bikes, to leave the booking as it was.
 
 ## Change when a booking ends
 
@@ -36,7 +36,7 @@ Who can do this: everyone in the shop can see the timeline. Owners, managers and
    - While the rental is out, a later end is **Extend rental**. To bring it back earlier, use **Return early** on the order page.
 3. Check the new price and confirm it, or press **Back**.
 
-The calendar never saves a change by itself: every change is confirmed in the order's own dialog, which shows the new price first.
+The calendar never saves a change by itself: every change is made in the order's own window. If the price can change, the new price is shown first.
 
 ## On a phone
 

@@ -114,7 +114,7 @@ export function UnitCardActions({
   /** The reading in the shop's unit, as the form's box has it. */
   odometer: string;
   status: string;
-  /** Whether this role enters what a renewal cost. */
+  /** mayRenewalCost() of this role in this shop. */
   showCost: boolean;
   /** Not sold or retired. */
   inFleet: boolean;

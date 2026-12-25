@@ -29,6 +29,8 @@ declare module "pdfkit" {
     fillColor(color: string): this;
     strokeColor(color: string): this;
     lineWidth(width: number): this;
+    lineCap(cap: "round"): this;
+    lineJoin(join: "round"): this;
     fillOpacity(opacity: number): this;
     widthOfString(text: string): number;
     text(

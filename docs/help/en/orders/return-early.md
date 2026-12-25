@@ -4,7 +4,7 @@ summary: Record that the customer brought a vehicle back before the booked end, 
 roles: [owner, manager, staff]
 keywords: [return early, early return, bring back early, unused days, credit unused days, refund unused days, คืนรถก่อนกำหนด, คืนก่อนกำหนด, คืนรถเร็ว, วันที่ไม่ได้ใช้]
 screens: [/[tenant]/orders/[id], /[tenant]/settings/orders]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Return a vehicle early
@@ -23,7 +23,7 @@ Who can do this: owners, managers and staff. Staff can choose **Refund it to the
 4. The box shows **Unused part credited**: the share of the rental's price for the days not used, taken at each day's own price. It is worked out whether or not the order is paid.
 5. Under **The unused part**, choose what happens to it. Only the choices the shop allows in **Shop settings** › **Orders** (**If the new vehicle costs less, the difference may be**) are listed, and the list is not shown if only one is allowed:
    - **Keep it as credit on the order**: **"It stays on the order as credit and pays what is due first."**
-   - **Refund it to the customer**: **"It is refunded: record the refund in Payments."** Nothing is paid out by this step: record the refund afterwards (see [Refund or write off an order's credit](refund-or-write-off-credit.md)).
+   - **Refund it to the customer**: **"It is refunded: record the refund in Payments."** Nothing is paid out by this step: record the refund afterwards (see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md)).
    - **No charge: the shop keeps it**: **"The shop keeps it: nothing is credited."**
 6. Press **Return early**.
 

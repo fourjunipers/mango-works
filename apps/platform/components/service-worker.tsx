@@ -10,6 +10,8 @@ import { useEffect } from "react";
 export function ServiceWorker() {
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") return;
+    // A shop's own booking page is for its customers, who get no staff app.
+    if (window.location.pathname.startsWith("/book/")) return;
     if (!("serviceWorker" in navigator)) return;
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })

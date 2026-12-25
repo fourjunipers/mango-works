@@ -7,7 +7,7 @@ import { useOrderFormat } from "./format";
  * The totals, bottom right (§9.2 › Layout): total, net and VAT once (answer
  * 6); list prices, price changes, a coupon and credits only when there are
  * any. Paid and due are in Payments, not here. The deposit is one quiet line,
- * never added to the total; its status lives in the Security deposit card.
+ * not added to the total; its status lives in the Security deposit card.
  */
 export function TotalsCard({
   totals,

@@ -4,7 +4,7 @@ summary: Record that the customer has taken a booked vehicle, and take the secur
 roles: [owner, manager, staff]
 keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Pick up a rental
@@ -44,7 +44,7 @@ The order's History shows **Picked up**, and the rental on the order page gets a
 A refusal shows at the top of the order page. Questions about the readings, "try again" and a lost answer show inside the dialog, which stays open with everything you typed. If you closed the dialog while it was working, they show at the top of the page instead, and stay there until you send the same action again or load the page again.
 
 - **"Nothing was saved: an odometer reading needs a look. Open the dialog again and check it."** You closed the dialog before the answer came. Press **Pick up** again and check the reading.
-- **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Change bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order with **Add customer** on the customer card. With no customer, **Pick up** opens **Add customer** first.
+- **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Assign a bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order with **Add customer** on the customer card. With no customer, **Pick up** opens **Add customer** first.
 - **"It's too early to pick this up. Change the dates first."** Use **Change dates** (see [Change a rental's dates](change-rental-dates.md)).
 - **"Nothing on this order is waiting to be picked up."** It was picked up already, or a colleague cancelled the rental. The order page shows which.
 - **"An item for sale has run out of stock."** Change the quantity of the item (see [Change the quantity of an item for sale and read its stock history](../products/item-for-sale-stock.md)).

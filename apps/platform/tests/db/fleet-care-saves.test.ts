@@ -1414,7 +1414,7 @@ describe("save_fleet_care_settings", () => {
     return data![0]!;
   };
   const DEFAULTS = {
-    track_maintenance_costs: true,
+    track_maintenance_costs: false,
     service_warn_km: 300,
     service_warn_days: 7,
   };

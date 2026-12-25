@@ -2,7 +2,6 @@ import "server-only";
 import { PaymentsSetupError, type PaymentAccount } from "@mango/payments";
 import type { Engine } from "./engine";
 import { again, lookAtPage } from "./look";
-import { isNotUnderstood } from "./not-understood";
 
 /**
  * A MESSAGE FROM A PROVIDER is a knock on the door: is it genuine, and which
@@ -39,7 +38,7 @@ export async function hearMessage(
     if (!message.ok) {
       // Genuine, but the provider had to be asked whose it is and didn't answer.
       if (message.code === "no_answer" || message.code === "busy") return "later";
-      if (!isNotUnderstood(message.code)) return "nothing_here";
+      if (message.code !== "not_understood") return "nothing_here";
       // Genuine, and which page can't be read: sent again it reads the same.
       // The timer finds what it was about.
       engine.report({ what: "not_understood", detail: "message" });
@@ -62,7 +61,7 @@ export async function lookByRef(engine: Engine, account: PaymentAccount, ref: st
   const answer = await engine.paymentsFor(account).standing(ref);
   if (!answer.ok) {
     if (answer.code === "not_ours" || answer.code === "not_found") return "done";
-    if (isNotUnderstood(answer.code)) {
+    if (answer.code === "not_understood") {
       // Whose it is can't be read either: only a page we know by this number is ours.
       const told = await again(() => engine.doors.notUnderstood({ account, ref }));
       if (told.ok && told.first) engine.report({ what: "not_understood", detail: "message" });

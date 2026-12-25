@@ -97,6 +97,8 @@ const closedToMembers = new Set([
   // File storage, part 1 (20270101003600): read through their functions alone.
   "files",
   "file_access_log",
+  // Signed agreements (20270101003720): the server is granted nothing either.
+  "agreements",
 ]);
 
 /** One fixture row in every tenant-scoped table, for one tenant. */
@@ -258,6 +260,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
       default_tax_profile_id: taxProfile.id,
     }),
   );
+  // The booking page's settings: the server role reads them and never writes.
+  sqlValue(`insert into platform.online_booking_settings (tenant_id, cancel_text)
+    values ('${tenant.id}', 'Fixture');`);
   const template = ok(
     await exactlyOne(
       service
@@ -571,7 +576,7 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   sqlValue(`
     insert into platform.file_access_log (tenant_id, file_id, user_id, action)
     values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
-  // Payment books (20270101003800): a red line about a page, as the
+  // Payment books (20270101003760): a red line about a page, as the
   // database's owner (only the routine writes them).
   sqlValue(`
     with account as (
@@ -587,6 +592,16 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   // The agreement: a version, through its function (the only writer).
   const agreed = await save(tenant.members.owner.db, tenant.id, 0, { en: full });
   if (!("ok" in agreed && agreed.ok)) throw new Error(JSON.stringify(agreed));
+  // A signed one: signing it is agreement-sign.test.ts's; here it is only a row.
+  sqlValue(`
+    insert into platform.agreements (tenant_id, order_id, customer_id, version_id, language, way, drawing,
+      content, content_hash, answer, name, nationality, phone, strokes, random, personal_hash,
+      page_key, given_by, signed_at, differs)
+    select '${tenant.id}', o.id, gen_random_uuid(), v.id, 'en', 'device', 2,
+      '{}', sha256('x'), 'no', 'Fixture', 'SE', '+66812345678', '[[1, 1]]', 'x', sha256('y'),
+      gen_random_uuid(), '${tenant.members.owner.id}', now(), '{}'
+    from platform.orders o join platform.agreement_versions v on v.tenant_id = o.tenant_id
+    where o.tenant_id = '${tenant.id}' order by o.created_at, o.id limit 1;`);
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -888,6 +903,7 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
   }),
   tax_profiles: (t) => ({ tenant_id: t.id, name: "Forged", rate_bp: 700 }),
   pricing_settings: (t) => ({ tenant_id: t.id, currency: t.currency }),
+  online_booking_settings: (t) => ({ tenant_id: t.id, enabled: true }),
   price_templates: (t) => ({
     tenant_id: t.id,
     name: "Forged",
@@ -1018,6 +1034,8 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     hash: `\\x${"ab".repeat(32)}`,
     created_by: userId,
   }),
+  // Signed agreements: nobody is granted anything on the table.
+  agreements: (t, userId) => ({ tenant_id: t.id, order_id: t.orderId, given_by: userId, name: "Forged" }),
   document_settings: (t) => ({ tenant_id: t.id, legal_name: "Forged Ltd." }),
   document_counters: (t) => ({
     tenant_id: t.id,
@@ -1124,6 +1142,7 @@ const changes: Record<string, Row> = {
   reservations: { state: "cancelled" },
   tax_profiles: { rate_bp: 0 },
   pricing_settings: { coupons_enabled: true },
+  online_booking_settings: { enabled: true },
   price_templates: { name: "Hijacked" },
   price_template_days: { value: 1 },
   product_pricing: { deposit: 0 },
@@ -1151,6 +1170,7 @@ const changes: Record<string, Row> = {
   file_access_log: { action: "deleted" },
   agreement_versions: { texts: {} },
   payment_red_lines: { note: "Hijacked" },
+  agreements: { name: "Hijacked" },
   audit_events: { action: "hijacked" },
 };
 
@@ -1159,6 +1179,13 @@ async function snapshot(tenant: TestTenant): Promise<Record<string, Row[]>> {
   const service = serviceClient();
   const result: Record<string, Row[]> = {};
   for (const { table_name } of tables) {
+    // Not even the server reads signed agreements: as the database's owner.
+    if (table_name === "agreements") {
+      result[table_name] = JSON.parse(
+        sqlValue(`select coalesce(jsonb_agg(to_jsonb(a) order by a.id), '[]') from platform.agreements a where a.tenant_id = '${tenant.id}';`),
+      );
+      continue;
+    }
     const { data, error } = await from(service, table_name)
       .select("*")
       .eq(tenantColumn(table_name), tenant.id);
@@ -1202,6 +1229,7 @@ describe("every tenant table", () => {
   it("is found by the report", () => {
     expect(tables.map((t) => t.table_name)).toEqual([
       "agreement_versions",
+      "agreements",
       "audit_events",
       "cash_close_items",
       "cash_closes",
@@ -1226,6 +1254,7 @@ describe("every tenant table", () => {
       "memberships",
       "notification_outbox",
       "odometer_readings",
+      "online_booking_settings",
       "order_buyers",
       "order_charges",
       "order_counters",
@@ -1880,6 +1909,26 @@ describe("functions, as tenant A's owner and as an outsider", () => {
       const locked = await db.rpc("currency_locked", { p_tenant_id: b.id });
       expect(locked.data, who).toBe(false);
     }
+  });
+
+  it("learns nothing of tenant B's bikes or orders from the bike list, asked in B's name or in A's", async () => {
+    const rental = b.checkedOut.rentalId;
+    const line = {
+      product_id: b.modelId,
+      location_id: b.locationId,
+      starts_at: "2027-08-01T03:00:00Z",
+      ends_at: "2027-08-03T03:00:00Z",
+    };
+    for (const { who, db } of callers())
+      for (const request of [{ rental_id: rental }, line]) {
+        const list = await db.rpc("unit_choices", { p_tenant_id: b.id, p_request: request });
+        expect(list.data, who).toEqual({ ok: false, reason: "not_allowed" });
+      }
+    const owner = a.members.owner.db;
+    const theirs = await owner.rpc("unit_choices", { p_tenant_id: a.id, p_request: { rental_id: rental } });
+    expect(theirs.data).toEqual({ ok: false, reason: "not_found" });
+    const model = await owner.rpc("unit_choices", { p_tenant_id: a.id, p_request: line });
+    expect(model.error?.message).toBe("product_not_found");
   });
 
   it("can't change or remove tenant B's members", async () => {

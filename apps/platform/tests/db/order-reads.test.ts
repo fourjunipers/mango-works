@@ -63,6 +63,7 @@ import {
   todayBoard,
   todaysView,
 } from "./order-reads";
+import { asServer } from "./sales";
 
 const staff = (t: TestTenant) => t.members.staff.db;
 const owner = (t: TestTenant) => t.members.owner.db;
@@ -1283,15 +1284,18 @@ describe("order_view: what the order page shows (OrderView)", () => {
     expect(view.customer?.name).toMatch(/^Customer /);
     expect(view.main?.action).toBe("return");
     expect(view.more.map((m) => m.action)).toContain("take_payment");
-    // Staff can't refund by default: not offered.
-    expect(view.more.map((m) => m.action)).not.toContain("refund");
-    const ownerView = orderViewFrom(
-      (await orderView(owner(shop), shop, s.orderId)) as never,
-      new Date(),
-    );
-    // An owner may refund: offered once something is paid.
-    expect(ownerView.more.map((m) => m.action)).toContain("refund");
-    expect(ownerView.more.map((m) => m.action)).not.toContain("archive");
+    // Paid in part: there is nothing to refund, for an owner either
+    // (Mark, 25 Dec 2026; before, it was offered once something was paid).
+    const menu = async (member: ReturnType<typeof owner>) =>
+      orderViewFrom((await orderView(member, shop, s.orderId)) as never, new Date()).more.map(
+        (m) => m.action,
+      );
+    expect(await menu(owner(shop))).not.toContain("refund");
+    expect(await menu(owner(shop))).not.toContain("archive");
+    // ฿100 paid too much: an owner may refund it; staff can't by default.
+    await asServer.pay(shop, s.orderId, 40_000, new Date().toISOString());
+    expect(await menu(owner(shop))).toContain("refund");
+    expect(await menu(staff(shop))).not.toContain("refund");
   });
 
   const moreOf = async (orderId: string) => {
@@ -1681,11 +1685,11 @@ describe("the reads after a swap re-issues a long rental's later months (PR 102)
       );
     // The mark is on the old bike's lines since issue 333 (Mark, 20 Dec
     // 2026): the rental is named by its current bike, the new one.
+    // The voided months are not among the lines while the bike has one in
+    // force (Mark, 25 Dec 2026): Charges, above, keeps them with their numbers.
     expect(periods.sort()).toEqual(
       [
         "1 live other",
-        "2 void other",
-        "3 void other",
         "2 live own",
         "3 live own",
         "- live own",

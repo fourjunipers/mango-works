@@ -2,7 +2,9 @@
 
 import type { ShownCancel } from "@/lib/cancel-figures";
 import { cancelFor } from "@/lib/cancel-rental";
+import type { RemovalPreview } from "@/lib/remove-line";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
+import type { DepositAfter } from "@/lib/deposit-rule";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { LeftoverChoice } from "@mango/core/rental-period";
@@ -62,13 +64,16 @@ import {
   type ShownLateChange,
 } from "@/lib/order-edit-confirm";
 import { readProductOrders } from "@/lib/order-data";
-import { assignable, assignOptionsFor, liveProductId, type AssignOptions } from "@/lib/order-assign";
+import type { OrderBikes } from "@/lib/bike-list";
+import { readOrderBikes } from "@/lib/bike-list-read";
+import { assignable, liveProductId } from "@/lib/order-assign";
 import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
 import { readNextPickups } from "@/lib/next-pickup";
 import { nowSent, swapChoicesFor } from "@/lib/order-change-rules";
+import { seenAfter, seenOf, seenSent, type ReserveSeen } from "@/lib/reserve-seen";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -240,6 +245,7 @@ function swapShownOf(shown: unknown): ShownSwap | null {
   const pricedAs = shownAsOf(f.pricedAs);
   if (!pricedAs || !isFigure(f.newCharged) || !isFigure(f.unusedCredit)) return null;
   if (!isSigned(f.total) || !isFigure(f.laterMonths) || !isSigned(f.laterTotal)) return null;
+  if (f.depositMore !== null && f.depositMore !== undefined && !isSigned(f.depositMore)) return null;
   return {
     pricedAs,
     newCharged: f.newCharged,
@@ -247,6 +253,9 @@ function swapShownOf(shown: unknown): ShownSwap | null {
     total: f.total,
     laterMonths: f.laterMonths,
     laterTotal: f.laterTotal,
+    ...(f.depositMore === undefined
+      ? null
+      : { depositMore: f.depositMore === null ? null : f.depositMore }),
   };
 }
 
@@ -718,20 +727,24 @@ export async function swapRental(
 // ------------------------------------------------------------ assign a bike
 
 /**
- * The bikes a held or reserved rental can be given (lib/order-assign.ts):
- * the one it has, and the free ones of the same product at its place.
+ * The bikes of a held or reserved rental's model at its place, each free or
+ * with what keeps it, as the database says (lib/bike-list-read.ts).
  */
 export async function assignOptions(
   slug: string,
   orderId: string,
   rentalId: string,
-): Promise<ActionResult<AssignOptions>> {
+): Promise<ActionResult<OrderBikes>> {
   if (!UUID.test(rentalId)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const options = await assignOptionsFor(o.ctx, rentalId);
-  if (!options.ok) return refused(options);
-  return { ok: true, current: options.current, units: options.units };
+  if (!o.ctx.rentals.some((r) => r.id === rentalId)) return bad("not_found");
+  const list = await readOrderBikes(
+    o.db,
+    o.tenantId,
+    o.ctx.read.rentals.find((r) => r.id === rentalId) ?? { id: rentalId },
+  );
+  return list.ok ? list : refused(list);
 }
 
 /**
@@ -1096,13 +1109,14 @@ export async function previewCancelRental(
   slug: string,
   orderId: string,
   rentalId: string,
-): Promise<ActionResult<{ shown: ShownCancel; extras: string[] }>> {
+): Promise<ActionResult<RemovalPreview>> {
   if (!UUID.test(rentalId)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await cancelFor(o.ctx, rentalId);
   if (!built.ok) return refused(built);
-  return { ok: true, shown: built.shown, extras: built.extras };
+  const { shown, extras, atOnce, staffCharge, depositBack } = built;
+  return { ok: true, shown, extras, atOnce, staffCharge, depositBack };
 }
 
 /** cancel_rental(), priced again and compared with what the dialog showed (confirmCancel()). */
@@ -1112,12 +1126,20 @@ export async function cancelRental(
   rentalId: string,
   /** What the preview showed. */
   shown: ShownCancel,
+  /** By the X, with no window (lib/remove-line.ts). */
+  unasked = false,
 ): Promise<ActionResult> {
   const figures = cancelShownOf(shown);
   if (!UUID.test(rentalId) || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const confirmed = await confirmCancel(o.ctx, rentalId, figures, (fn, args) => orderCall(o.db, fn, args));
+  const confirmed = await confirmCancel(
+    o.ctx,
+    rentalId,
+    figures,
+    (fn, args) => orderCall(o.db, fn, args),
+    unasked === true,
+  );
   // Canceled already (a second press after a lost answer): the page still
   // shows the rental, so it is read again.
   if (confirmed.sent || confirmed.answer.reason === "rental_canceled")
@@ -1183,7 +1205,17 @@ const howOf = (how: unknown): "hold" | "reserve" | null =>
 export async function previewReserve(
   slug: string,
   orderId: string,
-): Promise<ActionResult<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>> {
+): Promise<
+  ActionResult<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    pricedAs: PricedAs;
+    /** The deposit and each line, as the draft stands and as Reserve would store them. */
+    seenWas: ReserveSeen;
+    seen: ReserveSeen;
+  }>
+> {
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { reserve: true });
@@ -1195,6 +1227,8 @@ export async function previewReserve(
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,
     pricedAs: built.repriced.pricedAs,
+    seenWas: seenOf(o.ctx.read),
+    seen: seenAfter(o.ctx.read, built.repriced.replace, built.repriced.charges, o.ctx.rentals),
   };
 }
 
@@ -1209,22 +1243,41 @@ export async function reserveOrHold(
   how: "hold" | "reserve",
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
-  /** The figures the preview showed, and whether the coupon comes off (issue 230). */
-  shownFigures: ShownDatesFigures,
+  /** The figures the preview showed, the deposit and each line too, and whether the coupon comes off (issue 230). */
+  shownFigures: ShownDatesFigures & { seen: ReserveSeen },
 ): Promise<ActionResult> {
   const asked = howOf(how);
   const shown = shownAsOf(shownAs);
   const figures = datesFiguresOf(shownFigures);
-  if (!asked || !shown || !figures) return bad();
+  const seen = seenSent(shownFigures?.seen);
+  if (!asked || !shown || !figures || !seen) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures }, (fn, args) =>
+  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures, seen }, (fn, args) =>
     orderCall(o.db, fn, args),
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;
   done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
+    // The database numbers the draft's lines as it reads them: its rentals
+    // by position, the canceled ones left out. The order in the way is named.
+    const lines = o.ctx.rentals.filter((r) => r.status !== "canceled");
+    const line = typeof answer.line === "number" ? lines[answer.line] : undefined;
+    if (line)
+      return refused(
+        answer,
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          line.product_id,
+          new Date(line.starts_at),
+          new Date(line.ends_at),
+        ),
+      );
+  }
+  return refused(answer);
 }
 
 // ------------------------------------------------------------ add products
@@ -1310,7 +1363,9 @@ export async function previewAdd(
   slug: string,
   orderId: string,
   asked: AddAsked[],
-): Promise<ActionResult<{ total: number; deposit: number }>> {
+): Promise<
+  ActionResult<{ total: number; deposit: number; depositAfter: DepositAfter | null }>
+> {
   const added = addedOf(asked);
   if (!added) return bad();
   const o = await open(slug, orderId);
@@ -1319,7 +1374,12 @@ export async function previewAdd(
   if (!place) return bad("location_needed");
   const built = await additionFor(o.ctx, place, added);
   if (!built.ok) return refused(built);
-  return { ok: true, total: built.total, deposit: built.deposit };
+  return {
+    ok: true,
+    total: built.total,
+    deposit: built.deposit,
+    depositAfter: built.depositAfter,
+  };
 }
 
 /**

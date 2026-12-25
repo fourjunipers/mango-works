@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -15,6 +15,7 @@ import { CustomerPicker } from "@/components/order/customer-picker";
 import { DateTimePicker } from "@/components/order/date-time-picker";
 import { NextPickup } from "@/components/order/next-pickup";
 import { useOrderFormat } from "@/components/order/format";
+import { FreeNumber, LineCount } from "@/components/order/line-count";
 import { RefusalMessage } from "@/components/order/refusal";
 import type { ActionResult } from "@/lib/order-calls";
 import {
@@ -25,8 +26,11 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import { keptOf, unitsOnOtherLines } from "@/lib/bike-list";
+import { holdUntil, saveState } from "@/lib/free-count";
+import type { CountAnswer } from "@/lib/free-count-data";
 import { searchKeys } from "@/lib/list-keys";
-import { moneyInputValue, parseMoney } from "@/lib/money";
+import { recountWhileShort } from "@/lib/recount";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import {
   priceKey,
@@ -36,8 +40,12 @@ import {
   type PriceShown,
 } from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
+import { BikeWindow, LineBike, useBikeLists } from "./line-bike";
+import { LinePrice, RefusedLine, withUnread } from "./line-price";
+import { SaveButtons } from "./save-buttons";
 import {
   freeCounts,
+  freeForLines,
   nextPickupsOf,
   placeOrder,
   priceDraft,
@@ -51,13 +59,6 @@ export type NewOrderProduct = {
   type: "vehicle" | "gear" | "service";
 };
 
-export type NewOrderUnit = {
-  id: string;
-  name: string;
-  productId: string;
-  locationId: string;
-};
-
 type Failed = Extract<ActionResult, { ok: false }>;
 
 const field = cn(inputClass, "w-full");
@@ -68,14 +69,14 @@ const field = cn(inputClass, "w-full");
  * customer; "Search to add products"; one block per line with its pickup
  * and return first and largest; the totals with VAT once and the deposit
  * apart; Hold, Save as draft, Reserve. The price is the server's
- * (priceDraft), asked again whenever the draft changes.
+ * (priceDraft), asked again whenever the draft changes; so is the free count
+ * of each line (freeForLines), when its product, dates, quantity or vehicle do.
  */
 export function NewOrderForm({
   slug,
   currency,
   locations,
   products,
-  units,
   timeStepMinutes,
   holdMinutes,
   nowIso,
@@ -85,19 +86,19 @@ export function NewOrderForm({
   currency: string;
   locations: { id: string; name: string; timezone: string }[];
   products: NewOrderProduct[];
-  units: NewOrderUnit[];
   timeStepMinutes: number;
   holdMinutes: number;
   nowIso: string;
   /**
    * The member may change a price (owners and managers; staff when the
-   * shop allows it, staff_can_change_price): only then the price and
-   * reason fields (§9.2 answer 8). The server and the database check again.
+   * shop allows it, staff_can_change_price): only then the pencil at a
+   * line's price (§9.2 answer 8). The server and the database check again.
    */
   mayChangePrice: boolean;
 }) {
   const t = useTranslations("NewOrderForm");
   const tP = useTranslations("OrderPage");
+  const tB = useTranslations("BikeList");
   const router = useRouter();
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const location = locations.find((l) => l.id === locationId) ?? locations[0];
@@ -116,6 +117,13 @@ export function NewOrderForm({
   // A new round prices the same draft again: "Price again", or a Save
   // refused total_changed.
   const [round, setRound] = useState(0);
+  // The lines whose price field is open with something that can't be taken.
+  const [unread, setUnread] = useState<readonly number[]>([]);
+  const onUnread = useCallback(
+    (index: number, is: boolean) => setUnread((now) => withUnread(now, index, is)),
+    [],
+  );
+  const [removed, setRemoved] = useState(0);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
   // One idempotency key per draft as sent: the same draft sent again (a
@@ -135,6 +143,88 @@ export function NewOrderForm({
     }),
     [locationId, customer, notes, coupon, lines],
   );
+
+  // How many are free for each line's own dates, and what the next line from
+  // the search would find: one call for all lines, held with what it counted.
+  // Declared before the price: the browser sends its calls one after another,
+  // and the count is the quicker answer. Counted again for the same lines (a
+  // new round), the last answer stands until the next: Reserve doesn't flicker.
+  const [counted, setCounted] = useState<{
+    key: string;
+    products: string[];
+    answer: CountAnswer | null;
+  } | null>(null);
+  const [countRound, setCountRound] = useState(0);
+  const next = lines[0] ?? fallback;
+  const countKey = JSON.stringify({
+    slug,
+    locationId,
+    lines: lines.map(({ productId, pickupAt, returnAt, quantity, unitId }) => ({
+      productId,
+      pickupAt,
+      returnAt,
+      quantity,
+      unitId,
+    })),
+    dates: { pickupAt: next.pickupAt, returnAt: next.returnAt },
+  });
+  useEffect(() => {
+    const ask = JSON.parse(countKey);
+    if (ask.lines.length === 0) return;
+    let live = true;
+    const id = setTimeout(() => {
+      void answered(() => freeForLines(ask.slug, ask.locationId, ask.lines, ask.dates), null).then(
+        (answer) => {
+          if (!live) return;
+          setCounted((now) =>
+            // No answer to a second look: the first one stands.
+            answer === null && now?.key === countKey
+              ? now
+              : {
+                  key: countKey,
+                  products: ask.lines.map((l: { productId: string }) => l.productId),
+                  answer,
+                },
+          );
+        },
+      );
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+  }, [countKey, countRound]);
+  // Only the count of the lines as they stand turns a button off.
+  const countNow = lines.length > 0 && counted?.key === countKey ? counted.answer : null;
+  const save = saveState(countNow?.lines ?? null, countNow?.overbooking ?? false);
+  // A bike can come free meanwhile, and Reserve is off until it is counted.
+  const short = save.short > 0;
+  useEffect(() => {
+    if (!short) return;
+    return recountWhileShort(() => setCountRound((n) => n + 1), document, window);
+  }, [short]);
+  // The bikes to choose from: of the line whose window is open, and of every
+  // line that names its bike, so that one no longer free says so before Reserve.
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const [plates, setPlates] = useState<Record<string, string | null>>({});
+  const bikes = useBikeLists(
+    slug,
+    locationId,
+    lines.filter(
+      (l, i) => byId.get(l.productId)?.type === "vehicle" && (l.unitId !== null || i === choosing),
+    ),
+    countRound,
+  );
+  const kept = lines.map((l, i) => {
+    const list = l.unitId === null ? undefined : bikes.of(l);
+    // Not read yet: only what the form itself knows.
+    const known = list?.ok
+      ? list.bikes
+      : [{ unitId: l.unitId ?? "", name: null, current: false, free: true, kept: null }];
+    return keptOf(known, l.unitId, unitsOnOtherLines(lines, i));
+  });
+  const now = useNow(nowIso);
+  const holdEnds = holdUntil(now, holdMinutes);
 
   const key = priceKey(draft, round);
   // The server's price, asked again (debounced) whenever the draft or the
@@ -208,7 +298,26 @@ export function NewOrderForm({
     setFailed(null);
     setCustomer(next);
   };
-  const saveable = lines.length > 0 && shownForSave(price, key) !== null;
+  // What each line's price is for (the pencil), and whose lines they are.
+  // A price refused brings them too: its line must keep the pencil.
+  const priceUnits = shownPrice?.units ?? [];
+  const pricedProducts = useMemo(
+    () =>
+      price
+        ? (JSON.parse(price.key) as { draft: NewOrderDraft }).draft.lines.map((l) => l.productId)
+        : [],
+    [price],
+  );
+  // The line whose typed price no longer fits, said by name.
+  const refusedLine =
+    current && shownPrice && !shownPrice.ok && typeof shownPrice.line === "number"
+      ? shownPrice.line
+      : -1;
+  const priceRefused =
+    shownPrice?.ok === false &&
+    ["price_too_high", "price_unit_changed"].includes(shownPrice.reason) &&
+    Boolean(lines[refusedLine]?.price && priceUnits[refusedLine]);
+  const saveable = lines.length > 0 && unread.length === 0 && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
   const addLine = (product: NewOrderProduct) => {
@@ -236,7 +345,8 @@ export function NewOrderForm({
   const update = (i: number, change: Partial<DraftLine>) =>
     setLines((now) => now.map((l, j) => (j === i ? { ...l, ...change } : l)));
 
-  const remove = (i: number) =>
+  const remove = (i: number) => {
+    setRemoved((n) => n + 1);
     setLines((now) =>
       now
         .filter((_, j) => j !== i)
@@ -250,6 +360,7 @@ export function NewOrderForm({
                 : l.parent,
         })),
     );
+  };
 
   const place = (how: "hold" | "draft" | "reserve") => {
     setFailed(null);
@@ -273,6 +384,11 @@ export function NewOrderForm({
           // The price changed since it was shown: priced again, and the
           // next Save (staff's) sends the new figures.
           if (answer.refusal.reason === "total_changed") setRound((n) => n + 1);
+          // Another order came between: the lines say what is left now.
+          // Never after a lost answer: the order may be saved, and would then
+          // stand in its own way and keep staff from pressing again.
+          if (answer.refusal.reason === "unavailable" || answer.refusal.reason === "unit_taken")
+            setCountRound((n) => n + 1);
         }
       });
     });
@@ -302,7 +418,11 @@ export function NewOrderForm({
             <select
               id="new-order-location"
               value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
+              onChange={(e) => {
+                setLocationId(e.target.value);
+                // A bike stands at one place: none of the last place's is offered here.
+                setLines((all) => all.map((l) => ({ ...l, unitId: null })));
+              }}
               className="h-11 rounded-md border border-input bg-card px-2 text-sm text-foreground sm:h-9"
             >
               {locations.map((l) => (
@@ -357,7 +477,8 @@ export function NewOrderForm({
               slug={slug}
               products={products}
               locationId={locationId}
-              dates={lines[0] ?? fallback}
+              dates={next}
+              left={lines.length > 0 ? (counted?.answer?.next ?? {}) : {}}
               onPick={addLine}
             />
             {lines.length === 0 ? (
@@ -367,9 +488,6 @@ export function NewOrderForm({
                 {lines.map((l, i) => {
                   const product = byId.get(l.productId);
                   const vehicle = product?.type === "vehicle";
-                  const choices = units.filter(
-                    (u) => u.productId === l.productId && u.locationId === locationId,
-                  );
                   const amount = prices?.lines[i];
                   return (
                     <li
@@ -410,26 +528,13 @@ export function NewOrderForm({
                           <p className="font-semibold">{product?.name ?? "?"}</p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
                             {vehicle ? (
-                              <>
-                                <label htmlFor={`line-${i}-unit`} className="sr-only">
-                                  {t("unit")}
-                                </label>
-                                <select
-                                  id={`line-${i}-unit`}
-                                  value={l.unitId ?? ""}
-                                  onChange={(e) =>
-                                    update(i, { unitId: e.target.value || null })
-                                  }
-                                  className="h-11 max-w-56 rounded-md border border-input bg-card px-2 sm:h-9"
-                                >
-                                  <option value="">{t("anyUnit")}</option>
-                                  {choices.map((u) => (
-                                    <option key={u.id} value={u.id}>
-                                      {u.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </>
+                              <LineBike
+                                plate={l.unitId && (plates[l.unitId] ?? tB("noPlate"))}
+                                kept={kept[i]}
+                                slug={slug}
+                                timeZone={timeZone}
+                                onPress={() => setChoosing(i)}
+                              />
                             ) : (
                               <>
                                 <label className="flex items-center gap-1.5">
@@ -487,11 +592,6 @@ export function NewOrderForm({
                           >
                             {amount ? f.money(amount.amount) : "–"}
                           </span>
-                          {l.price && amount && amount.listPrice !== amount.amount && (
-                            <span className="sr-only">
-                              {t("price.was", { amount: f.money(amount.listPrice) })}
-                            </span>
-                          )}
                           <Button
                             type="button"
                             variant="ghost"
@@ -502,19 +602,35 @@ export function NewOrderForm({
                             <X aria-hidden />
                           </Button>
                         </div>
+                        <div className="col-span-2 empty:hidden">
+                          <LineCount
+                            // A line above it removed: never that line's count.
+                            count={
+                              // The plate chosen says itself why it can't be had.
+                              kept[i] === null && counted?.products[i] === l.productId
+                                ? (counted.answer?.lines[i] ?? null)
+                                : null
+                            }
+                            timeZone={timeZone}
+                            old={!countNow}
+                          />
+                        </div>
                       </div>
                       <NextPickup
                         at={pickups?.key === asksKey ? pickups.at[i] : null}
                         timeZone={timeZone}
                       />
-                      {mayChangePrice && (
-                        <PriceChange
-                          index={i}
-                          currency={currency}
-                          value={l.price ?? null}
-                          onChange={(price) => update(i, { price })}
-                        />
-                      )}
+                      <LinePrice
+                        // A line removed: an open field never lands on the next one.
+                        key={removed}
+                        index={i}
+                        currency={currency}
+                        unit={pricedProducts[i] === l.productId ? (priceUnits[i] ?? null) : null}
+                        price={l.price ?? null}
+                        mayChange={mayChangePrice}
+                        onChange={(price) => update(i, { price })}
+                        onUnread={onUnread}
+                      />
                     </li>
                   );
                 })}
@@ -589,7 +705,17 @@ export function NewOrderForm({
             </OrderCard>
             </div>
           )}
-          {shownPrice && !shownPrice.ok && current && !merged && (
+          {priceRefused && shownPrice?.ok === false && (
+            <RefusedLine
+              index={refusedLine}
+              name={byId.get(lines[refusedLine].productId)?.name ?? ""}
+              reason={shownPrice.reason}
+              price={lines[refusedLine].price ?? null}
+              unit={priceUnits[refusedLine] ?? null}
+              currency={currency}
+            />
+          )}
+          {shownPrice && !shownPrice.ok && current && !merged && !priceRefused && (
             <RefusalMessage
               refusal={{ ok: false, reason: shownPrice.reason }}
               currency={currency}
@@ -637,127 +763,53 @@ export function NewOrderForm({
               onChange={(e) => setNotes(e.target.value)}
             />
           </OrderCard>
-          <div className="flex flex-col gap-2">
-            <Button
-              className="h-11"
-              disabled={pending || !saveable || !customer}
-              onClick={() => place("reserve")}
-            >
-              {t("reserve")}
-            </Button>
-            {!customer && lines.length > 0 && (
-              <p className="text-xs text-muted-foreground">{tP("customer.noneHelp")}</p>
-            )}
-            <Button
-              variant="outline"
-              className="h-11"
-              disabled={pending || !saveable}
-              onClick={() => place("hold")}
-            >
-              {t("hold", { minutes: holdMinutes })}
-            </Button>
-            <Button
-              variant="outline"
-              className="h-11"
-              disabled={pending || !saveable}
-              onClick={() => place("draft")}
-            >
-              {t("draft")}
-            </Button>
-          </div>
+          <SaveButtons
+            saveable={!pending && saveable}
+            customerMissing={!customer && lines.length > 0}
+            state={{ ...save, can: save.can && kept.every((k) => k === null) }}
+            // Past midnight the time alone would say the wrong day.
+            holdEnds={
+              f.date(holdEnds) === f.date(now.toISOString()) ? f.time(holdEnds) : f.when(holdEnds)
+            }
+            plateChosen={lines.some((l) => l.unitId !== null)}
+            onPlace={place}
+          />
         </aside>
       </div>
+      {choosing !== null && lines[choosing] && (
+        <BikeWindow
+          name={byId.get(lines[choosing].productId)?.name ?? ""}
+          answer={bikes.of(lines[choosing])}
+          chosen={lines[choosing].unitId}
+          onOtherLines={unitsOnOtherLines(lines, choosing)}
+          slug={slug}
+          currency={currency}
+          timeZone={timeZone}
+          onPick={(bike) => {
+            if (bike) setPlates((all) => ({ ...all, [bike.unitId]: bike.name }));
+            update(choosing, { unitId: bike?.unitId ?? null });
+          }}
+          onAgain={bikes.readAgain}
+          onClose={() => setChoosing(null)}
+        />
+      )}
     </div>
   );
 }
 
-// ------------------------------------------------------------ customer
-
-/**
- * A staff price change on one line (§9.2 answer 8): the price the line
- * comes to instead, never above what it comes to now (the server answers
- * price_too_high), and why, if staff want to say (optional, Mark, 4 Dec
- * 2026; up to 500 characters: the database keeps it on the line with who
- * changed it, and History shows it). Shown only to members who may change
- * a price. An empty price is no price change.
- */
-function PriceChange({
-  index,
-  currency,
-  value,
-  onChange,
-}: {
-  index: number;
-  currency: string;
-  value: { amount: number; reason: string } | null;
-  onChange: (price: { amount: number; reason: string } | null) => void;
-}) {
-  const t = useTranslations("NewOrderForm.price");
-  const [open, setOpen] = useState(value !== null);
-  const [text, setText] = useState(value ? moneyInputValue(value.amount, currency) : "");
-  const [reason, setReason] = useState(value?.reason ?? "");
-  const send = (nextText: string, nextReason: string) => {
-    const minor = nextText.trim() === "" ? null : parseMoney(nextText, currency);
-    onChange(minor === null ? null : { amount: minor, reason: nextReason });
-  };
-  const invalid = text.trim() !== "" && parseMoney(text, currency) === null;
-  if (!open)
-    return (
-      <Button
-        type="button"
-        variant="link"
-        className="mt-1 h-11 px-0 sm:h-8"
-        data-testid={`new-line-${index}-change-price`}
-        onClick={() => setOpen(true)}
-      >
-        {t("change")}
-      </Button>
-    );
-  return (
-    <div className="mt-2 grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto] sm:items-end">
-      <label className="flex flex-col gap-1 text-sm">
-        {t("amount")}
-        <input
-          id={`line-${index}-price`}
-          inputMode="decimal"
-          className={field}
-          value={text}
-          aria-invalid={invalid}
-          onChange={(e) => {
-            setText(e.target.value);
-            send(e.target.value, reason);
-          }}
-        />
-      </label>
-      <label className="flex flex-col gap-1 text-sm">
-        {t("reason")}
-        <input
-          id={`line-${index}-price-reason`}
-          className={field}
-          maxLength={500}
-          value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-            send(text, e.target.value);
-          }}
-        />
-      </label>
-      <Button
-        type="button"
-        variant="ghost"
-        className="h-11 sm:h-9"
-        onClick={() => {
-          setOpen(false);
-          setText("");
-          setReason("");
-          onChange(null);
-        }}
-      >
-        {t("undo")}
-      </Button>
-      {invalid && <p className="text-sm text-destructive sm:col-span-3">{t("invalid")}</p>}
-    </div>
-  );
+/** The time now, a few times a minute; the server's while the page loads. */
+function useNow(nowIso: string): Date {
+  const [now, setNow] = useState(() => new Date(nowIso));
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const first = setTimeout(tick, 0);
+    const id = setInterval(tick, 15_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, []);
+  return now;
 }
 
 // ------------------------------------------------------------ search to add
@@ -767,12 +819,15 @@ function ProductSearch({
   products,
   locationId,
   dates,
+  left,
   onPick,
 }: {
   slug: string;
   products: NewOrderProduct[];
   locationId: string;
   dates: { pickupAt: string; returnAt: string };
+  /** Of models already on this order: what its lines leave free. */
+  left: Record<string, number | null>;
   onPick: (p: NewOrderProduct) => void;
 }) {
   const t = useTranslations("NewOrderForm");
@@ -831,7 +886,7 @@ function ProductSearch({
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {
-            const count = free[p.id];
+            const count = p.id in left ? left[p.id] : free[p.id];
             return (
               <li key={p.id}>
                 <button
@@ -843,14 +898,8 @@ function ProductSearch({
                     setOpen(false);
                   }}
                 >
-                  <span>{p.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {count === undefined
-                      ? ""
-                      : count === null
-                        ? t("noCount")
-                        : t("free", { count })}
-                  </span>
+                  <span className="min-w-0 break-words">{p.name}</span>
+                  <FreeNumber count={count} />
                 </button>
               </li>
             );

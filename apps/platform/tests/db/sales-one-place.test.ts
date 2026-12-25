@@ -62,6 +62,8 @@ const REVIEWED: Record<string, string> = {
     "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
   "platform.money_owed":
     "Its own sum of open, credit and deposits held: order_money_core()'s rules for a whole shop. money-owed.test.ts, sales-parity.test.ts.",
+  "platform.canceled_orders_holding":
+    "money_owed()'s credit and deposits held, for canceled orders alone: canceled-orders-holding.test.ts holds the two together.",
   "platform_private.sales_moves":
     "The one place a sign is decided for a report. sales-parity.test.ts.",
   "platform_private.sales_unknown":
@@ -82,6 +84,10 @@ const REVIEWED: Record<string, string> = {
   "platform.customer_view": "Adds up customer_order_money().",
   "platform.anonymise_customer":
     "Asks customer_order_money() which orders hold a deposit, owe or have credit, to refuse the delete or have it acknowledged. Writes no ledger row.",
+
+  // Signed agreements (20270101003730): a read that nothing calls yet.
+  "platform_private.agreements_to_clean":
+    "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
 
   // The cash close.
   "platform_private.cash_moves":
@@ -161,6 +167,8 @@ const REVIEWED: Record<string, string> = {
 
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
+  "platform.take_order_money":
+    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). It compares what the window showed with order_balance() and order_deposits() and adds up nothing itself. take-order-money-shown.test.ts.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
@@ -174,7 +182,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.take_free_parts":
     "Splits what is left of one payment by VAT rate.",
 
-  // Payment books (20270101003800): the routine that brings the ledger level
+  // Payment books (20270101003760): the routine that brings the ledger level
   // with a payment provider. Every row is written by the cores above, so
   // sales_moves() needs no change. None is read by a report.
   "platform_private.provider_row":
@@ -273,7 +281,7 @@ describe("who adds up the ledger", () => {
 /** Every function that holds a money rule, or an order's place or day. */
 const PINNED: Record<string, string> = {
   "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
-  "platform.close_cash(uuid,jsonb)": "6f9d273afd6bf9f379ad75544154d693",
+  "platform.close_cash(uuid,jsonb)": "5ee7ce5c77114f7fc889e61b4db3cce0",
   "platform_private.apply_order_credit(uuid,uuid)":
     "61ab839f5badaffe78f7dbbef3bab0d2",
   "platform_private.cash_business_date(timestamp with time zone,text)":
@@ -297,22 +305,22 @@ const PINNED: Record<string, string> = {
     "526c0506129d889af33524bbeb05d52c",
   "platform_private.order_balances(uuid)": "e4d500b94bd05e7372e7bf35bd606911",
   "platform_private.order_money_core(uuid,uuid)":
-    "0ecbc2877ddbd4efe769620715fe7cde",
+    "8d4d853d5fe078283545f6cdaab02202",
   "platform_private.payment_money(uuid,uuid)":
     "6353156d2baa5a4fbce479edc6541e6b",
   "platform_private.payment_vat(jsonb)": "f5121d0648b675203ba7d34d11c9ec40",
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "4339c41333ff8bf8892b6782cc48f0d8",
+    "dea27a0c4d319114520bc48b4e8eaa1d",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
-    "d389f061162bc59803ccc54fb224e138",
+    "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
   // chosen by VAT rate, and a last refund's VAT may move by a satang so that
   // an invoice refunded whole comes to 0.00. sales_moves() reads the amount
   // and the VAT each row stores. (3000's own guard names the body before it.)
   "platform_private.record_refund(uuid,jsonb,boolean)":
-    "dfaad2ef0812d06fe5e32b70bd6ef360",
+    "af7c99710b7daeee84ee7fadde85d5ff",
   "platform_private.record_reversal(uuid,jsonb)":
     "a8237eaa55cc659ab2ba7daa7841e23b",
   "platform_private.void_order_charges(uuid,uuid)":
@@ -356,6 +364,10 @@ function changed(lines: string[]): string[] {
 const CHECKS: Record<string, string> = {
   payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
+  // The deposit rule (20270101003740): how much of what was asked a deposit
+  // entry covered, only on a deposit entry's row. No money that moved: a
+  // report's plus and minus are the row's amount, as before.
+  payments_deposit_covers_check: "9e3e07113d9c3cdb261e0338f26a7730",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
   // Papers 1.R: what a refund's invoice had left, only on a refund's row; a
@@ -363,7 +375,7 @@ const CHECKS: Record<string, string> = {
   // row itself.
   payments_invoice_left_check: "5df955be142d220d21c1a1eab2c3b691",
   payments_kind_check: "c229b4471ff055c965cea48886d09dac",
-  payments_method_check: "3eb7671a70212f830e90cf1d66ef0e53",
+  payments_method_check: "07dfe70c873ee5c918b7658e8b147e54",
   payments_method_kind_check: "6b2301cbf9684276f56a1c41dd397d3a",
   payments_note_check: "42600143f81d8f51320e95cedd9ff303",
   payments_provider_check: "70dd5eac3323e8648cb7c652db001916",
@@ -375,6 +387,9 @@ const CHECKS: Record<string, string> = {
   payments_refunds_kind_check: "8a40ce718ed13c0d60a505eef28503ef",
   payments_reverses_kind_check: "4a659b515c4e217471e5371b436600e1",
   payments_source_check: "29559ecf91a4f066c8b8f2378672f6eb",
+  // Credit card (20270101003700): no deposit row by the bank's terminal. A
+  // payment or refund by it moves money as any other way does.
+  payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
   // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts
   // as any refund does. Nothing writes it yet.
   payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",

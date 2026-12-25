@@ -8,6 +8,7 @@ import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   dayAfter,
   made,
   newCustomer,
@@ -39,7 +40,7 @@ export async function outFromNow(
   const from = bangkokNow(30);
   await setWhen(page, "Pickup", from.date, from.time);
   await setWhen(page, "Return", dayAfter(from.date, options.days), from.time);
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: vehicle.plates[0] });
+  await chooseBike(page, vehicle.plates[0]);
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   await page.getByTestId("main-action").click();

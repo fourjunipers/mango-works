@@ -425,7 +425,7 @@ describe("cash paid out", () => {
     expect(page).toContain("Fuel 1 entry ฿240.00");
     expect(page).toContain("Parts 1 entry ฿1,150.50");
     expect(page).toContain("Repair 0 entries ฿0.00");
-    expect(page).toContain("never take this off a profit");
+    expect(page).toContain("so never take this off a profit");
   });
   it("a kind the app does not know is shown, not left out", () => {
     expect(text(view(ready(cashOut({ by_kind: [{ kind: "tolls", amount: 5000, count: 1 }] }))))).toContain("Another kind (tolls) 1 entry ฿50.00");

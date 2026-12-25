@@ -12,6 +12,7 @@
  * the page come to, its extras' included.
  */
 import { isTakenBack } from "./price-change-carry";
+import type { DepositMode } from "./deposit-rule";
 import type { PricedAs } from "./order-changes";
 
 /** A line as order_view() gives it, as far as this reads it. */
@@ -29,6 +30,15 @@ export type CancelLine = {
   void: boolean;
 };
 
+/** A rental, as far as the deposit it asks for goes. */
+export type DepositRental = {
+  id: string;
+  status: string;
+  returned_at?: string | null;
+  /** Its own number from the pencil or a bike change (rentals.deposit_asked): it wins over the lines. */
+  deposit_asked?: number | null;
+};
+
 /** A charge the cancel sends (bookingChargeOf() and its siblings, a difference). */
 export type CancelSentCharge = {
   total: string;
@@ -38,7 +48,7 @@ export type CancelSentCharge = {
 
 export type CancelInput = {
   /** Every rental, by position: a sent line names its rental by that index. */
-  rentals: readonly { id: string; parent_rental_id: string | null; status: string }[];
+  rentals: readonly (DepositRental & { parent_rental_id: string | null })[];
   lines: readonly CancelLine[];
   charges: readonly { id: string; status: "open" | "void"; total: number; deposit?: number | null }[];
   /** order_charges.batch: which call wrote a charge (isTakenBack()). */
@@ -52,6 +62,8 @@ export type CancelInput = {
   sent: readonly CancelSentCharge[];
   /** The order's coupon: null when it has none, or keeps it untouched. */
   coupon: "on" | "off" | "returning" | null;
+  /** The pencil's choice (orders.deposit_mode): "none" asks nothing. */
+  depositMode?: DepositMode;
 };
 
 /** Why a bike that stays costs something else. */
@@ -208,12 +220,14 @@ export function cancelFigures(input: CancelInput): CancelFigures {
         linesBefore,
         rentals,
         new Set(rentals.filter((r) => r.status === "canceled").map((r) => r.id)),
+        input.depositMode,
       ),
       after: depositAsked(
         [...stays.map((c) => Number(c.deposit ?? 0)), ...input.sent.map((c) => Number(c.deposit ?? 0))],
         linesAfter,
         rentals,
         gone,
+        input.depositMode,
       ),
     },
   };
@@ -221,22 +235,29 @@ export function cancelFigures(input: CancelInput): CancelFigures {
 
 /**
  * The deposit an order asks, as platform_private.deposits_required() works
- * it out: each rental's own, less the canceled ones', and what the charges
- * ask beyond that, unless every rental is canceled.
+ * it out (the deposit rule, 20270101003740): nothing under "No deposit";
+ * else each rental's own number, or what its lines say, of those neither
+ * canceled nor returned, and what the charges ask beyond their lines while
+ * one such rental is left. A change of one changes the other
+ * (tests/db/remove-line-deposit.test.ts).
  */
-function depositAsked(
+export function depositAsked(
   charges: readonly number[],
-  lines: readonly Line[],
-  rentals: CancelInput["rentals"],
+  lines: readonly Pick<Line, "rental" | "deposit">[],
+  rentals: readonly DepositRental[],
   gone: ReadonlySet<string>,
+  mode: DepositMode = "bikes",
 ): number {
+  if (mode === "none") return 0;
   const named = lines.filter((l) => l.rental !== null);
-  const own = sum(
-    named.filter((l) => !gone.has(l.rental!)),
-    (l) => l.deposit,
+  const live = rentals.filter((r) => !gone.has(r.id) && !r.returned_at);
+  const own = sum(live, (r) =>
+    r.deposit_asked === null || r.deposit_asked === undefined
+      ? sum(named.filter((l) => l.rental === r.id), (l) => l.deposit)
+      : Number(r.deposit_asked),
   );
-  const everyGone = rentals.length > 0 && rentals.every((r) => gone.has(r.id));
-  return own + (everyGone ? 0 : Math.max(0, sum(charges, (d) => d) - sum(named, (l) => l.deposit)));
+  const noneLeft = rentals.length > 0 && live.length === 0;
+  return own + (noneLeft ? 0 : Math.max(0, sum(charges, (d) => d) - sum(named, (l) => l.deposit)));
 }
 
 /** Whether Confirm works out the very figures the dialog showed (the reasons are words, not figures). */

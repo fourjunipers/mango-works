@@ -7,7 +7,7 @@ import type { AuditRow } from "./history";
  * "changed" (customers_audit()), so a contact's line says that it was added,
  * changed or removed.
  */
-const contacts = ["phone", "email", "line_id", "local_address"] as const;
+const contacts = ["phone", "email", "line_id", "local_address", "passport_number"] as const;
 const plain = ["full_name", "nationality", "language", "notes", "tags"] as const;
 
 export type CustomerChange =

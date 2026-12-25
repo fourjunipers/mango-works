@@ -102,6 +102,7 @@ const BLANKED = [
   "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
   "NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID",
   "DEMO_PASSWORD",
+  "DEMO_ADMIN_PASSWORD",
   "STAGING_DB_URL",
   "STAGING_SUPABASE_URL",
   "STAGING_SUPABASE_SECRET_KEY",
@@ -112,6 +113,9 @@ const BLANKED = [
   "FILES_GOOGLE_CLIENT_SECRET",
   "FILES_KEYS",
   "FILES_DB_SECRET",
+  // The booking pages: closed unless a test opens them at `next start`.
+  "BOOKING_ENVIRONMENT",
+  "BOOKING_DB_SECRET",
 ] as const;
 
 /**
@@ -395,6 +399,7 @@ export async function bringUpApp(
     echo,
     fakeProviders = false,
     sentryDsn,
+    more,
   }: {
     build?: boolean;
     /** Google and LINE offered and faked (built-app-providers.mjs; step 4.7). */
@@ -402,6 +407,8 @@ export async function bringUpApp(
     /** A Sentry collector on 127.0.0.1 (sentryEnv()); without it Sentry is off. */
     sentryDsn?: string;
     env?: NodeJS.ProcessEnv;
+    /** Made-up settings for `next start` only, over the rest. */
+    more?: Record<string, string>;
     mailFile?: string;
     /** Each piece of the server's output, as it comes (the CLI prints it). */
     echo?: (chunk: string) => void;
@@ -409,5 +416,5 @@ export async function bringUpApp(
 ): Promise<RunningApp> {
   const appEnv = builtAppEnv(servedOrigin(port), env, { fakeProviders, sentryDsn });
   if (build) await buildApp(app, appEnv);
-  return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders });
+  return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders, more });
 }

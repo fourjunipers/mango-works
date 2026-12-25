@@ -15,6 +15,9 @@ const origin = `http://localhost:${port}`;
 // Where the built app's kept sign-in mail is relayed (one file per app);
 // the same path in every worker.
 process.env.MW_BUILT_APP_MAIL_DIR ??= join(tmpdir(), `mw-e2e-built-platform-${port}`);
+// Opens the shops' booking pages in the built app; booking-page.spec.ts puts
+// its hash into the stack. Made up per run, the same in every worker.
+process.env.MW_BUILT_APP_BOOKING_SECRET ??= randomBytes(32).toString("hex");
 // sentry.spec.ts keeps what the app would send to Sentry, on this port of
 // 127.0.0.1 (below Linux's range for outgoing connections). The address is
 // built into the app; the other specs run with nothing listening there. Its
@@ -57,6 +60,7 @@ export default defineConfig({
       MW_BUILT_APP_MAIL_DIR: process.env.MW_BUILT_APP_MAIL_DIR,
       PAYMENTS_DB_SECRET: process.env.E2E_BUILT_PAYMENTS_SECRET,
       PAYMENTS_ENVIRONMENT: "test",
+      MW_BUILT_APP_BOOKING_SECRET: process.env.MW_BUILT_APP_BOOKING_SECRET,
     },
   },
 });

@@ -46,6 +46,7 @@ export const methods: Record<PaymentDetails["method"], Label> = {
   transfer: ["โอนเงิน", "Bank transfer"],
   card: ["บัตร", "Card"],
   promptpay: ["พร้อมเพย์", "PromptPay"],
+  terminal: ["บัตรเครดิต", "Credit card"],
   deposit: ["หักจากเงินประกัน", "Paid from the deposit"],
   other: ["อื่น ๆ", "Other"],
 };

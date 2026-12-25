@@ -26,13 +26,16 @@ test("signed out, the account page sends the visitor to sign in", async ({ page 
   await expect(page).toHaveURL(/\/login\?next=%2Faccount/);
 });
 
-test("email link: asked on the form, followed from the mail; then the account page", async ({ page }) => {
+test("email link: asked on the form, followed from the mail, the button pressed; then the account page", async ({ page }) => {
   const email = address("link");
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Email me a sign-in link" }).click();
   await expect(page.getByText(/Check your email for a sign-in link/)).toBeVisible();
   await page.goto((await lastMail(email)).url);
+  await expect(page.getByRole("heading", { name: "Sign in to Moto Mangos" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).not.toHaveURL(/\/auth\/confirm/);
   await expectAccount(page, email);
 });
 

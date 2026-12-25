@@ -4,7 +4,7 @@ summary: Lower the late charge on a returned rental, or waive it, without changi
 roles: [owner, manager, staff]
 keywords: [change late charge, lower late charge, waive late charge, late fee, discount late return, goodwill, late return, ลดค่าปรับ, ยกเว้นค่าปรับ, ค่าปรับคืนช้า, ค่าคืนรถช้า]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-08
+updated: 2026-12-25
 ---
 
 # Change a late charge
@@ -32,7 +32,7 @@ The most you can type is what the late time comes to with the booking's own disc
 A bike at ฿300 a day came back one day late, so the late charge is ฿300. You agree with the customer to ฿150.
 
 - **Not paid yet:** the ฿300 late charge is cancelled and a ฿150 one takes its place.
-- **Already paid:** the ฿300 late charge stays and a difference of −฿150 is stored beside it, so ฿150 is left as credit on the order. You can then refund it or keep it as credit (see [Refund or write off an order's credit](refund-or-write-off-credit.md)).
+- **Already paid:** the ฿300 late charge stays and a difference of −฿150 is stored beside it, so ฿150 is left as credit on the order. You can then refund it or keep it as credit (see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md)).
 
 ## Common problems
 

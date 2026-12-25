@@ -61,8 +61,12 @@ export const historyEvents = [
   "price_change_kept",
   "price_change_dropped",
   "price_change_restored",
+  "set_deposit",
 ] as const;
 type HistoryEvent = (typeof historyEvents)[number];
+
+/** payments_method_check's ways of paying; a row with another says none. */
+const ways = ["cash", "transfer", "card", "promptpay", "terminal", "deposit", "other"] as const;
 
 const isEvent = (e: string): e is HistoryEvent =>
   (historyEvents as readonly string[]).includes(e);
@@ -92,14 +96,18 @@ function byPerson({ event, detail }: HistoryEntry): boolean {
  */
 export function HistoryCard({
   events,
+  cancelNote = null,
   currency,
   timeZone,
 }: {
   events: HistoryEntry[];
+  /** The canceled order's reason in the shop's words: said at its last cancel. */
+  cancelNote?: string | null;
   currency: string;
   timeZone: string;
 }) {
   const t = useTranslations("OrderActions.history");
+  const tWay = useTranslations("OrderPage.payments.method");
   const tStaff = useTranslations("StaffCharges");
   const f = useOrderFormat(currency, timeZone);
   const personName = usePersonName();
@@ -127,6 +135,10 @@ export function HistoryCard({
       </span>
     );
   };
+  // The whole order's cancel says who; a single rental's does not.
+  const lastCancel = events.findLast(
+    (e) => e.event === "cancel" && typeof e.detail.cancelled_by === "string",
+  );
   return (
     <OrderCard title={t("title")}>
       {events.length === 0 ? (
@@ -136,13 +148,16 @@ export function HistoryCard({
           {[...events].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
+            const way = ways.find((w) => w === e.detail.method);
             const by = personName(personIn(e.by, byPerson(e)));
             // An extra charge's reason is a code: said in words, as in Charges.
             const reason =
               (e.event === "add_staff_charge" || e.event === "void_staff_charge") &&
               isStaffChargeReason(e.detail.reason)
                 ? tStaff(`reason.${e.detail.reason}`)
-                : (text(e.detail.reason) ?? text(e.detail.waive_reason));
+                : e === lastCancel && cancelNote
+                  ? `"${cancelNote}"`
+                  : (text(e.detail.reason) ?? text(e.detail.waive_reason));
             return (
               <li
                 key={`${e.at}-${i}`}
@@ -150,7 +165,13 @@ export function HistoryCard({
                 data-event={e.event}
               >
                 <span>
-                  {e.event === "return" &&
+                  {e.event === "set_deposit"
+                    ? // The pencil (the deposit rule, plan 13.5): "Ploy set the
+                      // deposit to ฿1,000"; who is said in the line below.
+                      e.detail.deposit_mode === "none" || amount === null
+                      ? t("depositSetNone")
+                      : t("depositSet", { amount: f.money(amount) })
+                    : e.event === "return" &&
                   e.detail.late === true &&
                   e.detail.free_booking === true
                     ? // Decision H: a free booking's late time is free too
@@ -184,7 +205,8 @@ export function HistoryCard({
                             : isEvent(e.event)
                               ? t(`event.${e.event}`)
                             : e.event}
-                  {amount !== null && ` · ${f.money(amount)}`}
+                  {amount !== null && e.event !== "set_deposit" && ` · ${f.money(amount)}`}
+                  {way && ` · ${tWay(way)}`}
                   {reason && (
                     <span className="text-muted-foreground"> · {reason}</span>
                   )}

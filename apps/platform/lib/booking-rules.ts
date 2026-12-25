@@ -1,4 +1,4 @@
-import { hoursToMinutes, minutesToHours } from "./fleet";
+import { minutesToHours } from "./fleet";
 import { parseWholeInRange } from "./number-input";
 import { raisedReason } from "./db-errors";
 import { isTryAgain } from "./try-again";
@@ -9,17 +9,17 @@ import { isTryAgain } from "./try-again";
  * takes, and its refusals in words. Pure: the database call is the caller's
  * (lib/booking-rules-save.ts).
  *
- * The ranges are the database's own (20261116000300): hold 5 to 60 minutes;
- * the time between online bookings up to a week; notice 0 to 720 hours; the
+ * The ranges are the database's own (20261116000300): hold 5 to 60 minutes; the
  * cut-off 0 to 1,440 minutes before closing; minimum days 1 to 365. Blank
  * means "no rule of its own": for a location, none; for a vehicle, its
- * location's rule. The hold length, the time between and the notice can't be
- * blank: none is typed as 0, and 24 hours are filled in where a shop has
- * stored nothing (filledIn; Mark, 24 Dec 2026).
+ * location's rule. The hold length can't be blank.
+ *
+ * The time between online bookings and the notice are read here with the
+ * rest and saved by Settings › Online booking (lib/online-booking.ts), where
+ * neither can be blank: 24 hours are filled in where a shop has stored
+ * nothing (filledIn; Mark, 24 Dec 2026).
  *
  * Numbers are read by the platform's one number rule (lib/number-input.ts).
- * The time between is typed in hours, to the minute, as a product's own is
- * (hoursToMinutes in lib/fleet.ts). It is stored in buffer_after_minutes;
  * buffer_before_minutes is not used any more (20270101003640) and always
  * sent as null.
  */
@@ -58,8 +58,8 @@ export type BookingRulesRead = {
 
 /** The payload of save_booking_rules(p_rules). */
 export type BookingRulesPayload = {
-  shop: ShopRules;
-  locations: Omit<LocationRules, "name">[];
+  shop: Omit<ShopRules, "buffer_after_minutes">;
+  locations: Omit<LocationRules, "name" | "min_notice_hours">[];
   products: Omit<VehicleRules, "name">[];
 };
 
@@ -122,28 +122,20 @@ export function readBookingRulesForm(
     }
     return value;
   };
-  const timeBetween = hoursToMinutes(get("buffer_after_hours"));
-  if (timeBetween === "invalid") errors.buffer_after_hours = "invalidHours";
-  else if (timeBetween === null) errors.buffer_after_hours = "bookingRulesTimeBetween";
-
   const hold = whole("hold_minutes", 5, 60, "bookingRulesHold");
   if (hold === null && !errors.hold_minutes)
     errors.hold_minutes = "bookingRulesHold";
-  const shop: ShopRules = {
+  const shop: BookingRulesPayload["shop"] = {
     allow_overbooking: get("allow_overbooking") === "on",
     hold_minutes: hold ?? 15,
     buffer_before_minutes: null,
-    buffer_after_minutes: timeBetween === "invalid" ? null : timeBetween,
   };
 
   const locations = read.locations.map((location) => {
     const f = (rule: keyof Omit<LocationRules, "id" | "name">) =>
       ruleField.location(location.id, rule);
-    const notice = whole(f("min_notice_hours"), 0, 720, "bookingRulesNotice");
-    if (notice === null) errors[f("min_notice_hours")] = "bookingRulesNotice";
     return {
       id: location.id,
-      min_notice_hours: notice,
       booking_cutoff_minutes: whole(
         f("booking_cutoff_minutes"),
         0,

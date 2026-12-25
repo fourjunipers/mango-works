@@ -2,13 +2,12 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { requireTab } from "@/lib/access";
 import {
-  getNewOrderUnits,
   getPriceCheckLocations,
   getPriceCheckProducts,
 } from "@/lib/new-order-data";
 import { mayChangePrice } from "@/lib/new-order-draft";
 import { readShopOrderSettings } from "@/lib/order-data";
-import { NewOrderForm, type NewOrderProduct, type NewOrderUnit } from "./new-order-form";
+import { NewOrderForm, type NewOrderProduct } from "./new-order-form";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("NewOrderForm");
@@ -31,11 +30,10 @@ export default async function NewOrderPage({
   const { tenant: slug } = await params;
   const { membership } = await requireTab(slug, "new-order");
   const { tenant } = membership;
-  const [locations, products, settings, units] = await Promise.all([
+  const [locations, products, settings] = await Promise.all([
     getPriceCheckLocations(tenant.id),
     getPriceCheckProducts(tenant.id),
     readShopOrderSettings(tenant.id),
-    getNewOrderUnits(tenant.id),
   ]);
   return (
     <NewOrderForm
@@ -44,14 +42,6 @@ export default async function NewOrderPage({
       locations={locations}
       products={products.map(
         (p): NewOrderProduct => ({ id: p.id, name: p.name, type: p.type }),
-      )}
-      units={units.map(
-        (u): NewOrderUnit => ({
-          id: u.id,
-          name: u.plate ?? u.label ?? u.id.slice(0, 8),
-          productId: u.product_id,
-          locationId: u.location_id,
-        }),
       )}
       timeStepMinutes={settings.timeStepMinutes}
       holdMinutes={settings.holdMinutes}

@@ -21,8 +21,12 @@ export type SignedInUser = SessionUser & {
   emailVerified: boolean;
 };
 
-/** A sign-in started in the browser: did the provider accept it. */
-export type SignInResult = { ok: boolean };
+/**
+ * A sign-in started in the browser: did the provider accept it. `too_many`:
+ * refused for the number of tries, which says nothing about the password or
+ * the account.
+ */
+export type SignInResult = { ok: boolean; reason?: "too_many" };
 
 /**
  * A sign-out. `ok`: the session is known to be over on the provider's side.

@@ -78,11 +78,12 @@ describe("2,345 rows, paged", () => {
     // Groups of 7 with one time, a microsecond from the next group; every
     // 500 rows some days on, so the read crosses days, months and places.
     byHand(`
-      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
+      insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
       select '${big.id}', case when g % 3 = 0 then '${far}'::uuid else '${order}'::uuid end,
         case when g % 5 = 0 then 'deposit_in' else 'payment' end, 'cash', g + 1, 'THB', 'system',
         '2026-03-01T16:59:59.999000Z'::timestamptz + (g / 7) * interval '1 microsecond'
-          + (g / 500) * interval '23 days'
+          + (g / 500) * interval '23 days',
+        case when g % 5 = 0 then g + 1 end
       from generate_series(0, ${PAGED - 1}) g;`);
     expected = sqlValue(
       `select id from platform.payments where tenant_id = '${big.id}' order by received_at desc, id desc;`,
@@ -225,7 +226,7 @@ describe("every kind of row, under every filter", () => {
     ["none", () => ({})],
     ["the default location", () => ({ location_id: shop.locationId })],
     ["New York", () => ({ location_id: york })],
-    ...["cash", "transfer", "card", "promptpay", "deposit", "other"].map(
+    ...["cash", "transfer", "card", "promptpay", "terminal", "deposit", "other"].map(
       (method): [string, () => Record<string, unknown>] => [
         method,
         () => ({ method }),

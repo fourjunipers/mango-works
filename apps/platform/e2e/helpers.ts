@@ -13,17 +13,22 @@ export const demo = {
   admin: "admin@mangoworks.demo.test",
 } as const;
 
-export function demoPassword(): string {
-  const password = process.env.DEMO_PASSWORD;
-  if (!password) throw new Error("Set DEMO_PASSWORD (see .env.example)");
+function set(name: "DEMO_PASSWORD" | "DEMO_ADMIN_PASSWORD"): string {
+  const password = process.env[name];
+  if (!password) throw new Error(`Set ${name} (see .env.example)`);
   return password;
+}
+
+/** The shared demo password; the platform admin has one of its own. */
+export function demoPassword(email?: string): string {
+  return set(email === demo.admin ? "DEMO_ADMIN_PASSWORD" : "DEMO_PASSWORD");
 }
 
 /** Signs in with email and password and waits to leave the login page. */
 export async function signIn(page: Page, email: string, next?: string) {
   await page.goto(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
   await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(demoPassword());
+  await page.getByLabel("Password").fill(demoPassword(email));
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }

@@ -53,6 +53,13 @@ describe("signInWithPassword", () => {
     ).resolves.toEqual({ ok: false });
   });
 
+  it("too many tries is told apart from a wrong password", async () => {
+    auth.signInWithPassword.mockResolvedValue({ error: { status: 429 } });
+    await expect(
+      signInWithPassword({ email: "a@b.test", password: "pw" }),
+    ).resolves.toEqual({ ok: false, reason: "too_many" });
+  });
+
   it("uses the browser client with the public address and anon key", async () => {
     await signInWithPassword({ email: "a@b.test", password: "pw" });
     expect(created.args).toEqual([
@@ -79,7 +86,7 @@ describe("sendSignInLink", () => {
     auth.signInWithOtp.mockResolvedValue({ error: { status: 429 } });
     await expect(
       sendSignInLink({ email: "a@b.test", redirectTo: "https://x.test/" }),
-    ).resolves.toEqual({ ok: false });
+    ).resolves.toEqual({ ok: false, reason: "too_many" });
   });
 });
 
@@ -179,5 +186,21 @@ describe("signInWithProvider with the switch on (step 4.5)", () => {
       queryParams: { bot_prompt: "aggressive" },
     });
     expect(posted[0].body.additionalParams).toEqual({ bot_prompt: "aggressive" });
+  });
+});
+
+describe("with Better Auth: a refusal's status", () => {
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth"));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [429, { ok: false, reason: "too_many" }],
+    [401, { ok: false }],
+    [503, { ok: false }],
+    [200, { ok: true }],
+  ])("%i", async (status, answer) => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status }));
+    expect(await signInWithPassword({ email: "a@b.test", password: "pw" })).toEqual(answer);
+    expect(await sendSignInLink({ email: "a@b.test", redirectTo: "https://x.test/" })).toEqual(answer);
   });
 });

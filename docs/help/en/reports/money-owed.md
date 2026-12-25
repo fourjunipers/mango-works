@@ -4,7 +4,7 @@ summary: What customers owe now and later, and the credit and deposits the shop 
 roles: [owner, manager]
 keywords: [money owed, unpaid, due, overdue, credit, deposits held, upcoming income, เงินค้างชำระ, ยังไม่จ่าย, ครบกำหนด, เครดิต, เงินมัดจำ, รายได้ที่จะเข้ามา]
 screens: [/[tenant]/reports/owed]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # See who still owes money
@@ -26,7 +26,7 @@ Owners and managers.
 
 - **Due now**: the time to pay has passed. Example: 570.00 left on a returned rental.
 - **Due later**: booked, and to be paid on a later day. Example: two months of 5,500.00 that start on 1 January and 1 February are 11,000.00.
-- **Credit of customers**: paid more than the order costs now. See [Refund or write off an order's credit](../orders/refund-or-write-off-credit.md).
+- **Credit of customers**: paid more than the order costs now. See [Refund what was paid too much, or keep it](../orders/refund-or-write-off-credit.md).
 - **Deposits held**: deposits not given back or kept yet.
 
 An order on hold counts as due until its hold runs out. Drafts and requests nobody has answered owe nothing. Credit and deposits are of every order, canceled ones too.

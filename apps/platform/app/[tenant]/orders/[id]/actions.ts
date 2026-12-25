@@ -7,6 +7,7 @@ import {
   refused,
   type ActionResult,
   type Answer,
+  type Db,
   type OrderFunction,
 } from "@/lib/order-calls";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/lib/order-data";
 import type { OtherOrderView } from "@/lib/order-view";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
+import { keepTheMoney } from "@/lib/keep-the-money";
 import { requireMembership } from "@/lib/session";
 import { chargeRequest, STAFF_TEXT_MAX, type TypedCharge } from "@/lib/staff-charges";
 
@@ -46,13 +48,17 @@ async function run(
   /** How the call is sent, where it may take more than one (withYes()). */
   sent: (
     call: (more?: Record<string, unknown>) => Promise<Answer>,
+    db: Db,
+    tenantId: string,
   ) => Promise<Answer> = (call) => call(),
 ): Promise<ActionResult> {
   if (!UUID.test(orderId)) return refused({ ok: false, reason: "not_found" });
   const { membership } = await requireMembership(slug);
   const db = await createClient();
-  const answer = await sent((more) =>
-    orderCall(db, fn, { p_tenant_id: membership.tenant.id, ...args, ...more }),
+  const answer = await sent(
+    (more) => orderCall(db, fn, { p_tenant_id: membership.tenant.id, ...args, ...more }),
+    db,
+    membership.tenant.id,
   );
   revalidatePath(`/${slug}/orders/${orderId}`);
   if (!answer.ok) return refused(answer);
@@ -157,22 +163,14 @@ export async function restoreOrder(base: Base) {
   return run(base, "restore_order", { p_order_id: base.orderId });
 }
 
-const cancelledBy = ["customer", "shop"] as const;
-const reasons = ["customer_request", "shop_request", "no_show", "other"] as const;
-
-export async function cancelOrder(
-  base: Base,
-  choice: { by: string; reason: string },
-) {
-  if (
-    !(cancelledBy as readonly string[]).includes(choice.by) ||
-    !(reasons as readonly string[]).includes(choice.reason)
-  )
-    return refused({ ok: false, reason: "invalid_request" });
+/**
+ * No fixed "who" and "why" is asked: cancel_order() fills in its own. The
+ * reason in the shop's own words goes along only when there is one.
+ */
+export async function cancelOrder(base: Base, note: string | null) {
   return run(base, "cancel_order", {
     p_order_id: base.orderId,
-    p_cancelled_by: choice.by,
-    p_cancel_reason: choice.reason,
+    ...(note ? { p_cancel_note: note } : {}),
   });
 }
 
@@ -181,7 +179,8 @@ export async function cancelOrder(
 type Money = {
   /** Minor units, as the member typed them (parsed on the page). */
   amount: number;
-  method: "cash" | "transfer" | "other";
+  /** "terminal" is "Credit card", the bank's terminal: a payment or its refund. */
+  method: "cash" | "transfer" | "terminal" | "other";
   note?: string | null;
   /** Made once per dialog: a double click or a retry is answered with the first. */
   idempotencyKey: string;
@@ -191,7 +190,7 @@ function moneyRequest(orderId: string, money: Money) {
   if (
     !Number.isSafeInteger(money.amount) ||
     money.amount <= 0 ||
-    !["cash", "transfer", "other"].includes(money.method) ||
+    !["cash", "transfer", "terminal", "other"].includes(money.method) ||
     !UUID.test(money.idempotencyKey)
   )
     return null;
@@ -225,7 +224,13 @@ export async function refundCredit(
 ) {
   const request = moneyRequest(base.orderId, money);
   const owedAgain = money.owedAgain ?? 0;
-  if (!request || !Number.isSafeInteger(owedAgain) || owedAgain < 0)
+  if (
+    !request ||
+    !Number.isSafeInteger(owedAgain) ||
+    owedAgain < 0 ||
+    // The terminal gives back a payment it took, and that one is named.
+    (money.method === "terminal" && !(money.paymentId && UUID.test(money.paymentId)))
+  )
     return refused({ ok: false, reason: "invalid_request" });
   return run(base, "record_refund", {
     p_refund: {
@@ -238,12 +243,30 @@ export async function refundCredit(
   });
 }
 
-export async function writeOffCredit(base: Base, note: string | null) {
+/** Keep the money: what was paid too much, `shown` on the screen (lib/keep-the-money.ts). */
+export async function writeOffCredit(base: Base, shown: number, note: string | null) {
   const text = note?.trim();
-  return run(base, "write_off_credit", {
-    p_order_id: base.orderId,
-    ...(text ? { p_note: text.slice(0, 2000) } : {}),
-  });
+  return run(
+    base,
+    "write_off_credit",
+    {
+      p_order_id: base.orderId,
+      ...(text ? { p_note: text.slice(0, 2000) } : {}),
+    },
+    (call, db, tenantId) =>
+      keepTheMoney(
+        shown,
+        async () => {
+          const { data } = await db.rpc("order_money", {
+            p_tenant_id: tenantId,
+            p_order_id: base.orderId,
+          });
+          const money = data as { ok?: boolean; credit?: number } | null;
+          return money?.ok ? Number(money.credit) : null;
+        },
+        call,
+      ),
+  );
 }
 
 /**
@@ -260,7 +283,11 @@ export async function recordDeposit(
 ) {
   const request = moneyRequest(base.orderId, money);
   if (!request) return refused({ ok: false, reason: "invalid_request" });
-  if (!["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind))
+  if (
+    !["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind) ||
+    // The bank's terminal never holds a deposit.
+    money.method === "terminal"
+  )
     return refused({ ok: false, reason: "invalid_request" });
   if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
     return refused({ ok: false, reason: "invalid_deposit" });

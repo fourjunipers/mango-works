@@ -136,10 +136,10 @@ describe("no call without an account", () => {
     );
   });
 
-  it("a provider that isn't built says so", () => {
+  it("a provider that isn't set up on this server says so", () => {
     expect(() =>
       paymentsFor({ provider: "stripe", account: "acct_a" }),
-    ).toThrow(expect.objectContaining({ code: "provider_not_built" }));
+    ).toThrow(expect.objectContaining({ code: "stripe_not_set" }));
   });
 
   it("the account can't be changed afterwards", () => {
@@ -318,7 +318,7 @@ describe("no answer, and answers nobody should read", () => {
     },
   );
 
-  describe("an answer that can't be read is no_answer, never thrown", () => {
+  describe("an answer that can't be read is not_understood, never thrown", () => {
     const arrived = {
       ref: "pay_1",
       amount: 290000,
@@ -360,7 +360,7 @@ describe("no answer, and answers nobody should read", () => {
       for (const call of ["takeFromHold", "standing"] as const)
         expect(await calls[call](payments), call).toEqual({
           ok: false,
-          code: "no_answer",
+          code: "not_understood",
         });
     });
   });

@@ -23,6 +23,7 @@ export type PaymentAccount = {
   account: string;
 };
 
+/** `card`: Link too, where the card is kept with Stripe. */
 export type Method = "card" | "promptpay";
 
 export type Money = { amount: number; currency: string };
@@ -167,12 +168,17 @@ export type Abilities = {
 };
 
 /**
- * Why a call was refused. **`no_answer` is the only one after which money
- * may have moved**: send the same call with the same key again, or ask how
- * the payment stands. After every other one nothing happened.
+ * Why a call was refused. **After `no_answer` and `not_understood` money may
+ * have moved**: send the same call with the same key again, or ask how the
+ * payment stands. After every other one nothing happened.
  */
 export const REFUSALS = [
   "no_answer",
+  /**
+   * The provider answered, and we don't know what it means: a word or a shape
+   * that is new to us. Asking again rarely helps, so a person must be told.
+   */
+  "not_understood",
   /**
    * Too many calls at once: the same call and key, a little later. Only when
    * surely nothing happened. "This key is in use right now" (a second press
@@ -280,8 +286,11 @@ export type Payments = {
     headers: Headers,
   ): Promise<{ ok: true; about: string | null } | Refusal>;
   /**
-   * Every page of ours on which anything moved since then. The next call
-   * asks from `until`. This finds what no message told us of.
+   * Every page of ours on which anything moved from then to `until`. This
+   * finds what no message told us of.
+   *
+   * One call reads a stretch of at most six hours, so `until` can lie well
+   * before now: the next call goes on from exactly there, until it is now.
    */
   changedSince(
     since: string,

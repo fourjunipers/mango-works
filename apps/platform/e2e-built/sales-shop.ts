@@ -109,8 +109,9 @@ export class SalesShop {
       await c.query("set local session_replication_role = replica");
       await c.query(
         `insert into platform.payments (id, tenant_id, order_id, kind, method, amount, currency, source, recorded_by,
-           received_at, refunds_payment_id, deposit_source_id, capture_id, rate_groups)
-         values ($1, $2, $3, $4, $5, $6, 'THB', 'staff', $7, now() - $8 * interval '1 day', $9, $10, $11, $12::jsonb)`,
+           received_at, refunds_payment_id, deposit_source_id, capture_id, rate_groups, deposit_covers)
+         values ($1, $2, $3, $4, $5, $6, 'THB', 'staff', $7, now() - $8 * interval '1 day', $9, $10, $11, $12::jsonb,
+           case when $4 in ('deposit_in', 'deposit_hold') then $6::bigint end)`,
         [id, this.id, order, kind, method, thb(baht), by && this.cash.people[by].id, ago, refunds ?? null, source ?? null, capture ?? null, groups],
       );
       await c.query("commit");

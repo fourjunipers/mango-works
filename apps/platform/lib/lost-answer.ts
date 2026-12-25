@@ -1,11 +1,11 @@
 /**
  * Money sent from the order page, from the press until a sure answer comes.
  *
- * The ledger answers a key it has seen with "ok" and writes nothing, also
- * when the amount is another one. So a press after a lost answer sends the
- * very same request again, and nothing of it can be changed: another amount
- * under the old key would look saved and not be, and the same money under a
- * new key would be saved twice.
+ * The ledger answers the same request under a key it has seen with "ok" and
+ * writes nothing; with another amount it answers key_reused and writes
+ * nothing. So a press after a lost answer sends the very same request again,
+ * and nothing of it can be changed: another amount under the old key would be
+ * refused, and the same money under a new key would be saved twice.
  *
  * Kept by the page and not by the dialog, so that closing the dialog doesn't
  * forget it; leaving the page does.

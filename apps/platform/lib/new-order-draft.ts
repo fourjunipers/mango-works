@@ -8,6 +8,7 @@
  */
 import { RETURNING_DISCOUNT_ID } from "@mango/core/discounts";
 import type { Quote } from "@mango/core/quote";
+import { PRICE_PERS, type PricePer } from "@mango/core/line-price";
 import { defaultTimeStep, timeSteps } from "./order-view";
 import { fromLocalInput, toLocalInput } from "./shop-time";
 
@@ -24,14 +25,14 @@ export type DraftLine = {
   /** An extra taken with an earlier vehicle line: that line's index. */
   parent: number | null;
   /**
-   * A staff price change (§9.2 answer 8): what the line comes to instead
-   * (minor units, never above what it comes to now: a price is only ever
-   * lowered), and why, when staff say (optional, Mark, 4 Dec 2026: up to
-   * 500 characters, blank is none). Only for members who may change a
-   * price (mayChangePrice()); the server and the database check again.
+   * A staff price change (§9.2 answer 8), typed at the pencil: the price
+   * for one day (hour, week, month) in minor units, as the line shows it,
+   * never above what it is now. The server works the line's total out, so
+   * the price stays when the dates change. Only for members who may change
+   * a price (mayChangePrice()); the server and the database check again.
    * Absent or null: the price as quoted.
    */
-  price?: { amount: number; reason: string } | null;
+  price?: { each: number; per: PricePer } | null;
 };
 
 /** The most a typed price may be (minor units): far above any rental. */
@@ -85,11 +86,9 @@ export function draftProblem(draft: NewOrderDraft): string | null {
     if (l.parent !== null && (!Number.isInteger(l.parent) || l.parent < 0 || l.parent >= i))
       return "invalid_request";
     if (l.price !== undefined && l.price !== null) {
-      if (!Number.isInteger(l.price.amount) || l.price.amount < 0 || l.price.amount > MAX_PRICE)
+      if (!Number.isInteger(l.price.each) || l.price.each < 0 || l.price.each > MAX_PRICE)
         return "invalid_request";
-      // The reason is optional (Mark, 4 Dec 2026): blank is none.
-      if (typeof l.price.reason !== "string") return "invalid_request";
-      if (l.price.reason.trim().length > 500) return "invalid_request";
+      if (!PRICE_PERS.includes(l.price.per)) return "invalid_request";
     }
   }
   return null;
