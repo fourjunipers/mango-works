@@ -119,6 +119,7 @@ const REVIEWED: Record<string, Reviewed> = {
       "platform.cancel_rental",
       "platform.change_rental_dates",
       "platform.extend_rental",
+      "platform.refund_order",
       "platform.return_early",
       "platform.return_rental",
       "platform.save_order",
@@ -134,7 +135,7 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003760) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
   },
   "platform_private.replace_charges": {
     how: "held",
@@ -374,6 +375,10 @@ describe("the writers of platform.order_charges (static)", () => {
       .map((f) => ({ name: f.name, body: code(f.body) }))
       .filter((f) => ledgerWrite.test(f.body));
     expect(writers.map((f) => f.name).sort()).toEqual([
+      // A refund in one step (20270101003760): beside record_refund()'s rows
+      // it writes credit_applied rows, which set its own credit charge
+      // against the very charges the refund opened.
+      "platform.refund_order",
       "platform_private.apply_order_credit",
       "platform_private.keep_written_off_credit",
       "platform_private.record_chargeback",
@@ -412,9 +417,9 @@ describe("the writers of platform.order_charges (static)", () => {
           'record_refund', 'record_reversal', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
-          'record_reversal', 'write_off_credit'))
+          'record_reversal', 'refund_order', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(13);
+    expect(timeouts).toHaveLength(14);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 
@@ -422,14 +427,16 @@ describe("the writers of platform.order_charges (static)", () => {
   // a signed-in user calls no function that writes charges or a ledger row,
   // nor any of the 14 that take a price, by their own token. The named
   // exceptions take no amount from the caller: revert_return and
-  // restore_order (point 7, "take no amount"), and the four payment
-  // functions, whose money staff counted (point 7, "not on the list": they
-  // stay on the user's own token).
-  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from seven named", () => {
+  // restore_order (point 7, "take no amount"), and the five payment
+  // functions (refund_order() calls record_refund()), whose money staff
+  // counted (point 7, "not on the list": they stay on the user's own token).
+  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from eight named", () => {
     const allowed = [
       "platform.record_deposit",
       "platform.record_payment",
       "platform.record_refund",
+      // A refund in one step (20270101003760): staff only.
+      "platform.refund_order",
       "platform.restore_order",
       "platform.revert_return",
       // Takes no amount (20270101002950).
@@ -445,6 +452,7 @@ describe("the writers of platform.order_charges (static)", () => {
       ...Object.keys(REVIEWED),
       ...ledger.map((f) => `platform_private.${f}`),
       ...ledger.map((f) => `platform.${f}`),
+      "platform.refund_order",
       ...PRICE_WRITERS.map((f) => `platform.${f}`),
     ];
     const rows = sql(`
