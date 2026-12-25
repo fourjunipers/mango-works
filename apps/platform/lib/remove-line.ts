@@ -1,4 +1,5 @@
 import type { CancelFigures, ShownCancel } from "./cancel-figures";
+import { depositToGiveBack } from "./deposit-rule";
 import type { ActionResult } from "./order-calls";
 import type { OrderViewRead } from "./order-view-read";
 
@@ -50,7 +51,7 @@ export function hadMoney(read: Pick<OrderViewRead, "money" | "payments" | "depos
 export type LeftBehind = {
   /** Charges typed by staff for the line: they stay. `removable`: no money is on them. */
   staffCharge: { count: number; amount: number; removable: boolean } | null;
-  /** Of the deposit taken as money, what is more than is asked afterwards. */
+  /** What goes back, as money: in hand beyond what is asked afterwards (depositToGiveBack()), never more than the money. */
   depositBack: number;
 };
 
@@ -66,12 +67,14 @@ export function leftBehind(
   const paid = read.money.charges.some(
     (c) => own.some((l) => l.charge_id === c.charge_id) && Number(c.allocated) !== Number(c.from_credit),
   );
-  const held = read.deposits.taken.reduce((sum, t) => sum + (t.mode === "charge" ? Number(t.left) : 0), 0);
+  const left = (mode: "charge" | "hold") =>
+    read.deposits.taken.reduce((sum, t) => sum + (t.mode === mode ? Number(t.left) : 0), 0);
+  const held = left("charge");
   return {
     staffCharge: own.length
       ? { count: own.length, amount: own.reduce((sum, l) => sum + Number(l.amount), 0), removable: !paid }
       : null,
-    depositBack: Math.max(0, held - asked),
+    depositBack: Math.min(held, depositToGiveBack({ asked, inHand: held + left("hold") })),
   };
 }
 

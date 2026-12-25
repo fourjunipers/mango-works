@@ -167,6 +167,8 @@ export type RentalRow = {
   return_id: string | null;
   return_charge_id: string | null;
   late_charged: number | null;
+  /** Its own deposit, from the pencil or a bike change; null: as its lines say. */
+  deposit_asked: number | null;
 };
 
 type ReservationRow = {
@@ -279,7 +281,7 @@ export async function changeContext(
       db
         .from("rentals")
         .select(
-          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_id, return_charge_id, late_charged",
+          "id, parent_rental_id, position, product_id, product_type, location_id, starts_at, ends_at, status, quantity, picked_up_at, returned_at, return_id, return_charge_id, late_charged, deposit_asked",
         )
         .eq("tenant_id", tenantId)
         .eq("order_id", orderId)

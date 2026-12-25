@@ -189,7 +189,7 @@ const viewOf = (paid = 0) => ({
   lines: [viewLine(RENTAL, 90000), viewLine(OTHER, 90000)],
   charges: [{ id: CHARGE, status: "open", total: 180000, deposit: 0 }],
   payments: paid ? [{ id: "pay-1" }] : [],
-  deposits: { taken: [] as object[] },
+  deposits: { required: [] as object[], taken: [] as object[] },
   money: { open: 180000 - paid, credit: 0, paid, charges: [{ charge_id: CHARGE, status: "open", total: 180000, allocated: paid }] },
 });
 /** The cancel priced: the ฿1,800 replaced by one charge of this much. */
@@ -2206,7 +2206,7 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
     const unasked = () => actions.cancelRental("bsr", ORDER, RENTAL, SHOWN_CANCEL, true);
     expect(await unasked()).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledTimes(1);
-    state.view = { ...viewOf(), deposits: { taken: [{ mode: "charge", left: 200000, events: [] }] } };
+    state.view = { ...viewOf(), deposits: { required: [], taken: [{ mode: "charge", left: 200000, events: [] }] } };
     expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({
       ok: true,
       atOnce: false,

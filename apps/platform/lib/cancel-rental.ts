@@ -79,6 +79,7 @@ export async function cancelFor(
           : repriced.couponBeaten
             ? "returning"
             : "off",
+    depositMode: read.deposits.mode,
   });
   // What the charges priced again ask for on no bike, now and after.
   const replaced = new Set(repriced.replace.map((r) => r.charge_id));
@@ -89,7 +90,7 @@ export async function cancelFor(
     figures,
     hadMoney: hadMoney(read),
     staffCharge: left.staffCharge !== null,
-    ownDeposit: sum(kept.filter((l) => l.rental_id && cancel.includes(l.rental_id)).map((l) => l.deposit)),
+    ownDeposit: sum(read.deposits.required.filter((r) => cancel.includes(r.rental_id)).map((r) => r.amount)),
     loose: {
       before: sum(kept.filter((l) => l.rental_id === null && replaced.has(l.charge_id)).map((l) => l.amount)),
       after: sum(
