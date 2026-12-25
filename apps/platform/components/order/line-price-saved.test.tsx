@@ -38,23 +38,23 @@ const pencil = (p: SavedPencil, start?: { text: string; shown?: ShownPrice; refu
 
 describe("LinePriceSaved", () => {
   it("closed: the price it has, and the list price only when it is another", () => {
-    expect(text(render(pencil(click)))).toBe("฿250 a day");
-    expect(text(render(pencil({ ...click, each: 22000, typed: true })))).toBe("฿220 a day List price ฿250 a day");
+    expect(text(render(pencil(click)))).toBe("THB 250.00 a day");
+    expect(text(render(pencil({ ...click, each: 22000, typed: true })))).toBe("THB 220.00 a day List price THB 250.00 a day");
   });
 
   it("open: the field, the list price, and no Save before the figures are there", () => {
     const html = render(pencil(click, { text: "220" }));
-    expect(text(html)).toContain("Price a day List price ฿250 a day Working it out…");
+    expect(text(html)).toContain("Price a day List price THB 250.00 a day Working it out…");
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
     expect(html).not.toContain('type="radio"');
   });
 
   it("says what is too much paid or more to pay, the figure that is stored", () => {
     const paid = render(pencil(click, { text: "220", shown: { difference: -9000, balance: -9000 } }));
-    expect(text(paid)).toContain("฿90 too much paid");
+    expect(text(paid)).toContain("THB 90.00 too much paid");
     expect(paid).not.toMatch(/<button[^>]*type="submit"[^>]*disabled=""/);
     expect(text(render(pencil(click, { text: "300", shown: { difference: 15000, balance: 15000 } })))).toContain(
-      "฿150 more to pay",
+      "THB 150.00 more to pay",
     );
   });
 
@@ -115,10 +115,10 @@ describe("History of a price typed on a saved line", () => {
     );
   const base = { product_name: "Honda Click 125i", each: 22000, per: "day", scope: "line", back_to_list: false, percent_bp: -1200 };
   it("under the list, over it, for one month, and back to the list", () => {
-    expect(said(base)).toContain("Price of Honda Click 125i: ฿220 a day (12% under the list)");
-    expect(said({ ...base, each: 30000, percent_bp: 2000 })).toContain("฿300 a day (20% over)");
+    expect(said(base)).toContain("Price of Honda Click 125i: THB 220.00 a day (12% under the list)");
+    expect(said({ ...base, each: 30000, percent_bp: 2000 })).toContain("THB 300.00 a day (20% over)");
     expect(said({ ...base, each: 550000, per: "month", scope: "month", percent_bp: -833 })).toMatch(
-      /฿5,500 a month \(8\.\d+% under the list\), for this month only/,
+      /THB 5,500.00 a month \(8\.\d+% under the list\), for this month only/,
     );
     expect(said({ ...base, back_to_list: true, percent_bp: 0 })).toContain("Price of Honda Click 125i set back to the list price");
     expect(said(base)).toContain("by Ploy");
