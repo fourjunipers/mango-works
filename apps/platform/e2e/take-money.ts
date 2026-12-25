@@ -35,12 +35,16 @@ export function moneyWindow(page: Page) {
   };
 }
 
-/** The window is there and has read the order, or shows what was sent and lost. */
+/**
+ * The window is there and has read the order, or shows what was sent and
+ * lost. Its read waits behind a call that is still on its way (server actions
+ * go one at a time): after 8 seconds it shows the page's numbers instead.
+ */
 async function opened(page: Page) {
   const open = moneyWindow(page);
   await expect(
     open.dialog.getByTestId("take-money").or(open.dialog.getByTestId("lost-answer")),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 12_000 });
   return open;
 }
 

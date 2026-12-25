@@ -222,6 +222,7 @@ test("a phone: held without a customer, confirmed, Pick up says what is missing;
   await look(page, "1-order-without-customer");
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await leavePayment(page);
 
   // Pick up leads to the sheet, which says why.
   await page.getByTestId("main-action").click();
@@ -267,6 +268,7 @@ test("a draft: a known customer is found and added, then Reserve and pickup", as
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await leavePayment(page);
   await pickUp(page);
 });
 

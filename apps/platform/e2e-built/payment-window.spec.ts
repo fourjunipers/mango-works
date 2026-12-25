@@ -12,7 +12,7 @@ import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import th from "../messages/th.json" with { type: "json" };
-import { moneyWindow, openMoney, pressMoney } from "../e2e/take-money";
+import { leavePayment, moneyWindow, openMoney, pressMoney } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -131,8 +131,9 @@ function wall(minutes: number) {
   return { date: at.toISOString().slice(0, 10), time: at.toISOString().slice(11, 16) };
 }
 
-/** An order for one Click for a day, reserved on New order; pickup is now or tomorrow. */
-async function reserve(page: Page, from: "now" | "tomorrow") {
+const STATUS = { reserve: "Reserved", draft: "Draft", hold: "Held" };
+/** An order for one Click for a day, made on New order; pickup is now or tomorrow. */
+async function reserve(page: Page, from: "now" | "tomorrow", how: keyof typeof STATUS = "reserve") {
   await page.goto(`/${SHOP.slug}/new-order`);
   await page.getByRole("button", { name: "Add a new customer" }).click();
   await page.getByLabel("Name", { exact: true }).fill(`Anna ${randomUUID().slice(0, 5)}`);
@@ -153,9 +154,10 @@ async function reserve(page: Page, from: "now" | "tomorrow") {
     await page.getByLabel(`${label}: Time`).first().selectOption(at.time);
   }
   await expect(page.getByTestId("new-total")).toBeVisible({ timeout: 20_000 });
-  await page.getByRole("button", { name: "Reserve" }).click();
+  const name = { reserve: "Reserve", draft: "Save as draft", hold: /^Hold until / }[how];
+  await page.getByRole("button", { name }).click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
-  await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await expect(page.getByTestId("order-status")).toHaveText(STATUS[how]);
   return page.url().split("/").at(-1)!;
 }
 /** The order's money in the books, in baht. */
@@ -261,6 +263,36 @@ for (const width of [375, 1280])
       await page.reload();
       await expect(page.getByTestId("order-status")).toHaveText("Reserved");
       await expect(dialog).toBeHidden();
+    });
+
+    for (const how of ["draft", "hold"] as const)
+      test(`a ${how} reserved on its page, pickup now: the window opens by itself there too, and not before`, async ({
+        page,
+      }) => {
+        await reserve(page, "now", how);
+        const { dialog, rental, deposit } = moneyWindow(page);
+        await expect(dialog).toBeHidden();
+        await page.getByTestId("main-action").click();
+        await expect(rental).toHaveValue(/^750(\.00)?$/);
+        await expect(deposit).toHaveValue(/^2000(\.00)?$/);
+        await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+      });
+
+    test("a draft reserved at a price that changed meanwhile: its own window first, then the payment at the new price", async ({
+      page,
+    }) => {
+      const price = (baht: number) =>
+        rows("update platform.product_pricing set price_amount = $2 where tenant_id = $1", [SHOP.id, baht * 100]);
+      await reserve(page, "now", "draft");
+      await price(800);
+      try {
+        await page.getByTestId("main-action").click();
+        await page.getByRole("dialog").getByRole("button", { name: /^Reserve for .*800\.00$/ }).click();
+        await expect(moneyWindow(page).rental).toHaveValue(/^800(\.00)?$/);
+        await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+      } finally {
+        await price(750);
+      }
     });
 
     test("the rental by Credit card, then the deposit in cash: the window stays with what is left, no way chosen, new keys", async ({
@@ -419,14 +451,42 @@ for (const width of [375, 1280])
       const order = await reserve(page, "tomorrow");
       const { dialog } = moneyWindow(page);
       await expect(dialog).toBeHidden();
-      const { rental } = await openMoney(page);
+      const { rental, deposit } = await openMoney(page);
       await expect(rental).toHaveValue(/^750(\.00)?$/);
+      await pressMoney(page, { deposit: 500 });
+      await expect(deposit).toHaveValue(/^1500(\.00)?$/);
+      await expect(dialog).toContainText(`Rental ${M(750)} due later`);
+      await expect(rental).toHaveCount(0);
+      await look(page, "15-rental-due-later");
       await pressMoney(page, { deposit: "shown" });
       await expect(dialog).toBeHidden();
-      expect(await books(order)).toEqual(["deposit_in 2000 cash"]);
+      expect(await books(order)).toEqual(["deposit_in 500 cash", "deposit_in 1500 cash"]);
       await openMoney(page);
       await expect(dialog).toContainText(`Deposit ${M(2000)} taken`);
       await expect(rental).toHaveValue(/^750(\.00)?$/);
+    });
+
+    test("a hold on the customer's card covers the deposit: a line, no field, and Credit card can be chosen", async ({
+      page,
+    }) => {
+      const order = await reserve(page, "now");
+      await leavePayment(page);
+      const hold = { order_id: order, amount: 500_000, kind: "deposit_hold", method: "card", source: "system", received_at: new Date().toISOString() };
+      const [{ answer }] = await rows<{ answer: { ok: boolean } }>(
+        "select platform_private.record_deposit($1, $2, false) answer",
+        [SHOP.id, hold],
+      );
+      expect(answer.ok).toBe(true);
+      await page.reload();
+      const { dialog, deposit, take, way } = await openMoney(page);
+      await expect(dialog).toContainText(`Deposit ${M(5000)} held on card`);
+      await expect(deposit).toHaveCount(0);
+      await expect(way("Credit card")).toBeEnabled();
+      await expect(take).toHaveText(`Take ${M(750)}`);
+      await look(page, "16-held-on-card");
+      await pressMoney(page, { rental: "shown", way: "Credit card" });
+      await expect(dialog).toBeHidden();
+      expect((await books(order)).sort()).toEqual(["deposit_hold 5000 card", "payment 750 terminal"]);
     });
 
     test("Pick up says what is not paid and refuses nothing; Take payment opens over the form and what was typed stays", async ({

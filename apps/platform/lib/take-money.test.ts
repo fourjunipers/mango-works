@@ -319,9 +319,9 @@ describe("the window after each answer", () => {
     expect(fillOf(s.sum!, s.byHand)).toEqual({ rental: 0, deposit: 0 });
     expect(s.open).toBe(true);
   });
-  it("another refusal keeps the form as typed, and the request for the same press", () => {
+  it.each(["try_again", "hold_expired"])("%s (row 15) keeps the form as typed, and the request for the same press", (reason) => {
     const before = sent(both, typed("750", "2000"));
-    const s = takeStep(before, { type: "refused", refusal: { ok: false, reason: "try_again" } });
+    const s = takeStep(before, { type: "refused", refusal: { ok: false, reason } });
     expect(s).toMatchObject({ phase: "form", round: before.round });
     expect(s.press).toBe(before.press);
   });
