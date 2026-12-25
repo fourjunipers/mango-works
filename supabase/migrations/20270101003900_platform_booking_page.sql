@@ -157,7 +157,7 @@ alter table platform_private.booking_page_requests enable row level security;
 revoke all on table platform_private.booking_page_requests
   from public, anon, authenticated, service_role;
 comment on table platform_private.booking_page_requests is
-  'The bookings each shop''s page made in the last 24 hours: for the answer to a repeat, and for the day''s limits. No name, no phone, no address, only keyed hashes. Rows older than a day are deleted by the next call of either door, any shop''s.';
+  'The bookings each shop''s page made in the last 24 hours: for the answer to a repeat, and for the day''s limits. No name, no phone, no address, only keyed hashes. Rows older than a day are deleted by the next booking, any shop''s.';
 
 -- 5. The rules, each in one place ----------------------------------------------------------------
 -- THE NUMBERS. For a page where nothing is paid. With payment the longest
@@ -210,7 +210,8 @@ as $function$
   limit 100;
 $function$;
 
--- Too long, too far ahead, or null: by the clock of the shop's place.
+-- Too long, too far ahead, or null: by the clock of the shop's place. The last
+-- day of a pickup is a whole day, as the page offers it.
 create function platform_private.booking_page_dates(
   p_starts_at timestamptz, p_ends_at timestamptz, p_time_zone text)
 returns text
@@ -222,8 +223,8 @@ as $function$
     when (p_ends_at at time zone p_time_zone)
       > (p_starts_at at time zone p_time_zone) + make_interval(days => (l.v ->> 'days')::integer)
       then 'too_long'
-    when (p_starts_at at time zone p_time_zone)
-      > (now() at time zone p_time_zone) + make_interval(months => (l.v ->> 'months_ahead')::integer)
+    when (p_starts_at at time zone p_time_zone)::date
+      > ((now() at time zone p_time_zone) + make_interval(months => (l.v ->> 'months_ahead')::integer))::date
       then 'too_far'
   end
   from (select platform_private.booking_page_limits() as v) l;
@@ -351,7 +352,6 @@ begin
           from unnest(v_vehicles || v_extras) i(id))) end;
     end if;
   end if;
-  perform platform_private.forget_booking_page_requests();
 
   return jsonb_build_object(
     'ok', true,
@@ -534,11 +534,13 @@ begin
           >= (v_limits ->> 'per_address_a_day')::integer
       from platform_private.booking_page_requests r
       where r.tenant_id = p_tenant_id and r.created_at >= now() - interval '24 hours')
+    -- Open: something of it still waits to be picked up.
     or (select count(*) >= (v_limits ->> 'open_per_phone')::integer
       from platform.customers c
       join platform.orders o on o.tenant_id = c.tenant_id and o.customer_id = c.id
-      where c.tenant_id = p_tenant_id and c.phone = v_phone
-        and o.channel = 'booking_page' and o.status in ('new', 'booked'))
+      where c.tenant_id = p_tenant_id and c.phone = v_phone and o.channel = 'booking_page'
+        and exists (select 1 from platform.reservations r
+          where r.tenant_id = o.tenant_id and r.booking_id = o.id and r.state in ('held', 'reserved')))
   then
     return jsonb_build_object('ok', false, 'reason', 'limit');
   end if;

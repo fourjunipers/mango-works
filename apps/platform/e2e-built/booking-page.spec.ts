@@ -487,14 +487,16 @@ test("two phones, one last bike: one booking; the other hears so and keeps what 
   await expect(loser.getByLabel("Name", { exact: true })).toHaveValue("Two Phones");
 });
 
-test("a lost answer: said honestly, and Book again finds the same booking", async ({ browser }) => {
+test("a lost answer: said honestly, the boxes are locked, and Book again sends the same and finds the same booking", async ({ browser }) => {
   const page = await phone(browser);
   await open(page);
   await page.getByRole("link", { name: new RegExp(CLICK) }).click();
   await details(page);
   const before = await orders();
+  const sent: (string | null)[] = [];
   await page.route(`**/book/${SHOP.slug}**`, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
+    sent.push(route.request().postData());
     await route.fetch();
     await route.abort();
   });
@@ -502,6 +504,25 @@ test("a lost answer: said honestly, and Book again finds the same booking", asyn
   await expect(page.getByText("We don't know yet whether your booking arrived.")).toBeVisible();
   await look(page, "2-no-answer");
   expect(await orders()).toBe(before + 1);
+  // Nothing to change, nowhere to go: one button.
+  const locked = async () => {
+    for (const box of ["Name", "Phone", "Email"]) await expect(page.getByLabel(box, { exact: true })).toBeDisabled();
+    for (const tick of await page.getByRole("checkbox").all()) await expect(tick).toBeDisabled();
+    await expect(page.getByRole("button")).toHaveCount(1);
+    await expect(page.locator("main").getByRole("link")).toHaveCount(0);
+  };
+  await locked();
+  // Lost a second time, and after Back and forward too.
+  await book(page).click();
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(page.getByText("We don't know yet whether your booking arrived.")).toBeVisible();
+  expect(sent[1]).toBe(sent[0]);
+  await page.goBack();
+  await expect(page.getByLabel("Pickup")).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText("We don't know yet whether your booking arrived.")).toBeVisible();
+  await locked();
+  await expect(page.getByLabel("Email")).toHaveValue("anna@example.test");
   await page.unroute(`**/book/${SHOP.slug}**`);
   await book(page).click();
   await expect(code(page)).toBeVisible();
