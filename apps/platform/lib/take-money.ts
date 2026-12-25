@@ -41,7 +41,7 @@ const SOON_MS = 60 * 60_000;
 
 const nextPickup = (order: Pick<Order, "rentals">) => {
   const times = order.rentals
-    .filter((r) => r.stage === "reserved")
+    .filter((r) => r.stage === "reserved" || r.stage === "held" || r.stage === "draft")
     .map((r) => Date.parse(r.pickupAt));
   return times.length ? Math.min(...times) : null;
 };
@@ -53,20 +53,22 @@ export function pickupSoon(order: Pick<Order, "rentals">, now: Date): boolean {
 }
 
 /**
- * A rental is due at its pickup time. A customer who comes a little early,
- * or whose vehicle is being handed over (`handover`), pays it now.
+ * A rental is due at its pickup: the database calls a booking due when the
+ * order is made, but before the first pickup nothing has to be paid today. A
+ * customer who comes a little early, or whose vehicle is being handed over
+ * (`handover`), pays it now.
  */
 export function takeSumOf(order: Order, now: Date, handover = false): TakeSum {
   const next = nextPickup(order);
-  const until =
-    next !== null && (handover || pickupSoon(order, now))
-      ? Math.max(now.getTime(), next)
-      : now.getTime();
+  const atCounter = next !== null && (handover || pickupSoon(order, now));
+  const started = order.rentals.some((r) => r.stage === "out" || r.stage === "returned");
+  const waiting = next !== null && !atCounter && !started;
+  const until = atCounter ? Math.max(now.getTime(), next) : now.getTime();
   const open = Math.max(order.payments.balance, 0);
   const now_ = order.payments.dues
     .filter((d) => Date.parse(d.at) <= until)
     .reduce((sum, d) => sum + d.open, 0);
-  const rentalNow = Math.min(now_, open);
+  const rentalNow = waiting ? 0 : Math.min(now_, open);
   const d = order.depositSum;
   return {
     shown: { rentalOpen: open, depositDue: d?.due ?? 0 },

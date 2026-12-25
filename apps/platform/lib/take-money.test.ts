@@ -31,6 +31,7 @@ const order = (more: {
   inHand?: number;
   heldOnCard?: boolean;
   pickupAt?: string | null;
+  stage?: string;
 }): Order => ({
   payments: {
     balance: more.balance ?? (more.dues ?? []).reduce((s, d) => s + d.open, 0),
@@ -43,7 +44,7 @@ const order = (more: {
     inHand: more.inHand ?? 0,
     word: { key: more.heldOnCard ? "heldOnCard" : "paid" },
   },
-  rentals: more.pickupAt === null ? [] : [{ stage: "reserved", pickupAt: more.pickupAt ?? at(-5) }],
+  rentals: more.pickupAt === null ? [] : [{ stage: more.stage ?? "reserved", pickupAt: more.pickupAt ?? at(-5) }],
 });
 
 const both = takeSumOf(order({ dues: [{ at: at(-5), open: 75_000 }], due: 200_000 }), NOW);
@@ -113,11 +114,13 @@ describe("what is filled in", () => {
     const sum = takeSumOf(order({ dues: [{ at: at(-5), open: 600_000 }] }), NOW);
     expect(sum.deposit).toBeNull();
   });
+  // The database calls a booking due when the order is made (phase-3-plan §9.1).
   it("row 9b: next week's rental is filled in only when the window was opened by hand", () => {
     const sum = takeSumOf(
-      order({ dues: [{ at: at(10_080), open: 75_000 }], due: 200_000, pickupAt: at(10_080) }),
+      order({ dues: [{ at: at(-5), open: 75_000 }], due: 200_000, pickupAt: at(10_080) }),
       NOW,
     );
+    expect(sum).toMatchObject({ rentalNow: 0, rentalLater: 75_000 });
     expect(fillOf(sum, true)).toEqual({ rental: 75_000, deposit: 200_000 });
     expect(fillOf(sum, false)).toEqual({ rental: 0, deposit: 200_000 });
   });
@@ -125,10 +128,19 @@ describe("what is filled in", () => {
     const early = order({ dues: [{ at: at(10), open: 75_000 }], pickupAt: at(10) });
     expect(takeSumOf(early, NOW).rentalNow).toBe(75_000);
     expect(pickupSoon(early, NOW)).toBe(true);
-    const threeHours = order({ dues: [{ at: at(180), open: 75_000 }], pickupAt: at(180) });
+    const threeHours = order({ dues: [{ at: at(-5), open: 75_000 }], pickupAt: at(180) });
     expect(takeSumOf(threeHours, NOW).rentalNow).toBe(0);
     expect(takeSumOf(threeHours, NOW, true).rentalNow).toBe(75_000);
     expect(pickupSoon(threeHours, NOW)).toBe(false);
+  });
+  it("a draft or a hold for now counts as a pickup now: Reserve reads the order as it was before", () => {
+    for (const stage of ["draft", "held"]) expect(pickupSoon(order({ stage }), NOW), stage).toBe(true);
+    for (const stage of ["out", "returned", "canceled"]) expect(pickupSoon(order({ stage }), NOW), stage).toBe(false);
+  });
+  it("one vehicle out, another next week: what the database calls due is due", () => {
+    const some = order({ dues: [{ at: at(-5), open: 75_000 }], stage: "out" });
+    const mixed = { ...some, rentals: [...some.rentals, { stage: "reserved", pickupAt: at(10_080) }] };
+    expect(takeSumOf(mixed, NOW).rentalNow).toBe(75_000);
   });
 });
 
