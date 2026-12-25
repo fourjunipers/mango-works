@@ -64,9 +64,9 @@ test.beforeAll(async () => {
     const product = async (name: string, type: string, amount: number, period: string | null, more: { units?: number; cover?: boolean; deposit?: number } = {}) => {
       const id = (
         await c.query<{ id: string }>(
-          `insert into platform.products (tenant_id, name, type, vehicle_type, bookable_online, damage_cover)
-           values ($1, $2, $3, $4, $5, $6) returning id`,
-          [SHOP.id, name, type, type === "vehicle" ? "motorbike" : null, type === "vehicle", more.cover ?? false],
+          `insert into platform.products (tenant_id, name, type, vehicle_type, bookable_online, damage_cover, tracking)
+           values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+          [SHOP.id, name, type, type === "vehicle" ? "motorbike" : null, type === "vehicle", more.cover ?? false, type === "vehicle" ? "unit" : "none"],
         )
       ).rows[0].id;
       products[name] = id;
@@ -87,8 +87,8 @@ test.beforeAll(async () => {
     for (const [name, amount, cover] of [["Damage cover", 10_000, true], ["Bring it to my hotel", 20_000, false]] as const) {
       const extra = await product(name, "service", amount, null, { cover });
       await c.query(
-        `insert into platform.product_extras (tenant_id, product_id, extra_product_id, included_quantity, max_quantity)
-         values ($1, $2, $3, 0, 1)`,
+        `insert into platform.product_extras (tenant_id, product_id, extra_product_id, extra_product_type, included_quantity, max_quantity)
+         values ($1, $2, $3, 'service', 0, 1)`,
         [SHOP.id, products[CLICK], extra],
       );
     }
@@ -122,6 +122,9 @@ async function look(page: Page, name: string) {
   if (!SHOTS) return;
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 812 });
+    // As tall as the page, so that a bar at the bottom covers nothing.
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width, height: Math.max(812, height) });
     await page.waitForTimeout(250);
     await page.screenshot({ path: `${SHOTS}/${name}-${width}.png`, fullPage: true });
   }
@@ -215,6 +218,8 @@ test("the way through: when and which bike, extras and details, booked; nothing 
   const html = await (await open(page))!.text();
   // Only the page's own words, and never how many.
   expect(html).not.toMatch(/Mechanic|"NewOrder|available|"stock"/);
+  // Nor the staff app's own "install me".
+  expect(html).not.toMatch(/rel="manifest"|apple-mobile-web-app/);
 
   await expect(page.getByText("Not free")).toBeVisible();
   await expect(page.getByRole("link", { name: "Ask on WhatsApp" }).first()).toHaveAttribute("href", "https://wa.me/66800000000");

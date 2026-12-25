@@ -128,7 +128,7 @@ function Address({ address }: { address: string }) {
           {t("page.copy")}
         </Button>
       </div>
-      <p role="status" className="mt-1 text-sm text-muted-foreground">
+      <p aria-live="polite" className="mt-1 text-sm text-muted-foreground">
         {copied === "yes" ? t("page.copied") : copied === "failed" ? t("page.copyFailed") : ""}
       </p>
     </div>
