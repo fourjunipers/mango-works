@@ -3752,7 +3752,6 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `FreeCount.draft` | This draft holds no vehicle: others can still book it. Each line says how many are free now. | แบบร่างนี้ยังไม่กันรถไว้ คนอื่นยังจองได้ แต่ละรายการบอกจำนวนที่ว่างตอนนี้ |
 | `FreeCount.still` | Still {count} short. | ยังขาดอยู่ {count} |
 | `FreeCount.freeNow` | {count} free now. | ตอนนี้ว่าง {count} |
-| `FreeCount.freeNowSet` | {count} free now: set it with “Change bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “เปลี่ยนรถ” |
 
 Help, `docs/help/th/orders/create-an-order.md`: steps 3 and 6, the paragraph on changing a price, the section "เมื่อมีว่างไม่พอ", and the sentence on a draft.
 
@@ -3888,3 +3887,44 @@ Moto Mangos, `apps/marketplace/messages/th.json`:
 | `Login.confirmTitle` | Sign in to Moto Mangos | เข้าสู่ระบบ Moto Mangos |
 | `Login.confirmIntro` | Press the button to finish signing in. | กดปุ่มเพื่อเข้าสู่ระบบให้เสร็จ |
 | `Login.confirmButton` | Sign in | เข้าสู่ระบบ |
+
+## The list of bikes (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The list opens at a rental's plate before pickup, and at a line's bike on New order. It replaces the window behind Change bike, so of the section "Order follow-ups" above only `OrderChanges.assign.title` is left of the `OrderChanges.assign` lines. This list also says รถ for a bike, like the rest of the app.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `BikeList.search` | Search by plate | ค้นหาจากทะเบียน |
+| `BikeList.list` | Bikes | รถ |
+| `BikeList.any` | The best free one | คันที่ว่างและเหมาะที่สุด |
+| `BikeList.loading` | Loading the bikes… | กำลังโหลดรายการรถ… |
+| `BikeList.free` | free | ว่าง |
+| `BikeList.onThisOrder` | on this order | อยู่ในคำสั่งซื้อนี้ |
+| `BikeList.chosen` | chosen | เลือกอยู่ |
+| `BikeList.order` | on <link>#{number}</link> until {time} | อยู่ใน <link>#{number}</link> ถึง {time} |
+| `BikeList.orderOpen` | on <link>#{number}</link> | อยู่ใน <link>#{number}</link> |
+| `BikeList.late` | out on <link>#{number}</link>, due back {date} | ออกไปกับ <link>#{number}</link> กำหนดคืน {date} |
+| `BikeList.lateWord` | late | เกินกำหนด |
+| `BikeList.workshop` | in the workshop | กำลังซ่อม |
+| `BikeList.workshopUntil` | in the workshop until {date} | กำลังซ่อมถึง {date} |
+| `BikeList.thisOrder` | on this order already | อยู่ในคำสั่งซื้อนี้แล้ว |
+| `BikeList.otherLine` | on another line of this order | อยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `BikeList.notAvailable` | not available | ใช้ไม่ได้ |
+| `BikeList.noPlate` | No plate yet | ยังไม่มีทะเบียน |
+| `BikeList.openOrder` | Order #{number} | คำสั่งซื้อ #{number} |
+| `BikeList.openOrderNewTab` | Order #{number}, opens in a new tab | คำสั่งซื้อ #{number} เปิดในแท็บใหม่ |
+| `BikeList.gone` | {plate} is no longer in the fleet. Choose another. | {plate} ไม่อยู่ในรายการรถของร้านแล้ว กรุณาเลือกคันอื่น |
+| `BikeList.goneNoPlate` | This order's bike is no longer in the fleet. Choose another. | รถของคำสั่งซื้อนี้ไม่อยู่ในรายการรถของร้านแล้ว กรุณาเลือกคันอื่น |
+| `BikeList.noneFree` | None is free for these dates. | ไม่มีคันว่างในช่วงวันนี้ |
+| `BikeList.empty` | There is no bike of this model at this place. | ไม่มีรถรุ่นนี้ที่สาขานี้ |
+| `BikeList.noMatch` | No bike with this plate. | ไม่พบรถที่มีทะเบียนนี้ |
+| `BikeList.faster` | Somebody was faster. Choose another bike. | มีคนเลือกคันนี้ไปก่อนแล้ว กรุณาเลือกคันอื่น |
+| `BikeList.lost` | No answer came back. Press the bike again: that does no harm. | ไม่ได้รับคำตอบกลับ กดเลือกคันเดิมอีกครั้งได้ ไม่มีผลเสีย |
+| `BikeList.readAgain` | Load again | โหลดอีกครั้ง |
+| `BikeList.found` | {count, plural, one {# bike} other {# bikes}} | {count, plural, other {# คัน}} |
+| `BikeList.change` | {plate}, change bike | {plate} เปลี่ยนรถ |
+| `BikeList.assign` | Assign a bike | ระบุรถ |
+| `BikeList.choose` | {plate}, choose a bike | {plate} เลือกรถ |
+| `FreeCount.freeNowSet` | {count} free now: set it with “Assign a bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “ระบุรถ” |
+
+Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.

@@ -43,6 +43,17 @@ One branch for the next seven sections, on top of the night join (its fifth roun
 - **`unit_choices()` read at the join** (it had no review of its own): no fault found. It writes and locks nothing, refuses another shop's rental as not found, refuses an online order still held (`online_hold`, by `order_caller()`), names no customer, and its five underlying functions are the ones it was written against. Its own known limits stand in its section below.
 - 536 functions, aggregate `b5917ea75adee79bc6d2a103638bcb2c`, line by line the same on a new stack and on a Supabase stack, both from nothing (155 migrations, and 7 more of the new stack alone). The sum here: the md5 of `schema.name(arguments) md5(body)` for each function of `platform`, `platform_private` and `public`, sorted, one a line, extensions left out; not the sum of the earlier sections. `database.types.ts` is what the CLI makes.
 
+## 25 Dec 2026: the bike list, the screens (branch `platform/bike-list-screen`, not merged; stands on `platform/second-join` at `8bbaaaa`)
+
+Part H of the one order page (`one-order-page.md` §20) on the screens. No migration.
+
+- **On an order, before pickup:** the plate is a button that opens the list; a line without a bike says "Assign a bike". "Change bike" is gone from the button row, and so is the window's second button: one press sets the bike and closes. The calendar's drag onto another bike opens the same list at that bike.
+- **New order:** the same list for the dates typed, in place of the select. A chosen plate that is no longer free, or that another line has at an overlapping or touching time, turns grey with its reason and Reserve and Hold are off.
+- **The app works out nothing itself:** `lib/bike-list-read.ts` asks `unit_choices()`; the working-out in `lib/order-assign.ts` is gone, and New order no longer reads every bike of the shop. `tests/db/bike-list-screens.test.ts` presses every bike of a made-up fleet through the screens' own actions and holds "free" to the answers.
+- **What `unit_choices()` does not say** (worked round in the app, the function untouched): that the order's own bike is lost, sold or retired (it is simply not in the list), and that it is in the workshop (it comes as free). Both are read from the bike's status on the order.
+- **Known limit, from the database half:** with overbooking on, a bike kept back for an order saved short is free in New order's list and Reserve still refuses.
+- Browser tests: `e2e-built/bike-list.spec.ts` (375 and 1280 px; `BIKE_LIST_SHOTS=<folder>` keeps pictures). In `e2e/` the select is now `chooseBike()` in `e2e/orders.ts`.
+
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
 
 Part H of the one order page (`one-order-page.md` §20.3). One new read, `platform.unit_choices(p_tenant_id, p_request)`, migration `20270101003710` (a number for now). No screen yet, and no existing function is created again.

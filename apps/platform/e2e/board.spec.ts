@@ -24,6 +24,7 @@ import {
   bangkokNow,
   BSR,
   CLICK,
+  chooseBike,
   dayAfter,
   farDay,
   newCustomer,
@@ -109,9 +110,7 @@ async function reserve(
   await addProduct(page, product);
   await setWhen(page, "Pickup", pickup.date, pickup.time);
   await setWhen(page, "Return", back.date, back.time);
-  await page
-    .getByLabel("Vehicle", { exact: true })
-    .selectOption({ label: plate });
+  await chooseBike(page, plate);
   return placeOrder(page, "Reserve");
 }
 

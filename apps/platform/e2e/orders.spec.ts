@@ -21,6 +21,7 @@ import {
   BSR,
   bsrId,
   CLICK,
+  chooseBike,
   dayAfter,
   farDay,
   FAZZIO,
@@ -102,9 +103,7 @@ async function reserveOne(
   };
   await setWhen(page, "Return", back.date, back.time);
   if (unit)
-    await page
-      .getByLabel("Vehicle", { exact: true })
-      .selectOption({ label: unit });
+    await chooseBike(page, unit);
   return placeOrder(page, "Reserve");
 }
 
@@ -188,9 +187,7 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   await addProduct(page, FAZZIO);
   await setWhen(page, "Pickup", dayAfter(day, 2), "10:00");
   await setWhen(page, "Return", dayAfter(day, 4), "10:00");
-  await page
-    .getByLabel("Vehicle", { exact: true })
-    .selectOption({ label: "DEMO-015" });
+  await chooseBike(page, "DEMO-015");
   await expect(page.getByTestId("new-total")).toBeVisible();
   const reserve = page.getByTestId("new-reserve");
   await expect(page.getByTestId("line-free")).toHaveAttribute("data-short", "false");
