@@ -586,7 +586,7 @@ describe("who may call", () => {
     if (done.failed) throw new Error(done.failed);
   };
 
-  it("staff who may not refund, a mechanic, a driver, the server and another shop's owner: not_allowed, nothing stored", async () => {
+  it("staff who may not refund, a mechanic, a driver and another shop's owner: not_allowed; the server has no way in at all; nothing stored", async () => {
     const { order: orderId } = await click();
     setRefund(false);
     for (const client of [
@@ -594,7 +594,6 @@ describe("who may call", () => {
       shop.members.mechanic.db,
       shop.members.driver.db,
       other.members.owner.db,
-      serviceClient(),
     ]) {
       const called = await refundOrder(
         client,
@@ -604,6 +603,14 @@ describe("who may call", () => {
       expect(called.error).toBeNull();
       expect(called.data).toEqual({ ok: false, reason: "not_allowed" });
     }
+    // The server is granted nothing: a refund is a person's act.
+    const server = await refundOrder(
+      serviceClient(),
+      shop,
+      request(orderId, thb(200), thb(200)),
+    );
+    expect(server.data).toBeNull();
+    expect(server.error?.code).toBe("42501");
     expect(await refundRows(orderId)).toEqual([]);
   });
 
