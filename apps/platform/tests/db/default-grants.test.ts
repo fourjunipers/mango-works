@@ -620,7 +620,7 @@ describe("availability: the stage 2 functions and the shop's two settings", () =
       "platform_private.norm(text)",
       // The coupon code as stored, for coupon_inputs() (stage 8).
       "platform_private.normalize_coupon_code(text)",
-      // Behind the availability read (20270101003410): the time between
+      // Behind the availability read (20270101003640): the time between
       // online bookings.
       "platform_private.online_window(uuid,timestamp with time zone,timestamp with time zone)",
       // Behind platform.queue_renewal_notifications(), since Phase 1a.

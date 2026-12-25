@@ -41,7 +41,7 @@ export type BookingInputs = {
     /**
      * In force: the product's own, else for a vehicle the shop's. "After" is
      * the time between online bookings; "before" is always null since
-     * 20270101003410.
+     * 20270101003640.
      */
     buffer_before_minutes: number | null;
     buffer_after_minutes: number | null;

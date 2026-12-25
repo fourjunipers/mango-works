@@ -20,7 +20,7 @@ import { isTryAgain } from "./try-again";
  * Numbers are read by the platform's one number rule (lib/number-input.ts).
  * The time between is typed in hours, to the minute, as a product's own is
  * (hoursToMinutes in lib/fleet.ts). It is stored in buffer_after_minutes;
- * buffer_before_minutes is not used any more (20270101003410) and always
+ * buffer_before_minutes is not used any more (20270101003640) and always
  * sent as null.
  */
 

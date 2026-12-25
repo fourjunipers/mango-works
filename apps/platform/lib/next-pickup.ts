@@ -2,7 +2,7 @@ import type { Json } from "@mango/db/database.types";
 
 /**
  * The line for staff "Next pickup of this bike: Tuesday 09:00." (New order,
- * Extend, Change dates; migration 20270101003410). The database decides:
+ * Extend, Change dates; migration 20270101003640). The database decides:
  * platform.next_pickups() answers when the bike's next booking begins, when
  * that is sooner after the return than the shop's or the model's time
  * between online bookings. Staff are told; nothing is asked or refused.

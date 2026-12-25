@@ -3,7 +3,7 @@
  * swap_rental_unit() then takes. The database gives the new bike the block
  * [the swap, the old reservation's block end), half-open (20261213000100),
  * and refuses a unit still out on an overdue rental (unit_free_except()).
- * Since 20270101003410 a booking stores its own time only: the time between
+ * Since 20270101003640 a booking stores its own time only: the time between
  * online bookings binds no staff, so a swap may run up to the other bike's
  * next pickup. A rental booked before that keeps the longer block it stored
  * (the first case writes one by hand). Each case has its own vehicle (two
@@ -117,7 +117,7 @@ describe("issue 126: the swapped rental's own after-buffer", () => {
       `select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id where r.booking_id = '${nextOrder}' and b.unit_id <> '${held}' limit 1;`,
     );
 
-  it("a rental booked before 20270101003410, with 2 hours stored after it, and a booking on the other bike inside them: not offered (the database refuses it: unit_taken)", async () => {
+  it("a rental booked before 20270101003640, with 2 hours stored after it, and a booking on the other bike inside them: not offered (the database refuses it: unit_taken)", async () => {
     const { mine, next } = await anHourLater();
     const held = unitOf(mine.rentalIds[0]);
     // As the old booking stored it. Its own bike's next booking is taken

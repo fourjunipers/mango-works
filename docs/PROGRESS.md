@@ -49,7 +49,7 @@ Part 2.1 of the papers plan, on papers 1.2. No migration. The switch stays "not 
 
 ## 25 Dec 2026: online booking, parts 1 and 2 (branch `platform/booking-rules`, not merged)
 
-What the booking page needs from prices and calendar, before the page itself (`online-booking.md`, chapters 4, 6 and 7). Migrations `20270101003400` and `3410` (numbers for now).
+What the booking page needs from prices and calendar, before the page itself (`online-booking.md`, chapters 4, 6 and 7). Migrations `20270101003630` and `3640` (first `3400` and `3410`; renumbered at the join, after file storage's `3620`).
 
 - **Damage cover** is a service with a tick, "This is damage cover", and may use price lists as a vehicle does. No price of today changes (`packages/core/src/cover-prices.test.ts`). Quick entry draws straight lines, so a stepped list is typed by hand.
 - **Time between online bookings**: one field, for the shop and for each model; "before" is gone from the screens, and a stored "before" was added to it once. 24 hours are filled in on the screen where nothing is stored, as is the notice, and count only once saved.

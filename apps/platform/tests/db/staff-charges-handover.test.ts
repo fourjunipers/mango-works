@@ -306,7 +306,7 @@ describe("the order page and the database name the same hand-over", () => {
       { product: bike.id, from: early.start, to: early.end, unit: bike.units[0] },
       { product: bike.id, from: soon.start, to: soon.end },
     ]);
-    // Booked before 20270101003410: an hour kept free before the start.
+    // Booked before 20270101003640: an hour kept free before the start.
     asBookedBefore(o.orderId, { before: 60 });
     const [a, b] = o.rentalIds.map((rentalId) => ({ orderId: o.orderId, rentalId }));
     await goOut(b);

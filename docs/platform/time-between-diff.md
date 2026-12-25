@@ -1,6 +1,6 @@
 # The time between online bookings: what changed in five functions
 
-Migration `20270101003410_platform_time_between.sql` creates five functions again. This is the real difference between each body on `main` (`7f93c79`) and in the migration, made by a tool from the two texts (`diff`, no lines around it), not typed by hand. Everything not shown is the same to the letter.
+Migration `20270101003640_platform_time_between.sql` creates five functions again. This is the real difference between each body on `main` (`7f93c79`) and in the migration, made by a tool from the two texts (`diff`, no lines around it), not typed by hand. Everything not shown is the same to the letter.
 
 | Function | md5 of the body before | after |
 | --- | --- | --- |

@@ -26,7 +26,7 @@ export function between(from: number, to: number): { start: Date; end: Date } {
 }
 
 /**
- * An order as it was booked before 20270101003410: its bookings then stored
+ * An order as it was booked before 20270101003640: its bookings then stored
  * the free time around the rental ("before" and "after", in minutes) on the
  * reservation and on the bike's block, and keep it until they end. Since
  * then a booking stores its own time only, so a test about a longer stored

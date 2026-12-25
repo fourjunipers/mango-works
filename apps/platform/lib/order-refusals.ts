@@ -19,7 +19,7 @@ import { asksAboutReadings } from "./handover-checks";
 export const refusalReasons = [
   // Every function
   "not_allowed",
-  // A booking of the shop's own page still held: cancel only (20270101003410)
+  // A booking of the shop's own page still held: cancel only (20270101003640)
   "online_hold",
   "not_found",
   "try_again",

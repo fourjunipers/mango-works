@@ -1,6 +1,6 @@
 /**
  * The time between two rentals of a bike, for online bookings only
- * (migration 20270101003410; docs of the decision: online-booking.md §6, §7).
+ * (migration 20270101003640; docs of the decision: online-booking.md §6, §7).
  *
  *   - Online: the bike must be free for the wanted time and the time between
  *     on BOTH sides. What the page shows (availability) and what books
@@ -752,7 +752,7 @@ describe("staff change an order from the booking page like any other", () => {
 describe("the settings a shop has stored when the migration runs", () => {
   it("'before' is added to 'after' once, for the shop and for each model with a time of its own: the same distance as before", async () => {
     const text = readFileSync(
-      "../../supabase/migrations/20270101003410_platform_time_between.sql",
+      "../../supabase/migrations/20270101003640_platform_time_between.sql",
       "utf8",
     );
     const fold = /-- \[fold\]\n([\s\S]*?)-- \[\/fold\]/.exec(text)![1];

@@ -115,11 +115,11 @@ where t.buffer_before_minutes is not null;
 comment on column platform.tenants.buffer_after_minutes is
   'Time between online bookings of one bike, on both sides, for a model with none of its own. Null: none. Staff are not bound by it.';
 comment on column platform.tenants.buffer_before_minutes is
-  'Not used since 20270101003410 (its value was added to buffer_after_minutes).';
+  'Not used since 20270101003640 (its value was added to buffer_after_minutes).';
 comment on column platform.products.buffer_after_minutes is
   'Time between online bookings of one bike of this model, on both sides; 0 is none. Null: the shop''s. Staff are not bound by it.';
 comment on column platform.products.buffer_before_minutes is
-  'Not used since 20270101003410 (its value was added to buffer_after_minutes).';
+  'Not used since 20270101003640 (its value was added to buffer_after_minutes).';
 
 -- 4. The one rule.
 create function platform_private.time_between(p_product_id uuid)
