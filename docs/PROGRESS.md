@@ -32,6 +32,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
+
+Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.
+
+- **Numbers** (was, is): signed agreements 3700, `20270101003720`; agreements to clean 3720, `...3730`; payment books 3800, `...3760`. `...3740` and `...3750` are free.
+- **Deleting a customer**: `anonymise_customer()` is the second join's text with the agreements' lines added, and papers 1.3's trigger `customers_erase_papers` is in place. `customer-delete-together.test.ts` deletes one customer who has a signed agreement, a photo, a passport number and a buyer's name on a paper, and looks for each; it is red without either half.
+- **The X and an order from the booking page that is still held**: no X, and no "Cancel rental" in the row's menu (`online_hold`).
+- **Tests whose expectation changed**: `order-view-read.test.ts` (the held order above) and `expected-agreements.test.ts` (the hash of version 1's template files: the credit card added "terminal" to two of them; the 17 drawn samples are the same bytes). `passport-number.test.ts` looked for "987" in a random locked value too, which failed now and then; locked values are left out now. `order-changes.test.ts` has the second join's own later correction (`0f7dca0`).
+- **Who may call what**, before and after, on both stacks: no function that was there lost or gained a caller. One is made again (`anonymise_customer()`), 39 are new.
+- 575 functions, aggregate `6d34cd735f7b150b59817c04bf3d85f1` (counted as in the second join's section), line by line the same on a new stack and on a Supabase stack, both from nothing (158 migrations, and 7 more of the new stack alone).
+- **CI**: the browser tests' split counts 423 tests (`122:74:104:123`): the signing page's 13 and the X's 17 are new.
+
 ## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)
 
 One branch for the next seven sections, on top of the night join (its fifth round, `61ee256`): money rules (`dfdc476`), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
