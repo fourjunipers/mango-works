@@ -770,7 +770,10 @@
     "agreement": {
       "title": "Agreement",
       "intro": "The rental agreement your customers will read and sign.",
-      "notUsedYet": "You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready.",
+      "live": "Every save counts at once: the next customer reads and signs the newest text. \"Give to customer\" is on each order.",
+      "handOver": "Before you hand over the device, close what the customer shouldn't see. If you want to hold the page on the screen, use app pinning on Android or Guided Access on iPhone and iPad.",
+      "legalName": "Your shop's legal name and address stand at the top of the agreement.",
+      "toPapers": "Fill them in under Settings › Papers",
       "languages": {
         "legend": "Language",
         "help": "One language is enough. If you write both, customers choose which one to read.",
