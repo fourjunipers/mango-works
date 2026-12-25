@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { PageRead } from "@mango/booking/booking-page";
 import type { PageStanding } from "@mango/booking/page-pay";
-import { payingBefore, phoneStore, remember, stopPaying } from "@/lib/booking-page-memory";
+import { forgetDraft, payingBefore, phoneStore, remember, stopPaying, tabStore } from "@/lib/booking-page-memory";
 import { standingAction, stopAction } from "./actions";
 import { StandingFace } from "./standing-face";
 import { useUnpaid } from "./typing";
@@ -70,7 +70,10 @@ export function AfterPaying({
           remember(phoneStore(), shop, { code, bike, bikes, from, to, total, deposit, bring, now: paid, rest }, Date.now());
         }
         setStanding(now);
-        if (now.state !== "waiting" && now.state !== "checking") return;
+        if (now.state !== "waiting" && now.state !== "checking") {
+          forgetDraft(tabStore(), shop);
+          return;
+        }
       }
       const late = Date.now() - since > SLOW_AFTER;
       setSlow(late);

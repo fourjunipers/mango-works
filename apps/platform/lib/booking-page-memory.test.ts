@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  bookedBefore, draftBefore, keepDraft, keyFor, payingBefore, phoneStore, remember, startPaying, stopPaying, type Booked,
+  bookedBefore, draftBefore, forgetDraft, keepDraft, keyFor, payingBefore, phoneStore, remember, startPaying, stopPaying, type Booked,
 } from "./booking-page-memory";
 
 const HOUR = 3_600_000;
@@ -77,6 +77,10 @@ describe("a booking that is being paid", () => {
     expect(draftBefore(tab, "bsr", 1)).toBeNull();
     keepDraft(tab, "bsr", { typed, extras: [], choice: "click" }, 0);
     expect(draftBefore(tab, "bsr", HOUR)).toBeNull();
+    expect(tab.kept.size).toBe(0);
+    // Booked, or over: nobody comes back to the boxes.
+    keepDraft(tab, "bsr", { typed, extras: [], choice: "click" }, 0);
+    forgetDraft(tab, "bsr");
     expect(tab.kept.size).toBe(0);
   });
 

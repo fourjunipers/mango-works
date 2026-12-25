@@ -110,9 +110,11 @@ const DRAFT = 3_600_000;
 
 export const keepDraft = (tab: Store, shop: string, draft: Draft, now: number) =>
   write(tab, `mw_typed_${shop}`, draft, now);
+/** Nobody comes back to the boxes: it is booked, or over. */
+export const forgetDraft = (tab: Store, shop: string) => drop(tab, `mw_typed_${shop}`);
 /** Read once: it is taken out. */
 export function draftBefore(tab: Store, shop: string, now: number): Draft | null {
   const draft = read<Draft>(tab, `mw_typed_${shop}`, now, DRAFT);
-  drop(tab, `mw_typed_${shop}`);
+  forgetDraft(tab, shop);
   return draft;
 }
