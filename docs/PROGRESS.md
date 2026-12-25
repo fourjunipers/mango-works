@@ -32,6 +32,21 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
+
+On `d38b6ef7` (booking-page-3). Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
+
+- **"Booked", to the customer, by itself:** queued in the booking's own transaction when an order of the page becomes `booked` (trigger `orders_booking_mails`), in the language booked in, with the shop as sender and its address as reply-to. Never for an order made at the counter: no confirmation existed for those, and none was added.
+- **"New online booking", to the shop,** in the same step, to where the shop's other mails go: who, what, when, phone, hotel, a link to the order (needs `MW_SITE_URL`).
+- **"Canceled", to the customer, only when staff press Send** (a line under the red "Canceled" line of an online booking; `booking_canceled_mail()` reads where it stands, `send_booking_canceled()` queues it). After an unclear send it warns that a second one may arrive twice.
+- **"Uses us to send mails to strangers" (plan, section 12):** nothing typed on the page is in a mail to a customer, not the name, not the hotel. The mail says that it can be ignored by who didn't book. The shop's mail has them as one line of plain text each, with nothing a mail program would turn into a link.
+- **What is true when it leaves:** the outbox holds the order's id and the language; all else is read at sending. Canceled first: neither goes. Moved: the new time. Merged: the kept customer. Deleted: none, and the shop's mail forgets who it was. A day late, or after the pickup: not sent.
+- **A mail never stops a booking:** the trigger works in an inner block; a failure there leaves a warning and no mail.
+- **The sender runs every minute** (was every five): one line in `netlify/functions/send-messages.mts`.
+- **571 functions, aggregate `fa549b9bc5a8a6fd89906d3daff8d66d`** (the standard check); 564, `9dc05cdcb8996255836c33252473e167` before. 7 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
+- **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing). Nobody is told that a "Booked" didn't arrive. An online order can't be restored by staff.
+- **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
+
 ## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)
 
 On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where a shop's customers book by themselves, `/book/<shop>`. Nothing is paid in this part: confirmed at once, and only where a server setting says it is not the real site.

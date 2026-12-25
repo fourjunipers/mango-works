@@ -5,7 +5,7 @@ import { databaseOutboxStore } from "@/lib/outbox/store";
 import { resendTransport } from "@/lib/outbox/transport";
 
 /**
- * Runs the email sender once (Phase 3 stage 8). Called every few minutes by
+ * Runs the email sender once (Phase 3 stage 8). Called every minute by
  * the scheduled function netlify/functions/send-messages.mts, with the
  * shared secret OUTBOX_SEND_SECRET. It is a route, not the scheduled
  * function itself, because the sender reads the outbox with the

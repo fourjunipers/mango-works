@@ -44,7 +44,8 @@ type Facts = {
   /** The shop's mail alone. */
   order_number?: number;
   slug?: string;
-  customer?: { name: string; phone: string | null; hotel: string | null };
+  /** Null when the order has no customer any more. */
+  customer?: { name: string; phone: string | null; hotel: string | null } | null;
 };
 
 type Block =
@@ -129,9 +130,9 @@ export function wordBookingMail(
         ...last,
       ]);
     case "booking_new": {
-      const customer = facts.customer!;
-      const phone = customer.phone ?? "";
-      const hotel = typed(customer.hotel);
+      const name = typed(facts.customer?.name);
+      const phone = facts.customer?.phone ?? "";
+      const hotel = typed(facts.customer?.hotel);
       const order = t("new.order", { number: facts.order_number! });
       const href = site ? `${site}/${facts.slug}/orders/${facts.order_id}` : null;
       const first = facts.bikes[0]!;
@@ -144,7 +145,7 @@ export function wordBookingMail(
           ...bikes,
           ...extras,
           { kind: "text", lines: [t("total", { amount: money(facts.total) })] },
-          ...part(t("new.customer"), [typed(customer.name)]),
+          ...part(t("new.customer"), name ? [name] : []),
           ...(phone
             ? [{ kind: "links" as const, links: [callable(t("phone"), typed(phone))] }]
             : []),

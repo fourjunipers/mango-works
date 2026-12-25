@@ -49,7 +49,7 @@ function mail(over: Partial<BookingMail> = {}): BookingMail {
     ...over,
   };
 }
-const shopMail = (customer: object = SHOP.customer, language = "en") =>
+const shopMail = (customer: object | null = SHOP.customer, language = "en") =>
   wordBookingMail(mail({ kind: "booking_new", language, reply_to: null, payload: { ...SHOP, customer } }), "https://site.test");
 
 describe("Booked, to the customer", () => {
@@ -231,5 +231,14 @@ describe("the sender's name", () => {
       "Mango Works <sender@example.test>",
     ]);
     expect(fake.sent[1]!.text).toContain("https://site.test/riverside/orders/");
+  });
+});
+
+describe("the shop's mail when the order has no customer any more", () => {
+  it("still tells what was booked and where the order is", () => {
+    const { text } = shopMail(null);
+    expect(text).toContain("K7M2PQ");
+    expect(text).toContain("https://site.test/riverside/orders/");
+    expect(text).not.toMatch(/Customer|Phone|Hotel/);
   });
 });
