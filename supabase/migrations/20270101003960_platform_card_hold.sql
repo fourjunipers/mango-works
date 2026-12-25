@@ -9,6 +9,10 @@
 --  3. platform.ask_hold_step(tenant, request): a member asks.
 --  4. public.hold_step(secret, step), public.hold_step_done(secret, step,
 --     code): our server reads what to do, and notes how it ended.
+--  5. Three functions get a new body, copied from the newest one:
+--       platform_private.level_hold()    writes hold_ref and hold_ends_at;
+--       platform.order_payment_pages()   answers hold_ends_at and the open step;
+--       platform.record_deposit()        staff can't keep a card hold by hand.
 --
 -- WHAT IS NOT HERE. No row of the ledger: what was taken or let go is written
 -- by level_payment() alone, from the provider's own answer. A step is a wish
@@ -30,6 +34,33 @@ begin
   perform set_config('lock_timeout', '3s', true);
 end
 $$;
+
+do $guard$
+declare
+  v record;
+  v_md5 text;
+begin
+  for v in select * from (values
+    ('platform_private.level_hold(platform_private.payment_pages,text,jsonb)',
+      'a2840e22a367c4e9cb7d7af9409b4fd0'),
+    ('platform.order_payment_pages(uuid,uuid)', '9fdc46e5d5e282767ea16a09b0d56721'),
+    ('platform.record_deposit(uuid,jsonb)', '8ce280830360295c712592717cca176b')) f(name, body)
+  loop
+    select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
+    if v_md5 is distinct from v.body then
+      raise exception 'card-hold: % is not the newest body (md5 %)', v.name, v_md5;
+    end if;
+  end loop;
+end;
+$guard$;
+
+create temporary table card_hold_before on commit drop as
+select p.oid, p.prosecdef, p.provolatile, p.proowner, p.proacl::text as acl, p.proconfig
+from pg_proc p
+where p.oid = any (array[
+  to_regprocedure('platform_private.level_hold(platform_private.payment_pages,text,jsonb)'),
+  to_regprocedure('platform.order_payment_pages(uuid,uuid)'),
+  to_regprocedure('platform.record_deposit(uuid,jsonb)')]);
 
 -- 1. When the hold ends -------------------------------------------------------------------------
 alter table platform_private.payment_pages
@@ -318,3 +349,258 @@ $function$;
 revoke all on function public.hold_step_done(text, uuid, text)
   from public, anon, authenticated, service_role;
 grant execute on function public.hold_step_done(text, uuid, text) to anon;
+
+-- 5. Three new bodies ---------------------------------------------------------------------------
+-- Each is the newest body with one addition, marked "Card hold".
+create or replace function platform_private.level_hold(
+  p_page platform_private.payment_pages,
+  p_provider text,
+  p_hold jsonb
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_ref text := p_hold ->> 'ref';
+  v_taken bigint := (p_hold #>> '{taken,amount}')::bigint;
+  v_go bigint := (p_hold #>> '{letGo,amount}')::bigint;
+  v_row uuid := platform_private.provider_row(
+    (p_page).tenant_id, p_provider, p_hold ->> 'ref', 'deposit_hold');
+  v_left bigint;
+  v_missing bigint;
+  v_status text;
+  v_from jsonb;
+  v_answer jsonb;
+begin
+  select o.status into v_status from platform.orders o where o.id = (p_page).order_id;
+  v_from := jsonb_build_object('order_id', (p_page).order_id, 'provider', p_provider,
+    'provider_ref', v_ref);
+  -- Card hold: its own number, and when it ends, each time it is heard of.
+  -- The state is only the hold's when this page is the one it was placed on.
+  if (p_page).state in ('held', 'taken', 'let_go', 'ran_out') and p_hold ->> 'endsAt' is not null then
+    update platform_private.payment_pages g
+    set hold_ref = v_ref, hold_ends_at = (p_hold ->> 'endsAt')::timestamptz
+    where g.id = (p_page).id and (g.hold_ref is null or g.hold_ref = v_ref);
+  end if;
+  if v_row is null
+    and not platform_private.has_payment_red_line((p_page).id, 'hold_missing', v_ref)
+  then
+    begin
+      v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
+        'kind', 'deposit_hold', 'method', 'card', 'amount', (p_hold ->> 'amount')::bigint,
+        'source', 'provider', 'received_at', p_hold ->> 'placedAt'), false);
+    exception
+      when raise_exception or invalid_parameter_value then
+        v_answer := '{"ok": false}'::jsonb;
+    end;
+    if platform_private.ledger_took(v_answer) then
+      v_row := (v_answer ->> 'payment_id')::uuid;
+    else
+      perform platform_private.payment_red_line(
+        p_page, 'hold_missing', v_ref, (p_hold ->> 'amount')::bigint);
+    end if;
+    if v_status = 'canceled' then
+      perform platform_private.payment_red_line(
+        p_page, 'order_canceled', v_ref, (p_hold ->> 'amount')::bigint);
+    end if;
+  end if;
+  if v_row is null then
+    -- Nothing in the ledger to take it from: money that moved is a matter of
+    -- its own.
+    if v_taken is not null then
+      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_taken);
+    end if;
+    return;
+  end if;
+  if platform_private.has_payment_red_line((p_page).id, 'hold_not_written', v_ref) then
+    return;
+  end if;
+  v_from := v_from || jsonb_build_object('deposit_source_id', v_row);
+
+  begin
+    if v_taken is not null and platform_private.provider_row(
+      (p_page).tenant_id, p_provider, v_ref, 'deposit_capture') is null
+    then
+      v_missing := v_taken;
+      -- Somebody drew on this hold by hand: which of the two is right is a
+      -- person's to say. None of the rows.
+      if v_taken + coalesce(v_go, 0) > platform_private.deposit_left(v_row) then
+        raise exception 'hold_not_written' using errcode = 'P0001';
+      end if;
+      v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
+        'kind', 'deposit_capture', 'amount', v_taken, 'source', 'provider',
+        'received_at', p_hold #>> '{taken,at}'), false);
+      if not platform_private.ledger_took(v_answer) then
+        raise exception 'hold_not_written' using errcode = 'P0001';
+      end if;
+      if v_status = 'canceled' then
+        perform platform_private.payment_red_line(p_page, 'order_canceled', v_ref, v_taken);
+      end if;
+      perform platform_private.payment_heard_late(
+        p_page, v_ref, v_taken, (p_hold #>> '{taken,at}')::timestamptz);
+    end if;
+
+    if v_go > 0 and platform_private.provider_row(
+      (p_page).tenant_id, p_provider, v_ref, 'deposit_release') is null
+    then
+      v_missing := coalesce(v_missing, v_go);
+      v_left := least(v_go, platform_private.deposit_left(v_row));
+      if v_left > 0 then
+        v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
+          'kind', 'deposit_release', 'amount', v_left,
+          -- The order page calls a release from the system "expired"
+          -- (order_deposits()).
+          'source', case p_hold #>> '{letGo,why}' when 'ran_out' then 'system' else 'provider' end,
+          'received_at', p_hold #>> '{letGo,at}'), false);
+        if not platform_private.ledger_took(v_answer) then
+          raise exception 'hold_not_written' using errcode = 'P0001';
+        end if;
+      end if;
+      if v_left < v_go then
+        perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_go - v_left);
+      end if;
+    end if;
+  exception
+    -- Capture, payment and release are undone together. try_again passes.
+    when raise_exception or invalid_parameter_value then
+      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_missing);
+  end;
+end;
+$function$;
+
+create or replace function platform.order_payment_pages(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_role text := platform_private.read_role(p_tenant_id);
+begin
+  if platform_private.reads_orders(v_role) is not true then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if not exists (
+    select 1 from platform.orders o where o.id = p_order_id and o.tenant_id = p_tenant_id)
+  then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  return jsonb_build_object('ok', true,
+    'pages', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', g.id, 'kind', g.kind, 'state', g.state, 'amount', g.amount,
+        'currency', g.currency, 'closes_at', g.closes_at, 'hold_ends_at', g.hold_ends_at,
+        -- What was asked of a hold that stands, and nobody has answered yet.
+        'step', case when g.state = 'held' then (
+          select jsonb_build_object('what', s.what, 'amount', s.amount)
+          from platform_private.hold_steps s
+          where s.page_id = g.id and s.ended_at is null) end)
+        order by g.created_at desc, g.id)
+      from platform_private.payment_pages g
+      where g.tenant_id = p_tenant_id and g.order_id = p_order_id
+        and (g.state is not null or platform_private.payment_page_is_lost(g))), '[]'::jsonb),
+    'red_lines', case when v_role in ('owner', 'manager') then coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', l.id, 'what', l.what, 'amount', l.amount, 'currency', l.currency,
+        'answer_by', l.answer_by, 'created_at', l.created_at)
+        order by l.created_at, l.what collate "C", l.id)
+      from platform.payment_red_lines l
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+        and l.settled_at is null), '[]'::jsonb) else '[]'::jsonb end);
+end;
+$function$;
+
+create or replace function platform.record_deposit(p_tenant_id uuid, p_deposit jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_caller text := platform_private.ledger_caller(p_tenant_id);
+begin
+  if v_caller is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+  if v_caller = 'server' then
+    return platform_private.record_deposit(p_tenant_id, p_deposit, false);
+  end if;
+  perform platform_private.ledger_staff_request(p_deposit);
+  -- A staff call carries an idempotency key (S6): a double click or a
+  -- retry after a lost answer must never take the money twice.
+  if platform_private.json_uuid(p_deposit, 'idempotency_key', 'invalid_request') is null then
+    return jsonb_build_object('ok', false, 'reason', 'idempotency_key_required');
+  end if;
+  if (p_deposit ->> 'kind') in ('deposit_hold', 'deposit_release') then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  -- Card hold: a part of it is kept at the provider (ask_hold_step()), and the
+  -- ledger hears it from there. Written by hand, no money would have moved.
+  if p_deposit ->> 'kind' = 'deposit_capture' and exists (
+    select 1 from platform.payments d
+    where d.tenant_id = p_tenant_id and d.kind = 'deposit_hold'
+      and d.id = platform_private.json_uuid(p_deposit, 'deposit_source_id', 'invalid_request'))
+  then
+    return jsonb_build_object('ok', false, 'reason', 'card_hold');
+  end if;
+  return platform_private.record_deposit(p_tenant_id, p_deposit, true);
+end;
+$function$;
+
+-- 6. End check ----------------------------------------------------------------------------------
+do $check$
+declare
+  v record;
+begin
+  if (
+    select count(*) from pg_proc p
+    join card_hold_before b on b.oid = p.oid
+    where p.prosecdef = b.prosecdef and p.provolatile = b.provolatile
+      and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
+      and coalesce(array(select unnest(p.proconfig) order by 1), '{}')
+        = coalesce(array(select unnest(b.proconfig) order by 1), '{}')
+  ) <> 3 then
+    raise exception 'card-hold: a re-created function is not what it was apart from its body';
+  end if;
+  for v in
+    select * from (values
+      ('platform_private.hold_step_is_old(timestamptz)', false, false, array[]::text[]),
+      ('platform.ask_hold_step(uuid,jsonb)', true, true, array['authenticated']),
+      ('public.hold_step(text,uuid)', true, true, array['anon']),
+      ('public.hold_step_done(text,uuid,text)', true, true, array['anon'])
+    ) as t(name, definer, waits, grantees)
+  loop
+    if to_regprocedure(v.name) is null or not exists (
+      select from pg_proc p
+      where p.oid = to_regprocedure(v.name)
+        and p.prosecdef = v.definer
+        and p.provolatile = 'v'
+        and p.proowner = (select r.oid from pg_roles r where r.rolname = current_user)
+        and (select array_agg(c order by c) from unnest(p.proconfig) c)
+          = case when v.waits then array['lock_timeout=6s', 'search_path=""']
+            else array['search_path=""'] end
+        and p.proacl is not null
+        and coalesce((
+          select array_agg(distinct a.grantee::regrole::text order by a.grantee::regrole::text)
+          from aclexplode(p.proacl) a
+          where a.grantee <> p.proowner), array[]::text[]) = v.grantees
+    ) then
+      raise exception '%: missing, not pinned, or executable by someone it should not be', v.name;
+    end if;
+  end loop;
+  if not (select c.relrowsecurity from pg_class c
+      where c.oid = 'platform_private.hold_steps'::regclass)
+    or exists (
+      select 1 from pg_class c, aclexplode(c.relacl) a
+      where c.oid = 'platform_private.hold_steps'::regclass and a.grantee <> c.relowner)
+  then
+    raise exception 'platform_private.hold_steps: open to someone it should not be';
+  end if;
+end
+$check$;
