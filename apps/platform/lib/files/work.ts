@@ -3,7 +3,7 @@ import type { FilesDb } from "./connect";
 import { checkConnection, FOLDER_KINDS, type DueConnection } from "./drive-check";
 import { withDeadline } from "./deadline";
 import type { Fetch } from "./google";
-import { afterRemoval404, askTopFolder, driveFor } from "./session";
+import { afterRemoval404, askTopFolder, driveFor, withItsFolders } from "./session";
 import { removeNow, seenInDrive } from "./upload";
 
 /**
@@ -148,6 +148,9 @@ export async function runDriveChecks(
  *   "failed", and a file to delete stays under "Still to delete". The
  *   database checks the folder named against the row's own.
  * - It has the file and does not say its size or checksum: no answer yet.
+ * - It has the file, and the file's folder or top folder is in the bin or
+ *   gone: the file is in the bin, whatever its own answer says (that is
+ *   late). One of them silent: no answer yet.
  * - Silence, a refusal, a token that does not work: nothing is marked failed
  *   or deleted.
  *
@@ -240,6 +243,7 @@ export async function runFileWork(
     report.tried += 1;
     const shop = file.tenant_id;
     const rootFolderId = typeof answer.root_folder_id === "string" ? answer.root_folder_id : null;
+    const folderId = typeof answer.folder_id === "string" ? answer.folder_id : null;
 
     let session = sessions.get(shop);
     if (!session) {
@@ -293,7 +297,9 @@ export async function runFileWork(
     }
     const held = await session.api.get(file.drive_file_id);
     if (held.ok) {
-      const told = await call("finish_upload", seenInDrive(held.value));
+      const seen = await withItsFolders(session.api, held.value, folderId, rootFolderId);
+      if (seen.silent) silent.add(shop);
+      const told = await call("finish_upload", seenInDrive(seen.file));
       if (!told) return { ...report, stopped: true };
       if (told.state === "ready") report.finished += 1;
       else if (told.remove === true) {

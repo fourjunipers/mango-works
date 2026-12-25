@@ -46,6 +46,9 @@ const google = (send: (signal?: AbortSignal | null) => Promise<Response>): typeo
   if (url.includes("oauth2")) return Response.json({ access_token: "access" });
   if (url.includes("generateIds")) return Response.json({ ids: ["drive-1"] });
   if (url.includes("/upload/")) return send(init?.signal);
+  // The file's folder and the top folder: there, and not in the bin.
+  const folder = /\/files\/(folder|root)\?/.exec(url)?.[1];
+  if (folder) return Response.json({ id: folder, trashed: false });
   return silent(init?.signal);
 };
 
