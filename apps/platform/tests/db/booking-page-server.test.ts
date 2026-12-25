@@ -284,14 +284,16 @@ describe("a marked word in every field", () => {
       vi.spyOn(console, m).mockImplementation(() => undefined),
     );
     const bike = (await onlineBike(shop, 1)).id;
+    // Brought to the hotel: without it the hotel would not be passed on at all.
+    const extras = [await extra(shop, bike, { amount: 20000, where: true })];
     const customer = {
       name: `${WORD} name`, phone: newPhone(), email: `${WORD}@example.test`, hotel: `${WORD} hotel`, language: "en" as const,
     };
     const answers = [
-      await bookFromPage(booking(bike, "1", { customer }), deps),
-      await bookFromPage(booking(bike, "130000", { customer }), deps),
-      await bookFromPage(booking(bike, "130000", { customer }), deps),
-      await bookFromPage(booking(bike, "130000", { customer: { ...customer, email: `${WORD}@` } }), deps).catch(String),
+      await bookFromPage(booking(bike, "1", { extras, customer }), deps),
+      await bookFromPage(booking(bike, "150000", { extras, customer }), deps),
+      await bookFromPage(booking(bike, "150000", { extras, customer }), deps),
+      await bookFromPage(booking(bike, "150000", { extras, customer: { ...customer, email: `${WORD}@` } }), deps).catch(String),
       await bookFromPage(booking(WORD, WORD, { customer, extras: [WORD], key: WORD }), deps).catch(String),
       await readPage(WORD, {}, deps),
     ];

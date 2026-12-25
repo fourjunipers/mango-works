@@ -522,14 +522,15 @@ async function bookOnce(
     const own = extrasOf(read.pricing, wanted.bike).map((row) => row.extra_product_id);
     return told(extras.every((id) => own.includes(id)) ? "unavailable" : "not_online");
   }
-  if (!customer.hotel && read.extras.some((e) => extras.includes(e.id) && asksHotel(e))) {
-    return { ok: false, reason: "hotel" };
-  }
   const decided = decide(read, time, wanted, now);
   if (!decided.ok) return told(decided.reason);
   if (String(totalOf(decided)) !== request.seen) {
     return { ok: false, reason: "price", total: String(totalOf(decided)) };
   }
+  // After the price: a tick set while the page was open can change both, and
+  // the page then shows the new price together with the hotel's box.
+  const brought = read.extras.some((e) => extras.includes(e.id) && asksHotel(e));
+  if (brought && !customer.hotel) return { ok: false, reason: "hotel" };
 
   const { data, error } = await door(deps, "book_from_page", {
     p_shop: request.shop,
@@ -540,7 +541,8 @@ async function bookOnce(
         full_name: customer.name,
         phone: customer.phone,
         email: customer.email,
-        local_address: customer.hotel,
+        // Only for an extra that is brought there, whatever was sent.
+        local_address: brought ? customer.hotel : null,
         language: customer.language,
       },
       lines: decided.order.lines,

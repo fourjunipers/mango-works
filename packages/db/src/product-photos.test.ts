@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-import { photoAddress, publicPhoto } from "./product-photos";
+/** What the database answers the shop's own people. */
+const row = vi.hoisted(() => ({ data: [] as unknown[] }));
+vi.mock("./platform-server", () => {
+  const answer = { eq: async () => ({ data: row.data, error: null }) };
+  return { createClient: async () => ({ from: () => ({ select: () => answer }) }) };
+});
+import { photoAddress, productPhoto, publicPhoto } from "./product-photos";
 
 describe("a photo's address", () => {
   it("holds the shop, the content and the size; no product", () => {
@@ -33,5 +39,19 @@ describe("the photo's public door", () => {
       code: "XX000",
       message: "booking_page_photo failed",
     });
+  });
+});
+
+describe("the staff's preview", () => {
+  const seen = (data: unknown[]) => ((row.data = data), productPhoto("7d1c1f6e-0000-4000-8000-000000000001", "large"));
+
+  it("reads the bytes the database writes as \\x and hex digits; no photo is null", async () => {
+    expect([...(await seen([{ bytes: "\\xffd8ff" }]))!]).toEqual([0xff, 0xd8, 0xff]);
+    expect(await seen([])).toBeNull();
+  });
+
+  it("anything else is an error that says nothing of it, never a broken picture", async () => {
+    for (const bytes of ["/9j/secret", "ffd8ff", "", null, 7])
+      await expect(seen([{ bytes }]), String(bytes)).rejects.toThrow(/^product_photos: not the bytes of a photo$/);
   });
 });

@@ -13,21 +13,25 @@ import { isShop } from "@/lib/booking-page-form";
  *
  * A stranger learns nothing: no such shop, a page that is off, a hidden
  * model, another shop's photo and no photo are one and the same bare 404.
+ * So is the address with anything after a "?": the shared store would keep each
+ * made-up ending as a copy of its own, and each would be one more read here.
  */
 const SIZES: Partial<Record<string, "small" | "large">> = Object.assign(Object.create(null), {
   "small.jpg": "small",
   "large.jpg": "large",
 });
 
-const nothing = () => new Response(null, {
+const nothing = () =>
+  new Response(null, {
     status: 404,
     headers: { "Cache-Control": "no-store", "Netlify-CDN-Cache-Control": "no-store" },
   });
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ shop: string; version: string; file: string }> },
 ) {
+  if (new URL(request.url).search) return nothing();
   const { shop, version, file } = await params;
   const config = bookingPageConfig();
   const size = SIZES[file];

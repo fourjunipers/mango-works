@@ -5,7 +5,11 @@ import type { Picture } from "./shrink";
 const HEAD = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
 const SCAN = [0xff, 0xda, 0, 2];
 const EXIF = [0xff, 0xe1, 0, 0x0a, ...new TextEncoder().encode("Exif\0\0"), 1, 2];
-const jpeg = (size: number, middle: number[] = []) => {
+/** The part of a JPEG that says how large the picture is (C0: baseline, C2: progressive). */
+const frame = (width: number, height: number, mark = 0xc0) => [
+  0xff, mark, 0, 0x0b, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0,
+];
+const jpeg = (size: number, middle: number[] = frame(1200, 900)) => {
   const bytes = new Uint8Array(size);
   bytes.set([...HEAD, ...middle, ...SCAN]);
   return bytes;
@@ -69,6 +73,24 @@ describe("the same photo again on the server, which trusts none of it", () => {
     png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     for (const other of [png, new TextEncoder().encode("<svg/>"), new TextEncoder().encode("%PDF-1.7"), new Uint8Array()])
       expect(checkPhoto(other, "large")).toBe("not_a_photo");
-    expect(checkPhoto(jpeg(500, EXIF), "large")).toBe("camera_data");
+    expect(checkPhoto(jpeg(500, [...EXIF, ...frame(1200, 900)]), "large")).toBe("camera_data");
+  });
+
+  it("at most 1,200 on a side, read from the picture itself; one that doesn't say is no photo", () => {
+    for (const mark of [0xc0, 0xc1, 0xc2])
+      for (const [width, height, wrong] of [
+        [1200, 900, null], [900, 1200, null], [1200, 1200, null], [1, 1, null],
+        [1201, 10, "too_big"], [10, 1201, "too_big"], [65535, 65535, "too_big"],
+        [0, 900, "not_a_photo"], [1200, 0, "not_a_photo"],
+      ] as const)
+        for (const size of ["small", "large"] as const)
+          expect(checkPhoto(jpeg(500, frame(width, height, mark)), size), `${mark} ${width}x${height}`).toBe(wrong);
+    // None; cut off in the middle; and two, of which a browser may take either.
+    expect(checkPhoto(jpeg(500, []), "large")).toBe("not_a_photo");
+    expect(checkPhoto(jpeg(500, [0xff, 0xc0, 0, 5, 8, 0, 9]), "large")).toBe("not_a_photo");
+    expect(checkPhoto(jpeg(500, [...frame(100, 100), ...frame(9000, 9000)]), "large")).toBe("not_a_photo");
+    // C4 is a table, not a size.
+    const table = [0xff, 0xc4, 0, 0x0b, 8, 0xff, 0xff, 0xff, 0xff, 1, 1, 0x11, 0];
+    expect(checkPhoto(jpeg(500, [...table, ...frame(1200, 900)]), "large")).toBeNull();
   });
 });

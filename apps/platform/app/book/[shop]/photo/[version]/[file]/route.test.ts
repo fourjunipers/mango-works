@@ -9,8 +9,8 @@ vi.mock("@mango/db/product-photos", () => ({ publicPhoto }));
 const { GET } = await import("./route");
 
 const VERSION = "c".repeat(64);
-const ask = async (shop = "shop", version = VERSION, file = "small.jpg") => {
-  const response = await GET(new Request("http://localhost/"), { params: Promise.resolve({ shop, version, file }) });
+const ask = async (shop = "shop", version = VERSION, file = "small.jpg", after = "") => {
+  const response = await GET(new Request(`http://localhost/book/${shop}/photo/${version}/${file}${after}`), { params: Promise.resolve({ shop, version, file }) });
   return {
     status: response.status,
     headers: Object.fromEntries(response.headers),
@@ -70,6 +70,10 @@ describe("the address of a model's photo", () => {
       ["shop", VERSION, "toString.jpg"],
     ] as const)
       expect(await ask(...wrong)).toEqual(none);
+    // With anything after a "?" it is no photo's address: else each made-up
+    // ending would be one more copy in the store and one more read here.
+    for (const after of ["?x=1", "?1", "?v=small.jpg&v=2"])
+      expect(await ask("shop", VERSION, "small.jpg", after), after).toEqual(none);
     vi.stubEnv("BOOKING_ENVIRONMENT", "");
     expect(await ask(), "the pages are closed here").toEqual(none);
     expect(publicPhoto).not.toHaveBeenCalled();
