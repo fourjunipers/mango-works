@@ -32,7 +32,7 @@ import {
   type Db,
   type TestTenant,
 } from "./helpers";
-import { answer, between, cancel, DAY, runOut } from "./order-status";
+import { answer, between, cancel, runOut } from "./order-status";
 import {
   booked,
   run,
@@ -55,6 +55,7 @@ afterAll(async () => {
   await Promise.all([deleteTenant(shop), deleteTenant(other)]);
 }, 120_000);
 
+const DAY = 24 * 60;
 const plain = { compress: false };
 const db = (of: Db) => of as unknown as Parameters<typeof agreementPdf>[0];
 const show = (of: Db, orderId: string, id: string, tenant = shop.id) =>
