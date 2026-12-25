@@ -327,6 +327,14 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   // ---- Payment books (20270101003800).
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
+
+  // ---- The payment engine (20270101003950). No provider is asked under a lock.
+  "public.open_payment_page":
+    "The order's row for no key update, then start_payment_page() (above), which takes it again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
+  "public.payment_pages_to_look_at":
+    "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
+  "public.payment_changes_heard":
+    "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
 };
 
 const LOCKS =
