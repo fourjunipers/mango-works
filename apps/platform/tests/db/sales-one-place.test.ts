@@ -62,6 +62,8 @@ const REVIEWED: Record<string, string> = {
     "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
   "platform.money_owed":
     "Its own sum of open, credit and deposits held: order_money_core()'s rules for a whole shop. money-owed.test.ts, sales-parity.test.ts.",
+  "platform.canceled_orders_holding":
+    "money_owed()'s credit and deposits held, for canceled orders alone: canceled-orders-holding.test.ts holds the two together.",
   "platform_private.sales_moves":
     "The one place a sign is decided for a report. sales-parity.test.ts.",
   "platform_private.sales_unknown":
@@ -247,7 +249,7 @@ describe("who adds up the ledger", () => {
 /** Every function that holds a money rule, or an order's place or day. */
 const PINNED: Record<string, string> = {
   "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
-  "platform.close_cash(uuid,jsonb)": "6f9d273afd6bf9f379ad75544154d693",
+  "platform.close_cash(uuid,jsonb)": "5ee7ce5c77114f7fc889e61b4db3cce0",
   "platform_private.apply_order_credit(uuid,uuid)":
     "61ab839f5badaffe78f7dbbef3bab0d2",
   "platform_private.cash_business_date(timestamp with time zone,text)":
@@ -278,15 +280,15 @@ const PINNED: Record<string, string> = {
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "4339c41333ff8bf8892b6782cc48f0d8",
+    "87f115e9dba380ae59f9f4e0d244e3f3",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
-    "d389f061162bc59803ccc54fb224e138",
+    "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
   // chosen by VAT rate, and a last refund's VAT may move by a satang so that
   // an invoice refunded whole comes to 0.00. sales_moves() reads the amount
   // and the VAT each row stores. (3000's own guard names the body before it.)
   "platform_private.record_refund(uuid,jsonb,boolean)":
-    "dfaad2ef0812d06fe5e32b70bd6ef360",
+    "2b0facff90574325b2f25347e0e2fe80",
   "platform_private.record_reversal(uuid,jsonb)":
     "a8237eaa55cc659ab2ba7daa7841e23b",
   "platform_private.void_order_charges(uuid,uuid)":

@@ -2930,7 +2930,7 @@ describe("refund with Any payment across payments, and what a refund makes owed 
     });
   });
 
-  it("a repeat with the same key answers the split refund's rows, once; a repeat with another amount answers the same, as a repeat of a one-row refund does", async () => {
+  it("a repeat with the same key answers the split refund's rows, once; another amount under that key is key_reused, as for a one-row refund", async () => {
     const s = await spread();
     const key = randomUUID();
     const first = taken(
@@ -2941,10 +2941,8 @@ describe("refund with Any payment across payments, and what a refund makes owed 
       await serverRefunds(bangkok, s.order, thb(200), { idempotency_key: key }),
     );
     expect(again).toEqual({ ...first, repeat: true });
-    const other = taken(
-      await serverRefunds(bangkok, s.order, thb(150), { idempotency_key: key }),
-    );
-    expect(other).toEqual({ ...first, repeat: true });
+    const other = await serverRefunds(bangkok, s.order, thb(150), { idempotency_key: key });
+    expect(other.error).toMatchObject({ code: "22023", message: "key_reused" });
     expect(Object.keys(await refunded(s.order))).toHaveLength(2);
     expect((await payments(s.order)).filter((p) => p.kind === "refund")).toHaveLength(2);
 
@@ -2953,13 +2951,9 @@ describe("refund with Any payment across payments, and what a refund makes owed 
     await addCharge(bangkok, order, { total: thb(900) });
     await serverPays(bangkok, order, thb(900));
     const oneKey = randomUUID();
-    const one = taken(
-      await serverRefunds(bangkok, order, thb(200), { idempotency_key: oneKey }),
-    );
-    const oneOther = taken(
-      await serverRefunds(bangkok, order, thb(150), { idempotency_key: oneKey }),
-    );
-    expect(oneOther).toEqual({ ...one, repeat: true });
+    taken(await serverRefunds(bangkok, order, thb(200), { idempotency_key: oneKey }));
+    const oneOther = await serverRefunds(bangkok, order, thb(150), { idempotency_key: oneKey });
+    expect(oneOther.error).toMatchObject({ code: "22023", message: "key_reused" });
     expect((await payments(order)).filter((p) => p.kind === "refund")).toHaveLength(1);
   });
 

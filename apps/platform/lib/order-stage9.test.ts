@@ -17,6 +17,8 @@ import {
 import {
   depositSourcesOf,
   holdRanOut,
+  moneyAfterHold,
+  nothingReserved,
   revertChoices,
 } from "./order-page";
 import {
@@ -141,6 +143,19 @@ describe("refusals in words", () => {
       for (const key of ["total_changed_cancel", "rental_canceled"])
         expect(m.OrderActions.refusal, key).toHaveProperty(key);
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
+  });
+
+  it("money for a run-out hold: not recorded, and what to do first, for an order of the counter and one made online", () => {
+    expect(refusalMessageKey("hold_expired", { action: "take_money" })).toBe("hold_expired_money");
+    expect(refusalMessageKey("hold_expired", { action: "take_money", online: true })).toBe(
+      "hold_expired_money_online",
+    );
+    expect(refusalMessageKey("order_archived", { action: "take_money" })).toBe("order_archived");
+    for (const messages of [en, th]) {
+      const words = messages.OrderActions.refusal as Record<string, string>;
+      expect(words.hold_expired_money).toBeTruthy();
+      expect(words.hold_expired_money_online).toBeTruthy();
+    }
   });
 
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
@@ -465,6 +480,24 @@ describe("the order page's dialogs", () => {
     expect(holdRanOut({ status: "held", holdExpiresAt: "2026-12-02T05:01:00Z" }, now)).toBe(false);
     expect(holdRanOut({ status: "draft", holdExpiresAt: "2026-12-02T04:59:00Z" }, now)).toBe(false);
     expect(holdRanOut({ status: "held", holdExpiresAt: null }, now)).toBe(false);
+  });
+
+  it("says money came in after the hold until a vehicle is reserved again", () => {
+    const moneyAfterHoldAt = "2026-12-02T05:00:00Z";
+    for (const status of ["held", "draft", "canceled"] as const) {
+      expect(moneyAfterHold({ status, moneyAfterHoldAt })).toBe(true);
+      expect(moneyAfterHold({ status, moneyAfterHoldAt: null })).toBe(false);
+    }
+    for (const status of ["reserved", "picked_up", "returned", "archived"] as const)
+      expect(moneyAfterHold({ status, moneyAfterHoldAt })).toBe(false);
+  });
+
+  it("says that no vehicle is reserved when money is taken for a draft, and only then", () => {
+    expect(nothingReserved({ status: "draft" }, "payment")).toBe(true);
+    expect(nothingReserved({ status: "draft" }, "deposit_in")).toBe(true);
+    expect(nothingReserved({ status: "draft" }, "refund")).toBe(false);
+    for (const status of ["held", "reserved", "picked_up", "canceled"] as const)
+      expect(nothingReserved({ status }, "payment")).toBe(false);
   });
 });
 

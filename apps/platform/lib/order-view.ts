@@ -535,6 +535,8 @@ export type OrderView = {
   firstPickupAt: string;
   lastReturnAt: string;
   holdExpiresAt: string | null;
+  /** When the server last recorded money after the hold had run out. */
+  moneyAfterHoldAt: string | null;
   customer: CustomerView | null;
   rentals: RentalView[];
   /** Lines on no rental: items for sale, services, custom lines. */

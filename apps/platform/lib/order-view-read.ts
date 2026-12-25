@@ -86,6 +86,8 @@ export type OrderViewRead = {
     created_by?: string | null;
     created_by_name: string | null;
     hold_expires_at: string | null;
+    /** The server recorded money after the hold ran out; a read of before has none. */
+    money_after_hold_at?: string | null;
     notes: string | null;
     coupon_amount: number | null;
     canceled_at: string | null;
@@ -876,7 +878,9 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const more: MoreAction[] = [];
   if (status !== "canceled" && status !== "archived" && !onlineHold)
     more.push({ action: "take_payment" });
-  if (read.may.refund && read.money.paid > 0) more.push({ action: "refund" });
+  // An archived order takes no refund: it is unarchived first.
+  if (read.may.refund && read.money.paid > 0 && status !== "archived")
+    more.push({ action: "refund" });
   if (read.may.write_off_credit)
     more.push(
       read.money.credit > 0
@@ -936,6 +940,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     firstPickupAt: first,
     lastReturnAt: last,
     holdExpiresAt: o.hold_expires_at,
+    moneyAfterHoldAt: o.money_after_hold_at ?? null,
     customer: read.customer && {
       id: read.customer.id,
       name: read.customer.name,

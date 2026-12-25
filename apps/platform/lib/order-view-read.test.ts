@@ -843,6 +843,26 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     ).toEqual(["unarchive"]);
   });
 
+  it("an archived order offers no refund, with money paid and the permission; a booked one does", () => {
+    const paid = read({ money: { ...read().money, paid: 90000 } });
+    const of = (status: string) =>
+      orderViewFrom(
+        { ...paid, order: { ...paid.order, status }, may: { ...paid.may, refund: true } },
+        NOW,
+      ).more.map((m) => m.action);
+    expect(of("booked")).toContain("refund");
+    expect(of("canceled")).toContain("refund");
+    expect(of("archived")).not.toContain("refund");
+  });
+
+  it("carries when money came in after the hold; a read without it has none", () => {
+    const at = "2026-11-27T03:00:00Z";
+    expect(orderViewFrom(read(), NOW).moneyAfterHoldAt).toBeNull();
+    expect(
+      orderViewFrom(read({ order: { ...read().order, money_after_hold_at: at } }), NOW).moneyAfterHoldAt,
+    ).toBe(at);
+  });
+
   it("never offers revert, refund or write-off when the database would refuse them", () => {
     const paid = read({
       rentals: [rental("r1", { stage: "out", picked_up_at: "2026-11-27T03:00:00Z" })],

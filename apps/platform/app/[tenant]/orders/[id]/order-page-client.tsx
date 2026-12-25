@@ -51,6 +51,8 @@ import { useReadAgain } from "@/lib/use-read-again";
 import { useSuggestedAmount } from "@/components/order/use-suggested-amount";
 import {
   holdRanOut,
+  moneyAfterHold,
+  nothingReserved,
   revertChoices,
   type DepositSource,
 } from "@/lib/order-page";
@@ -310,7 +312,7 @@ export function OrderPageClient({
         setRefundOffer(null);
         setWaiting((all) => settled(all, key));
       },
-      undefined,
+      sent.kind === "payment" || sent.kind === "deposit_in" ? "take_money" : undefined,
       (refusal) => {
         const { reason } = refusal;
         // The form stays open and asks: "Refund that one?" Closed meanwhile,
@@ -391,6 +393,15 @@ export function OrderPageClient({
                 className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
               >
                 {t("hold.ranOut")}
+              </p>
+            )}
+            {moneyAfterHold(order) && (
+              <p
+                role="status"
+                data-testid="money-after-hold"
+                className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+              >
+                {t("hold.moneyAfter")}
               </p>
             )}
             {pending && (
@@ -474,12 +485,17 @@ export function OrderPageClient({
             order.status === "canceled" || order.status === "archived" || isOnlineHold(order)
               ? undefined
               : () => setDialog({ kind: "payment" }),
-          onRefund: read.may.refund ? () => setDialog({ kind: "refund" }) : undefined,
-          onTakeDeposit: isOnlineHold(order)
-            ? undefined
-            : (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
+          // An archived order takes no refund and no deposit: unarchive it first.
+          onRefund:
+            read.may.refund && order.status !== "archived"
+              ? () => setDialog({ kind: "refund" })
+              : undefined,
+          onTakeDeposit:
+            order.status === "archived" || isOnlineHold(order)
+              ? undefined
+              : (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
           onSettleDeposit:
-            depositSources.length > 0
+            depositSources.length > 0 && order.status !== "archived"
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
           onAddCharge:
@@ -489,7 +505,7 @@ export function OrderPageClient({
               ? (chargeId) => setDialog({ kind: "remove_charge", chargeId })
               : undefined,
           onKeepFromDeposit:
-            depositSources.length > 0
+            depositSources.length > 0 && order.status !== "archived"
               ? (keep) => setDialog({ kind: "deposit_settle", rentalId: "", keep })
               : undefined,
           onAddCustomer: mayAddCustomer(order) ? () => setAdding("card") : undefined,
@@ -920,6 +936,14 @@ function MoneyForm({
                 later: f.money(order.payments.dueLater),
               })}
       </p>
+      {nothingReserved(order, kind) && (
+        <p
+          data-testid="nothing-reserved"
+          className="mb-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("nothingReserved")}
+        </p>
+      )}
       <AmountField
         id="money-amount"
         label={t("amount")}

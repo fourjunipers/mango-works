@@ -1062,7 +1062,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     "order_lines",
   ];
 
-  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate", () => {
+  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate, and without deleting a charge (20270101003660)", () => {
     const migrations = migrationsText();
     for (const table of [...readable, "order_counters"]) {
       const rows = lines(`
@@ -1077,7 +1077,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
         table === "order_counters"
           ? "authenticated none"
           : "authenticated select",
-        "service_role delete,insert,references,select,trigger,update",
+        table === "order_charges"
+          ? "service_role insert,references,select,trigger,update"
+          : "service_role delete,insert,references,select,trigger,update",
       ]);
       expect(migrations, table).toMatch(
         new RegExp(
@@ -2293,7 +2295,7 @@ describe("extra charges typed by staff (20270101002950)", () => {
 });
 
 describe("sales reports 1: the roles, the rows and the summary (20270101003000), the list and the cash check (…3010), money owed and cash paid out (…3020)", () => {
-  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed() and cash_out_by_kind() are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed(), cash_out_by_kind() and canceled_orders_holding() (…3300) are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2306,11 +2308,12 @@ describe("sales reports 1: the roles, the rows and the summary (20270101003000),
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('platform', 'platform_private')
           and (p.proname like 'sales%'
-            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind'))
+            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind', 'canceled_orders_holding'))
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.canceled_orders_holding false true false false | true s search_path=""',
       'platform.cash_out_by_kind false true false false | true s search_path=""',
       'platform.money_owed false true false false | true s search_path=""',
       'platform.sales_cash_check false true false false | true s search_path=""',

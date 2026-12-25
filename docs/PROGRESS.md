@@ -32,6 +32,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: Money rules (branch `platform/money-fixes`, not merged)
+
+Migration `20270101003660`; `docs/platform/money-fixes-functions.md` lists each function's change.
+
+- A change of a paid charge names every live difference beside it (`replace_charges()`), else `charges_changed`.
+- An archived order takes no refund and no deposit from staff; the order page offers neither.
+- A ledger key is a repeat only of the same amount, method and deposit; anything else is `key_reused`. A screen that sends a key again reads `key_reused` as "saved already".
+- Staff record no payment and no new deposit on a hold that has run out. What the server reports there is recorded and flagged (`orders.money_after_hold_at`), and the order page says so. Take payment on a draft says that no vehicle is reserved.
+- Cash close: an opening float below what the last close left needs a note, in the database too.
+- Dashboard, owners and managers: "Canceled orders that still hold money" (`canceled_orders_holding()`, the figures of `money_owed()`).
+- The service role can't delete a charge. An order function's error is logged by its code and the function's name.
+
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
 One branch and one PR for the next three sections: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`) and the papers' screens (`292f982`), on top of lost answers and the agreement text (merged, PR 388 and PR 385) and file storage (PR 387, `91c79ad`, files-16), which merges first. Nothing new is built here.
