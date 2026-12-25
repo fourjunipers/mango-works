@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: a photo for each model, and "Ask where to bring it" (branch `platform/booking-photos`, not merged)
+
+On booking-page-3 (`d38b6ef`). Migration `20270101003920`; its last number comes at the join.
+
+- **One photo for each vehicle product**, on its Details tab (owner, manager). Drawn anew in the browser (`lib/files/product-photo.ts`, on the documents' shrinker) in two sizes: 320 px, at most 20 KB, for the list; 1200 px, at most 100 KB, for the second screen. The server checks the bytes again and so does the table.
+- **In our database until there is a public store**: `platform.product_photos`, written by `platform.save_product_photo()`. Only `packages/db/src/product-photos.ts` reads, writes and addresses a photo (a static test holds it): change that file to move them.
+- **The address is the content's checksum**: `/book/<shop>/photo/<checksum>/<small|large>.jpg`, kept by the customer's browser for a year. `private`: no store in between keeps it, so a photo is not given out once its model is hidden or the page is off. Everything a stranger can try is one bare 404. The page's third door, `public.booking_page_photo()`, goes by the page's own rules.
+- **"Ask where to bring it"** (`products.asks_where_to`), a tick on a service that isn't damage cover. With it the page asks for the hotel and books **one** for the whole booking, as the counter does; before, 200 cost 400 with two bikes. Without it: one with each bike, and no hotel. No pricing code and no `store_charges()` changed. No service has the tick until an owner sets it.
+- **Known:** the one delivery hangs on the first bike of the booking, as at the counter.
+- **Left out:** the photo in New order's search (its search reads no photo; more than a few lines), several photos, Moto Mangos' photos.
+
 ## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)
 
 On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where a shop's customers book by themselves, `/book/<shop>`. Nothing is paid in this part: confirmed at once, and only where a server setting says it is not the real site.
