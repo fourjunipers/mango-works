@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   // typecheck, in CI, checks every file (tests/build-typecheck.test.ts).
   typescript: { tsconfigPath: "tsconfig.build.json" },
   // Shared workspace packages ship TypeScript source (no build step).
-  transpilePackages: ["@mango/booking", "@mango/core", "@mango/db"],
+  transpilePackages: ["@mango/booking", "@mango/core", "@mango/db", "@mango/payments"],
   // The papers' PDF library reads files of its own: run it from
   // node_modules, not from a bundle.
   serverExternalPackages: ["pdfkit"],

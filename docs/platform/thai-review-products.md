@@ -4140,3 +4140,63 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 | `FreeCount.freeNowSet` | {count} free now: set it with “Assign a bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “ระบุรถ” |
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
+
+## The order page: online payments (25 Dec 2026)
+
+Branch `platform/payments-engine`. How a payment made on a payment page stands, "Check now", and what needs a person. Seen only by a shop with a payment account.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OnlinePayments.title` | Online payment | การชำระเงินออนไลน์ |
+| `OnlinePayments.kind.payment` | Online payment | ชำระเงินออนไลน์ |
+| `OnlinePayments.kind.hold` | Hold on the card | กันวงเงินบนบัตร |
+| `OnlinePayments.stands.waiting` | Waiting for the customer | รอลูกค้าชำระเงิน |
+| `OnlinePayments.stands.checking` | Still checking | กำลังตรวจสอบ |
+| `OnlinePayments.stands.paid` | Paid | ชำระแล้ว |
+| `OnlinePayments.stands.held` | Held | กันวงเงินแล้ว |
+| `OnlinePayments.stands.taken` | Taken from the hold | หักจากวงเงินที่กันไว้แล้ว |
+| `OnlinePayments.stands.ended` | Ended | สิ้นสุดแล้ว |
+| `OnlinePayments.until` | open until {time} | เปิดถึง {time} |
+| `OnlinePayments.notAgain` | Please don't take it again. | กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.unread` | The online payments can't be shown right now. | ยังแสดงการชำระเงินออนไลน์ไม่ได้ในขณะนี้ |
+| `OnlinePayments.check.button` | Check now | ตรวจสอบตอนนี้ |
+| `OnlinePayments.check.working` | Checking… | กำลังตรวจสอบ… |
+| `OnlinePayments.check.done` | Checked | ตรวจสอบแล้ว |
+| `OnlinePayments.check.refused.not_allowed` | You can't check this payment. | คุณไม่มีสิทธิ์ตรวจสอบการชำระเงินนี้ |
+| `OnlinePayments.check.refused.no_answer` | No answer yet. Please don't take the money again. Check again in a few minutes. | ยังไม่ได้รับคำตอบ กรุณาอย่าเก็บเงินซ้ำ และตรวจสอบอีกครั้งในอีกไม่กี่นาที |
+| `OnlinePayments.check.refused.try_again` | Someone else was working on this order. Check again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ กรุณาตรวจสอบอีกครั้ง |
+| `OnlinePayments.check.refused.not_written` | Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again. | ได้รับเงินแล้วแต่บันทึกไม่ได้ ระบบแจ้ง Mango Works แล้ว กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.check.refused.not_understood` | The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ เจ้าของร้านหรือผู้จัดการต้องตรวจสอบใน Dashboard ของผู้ให้บริการ กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.check.refused.failed` | This couldn't be checked. Mango Works has been told. | ตรวจสอบไม่ได้ ระบบแจ้ง Mango Works แล้ว |
+| `OnlinePayments.answerBy` | Answer by {time}. | ตอบภายใน {time} |
+| `OnlinePayments.settle.button` | Settled | จัดการแล้ว |
+| `OnlinePayments.settle.note` | Note: what was done | หมายเหตุ: จัดการอย่างไร |
+| `OnlinePayments.settle.save` | Save | บันทึก |
+| `OnlinePayments.settle.working` | Saving… | กำลังบันทึก… |
+| `OnlinePayments.settle.cancel` | Cancel | ยกเลิก |
+| `OnlinePayments.settle.refused.not_allowed` | Only owners and managers can do this. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ทำได้ |
+| `OnlinePayments.settle.refused.try_again` | Someone else was working on this. Nothing was saved: try again. | มีคนอื่นกำลังทำรายการนี้อยู่ ยังไม่ได้บันทึก ลองอีกครั้ง |
+| `OnlinePayments.settle.refused.failed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `OnlinePayments.settle.refused.no_answer` | No answer came back. It may have been saved: reload this page and look. | ไม่ได้รับคำตอบกลับ อาจบันทึกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `OnlinePayments.red.wrong_account` | The payment is in another account. Not entered. | การชำระเงินอยู่ในบัญชีอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_reference` | The payment belongs to something else. Not entered. | การชำระเงินนี้เป็นของรายการอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_site` | Test money and real money are mixed up. Not entered. | เงินทดสอบกับเงินจริงปนกัน ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_kind` | A hold where a payment was expected, or the other way round. Not entered. | ได้รับการกันวงเงินแทนการชำระเงิน หรือกลับกัน ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_currency` | The payment is in another currency. Not entered. | การชำระเงินเป็นสกุลเงินอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_amount` | Another amount arrived than the page asked for. Entered as it arrived. | ยอดเงินที่ได้รับไม่ตรงกับที่เรียกเก็บ บันทึกตามยอดที่ได้รับแล้ว |
+| `OnlinePayments.red.second_page` | Two payment pages were opened for one payment. | มีการเปิดหน้าชำระเงินสองหน้าสำหรับการชำระเงินเดียว |
+| `OnlinePayments.red.paid_twice` | The customer paid twice. | ลูกค้าชำระเงินซ้ำสองครั้ง |
+| `OnlinePayments.red.paid_too_late` | Paid after the hold on the vehicle ended. The booking is canceled, the money is credit. | ชำระเงินหลังหมดเวลากันรถ การจองถูกยกเลิกแล้ว เงินเป็นเครดิต |
+| `OnlinePayments.red.heard_too_late` | Paid in time, but we heard of it too late. The booking is canceled: book it again or refund. | ลูกค้าชำระเงินทันเวลา แต่ระบบทราบช้า การจองถูกยกเลิกแล้ว กรุณาจองใหม่หรือคืนเงิน |
+| `OnlinePayments.red.order_canceled` | Money arrived for a canceled order. | ได้รับเงินสำหรับคำสั่งจองที่ยกเลิกแล้ว |
+| `OnlinePayments.red.heard_after_a_day` | Entered more than a day after it happened. Tell the bookkeeper. | บันทึกช้ากว่าวันที่เกิดรายการเกินหนึ่งวัน กรุณาแจ้งฝ่ายบัญชี |
+| `OnlinePayments.red.refund_failed` | A refund failed. The customer does not have the money. | การคืนเงินไม่สำเร็จ ลูกค้ายังไม่ได้รับเงิน |
+| `OnlinePayments.red.refund_not_written` | This much was refunded at the provider and doesn't fit into the order. | มีการคืนเงินผ่านผู้ให้บริการจำนวนนี้ ซึ่งบันทึกในคำสั่งจองไม่ได้ |
+| `OnlinePayments.red.chargeback` | The customer's bank disputes the payment. Answer before the date. | ธนาคารของลูกค้าปฏิเสธรายการชำระเงิน กรุณาตอบก่อนวันที่กำหนด |
+| `OnlinePayments.red.chargeback_lost` | The dispute is lost. The money stays gone. | แพ้ข้อโต้แย้ง เงินจำนวนนี้จะไม่ได้คืน |
+| `OnlinePayments.red.chargeback_not_written` | This much was taken back and doesn't fit into the order. | เงินจำนวนนี้ถูกเรียกคืน แต่บันทึกในคำสั่งจองไม่ได้ |
+| `OnlinePayments.red.return_not_written` | Money came back to us (from a dispute or a failed refund) and couldn't be entered. | มีเงินกลับเข้ามา (จากข้อโต้แย้งหรือการคืนเงินที่ไม่สำเร็จ) แต่บันทึกไม่ได้ |
+| `OnlinePayments.red.hold_not_written` | What was taken from the hold or let go couldn't be entered. Compare it with what staff entered. | ยอดที่หักหรือปล่อยจากวงเงินที่กันไว้บันทึกไม่ได้ กรุณาตรวจสอบกับที่พนักงานบันทึก |
+| `OnlinePayments.red.not_understood` | The payment provider's answer can't be read. Look in its Dashboard. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ กรุณาตรวจสอบใน Dashboard ของผู้ให้บริการ |
+| `OnlinePayments.red.hold_missing` | A hold on the card couldn't be entered. No money has moved. | บันทึกการกันวงเงินบนบัตรไม่ได้ ยังไม่มีการตัดเงิน |
+| `OnlinePayments.red.other` | Something about this payment needs a look. | มีเรื่องเกี่ยวกับการชำระเงินนี้ที่ต้องตรวจสอบ |

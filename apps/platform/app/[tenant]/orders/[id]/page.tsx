@@ -22,6 +22,7 @@ import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
 import { readSavedCounts } from "@/lib/saved-counts-data";
+import { OrderPayments } from "@/components/payments/order-payments";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -112,6 +113,7 @@ export default async function OrderPage({
       depositSources={depositSourcesOf(rows)}
       papers={papers}
       payments={refundablePayments(rows)}
+      onlinePayments={<OrderPayments slug={slug} tenant={membership.tenant} orderId={id} />}
     />
   );
 }

@@ -1,0 +1,59 @@
+/**
+ * What an order says about its payment pages (platform.order_payment_pages()):
+ * every page something can still happen on, and beside those the newest one.
+ * Pure, so that the screen and "Check now" mean the same pages.
+ */
+export type OrderPage = {
+  id: string;
+  kind: "payment" | "hold";
+  state: string | null;
+  amount: number;
+  currency: string;
+  closes_at: string;
+};
+
+export type RedLine = {
+  id: string;
+  what: string;
+  amount: number | null;
+  currency: string;
+  answer_by: string | null;
+  created_at: string;
+};
+
+export type OrderPayments = { pages: OrderPage[]; red_lines: RedLine[] };
+
+export type Stands = "waiting" | "checking" | "paid" | "held" | "taken" | "ended";
+export type ShownPage = Omit<OrderPage, "state" | "closes_at"> & { stands: Stands; closesAt: string };
+
+const OPEN: readonly Stands[] = ["waiting", "checking", "held"];
+
+/**
+ * "Still checking" is everything we can't be sure of: no answer yet, the bank
+ * is at it, or a page that should have closed and nobody has asked since.
+ */
+export function standsOf({ state, closes_at }: Pick<OrderPage, "state" | "closes_at">, now: number): Stands {
+  switch (state) {
+    case "awaiting_customer":
+      return now < Date.parse(closes_at) ? "waiting" : "checking";
+    case "paid":
+    case "held":
+    case "taken":
+      return state;
+    case "canceled":
+    case "expired":
+    case "failed":
+    case "let_go":
+    case "ran_out":
+      return "ended";
+    default:
+      return "checking";
+  }
+}
+
+/** Newest first, as they come. */
+export function shownPages(pages: OrderPage[], now: number): ShownPage[] {
+  return pages
+    .map(({ state, closes_at, ...page }) => ({ ...page, closesAt: closes_at, stands: standsOf({ state, closes_at }, now) }))
+    .filter((page, i) => i === 0 || OPEN.includes(page.stands));
+}

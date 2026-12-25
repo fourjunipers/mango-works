@@ -199,6 +199,10 @@ const REVIEWED: Record<string, string> = {
   "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
   "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
 
+  // The payment engine (20270101003950): what a payment page asks for.
+  "public.open_payment_page":
+    "One order's open amount, paid money and deposit, from order_money_core(). It writes no ledger row.",
+
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
   "platform.return_early": "One order's figures, answered.",
