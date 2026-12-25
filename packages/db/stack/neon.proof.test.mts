@@ -43,7 +43,7 @@ const env = process.env;
 // Every key set, or none (a skip); some set fails (neon-proof-env.mts).
 const READY = neonProofEnv(env);
 
-/** The 16 price-writing functions (§8a point 7; the last two since 20270101002960). */
+/** The 17 price-writing functions (§8a point 7; two since 20270101002960, the last since 20270101003795). */
 const FOURTEEN: Record<string, string[]> = {
   create_order: ["p_tenant_id", "p_order"],
   hold_order: ["p_tenant_id", "p_order_id", "p_request"],

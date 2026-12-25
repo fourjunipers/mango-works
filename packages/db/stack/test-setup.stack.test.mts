@@ -1,6 +1,6 @@
 // Point 7's newest Neon-only step (supabase/neon-only/20270101002960_platform_staff_charge_grants.sql,
 // after 20261220000100, whose end check it restates): its end check
-// refuses any grant to platform_server beyond the 16 price writers.
+// refuses any grant to platform_server beyond the 17 price writers.
 // Each case runs in a transaction that is rolled back.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
