@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## The X that removes a line (branch `platform/remove-line`, 25 Dec 2026, in review)
+
+Part I of the one-page order plan. App code only: no migration; `cancel_rental()` does the work as before.
+
+- **The X** at the end of a line takes the bike, or the helmet, off the order. It replaces "Cancel rental". Who has it: `lib/order-view-read.ts`. None on the only bike, on what is out or returned, or on a held order from the booking page (the rule for those comes with the booking page's join).
+- **At once, or a window**: one function, `goesAtOnce()` in `lib/remove-line.ts`. At once only when no money is or was on the order and nothing changes for what stays; the deposit asked may fall by exactly the line's own. In doubt the window comes. No undo (Mark).
+- **The server judges it again** when the line goes without a window (`confirmCancel(..., unasked)`): money that came in between is refused `total_changed`, and the window opens with the new figures.
+- **No answer**: the page says so and reads the order again. Pressed again, a line that is gone already is no error.
+- **Removed lines** are not on the page of an order that goes on; History has them. Their money still counts in the total.
+- **Known:** the staying bike's old price line stays struck through beside the new one, as after every new price. Refusals still say "canceled" and "cancel again". A helmet of a bike that is out can't be removed.
+
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 
 Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.

@@ -3481,3 +3481,21 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
 | `OrderPage.canceled.note` | Reason: {note} | เหตุผล: {note} |
 
 Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.
+
+## The X that removes a line (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `OrderPage.rentalAction.cancel_rental` ("Cancel rental") is gone: the X took its place. {name} is a bike or a helmet, with its plate.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.lines.remove` | Remove {name} | ลบ {name} |
+| `OrderPage.lines.removed` | {name} removed. | ลบ {name} แล้ว |
+| `OrderActions.refusal.no_answer_cancel_closed` | We couldn't tell whether it was saved: no answer came back. Look at the lines of the order. | ไม่ทราบว่าบันทึกแล้วหรือไม่ เพราะไม่ได้รับคำตอบกลับ โปรดดูรายการในคำสั่งซื้อ |
+| `OrderChanges.cancelRental.title` | Remove {name} | ลบ {name} |
+| `OrderChanges.cancelRental.intro` | Only this line leaves the order; the rest stays. | ลบเฉพาะรายการนี้ ส่วนอื่นของออเดอร์ยังอยู่ |
+| `OrderChanges.cancelRental.extras` | Removed with it: {names}. | ลบไปพร้อมกัน: {names} |
+| `OrderChanges.cancelRental.dearer` | Removing it makes this order {amount} more expensive. | การลบรายการนี้ทำให้ยอดของคำสั่งซื้อเพิ่มขึ้น {amount} |
+| `OrderChanges.cancelRental.noFigures` | The new total couldn't be worked out: no answer came back. Nothing is removed. | คำนวณยอดรวมใหม่ไม่ได้ เพราะไม่ได้รับคำตอบกลับ ยังไม่มีการลบ |
+| `OrderChanges.cancelRental.confirm` | Remove | ลบ |
+
+Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` (its title is now "ลบรายการหรือยกเลิกออเดอร์").

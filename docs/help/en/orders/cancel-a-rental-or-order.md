@@ -1,26 +1,44 @@
 ---
-title: Cancel a rental or an order
-summary: Cancel one rental or the whole order before anything is picked up, and choose what happens to money already paid.
+title: Remove a line or cancel an order
+summary: Take one bike or helmet off an order, or cancel the whole order, before anything is picked up, and choose what happens to money already paid.
 roles: [owner, manager, staff]
-keywords: [cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, keep the money, refund, deposit, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, เก็บเงินไว้, คืนเงิน]
+keywords: [remove a bike, remove a line, remove a helmet, take off the order, delete a line, X, cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, keep the money, refund, deposit, ลบรถ, ลบรายการ, ลบหมวกกันน็อก, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, เก็บเงินไว้, คืนเงิน]
 screens: [/[tenant]/orders/[id]]
 updated: 2026-12-25
 ---
 
-# Cancel a rental or an order
+# Remove a line or cancel an order
 
-- **Cancel rental** cancels one rental on the order. The rest of the order stays. It is offered on a rental that is **Held**, **Draft** or **Reserved**.
+- **The X at the end of a line** takes that bike, or that helmet or other extra, off the order. The rest of the order stays. It is on a line that is **Held**, **Draft** or **Reserved**.
 - **Cancel order** (under **More actions**) cancels every rental on the order and releases its vehicles. It is offered on an order that is not returned, cancelled or archived, and is grey with **A vehicle is out: return it first** while any vehicle is out.
 
 Who can do this: owners, managers and staff. No staff permission is needed.
 
 ## Steps
 
-1. Open the order. For one rental, press **Cancel rental** on its line. For the whole order, open **More actions** and press **Cancel order**.
-2. The dialog is **Cancel {name}** or **Cancel order #{number}?**
-3. **Cancel rental** asks nothing: read what the dialog says about money and the deposit (below), then press **Cancel rental**. Press **Back** to leave without cancelling.
-4. **Cancel order** asks nothing either when no money is on the order: press **Cancel order**. With money paid on it, choose what happens to that money (below). Press **Back** to leave without cancelling.
-5. **Reason, if you want to give one** is never required: one line, for example "flight moved". Whoever can open the order can read it.
+To take one line off:
+
+1. Open the order and press the **X** at the end of the line.
+2. If no money is on the order and nothing else changes, the line is gone at once, without a question, and the page says **"{name} removed."** The vehicle is free again. There is no undo: to have it back, add it again.
+3. If money was paid or a deposit taken, or if the rest of the order would change (its price, coupon, tax or deposit), the window **Remove {name}** opens first. Read what it says about money and the deposit (below), then press **Remove**. Press **Back** to leave the line on the order.
+
+To cancel the whole order:
+
+1. Open **More actions** and press **Cancel order**. The window is **Cancel order #{number}?**
+2. With no money on the order it asks nothing: press **Cancel order**. With money paid on it, choose what happens to that money (below). Press **Back** to leave without cancelling.
+3. **Reason, if you want to give one** is never required: one line, for example "flight moved". Whoever can open the order can read it.
+
+## What goes with a line
+
+- A bike takes its helmets and other extras along.
+- Helmets on one line go together: a line of two goes as two.
+- A removed line is no longer on the order page. The History keeps it: **Rental canceled**.
+
+## A line without an X
+
+- **It is the only bike on the order.** Cancel the whole order instead.
+- **It is out or returned.** The other lines of the order keep their X. A helmet that went out with a bike has none either.
+- **The order came from the booking page and is still held.** Wait until it is reserved, or cancel the whole order.
 
 ## What happens to money
 
@@ -29,10 +47,10 @@ Who can do this: owners, managers and staff. No staff permission is needed.
    - **Keep the money**: **"The shop keeps {amount} and owes the customer nothing. Sales don't change."**
    - **Decide later**: **"It stays on the order as “Paid too much”."** The cancelled order then shows **Paid too much** with **Refund** and **Keep the money** beside it. See [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 - You see only what you may do: staff need the shop's permission for **Refund money** and for **Keep the money**. Without either, the window says **"Ask a manager to refund it."**
-- When one rental is cancelled, money already paid for it stays on the order: **"{amount} will then be paid too much. Refund it from Payments."**
+- When one line is removed, money already paid for it stays on the order: **"{amount} will then be paid too much. Refund it from Payments."**
 - When the whole order is cancelled, its charges are cancelled with it. The app adds no cancellation fee.
-- When one rental is cancelled, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it: that much is then paid too much.
-- If a deposit was held on a card, the dialog says **"The hold on the card is still open after this. It has to be released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
+- When one line is removed, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it: that much is then paid too much.
+- If a deposit was held on a card, the window says **"The hold on the card is still open after this. It has to be released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## After the cancel
 
@@ -40,6 +58,7 @@ A cancelled order shows a line under its header with when and by whom, and the r
 
 ## Common problems
 
+- **"We couldn't tell whether it was saved: no answer came back. Look at the lines of the order."** The connection dropped. If the line is still there, press its X again: a line that was already removed simply goes.
 - **"This rental can't be canceled: it is out or returned, or the order is closed."** Only rentals that are not picked up can be cancelled. A vehicle that is out is returned first: see [Return a rental](return-a-rental.md).
 - **"It's the last rental on the order: cancel the order instead."**
 - **"The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to."** Press cancel once more.
