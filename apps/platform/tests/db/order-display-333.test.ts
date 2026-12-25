@@ -534,7 +534,7 @@ describe("the migration that re-creates order_view() and order_history()", () =>
   );
   const SUFFIX = "_platform_order_display_names.sql";
 
-  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql (order_history()) and 20270101003660_platform_money_fixes.sql (order_view())", () => {
+  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql (order_history()), 20270101003660_platform_money_fixes.sql (order_view()), 20270101003740_platform_deposit_rule.sql and 20270101003790_platform_saved_prices.sql", () => {
     const files = readdirSync(FOLDER)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -553,6 +553,9 @@ describe("the migration that re-creates order_view() and order_history()", () =>
       "20270101002950_platform_staff_charges.sql",
       // Starts from this migration's order_view(): its guard names that md5.
       "20270101003660_platform_money_fixes.sql",
+      "20270101003740_platform_deposit_rule.sql",
+      // order_history() again, from 3740's: a price typed on a saved order.
+      "20270101003790_platform_saved_prices.sql",
     ]);
     const text = readFileSync(`${FOLDER}${mine[0]}`, "utf8");
     for (const [fn, md5] of [
