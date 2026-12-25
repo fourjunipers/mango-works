@@ -90,6 +90,8 @@ begin
       ('platform_private.documents_guard()', 'fbcfaa17b72d7348d90f12b6ec7c04ee'),
       ('platform_private.documents_audit()', '44f098a1623517c6dfc712a97e136938'),
       ('platform_private.order_buyers_audit()', '40cd0cd8ed8dc6f8250f327324cdb728'),
+      -- File storage's body (20270101003620), which stands before this one. It only adds:
+      -- the passport number, the customer's files, files_left. Still one update of the customer.
       ('platform.anonymise_customer(uuid,jsonb)', 'b5d7fab071f1a2a772922285a2c756bf')
     ) as t(name, md5)
   loop
