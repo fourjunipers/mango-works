@@ -395,7 +395,7 @@ for (const width of [375, 1280])
       await refundTheOther(page, second);
       await button(await lostIn(page), "Send it again").click();
       await expect(page.getByRole("dialog")).toBeHidden();
-      await expect(page.getByText("This credit belongs to another payment.")).toBeVisible();
+      await expect(page.getByText("What was paid too much belongs to another payment.")).toBeVisible();
       await expect(page.getByTestId("lost-notice")).toHaveCount(0);
       expect(await refundOf(order)).toEqual([]);
     });
