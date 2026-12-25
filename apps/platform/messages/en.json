@@ -5276,7 +5276,7 @@
     "sums": {
       "total": "Total",
       "deposit": "Deposit, given back at return",
-      "bring": "Bring with you"
+      "bring": "Due at pickup"
     },
     "payNothing": "You pay nothing now. You pay at pickup.",
     "papers": "Please bring your passport and your driving licence.",

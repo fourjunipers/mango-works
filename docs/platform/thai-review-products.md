@@ -4271,7 +4271,7 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Book.errors.email` | Check your email address. | ตรวจสอบอีเมลของคุณ |
 | `Book.sums.total` | Total | รวมทั้งหมด |
 | `Book.sums.deposit` | Deposit, given back at return | เงินมัดจำ ได้คืนเมื่อคืนรถ |
-| `Book.sums.bring` | Bring with you | เงินที่ต้องเตรียมมา |
+| `Book.sums.bring` | Due at pickup | ยอดที่ต้องจ่ายตอนรับรถ |
 | `Book.payNothing` | You pay nothing now. You pay at pickup. | ตอนนี้ยังไม่ต้องจ่าย จ่ายตอนรับรถ |
 | `Book.book` | Book | จอง |
 | `Book.booking` | Booking… | กำลังจอง… |

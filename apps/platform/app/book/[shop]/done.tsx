@@ -7,7 +7,7 @@ import type { Booked } from "@/lib/booking-page-memory";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
 import { AskLink } from "./ask-link";
 
-/** Screen 3: the code, when, what to bring, and where. */
+/** Screen 3: the code, when, what is due at pickup, and where. */
 export function Done({
   booked,
   currency,
@@ -69,7 +69,7 @@ export function Done({
   );
 }
 
-/** Total, deposit and what to bring. The two last only where there is a deposit. */
+/** Total, deposit and what is due at pickup. The two last only where there is a deposit. */
 export function Sums({ sums, money }: { sums: { total: string; deposit: string; bring: string }; money: (minor: string) => string }) {
   const t = useTranslations("Book");
   const row = (label: string, value: string, strong = false) => (
