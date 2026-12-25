@@ -156,6 +156,22 @@ describe("Paid too much", () => {
     expect(words(neither)).toContain("Ask a manager to refund it.");
   });
 
+  it("an archived order: nobody can refund it, a manager neither, until it is unarchived", () => {
+    const page = html(
+      <OrderPageView
+        order={{
+          ...returnedOrder,
+          status: "archived",
+          payments: { ...returnedOrder.payments, credit: 75000 },
+        }}
+        now={FIXTURE_NOW}
+        handlers={{}}
+      />,
+    );
+    expect(words(page)).toContain("The order is archived: unarchive it first.");
+    expect(words(page)).not.toContain("Ask a manager");
+  });
+
   it("nothing of it when no money is left", () => {
     expect(html(<PaidTooMuch amount={0} {...f} onRefund={nothing} onKeep={nothing} />)).toBe("");
   });

@@ -6,7 +6,8 @@ import { useOrderFormat } from "./format";
 
 /**
  * "Paid too much ฿750" with its two words beside it, each only for who may
- * do it; who may do neither is sent to a manager. Nothing when none is left.
+ * do it; who may do neither is sent to a manager, and on an archived order
+ * everybody is told to unarchive it first. Nothing when none is left.
  */
 export function PaidTooMuch({
   amount,
@@ -14,14 +15,17 @@ export function PaidTooMuch({
   timeZone,
   onRefund,
   onKeep,
+  archived = false,
 }: {
   amount: number;
   currency: string;
   timeZone: string;
   onRefund?: () => void;
   onKeep?: () => void;
+  archived?: boolean;
 }) {
   const t = useTranslations("OrderPage.paidTooMuch");
+  const refusal = useTranslations("OrderActions.refusal");
   const f = useOrderFormat(currency, timeZone);
   if (amount <= 0) return null;
   return (
@@ -44,7 +48,9 @@ export function PaidTooMuch({
           )}
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">{t("askManager")}</p>
+        <p className="text-sm text-muted-foreground">
+          {archived ? refusal("order_archived") : t("askManager")}
+        </p>
       )}
     </div>
   );

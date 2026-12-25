@@ -268,6 +268,7 @@ export function OrderPageView({
             paperUnder={paperUnder}
             onKeep={handlers.onKeep}
             tooMuchAbove={order.cancel !== null}
+            archived={order.status === "archived"}
           />
           <ChargesCard
             charges={order.charges}

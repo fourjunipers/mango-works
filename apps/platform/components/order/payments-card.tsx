@@ -37,6 +37,7 @@ export function PaymentsCard({
   paperUnder,
   onKeep,
   tooMuchAbove = false,
+  archived = false,
 }: {
   payments: PaymentsView;
   currency: string;
@@ -49,6 +50,8 @@ export function PaymentsCard({
   onKeep?: () => void;
   /** "Paid too much" stands at the top of the page already. */
   tooMuchAbove?: boolean;
+  /** Nothing can be given back before the order is unarchived. */
+  archived?: boolean;
 }) {
   const t = useTranslations("OrderPage.payments");
   const f = useOrderFormat(currency, timeZone);
@@ -84,6 +87,7 @@ export function PaymentsCard({
             timeZone={timeZone}
             onRefund={onRefund}
             onKeep={onKeep}
+            archived={archived}
           />
         </div>
       )}
