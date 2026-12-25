@@ -41,7 +41,7 @@ One branch for the next seven sections, on top of the night join: money rules (`
 - **Built at the join:** a payment, a refund or a deposit answered `key_reused` says "This was saved already with another amount. Look at the list below.", the order is read again and nothing is sent again. An archived order with money paid too much says to unarchive it first, not "Ask a manager".
 - **Tests:** the made-up people of the browser tests sign in more often than an email may in 15 minutes (rights' new limit), so `forgetTries()` clears the count on the test's own stack.
 - **`unit_choices()` read at the join** (it had no review of its own): no fault found. It writes and locks nothing, refuses another shop's rental as not found, refuses an online order still held (`online_hold`, by `order_caller()`), names no customer, and its five underlying functions are the ones it was written against. Its own known limits stand in its section below.
-- FIGURES
+- 523 functions, aggregate `082a8b53292640a918de37324fb4983e`, line by line the same on a new stack and on a Supabase stack, both from nothing (154 migrations, and 4 more of the new stack alone). The sum here: the md5 of `schema.name(arguments) md5(body)` for each function of `platform`, `platform_private` and `public`, sorted, one a line, extensions left out; not the sum of the earlier sections. `database.types.ts` is what the CLI makes.
 
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
 
