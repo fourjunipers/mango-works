@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lookAtPage } from "@/lib/payments/look";
 import { openPaymentPage } from "@/lib/payments/open";
 import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
-import { answer, between, customer, vehicle } from "./order-status";
+import { answer, between, customer, pickUp, vehicle } from "./order-status";
 import { at, level, openAccount, pageOf, redLines, withPaymentsSecret } from "./payment-books";
 import { deposit, engineOn, newWorld, opened, refOf, standingOf, type TestEngine, type World } from "./payment-engine";
 import { swapUnit } from "./rental-changes";
@@ -107,6 +107,9 @@ describe("what was held once is not asked for again", () => {
   it("then the bike is changed for one with 5,000.00: a page over 3,000.00", async () => {
     const { orderId, rentalId, unit } = await book(click, CLICK);
     await runsOut(await placed(orderId, CLICK));
+    // A bike is changed while it is out.
+    const out = await answer(pickUp(shop.members.staff.db, shop, orderId) as never);
+    expect(out.ok, JSON.stringify(out)).toBe(true);
     const swapped = await answer(
       swapUnit(shop.members.staff.db, shop, orderId, rentalId, {
         unit_id: cb.units.shift()!, was_unit_id: unit, same_price: true, deposit_more: CB - CLICK,
