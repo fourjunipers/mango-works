@@ -97,7 +97,7 @@ declare
   v_md5 text;
 begin
   for v in select * from (values
-    ('platform_private.record_refund(uuid,jsonb,boolean)', '2b0facff90574325b2f25347e0e2fe80'),
+    ('platform_private.record_refund(uuid,jsonb,boolean)', 'af7c99710b7daeee84ee7fadde85d5ff'),
     ('platform_private.apply_order_credit(uuid,uuid)', '61ab839f5badaffe78f7dbbef3bab0d2'),
     ('platform_private.store_charges(uuid,uuid,text,jsonb,uuid[],integer,boolean,text[])',
       '35bc2d651c585a10eccae4666dc07b83')) f(name, body)

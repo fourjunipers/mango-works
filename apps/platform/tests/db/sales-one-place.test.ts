@@ -533,7 +533,7 @@ describe("every kind of ledger row is decided", () => {
         " ",
       ),
     ).toEqual([
-      // A refund in one step (20270101003760): credit_applied rows only.
+      // A refund in one step (20270101003750): credit_applied rows only.
       "platform.refund_order",
       ...[
         "apply_order_credit",

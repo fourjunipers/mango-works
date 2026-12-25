@@ -135,7 +135,7 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003760) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003750) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
   },
   "platform_private.replace_charges": {
     how: "held",
@@ -375,7 +375,7 @@ describe("the writers of platform.order_charges (static)", () => {
       .map((f) => ({ name: f.name, body: code(f.body) }))
       .filter((f) => ledgerWrite.test(f.body));
     expect(writers.map((f) => f.name).sort()).toEqual([
-      // A refund in one step (20270101003760): beside record_refund()'s rows
+      // A refund in one step (20270101003750): beside record_refund()'s rows
       // it writes credit_applied rows, which set its own credit charge
       // against the very charges the refund opened.
       "platform.refund_order",
@@ -435,7 +435,7 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform.record_deposit",
       "platform.record_payment",
       "platform.record_refund",
-      // A refund in one step (20270101003760): staff only.
+      // A refund in one step (20270101003750): staff only.
       "platform.refund_order",
       "platform.restore_order",
       "platform.revert_return",

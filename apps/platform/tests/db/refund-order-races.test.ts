@@ -1,5 +1,5 @@
 /**
- * platform.refund_order() (20270101003760) under true concurrency. MONEY. On
+ * platform.refund_order() (20270101003750) under true concurrency. MONEY. On
  * gates, never on a clock: another session holds the order's row, both calls
  * are seen waiting for it, then the row is let go.
  */

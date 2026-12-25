@@ -15,7 +15,7 @@ Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decis
 
 ## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
 
-Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-2`; no PR yet, the migration's number (`20270101003760`) changes at the join.
+Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-2`; no PR yet, the migration's number (`20270101003750`) changes at the join.
 
 - **`platform.refund_order(p_tenant_id, p_request)`**: a refund on a paid order in one call. The money is recorded as given back (by `record_refund()`, unchanged), the order costs less by one credit charge (kind `difference`, through `store_charges()`, unchanged), the paper is made as for any refund, and nothing is owed again. Staff only, on their own token; the server has no grant. One lock, the order's row. The request, the answers and the refusals: `mango-works-plans/refund-order.md`.
 - **Proven:** `store_charges()` takes a `difference` whose credit lines name no bike and no period (the plan's "Not proven", part R).

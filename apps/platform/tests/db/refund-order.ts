@@ -1,5 +1,5 @@
 /**
- * Shared by the tests of platform.refund_order() (20270101003760;
+ * Shared by the tests of platform.refund_order() (20270101003750;
  * one-order-page.md section 16, part R): the call, an order made by hand,
  * and the three checks every refund ends with.
  *
