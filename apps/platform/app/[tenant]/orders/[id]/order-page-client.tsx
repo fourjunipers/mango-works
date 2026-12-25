@@ -49,6 +49,7 @@ import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import { reserveAtOnce } from "@/lib/reserve-at-once";
+import { seenOf } from "@/lib/reserve-seen";
 import { useReadAgain } from "@/lib/use-read-again";
 import {
   holdRanOut,
@@ -307,12 +308,12 @@ export function OrderPageClient({
 
   /** Reserve of a draft: at once, or its window when the price changed. */
   const reserve = () => {
-    const shownTotal = order.totals.total;
+    const shown = { total: order.totals.total, seen: seenOf(read) };
     let ask = false;
     send(
       async () => {
         const answer = await reserveAtOnce(
-          shownTotal,
+          shown,
           () => previewReserve(slug, order.id),
           (pricedAs, figures) => reserveOrHold(slug, order.id, "reserve", pricedAs, figures),
         );
@@ -320,7 +321,7 @@ export function OrderPageClient({
         return answer;
       },
       () => {
-        if (ask) setChange({ kind: "reserve", rentalId: null, initial: { shownTotal } });
+        if (ask) setChange({ kind: "reserve", rentalId: null, initial: { shown } });
       },
       undefined,
       undefined,

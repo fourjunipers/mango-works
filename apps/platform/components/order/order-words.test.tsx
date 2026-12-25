@@ -126,15 +126,32 @@ describe("a payment's row", () => {
 });
 
 describe("Reserve asks only when something changed", () => {
+  const none = { deposit: 0, lines: [] };
+  const same = { was: none, now: none };
   const f = orderFormat("en", "THB", "Asia/Bangkok");
   it("one line, with both prices", () => {
-    const t = text(<PriceNow f={f} now={80000} was={75000} couponOff={false} />);
+    const t = text(<PriceNow f={f} now={80000} was={75000} couponOff={false} seen={same} />);
     expect(t.trim()).toBe("The price is now THB 800.00 (was THB 750.00)");
   });
   it("the coupon comes off at the same price: that alone", () => {
-    const t = text(<PriceNow f={f} now={75000} was={75000} couponOff />);
+    const t = text(<PriceNow f={f} now={75000} was={75000} couponOff seen={same} />);
     expect(t).toContain("The coupon comes off this order");
     expect(t).not.toContain("The price is now");
+  });
+  it("the same price with a higher deposit: the deposit is named", () => {
+    const seen = (deposit: number) => ({ deposit, lines: [] });
+    const t = text(<PriceNow f={f} now={75000} was={75000} couponOff={false} seen={{ was: seen(200000), now: seen(300000) }} />);
+    expect(t.trim()).toBe("The deposit is now THB 3,000.00 (was THB 2,000.00)");
+  });
+  it("one bike 50 up and another 50 down: each is named; a single bike's price is not said twice", () => {
+    const bike = (rentalId: string, amount: number) => ({ rentalId, productId: null, name: rentalId, at: 0, tax: 700, amount });
+    const seen = (a: number, b: number) => ({ deposit: 0, lines: [bike("Click", a), bike("PCX", b)] });
+    const t = text(<PriceNow f={f} now={75000} was={75000} couponOff={false} seen={{ was: seen(40000, 35000), now: seen(45000, 30000) }} />);
+    expect(t).toContain("Click: now THB 450.00 (was THB 400.00)");
+    expect(t).toContain("PCX: now THB 300.00 (was THB 350.00)");
+    expect(t).not.toContain("The price is now");
+    const one = text(<PriceNow f={f} now={80000} was={75000} couponOff={false} seen={{ was: seen(40000, 35000), now: seen(45000, 35000) }} />);
+    expect(one.trim()).toBe("The price is now THB 800.00 (was THB 750.00)");
   });
   it("the button carries the price", () => {
     expect(en.OrderChanges.reserve.confirm).toBe("Reserve for {amount}");

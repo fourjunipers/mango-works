@@ -287,7 +287,7 @@ export function OrderPageView({
         timeZone={order.timeZone}
         paid={order.payments.paid}
         deposit={depositHeld}
-        releasesHold={heldHere}
+        holdOpen={heldHere}
         mayRefund={handlers.onRefund !== undefined}
         mayKeep={handlers.onKeep !== undefined}
         pending={pending}

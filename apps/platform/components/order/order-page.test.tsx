@@ -289,7 +289,7 @@ describe("the cancel dialogs", () => {
           extras={[]}
           refused={null}
           said={null}
-          releasesHold={false}
+          holdOpen={false}
           busy={false}
           pending={false}
           onPriceAgain={() => {}}

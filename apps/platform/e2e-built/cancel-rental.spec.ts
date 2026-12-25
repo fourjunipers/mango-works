@@ -286,7 +286,7 @@ test("a payment lands while the dialog is open: refused, the new figures shown, 
   await paid(orderId, 1000);
   await confirm(page).click();
   await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "total_changed");
-  await expect(sheet(page).getByTestId("cancel-credit")).toContainText("100.00 already paid stays on the order as credit");
+  await expect(sheet(page).getByTestId("cancel-credit")).toContainText("100.00 will then be paid too much");
   expect((await stored(orderId)).states).toEqual(["booked", "booked"]);
   await look(page, orderId, "example-3");
   await open(page);

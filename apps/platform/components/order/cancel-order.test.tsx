@@ -40,7 +40,7 @@ const form = (change: Partial<CancelFormProps>, locale: "en" | "th" = "en") =>
       timeZone="Asia/Bangkok"
       paid={0}
       deposit={0}
-      releasesHold={false}
+      holdOpen={false}
       mayRefund
       mayKeep
       onConfirm={nothing}
@@ -65,7 +65,7 @@ describe("Cancel order asks one question", () => {
       for (const gone of ["Cancelled by", "Customer request", "ผู้ยกเลิก", "ลูกค้าขอยกเลิก"])
         expect(words(markup)).not.toContain(gone);
     }
-    expect(words(form({}))).toContain("The bikes are free again.");
+    expect(words(form({}))).toContain("The bikes will be free again.");
     expect(words(form({ freesBikes: false }))).not.toContain("free again");
   });
 
@@ -107,8 +107,11 @@ describe("Cancel order asks one question", () => {
     expect(words(markup)).not.toContain("not part of");
   });
 
-  it("a card hold is released: said, as before", () => {
-    expect(words(form({ releasesHold: true }))).toContain("The card hold is released.");
+  it("a card hold: the cancel does not release it, so it says that it is still open", () => {
+    expect(words(form({ holdOpen: true }))).toContain(
+      "The hold on the card is still open after this. It has to be released.",
+    );
+    expect(words(form({}))).not.toContain("hold on the card");
   });
 
   it("the title names the order; a draft has no number", () => {
@@ -124,7 +127,7 @@ describe("Cancel order asks one question", () => {
             timeZone="Asia/Bangkok"
             paid={0}
             deposit={0}
-            releasesHold={false}
+            holdOpen={false}
             mayRefund
             mayKeep
             onConfirm={nothing}

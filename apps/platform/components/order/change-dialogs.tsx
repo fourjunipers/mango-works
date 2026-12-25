@@ -44,6 +44,8 @@ import {
 } from "@/lib/handover-checks";
 import type { ShownCancel } from "@/lib/cancel-figures";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import type { ShownDraft } from "@/lib/reserve-at-once";
+import { seenChanges, type ReserveSeen } from "@/lib/reserve-seen";
 import type { ActionResult } from "@/lib/order-calls";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type {
@@ -132,8 +134,8 @@ export type ChangeOpen = {
   initial?: {
     endsAt?: string;
     unitId?: string;
-    /** Reserve: the price staff saw on the page when they pressed it. */
-    shownTotal?: number;
+    /** Reserve: what staff saw on the page when they pressed it. */
+    shown?: ShownDraft;
   };
 };
 
@@ -1944,7 +1946,7 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
       extras={preview.value?.extras ?? []}
       refused={preview.refusal?.refusal ?? null}
       said={p.refusal?.refusal ?? null}
-      releasesHold={p.order.deposits.some(
+      holdOpen={p.order.deposits.some(
         (d) => d.rentalId === p.rentalId && d.events.at(-1)?.type === "held",
       )}
       busy={p.busy}
@@ -2319,7 +2321,14 @@ function CouponBody(p: Inner) {
 function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
   const t = useTranslations("OrderChanges");
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>(
+  const preview = usePreview<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    pricedAs: PricedAs;
+    seenWas: ReserveSeen;
+    seen: ReserveSeen;
+  }>(
     () => previewReserve(p.slug, p.order.id),
     [p.how, round],
   );
@@ -2330,8 +2339,9 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
         <PriceNow
           f={p.f}
           now={x.total}
-          was={p.open?.initial?.shownTotal ?? x.was}
+          was={p.open?.initial?.shown?.total ?? x.was}
           couponOff={x.couponOff}
+          seen={{ was: p.open?.initial?.shown?.seen ?? x.seenWas, now: x.seen }}
         />
       )}
       <PreviewRefusal p={preview} order={p.order} />
@@ -2356,6 +2366,7 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
                   total: x.total,
                   was: x.was,
                   couponOff: x.couponOff,
+                  seen: x.seen,
                 }),
               () => setRound((n) => n + 1),
             ),
@@ -2366,24 +2377,43 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
   );
 }
 
-/** What changed since the draft was saved: the price, the coupon, or both. */
+/** What changed since the draft was saved: the price, a bike's part of it, the deposit, the VAT, the coupon. */
 export function PriceNow({
   f,
   now,
   was,
   couponOff,
+  seen,
 }: {
   f: OrderFormat;
   now: number;
   was: number;
   couponOff: boolean;
+  seen: { was: ReserveSeen; now: ReserveSeen };
 }) {
   const t = useTranslations("OrderChanges");
+  const { deposit, lines, vat } = seenChanges(seen.was, seen.now);
+  // The one bike that moved with the total is said by the total.
+  const named = now !== was && lines.length === 1 ? [] : lines;
   return (
     <div data-testid="reserve-preview" className="flex flex-col gap-1">
       {now !== was && (
         <p>{t("reserve.priceNow", { now: f.money(now), was: f.money(was) })}</p>
       )}
+      {named.map((l) => (
+        <p key={`${l.name}${l.at}${l.was}${l.now}`} className="text-sm">
+          {t(l.at === null ? "reserve.lineNow" : "reserve.periodNow", {
+            name: l.name,
+            date: l.at === null ? "" : f.date(new Date(l.at).toISOString()),
+            now: f.money(l.now),
+            was: f.money(l.was),
+          })}
+        </p>
+      ))}
+      {deposit && (
+        <p>{t("reserve.depositNow", { now: f.money(deposit.now), was: f.money(deposit.was) })}</p>
+      )}
+      {vat && <p>{t("reserve.vatChanged")}</p>}
       {couponOff && <p className="text-sm text-muted-foreground">{t("reserve.couponOff")}</p>}
     </div>
   );

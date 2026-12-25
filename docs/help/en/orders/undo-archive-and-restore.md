@@ -15,7 +15,7 @@ Who can do this: owners, managers and staff, except **Archive** and **Unarchive*
 
 ## Back to draft
 
-**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then. If the price changed since the draft was saved, it asks first: **"The price is now {now} (was {was})"**, with the button **Reserve for {amount}**.
+**Back to draft** is under **More actions** while the order is **Reserved**. The dialog says **"The vehicles are released. Lines and prices stay, to reserve again later."** Press **Back to draft**. The order becomes a **Draft** and the History shows **Back to draft**. Press **Reserve** to book it again; the discounts are worked out again then. If the price, the deposit or the price of one bike changed since the draft was saved, it asks first and names what changed, for example **"The price is now {now} (was {was})"**, with the button **Reserve for {amount}**.
 
 If something has been picked up, it is refused: **"Something on the order has been picked up already."** Use **Undo the last step** first.
 

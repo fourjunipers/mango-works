@@ -217,6 +217,35 @@ test("Reserve: at once at the price shown; one line and the new price when it ch
   }
 });
 
+test("Reserve: the owner raised the deposit, the price is the same: the window names it and nothing is stored before", async ({ page }) => {
+  const deposit = (baht: number | null) =>
+    baht === null
+      ? rows("delete from platform.pricing_settings where tenant_id = $1", [SHOP.id])
+      : rows(
+          `insert into platform.pricing_settings (tenant_id, currency, deposit_mode, deposit_amount) values ($1, 'THB', 'fixed_per_order', $2)
+           on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode, deposit_amount = excluded.deposit_amount`,
+          [SHOP.id, thb(baht)],
+        );
+  await deposit(2000);
+  try {
+    const order = await make(page, "Save as draft");
+    await expect(page.getByTestId("order-status")).toHaveText("Draft");
+    await deposit(3000);
+    await page.getByTestId("main-action").click();
+    await expect(sheet(page)).toContainText(/The deposit is now .*3,000\.00 \(was .*2,000\.00\)/);
+    await expect(sheet(page)).not.toContainText("The price is now");
+    expect(await status(order)).toBe("draft");
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 812 });
+      await look(page, "reserve-deposit-changed");
+    }
+    await button(page, /^Reserve for .*750\.00$/).click();
+    await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  } finally {
+    await deposit(null);
+  }
+});
+
 test("a held order says until when and what comes after", async ({ page }) => {
   const order = await make(page, /^Hold for/);
   await expect(page.getByTestId("held-until")).toContainText("this becomes a draft.");

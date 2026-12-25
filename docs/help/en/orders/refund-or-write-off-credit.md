@@ -23,7 +23,7 @@ Who can do this: owners and managers always. Staff only when the shop allows it 
 2. Beside **Paid too much**, press **Refund**. (Or **Refund** under **More actions**.)
 3. The dialog shows **"Paid too much: {amount}."** The **Amount** starts at all of it. Lower it to refund part. A larger amount is taken off what the customer has paid, and the part above **Paid too much** shows as owed again under **Due now**: the dialog warns, for example **"This makes {amount} owed again."**
 4. Choose **Paid by**: how you are paying the money back (**Cash**, **Transfer** or **Other**).
-5. Optional: under **Refund of**, choose the payment the money goes back from. Leave **Any payment with credit left** to let the system choose: when the money is spread over several payments, it is refunded from each of them, and each shows as a refund of its own in the payments list.
+5. Optional: under **Refund of**, choose the payment the money goes back from. Leave **Any payment with money paid too much** to let the system choose: when the money is spread over several payments, it is refunded from each of them, and each shows as a refund of its own in the payments list.
 6. Optional: type a **Note (optional)**.
 7. Press **Record refund**. If the dialog warned that money becomes owed again, the first press only asks again: check the amount, then press **Refund and make {amount} owed again** to record it, or change the amount.
 
@@ -42,10 +42,10 @@ The payments list and the History show **Money kept**.
 ## Common problems
 
 - **"That is more than is left of the payment."** Refund less, or choose another payment under **Refund of**.
-- **"Refund the order's credit first."** The chosen payment has no credit left on it while another does. Choose **Any payment with credit left**.
-- **"The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount."** Someone took a payment, added a charge or refunded meanwhile. Open **Refund** again: it shows the credit as it is now.
+- **"Refund what was paid too much first."** The chosen payment has nothing paid too much on it while another does. Choose **Any payment with money paid too much**.
+- **"What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount."** Someone took a payment, added a charge or refunded meanwhile. Open **Refund** again: it shows what is paid too much now.
 - **"Nothing is paid too much on this order."**
-- **"That credit was refunded already."**
+- **"What was paid too much was refunded already."**
 - **"That money can't be kept now."** Reload the order and try again.
 - **"{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again."** Someone took a payment or refunded meanwhile.
 - **"That payment isn't one of this order's."** Reload the order.

@@ -23,7 +23,7 @@ export type CancelRentalViewProps = {
   /** Confirm's refusal: its words are the dialog's (ChangeDialogs). */
   said: RefusalAnswer | null;
   /** A card hold for this rental's deposit is released. */
-  releasesHold: boolean;
+  holdOpen: boolean;
   busy: boolean;
   /** Another call of the page is on its way: Confirm waits for it. */
   pending: boolean;
@@ -117,8 +117,8 @@ export function CancelRentalView(p: CancelRentalViewProps) {
           )}
         </div>
       )}
-      {p.releasesHold && !over && (
-        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm">{words("holdReleased")}</p>
+      {p.holdOpen && !over && (
+        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm">{words("holdOpen")}</p>
       )}
       {p.refused &&
         (p.refused.reason === "no_answer" ? (

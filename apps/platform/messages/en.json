@@ -720,7 +720,7 @@
         "title": "Archiving",
         "intro": "Finished orders leave the everyday lists on their own once everything is back and settled.",
         "days": "Archive settled orders after (days)",
-        "daysHelp": "Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own."
+        "daysHelp": "Days after the last return, 1 to 365. An order with money owed or paid too much is never archived on its own."
       },
       "swap": {
         "title": "Swapping a vehicle mid-rental",
@@ -745,7 +745,7 @@
         "staff_can_revert": "Undo the last step of an order",
         "staff_can_revert_help": "Back from picked up to reserved, or from returned to picked up.",
         "staff_can_refund": "Refund money",
-        "staff_can_refund_help": "Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund.",
+        "staff_can_refund_help": "Off: after an early return or a cheaper swap by staff, what is paid too much waits for a manager to refund it.",
         "staff_can_write_off_credit": "Keep the money",
         "staff_can_write_off_credit_help": "Keep what a customer paid too much, without paying it back."
       },
@@ -2635,7 +2635,7 @@
     "cancel": {
       "titleOrder": "Cancel order #{number}?",
       "titleDraft": "Cancel this order?",
-      "bikesFree": "The bikes are free again.",
+      "bikesFree": "The bikes will be free again.",
       "paid": "{amount} is paid on this order:",
       "paidOnly": "{amount} is paid on this order.",
       "refund": "Refund {amount}",
@@ -2647,8 +2647,8 @@
       "deposit": "The deposit of {amount} is still with the shop.",
       "depositApart": "It is not part of the {paid}.",
       "giveBack": "Give the deposit back next",
-      "credit": "{amount} already paid stays on the order as credit. Refund it from Payments.",
-      "holdReleased": "The card hold is released.",
+      "credit": "{amount} will then be paid too much. Refund it from Payments.",
+      "holdOpen": "The hold on the card is still open after this. It has to be released.",
       "confirmOrder": "Cancel order",
       "back": "Back",
       "reason": "Reason, if you want to give one",
@@ -2832,7 +2832,7 @@
       "order_archived": "The order is archived: unarchive it first.",
       "idempotency_key_required": "The request was incomplete. Reload and try again.",
       "refund_exceeds_payment": "That is more than is left of the payment.",
-      "refund_credit_first": "Refund the order's credit first.",
+      "refund_credit_first": "Refund what was paid too much first.",
       "invalid_payment": "That payment isn't one of this order's.",
       "invalid_charge": "That charge isn't valid for this. Reload and try again.",
       "invalid_deposit": "That deposit isn't one of this order's.",
@@ -2842,9 +2842,9 @@
       "already_reversed": "That was already reversed.",
       "chargeback_exceeds_payment": "That is more than the payment.",
       "write_off_not_kept": "That money can't be kept now.",
-      "credit_refunded": "That credit was refunded already.",
-      "credit_changed": "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
-      "refund_other_payment": "This credit belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with credit left\".",
+      "credit_refunded": "What was paid too much was refunded already.",
+      "credit_changed": "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "refund_other_payment": "What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with money paid too much\".",
       "dates_invalid": "Each return must be after its pickup.",
       "invalid_request": "The request wasn't complete. Reload and try again.",
       "invalid_customer": "Check the customer's phone and email.",
@@ -2901,8 +2901,8 @@
       "record": "Record",
       "refundConfirm": "Record refund",
       "refundOf": "Refund of",
-      "refundAny": "Any payment with credit left",
-      "refundOtherPayment": "This credit belongs to the payment of {payment}. Refund that one?",
+      "refundAny": "Any payment with money paid too much",
+      "refundOtherPayment": "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
       "creditNow": "Paid too much: {amount}.",
       "refundOwedWarning": "This makes {amount} owed again.",
@@ -3269,7 +3269,11 @@
       "confirm": "Reserve for {amount}",
       "holdConfirm": "Hold for {amount}",
       "couponOff": "The coupon comes off this order: the returning-customer discount is bigger.",
-      "priceNow": "The price is now {now} (was {was})"
+      "priceNow": "The price is now {now} (was {was})",
+      "lineNow": "{name}: now {now} (was {was})",
+      "periodNow": "{name} from {date}: now {now} (was {was})",
+      "depositNow": "The deposit is now {now} (was {was})",
+      "vatChanged": "The VAT rate has changed."
     },
     "assign": {
       "title": "Bike for {name}",

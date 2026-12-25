@@ -256,7 +256,7 @@ test("a hold that runs out: the page says so and the order turns draft", async (
   await setWhen(page, "Return", dayAfter(holdDay), "11:00");
   const url = await placeOrder(page, /^Hold for/);
   await expect(status(page)).toHaveText("Held");
-  await expect(page.getByTestId("order-meta")).toContainText("Held until");
+  await expect(page.getByTestId("held-until")).toContainText("Held until");
 
   // The hold runs out (as if its minutes had passed).
   const orderId = orderIdOf(url);

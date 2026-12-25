@@ -75,7 +75,13 @@ vi.mock("@/lib/order-changes", async (original) => ({
     orderId: ORDER,
     timeZone: "Asia/Bangkok",
     now: new Date(),
-    read: { settings: { time_step_minutes: 60 }, order: { status: state.orderStatus } },
+    read: {
+      settings: { time_step_minutes: 60 },
+      order: { status: state.orderStatus },
+      rentals: [],
+      lines: [],
+      charges: [],
+    },
     rentals: [
       {
         id: RENTAL,
@@ -1689,6 +1695,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       ok: true,
       repriced: { replace: [], charges: [], total: 100, was: 90, pricedAs: "draft", coupon: null, ...over },
     });
+  // The page always sends the deposit and the lines it showed; the draft here has none.
+  const SHOWN = { total: 100, was: 90, couponOff: false, seen: { deposit: 0, lines: [] } };
   const refusedWith = (reason: string) => ({ ok: false, refusal: { reason } });
 
   it("the preview prices the draft again with `reserve` and says what it shows", async () => {
@@ -1699,6 +1707,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       was: 90,
       couponOff: true,
       pricedAs: "draft",
+      seenWas: { deposit: 0, lines: [] },
+      seen: { deposit: 0, lines: [] },
     });
     expect(state.reprice).toHaveBeenLastCalledWith(expect.anything(), { reserve: true });
     expect(state.call).not.toHaveBeenCalled();
@@ -1711,14 +1721,14 @@ describe("issue 119: Reserve and Hold of a draft", () => {
 
   for (const how of ["reserve", "hold"] as const) {
     it(`${how}: shown as priced: ${how}_order with the charges, the replaced, priced_as and no coupon key on an order with none`, async () => {
-      repriced({ charges: [{ kind: "booking" }], replace: [{ charge_id: "c0", allocated: "0" }] });
+      repriced({ charges: [{ kind: "booking", lines: [] }], replace: [{ charge_id: "c0", allocated: "0" }] });
       expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toEqual({ ok: true });
       expect(state.call.mock.lastCall?.[1]).toBe(`${how}_order`);
       expect(sent()).toEqual({
         p_tenant_id: "t1",
         p_order_id: ORDER,
         p_request: {
-          charges: [{ kind: "booking" }],
+          charges: [{ kind: "booking", lines: [] }],
           replace: [{ charge_id: "c0", allocated: "0" }],
           priced_as: "draft",
         },
@@ -1762,6 +1772,14 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       expect(state.call).not.toHaveBeenCalled();
     });
 
+    it(`${how}: the same total, but the deposit is another than was shown: total_changed, nothing sent`, async () => {
+      repriced({ charges: [{ kind: "booking", total: "100", deposit: "300000", lines: [] }] });
+      expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
+        refusedWith("total_changed"),
+      );
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
     it(`${how}: the re-price's own refusal (coupon_not_valid) comes back, nothing sent`, async () => {
       state.reprice.mockResolvedValue({ ok: false, reason: "coupon_not_valid" });
       expect(await actions.reserveOrHold("bsr", ORDER, how, "draft", SHOWN)).toMatchObject(
@@ -1782,6 +1800,8 @@ describe("issue 119: Reserve and Hold of a draft", () => {
       ["reserve", "draft", { total: 100, was: 90 }],
       ["reserve", "draft", { ...SHOWN, couponOff: "no" }],
       ["reserve", "draft", { ...SHOWN, total: -1 }],
+      ["reserve", "draft", { ...SHOWN, seen: undefined }],
+      ["reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [{ amount: "1" }] } }],
     ])
       expect(await reserveOrHold("bsr", ORDER, ...args), JSON.stringify(args)).toMatchObject(bad);
     expect(state.reprice).not.toHaveBeenCalled();
@@ -1865,7 +1885,7 @@ describe("issue 299: a booked order's coupon kept or dropped; status_changed fir
     expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
       refusedWith("status_changed"),
     );
-    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [] } })).toMatchObject(
       refusedWith("status_changed"),
     );
     expect(state.call).not.toHaveBeenCalled();
@@ -1881,7 +1901,7 @@ describe("issue 299: a booked order's coupon kept or dropped; status_changed fir
     expect(await actions.swapCoupon("bsr", ORDER, "TEN", "draft", SHOWN_COUPON)).toMatchObject(
       refusedWith("coupon_not_valid"),
     );
-    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", SHOWN)).toMatchObject(
+    expect(await actions.reserveOrHold("bsr", ORDER, "reserve", "draft", { ...SHOWN, seen: { deposit: 0, lines: [] } })).toMatchObject(
       refusedWith("coupon_not_valid"),
     );
     expect(state.call).not.toHaveBeenCalled();

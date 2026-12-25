@@ -19,7 +19,7 @@ export type CancelChoice = {
 };
 
 export type CancelFormProps = {
-  /** A bike is held or reserved, so it is free again. */
+  /** A bike is held or reserved, so the cancel frees it. */
   freesBikes: boolean;
   currency: string;
   timeZone: string;
@@ -27,8 +27,8 @@ export type CancelFormProps = {
   paid: number;
   /** Deposit money that is still with the shop. */
   deposit: number;
-  /** Whether a card hold is released by the cancel. */
-  releasesHold: boolean;
+  /** A card hold is open: the cancel does not release it. */
+  holdOpen: boolean;
   /** The shop's two switches, for this person. */
   mayRefund: boolean;
   mayKeep: boolean;
@@ -126,8 +126,8 @@ export function CancelForm(p: CancelFormProps) {
           </label>
         </div>
       )}
-      {p.releasesHold && (
-        <p className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm">{t("holdReleased")}</p>
+      {p.holdOpen && (
+        <p className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm">{t("holdOpen")}</p>
       )}
       <label className="mt-3 block text-sm">
         {t("reason")}

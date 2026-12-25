@@ -29,10 +29,10 @@ Who can do this: owners, managers and staff. No staff permission is needed.
    - **Keep the money**: **"The shop keeps {amount} and owes the customer nothing. Sales don't change."**
    - **Decide later**: **"It stays on the order as “Paid too much”."** The cancelled order then shows **Paid too much** with **Refund** and **Keep the money** beside it. See [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 - You see only what you may do: staff need the shop's permission for **Refund money** and for **Keep the money**. Without either, the window says **"Ask a manager to refund it."**
-- When one rental is cancelled, money already paid for it stays on the order: **"{amount} already paid stays on the order as credit. Refund it from Payments."**
+- When one rental is cancelled, money already paid for it stays on the order: **"{amount} will then be paid too much. Refund it from Payments."**
 - When the whole order is cancelled, its charges are cancelled with it. The app adds no cancellation fee.
-- When one rental is cancelled, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it, as credit.
-- If a deposit was held on a card, the dialog says **"The card hold is released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
+- When one rental is cancelled, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it: that much is then paid too much.
+- If a deposit was held on a card, the dialog says **"The hold on the card is still open after this. It has to be released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## After the cancel
 
