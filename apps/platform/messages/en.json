@@ -2862,7 +2862,17 @@
         "other": "other"
       },
       "recordedBy": "Recorded by {name}.",
-      "credit": "{amount} paid stays on the order as credit."
+      "credit": "{amount} paid stays on the order as credit.",
+      "mail": {
+        "offer": "The customer hasn't been told by email.",
+        "no_email": "The customer has no email address. Tell them another way.",
+        "waiting": "The email to the customer is waiting to be sent.",
+        "sent": "Email sent to the customer, {time}.",
+        "not_sent": "The email to the customer wasn't sent.",
+        "unclear": "We don't know if the email reached the customer. They may get it twice if you send it again.",
+        "send": "Send email",
+        "again": "Send again"
+      }
     },
     "otherOrders": {
       "trigger": "Other bookings",

@@ -9,6 +9,7 @@ import {
   readOrderView,
   readUnitRenewals,
 } from "@/lib/order-data";
+import { readCanceledMail } from "@/lib/canceled-mail-data";
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
@@ -75,7 +76,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -84,6 +85,7 @@ export default async function OrderPage({
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
     orderPapers(await createClient(), tenantId, id),
+    order.channel === "booking_page" && order.cancel ? readCanceledMail(tenantId, id) : null,
   ]);
   return (
     <OrderPageClient
@@ -100,6 +102,7 @@ export default async function OrderPage({
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
       papers={papers}
+      canceledMail={canceledMail}
       payments={rows
         .filter((r) => r.kind === "payment")
         .map((r) => ({ id: r.id, amount: r.amount, receivedAt: r.received_at }))}
