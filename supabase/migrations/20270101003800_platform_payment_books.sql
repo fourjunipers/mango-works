@@ -174,6 +174,7 @@ create table platform.payment_red_lines (
     'refund_not_written', 'chargeback_not_written', 'return_not_written', 'hold_not_written')),
   -- The provider's number of what it is about; '' for the page itself.
   ref text not null default '' constraint payment_red_lines_ref_check check (length(ref) <= 200),
+  -- What it is about; for the page itself (ref ''), what our page asked for.
   amount bigint constraint payment_red_lines_amount_check check (amount >= 0),
   currency text not null,
   -- A chargeback: the last moment to answer.
@@ -1121,9 +1122,10 @@ begin
   where g.id = p_page_id
   for no key update;
 
+  -- With what OUR page asked for: always the same, whichever answer is heard
+  -- last, and in the line's own currency.
   foreach v_what in array v_wrong loop
-    perform platform_private.payment_red_line(
-      v_page, v_what, '', (p_standing #>> '{asked,amount}')::bigint);
+    perform platform_private.payment_red_line(v_page, v_what, '', v_page.amount);
   end loop;
   if not v_wrong <@ array['wrong_amount'] then
     perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);

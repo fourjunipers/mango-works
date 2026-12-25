@@ -290,6 +290,22 @@ describe("a chargeback", () => {
     expect(Date.parse(until)).toBe(Date.parse(d.answerBy!));
   });
 
+  it("the line follows the newest answer while it is open, and stays as it was once settled", async () => {
+    const page = await pageFor();
+    const payment = paid(AMOUNT);
+    const d = dispute(AMOUNT);
+    const until = () =>
+      sqlValue(`select coalesce(answer_by::text, 'none') from platform.payment_red_lines where order_id = '${page.order_id}';`);
+    await say(page, payment, { disputes: [d] });
+    expect(until()).not.toBe("none");
+    await say(page, payment, { disputes: [{ ...d, answerBy: null }] });
+    expect(until()).toBe("none");
+    const id = sqlValue(`select id from platform.payment_red_lines where order_id = '${page.order_id}';`);
+    answerOf(await call(shop.members.manager.db, "settle_payment_red_line", { p_tenant_id: shop.id, p_id: id }));
+    await say(page, payment, { disputes: [d] });
+    expect(until()).toBe("none");
+  });
+
   it("a warning moves no money", async () => {
     const page = await pageFor();
     await say(page, paid(AMOUNT), { disputes: [dispute(AMOUNT, { state: "warning", withdrawn: null })] });

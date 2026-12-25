@@ -186,11 +186,20 @@ describe("what isn't ours is not written, and is a red line", () => {
     const answer = await level(page, standing(page, { payments: [paid(105000)], ...change(page) }));
     expect(answer).toMatchObject({ ok: true, written: false, wrong: [what] });
     expect(rowsOf(page.order_id)).toEqual([]);
-    expect(redLines(page.order_id)).toEqual([what]);
+    expect(linesOf(page.order_id)).toEqual([{ what, ref: "", amount: 105000, settled: false }]);
     expect(stateOf(page)).toBe("");
     // The honest answer afterwards is written.
     await level(page, standing(page, { payments: [paid(105000)] }));
     expect(sumsOf(page.order_id)).toEqual([["payment", 105000]]);
+  });
+
+  it("the line says what our page asked for, never a foreign amount as baht", async () => {
+    const page = await pageFor();
+    await level(page, standing(page, { asked: { amount: 3300, currency: "USD" } }));
+    expect(linesOf(page.order_id).map((l) => [l.what, l.amount])).toEqual([
+      ["wrong_amount", 105000],
+      ["wrong_currency", 105000],
+    ]);
   });
 
   it("another shop's page: its answer for our row changes neither shop", async () => {
