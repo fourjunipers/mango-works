@@ -62,6 +62,9 @@ What happened before:
 - **Early pickup**: the bike's block starts now; the booked dates, the price and the reservation's `block_period` stay; undoing the pickup puts the block back. Another booking or a repair before the start: `busy_before_start`, with or without the yes. `pick_up()` takes `"early": true` as the yes.
 - **Decided for now (the smaller way):** marketplace and api orders are still the server's to restore; walk-in and phone orders still come back as a draft.
 - **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
+- **At the join with the booking mails** (`20270101003910`): its trigger queues nothing for an order that goes from `canceled` to `booked`, so a restore still sends no mail.
+- **Browser tests**: `e2e-built/restore-early.spec.ts`; the split in `ci.yml` counts its 2 tests (462 in all).
+- **Red before this branch, not fixed here**: `order-display-333.test.ts`, "G1": its list of later migrations that define `order_view()` doesn't name `20270101003740` (the deposit rule).
 
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
