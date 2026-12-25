@@ -73,8 +73,9 @@ const CLAIM_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 5_000;
 /**
  * How long a claim holds a message before another run may take it: well past
- * the end of its run. The next runs, a minute apart, leave a held message
- * alone; the first after the lease finds what this one left.
+ * the end of its run, and well before the timer's next (every 5 minutes),
+ * which so finds what this one left. A run right after a booking (soon.ts)
+ * may come in between: it leaves a held message alone.
  */
 export const LEASE_SECONDS = 120;
 

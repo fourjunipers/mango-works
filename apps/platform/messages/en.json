@@ -2959,7 +2959,8 @@
       "refund": "Refund",
       "keep": "Keep the money",
       "askManager": "Ask a manager to refund it."
-    }
+    },
+    "bookedMailFailed": "The booking email could not be sent."
   },
   "Emails": {
     "item": "{product} ({plate})",
@@ -3003,8 +3004,11 @@
       "shopTime": "Times are the shop's local time.",
       "extras": "Extras",
       "total": "Total: {amount}",
+      "paid": "Paid now: {amount}",
+      "rental": "Rental still to pay: {amount}",
       "deposit": "Deposit, given back at return: {amount}",
-      "bring": "Bring with you: {amount}",
+      "due": "Due at pickup: {amount}",
+      "documents": "Please bring your passport and your driving licence.",
       "where": "Where",
       "map": "Map",
       "phone": "Phone",

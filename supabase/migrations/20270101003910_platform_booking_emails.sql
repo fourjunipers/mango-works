@@ -184,11 +184,13 @@ as $function$
         select coalesce(sum((c.value ->> 'total')::bigint), 0)::text
         from jsonb_array_elements(m.m -> 'charges') c(value)
         where c.value ->> 'status' <> 'void'),
-      'deposit', coalesce(m.m ->> 'deposit_required', '0'),
-      -- What is still to be paid, and what of the deposit isn't there yet.
-      'bring', (greatest((m.m ->> 'balance')::bigint, 0)
-        + greatest(coalesce((m.m ->> 'deposit_required')::bigint, 0)
-          - (m.m ->> 'deposit_held')::bigint - (m.m ->> 'holds_open')::bigint, 0))::text,
+      'paid', greatest((m.m ->> 'paid')::bigint, 0)::text,
+      'rental_open', greatest((m.m ->> 'balance')::bigint, 0)::text,
+      -- Still to pay for the deposit: the deposit rule's one number
+      -- (20270101003740), never what was asked less what is held.
+      'deposit', m.m ->> 'deposit_due',
+      'due', (greatest((m.m ->> 'balance')::bigint, 0)
+        + (m.m ->> 'deposit_due')::bigint)::text,
       'cancel_text', (
         select s.cancel_text from platform.online_booking_settings s
         where s.tenant_id = o.tenant_id)) end
@@ -473,6 +475,36 @@ revoke all on function platform.send_booking_canceled(uuid, uuid, boolean)
   from public, anon, authenticated, service_role;
 grant execute on function platform.send_booking_canceled(uuid, uuid, boolean) to authenticated;
 
+-- "Booked" that never reached the customer, for good: given up after its
+-- tries, or tried in vain and then too old, or changed since the first try (a
+-- retry is the first try's words or nothing). For who may cancel the order,
+-- and only while its pickup is still ahead: afterwards nobody needs it.
+create function platform.booking_mail_failed(p_tenant_id uuid, p_order_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select platform_private.order_caller(p_tenant_id, p_order_id, 'cancel', 'cancel') = 'ok'
+    and exists (
+      select 1 from platform.notification_outbox m
+      join platform.orders o on o.tenant_id = m.tenant_id and o.id = p_order_id
+      where m.tenant_id = p_tenant_id and m.kind = 'booking_confirmed'
+        and m.payload ->> 'order_id' = p_order_id::text
+        and o.status = 'booked'
+        and (m.status = 'failed' or m.first_tried_at is not null
+          and (m.status = 'expired' or m.status = 'cancelled' and m.last_error = 'facts_changed'))
+        and exists (
+          select 1 from platform.reservations r
+          where r.tenant_id = o.tenant_id and r.booking_id = o.id and r.state = 'reserved'));
+$function$;
+
+revoke all on function platform.booking_mail_failed(uuid, uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function platform.booking_mail_failed(uuid, uuid) to authenticated;
+
 -- 6. A deleted customer -----------------------------------------------------------------------
 -- In the delete's own transaction, which holds the customer's row FOR UPDATE
 -- (as customers_erase_papers()). Of the mails about that customer's bookings:
@@ -536,6 +568,7 @@ begin
       ('platform_private.orders_booking_mails()', 'v', false, array[]::text[]),
       ('platform_private.customers_erase_messages()', 'v', false, array[]::text[]),
       ('platform.booking_canceled_mail(uuid,uuid)', 's', true, array['authenticated']),
+      ('platform.booking_mail_failed(uuid,uuid)', 's', true, array['authenticated']),
       ('platform.send_booking_canceled(uuid,uuid,boolean)', 'v', true, array['authenticated'])
     ) as t(name, volatility, waits, grantees)
   loop

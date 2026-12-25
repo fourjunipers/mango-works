@@ -22,8 +22,10 @@ const FACTS = {
     { name: "Delivery", quantity: 1 },
   ],
   total: "130050",
+  paid: "0",
+  rental_open: "130050",
   deposit: "200000",
-  bring: "330050",
+  due: "330050",
   cancel_text: "Free until 24 hours before.\nWrite to us.",
   place: {
     address: "1 Test Road\nTesttown",
@@ -64,8 +66,8 @@ describe("Booked, to the customer", () => {
       "2 × Helmet",
       "Delivery",
       "Total: $1,300.50",
-      "Deposit, given back at return: $2,000",
-      "Bring with you: $3,300.50",
+      "Total: $1,300.50\nDeposit, given back at return: $2,000\nDue at pickup: $3,300.50\n",
+      "Please bring your passport and your driving licence.",
       "1 Test Road\nTesttown",
       "https://maps.example/?q=a&b=c",
       "+15550000000",
@@ -106,7 +108,7 @@ describe("Booked, to the customer", () => {
           ...FACTS,
           extras: [],
           deposit: "0",
-          bring: "130050",
+          due: "130050",
           cancel_text: null,
           place: { address: null, maps_url: "javascript:alert(1)", phone: null, whatsapp: null },
         },
@@ -117,8 +119,27 @@ describe("Booked, to the customer", () => {
       expect(text).not.toContain(no);
       expect(html).not.toContain(no);
     }
-    expect(text).toContain("Bring with you: $1,300.50");
+    expect(text).toContain("Total: $1,300.50\n\n");
+    expect(text).not.toMatch(/Paid|still to pay|Due/);
     expect(text).not.toMatch(/\n{3}/);
+  });
+
+  it("paid online in part: what was paid, what is still to pay, the deposit, and what is due at pickup", () => {
+    const paid = { ...FACTS, total: "160000", paid: "16000", rental_open: "144000", deposit: "200000", due: "344000" };
+    expect(wordBookingMail(mail({ payload: paid }), null).text).toContain(
+      "Total: $1,600\nPaid now: $160\nRental still to pay: $1,440\nDeposit, given back at return: $2,000\nDue at pickup: $3,440\n",
+    );
+    const none = wordBookingMail(mail({ payload: { ...paid, deposit: "0", due: "144000" } }), null).text;
+    expect(none).toContain("Total: $1,600\nPaid now: $160\nRental still to pay: $1,440\n\n");
+    expect(none).not.toMatch(/Deposit|Due/);
+    const thai = wordBookingMail(mail({ payload: { ...paid, language: "th" } }), null).text;
+    expect(thai).toContain("หนังสือเดินทาง");
+    expect(thai).toContain("ใบขับขี่");
+  });
+
+  it("only Booked asks for the passport and the licence", () => {
+    const canceled = wordBookingMail(mail({ kind: "booking_canceled" }), null).text;
+    expect(canceled + shopMail().text).not.toContain("passport");
   });
 
   it("bikes with different times each have their own", () => {

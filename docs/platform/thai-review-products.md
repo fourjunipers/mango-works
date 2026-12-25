@@ -4303,7 +4303,11 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `Emails.booking.extras` | Extras | ของเสริม |
 | `Emails.booking.total` | Total: {amount} | รวมทั้งหมด: {amount} |
 | `Emails.booking.deposit` | Deposit, given back at return: {amount} | เงินมัดจำ ได้คืนเมื่อคืนรถ: {amount} |
-| `Emails.booking.bring` | Bring with you: {amount} | เงินที่ต้องเตรียมมา: {amount} |
+| `Emails.booking.paid` | Paid now: {amount} | ชำระแล้วตอนนี้: {amount} |
+| `Emails.booking.rental` | Rental still to pay: {amount} | ค่าเช่าที่ยังต้องชำระ: {amount} |
+| `Emails.booking.due` | Due at pickup: {amount} | ยอดที่ต้องชำระตอนรับรถ: {amount} |
+| `Emails.booking.documents` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |
+| `OrderPage.bookedMailFailed` | The booking email could not be sent. | ส่งอีเมลการจองถึงลูกค้าไม่ได้ |
 | `Emails.booking.where` | Where | สถานที่ |
 | `Emails.booking.map` | Map | แผนที่ |
 | `Emails.booking.phone` | Phone | โทร |

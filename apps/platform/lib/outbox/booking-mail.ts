@@ -37,8 +37,12 @@ type Facts = {
   bikes: Bikes[];
   extras: { name: string; quantity: number }[];
   total: string;
+  /** Of the rental: paid already, and still to pay. */
+  paid: string;
+  rental_open: string;
+  /** What is still to pay for the deposit (the deposit rule), and both together. */
   deposit: string;
-  bring: string;
+  due: string;
   cancel_text: string | null;
   place: { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
   /** The shop's mail alone. */
@@ -112,10 +116,15 @@ export function wordBookingMail(
           kind: "strong",
           lines: [
             t("total", { amount: money(facts.total) }),
-            ...(facts.deposit === "0" ? [] : [t("deposit", { amount: money(facts.deposit) })]),
-            t("bring", { amount: money(facts.bring) }),
+            ...(facts.paid === "0"
+              ? []
+              : [t("paid", { amount: money(facts.paid) }), t("rental", { amount: money(facts.rental_open) })]),
+            ...(facts.deposit === "0"
+              ? []
+              : [t("deposit", { amount: money(facts.deposit) }), t("due", { amount: money(facts.due) })]),
           ],
         },
+        { kind: "text", lines: [t("documents")] },
         ...contact(true),
         ...part(t("canceling"), facts.cancel_text ? [facts.cancel_text] : []),
         { kind: "text", lines: [t("notYou")] },

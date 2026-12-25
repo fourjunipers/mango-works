@@ -14,6 +14,7 @@ import {
   type ChangeOpen,
 } from "@/components/order/change-dialogs";
 import type { CustomerCardProfile } from "@/components/order/customer-card";
+import { BookedMailFailed } from "@/components/order/booked-mail";
 import { CanceledMailNotice } from "@/components/order/canceled-mail";
 import { useOrderFormat } from "@/components/order/format";
 import {
@@ -193,6 +194,7 @@ export function OrderPageClient({
   payments,
   papers,
   canceledMail,
+  bookedMailFailed,
   onlinePayments,
 }: {
   slug: string;
@@ -221,6 +223,8 @@ export function OrderPageClient({
   papers: OrderPapers;
   /** Where the mail about an online booking's cancel stands. */
   canceledMail: CanceledMail | null;
+  /** "Booked" never reached the customer. */
+  bookedMailFailed: boolean;
   /** <OrderPayments>: drawn by the server, right under the header. */
   onlinePayments: ReactNode;
 }) {
@@ -490,8 +494,10 @@ export function OrderPageClient({
         customerProfile={customerProfile}
         paperUnder={paperUnder(slug, papers)}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
-        cancelBelow={
-          canceledMail && (
+        mailNotice={
+          bookedMailFailed ? (
+            <BookedMailFailed />
+          ) : canceledMail && (
             <CanceledMailNotice
               mail={canceledMail}
               currency={order.currency}

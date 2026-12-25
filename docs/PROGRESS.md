@@ -34,7 +34,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
 
-On `1d97be3` (booking-page-4). Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
+On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
 
 - **"Booked", to the customer, by itself:** queued in the booking's own transaction when an order of the page becomes `booked` (trigger `orders_booking_mails`), in the language booked in, with the shop as sender and its address as reply-to. Never for an order made at the counter: no confirmation existed for those, and none was added.
 - **"New online booking", to the shop,** in the same step, to where the shop's other mails go: who, what, when, phone, hotel, a link to the order (needs `MW_SITE_URL`).
@@ -42,9 +42,11 @@ On `1d97be3` (booking-page-4). Migration `20270101003910`. Sending is still off;
 - **"Uses us to send mails to strangers" (plan, section 12):** nothing typed on the page is in a mail to a customer, not the name, not the hotel. The mail says that it can be ignored by who didn't book. The shop's mail has them as one line of plain text each, with nothing a mail program would turn into a link.
 - **What is true when it leaves:** the outbox holds the order's id and the language; all else is read at sending. Canceled first: neither goes. Moved: the new time. Merged: the kept customer. Deleted: none, and the shop's mail forgets who it was. A day late, or after the pickup: not sent.
 - **A mail never stops a booking:** the trigger works in an inner block; a failure there leaves a warning and no mail.
-- **The sender runs every minute** (was every five): one line in `netlify/functions/send-messages.mts`.
-- **571 functions, aggregate `96995d8e8f181c3d61feadfc64180fba`** (the standard check); 564, `6229b5f2b87d3ea41a5f6e66826334c1` before. 7 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
-- **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing). Nobody is told that a "Booked" didn't arrive. An online order can't be restored by staff.
+- **It leaves right after the booking:** the server starts one run of the sender once the answer has gone to the customer (`lib/outbox/soon.ts`, Next's `after()`), and the same when a payment books the order (`lookAtPage()`). A run that fails touches nothing; the timer, every 5 minutes again, sends what is left. Two runs never send one email twice. Sending off: nothing is started.
+- **The sums in "Booked":** the total; when something was paid, "Paid now" and "Rental still to pay"; with a deposit still to pay (`deposit_due` of `order_money_core()`, the deposit rule), the deposit and "Due at pickup". It asks for the passport and the driving licence.
+- **"The booking email could not be sent."**: one amber line on the order (`booking_mail_failed()`) when "Booked" was given up for good, while the pickup is ahead and sending is on.
+- **@@COUNT@@**
+- **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing); the order says so. An online order can't be restored by staff.
 - **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
 

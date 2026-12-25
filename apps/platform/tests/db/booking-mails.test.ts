@@ -17,6 +17,7 @@ import { deleteCustomer } from "./customer-delete";
 import { mergeInto, person } from "./customer-merge";
 import { anonClient, createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type Db, type TestTenant } from "./helpers";
 import { outbox, ts, type OutboxRow } from "./order-jobs";
+import { asServer } from "./sales";
 import { answer, cancel, order, service, type Answer } from "./order-status";
 
 vi.setConfig(GATE_TIMEOUTS);
@@ -143,7 +144,7 @@ describe("a booking on the page", () => {
     expect(mine.subject).toContain("จอง");
     expect(mine.from).toBe(`"${shopName}" <sender@example.test>`);
     expect(mine.replyTo).toBe("shop@example.test");
-    for (const part of [code, `2 × ${bike.name}`, "10:00", "1 Test Road", "https://maps.example/x", "+6620000000", "https://wa.me/66800000000", "Write to us to cancel.", `: ${money(shown.total)}\n`, `: ${money(shown.deposit)}\n`, `: ${money(shown.bring)}\n`])
+    for (const part of [code, `2 × ${bike.name}`, "10:00", "1 Test Road", "https://maps.example/x", "+6620000000", "https://wa.me/66800000000", "Write to us to cancel.", `: ${money(shown.total)}\n`, `: ${money(shown.deposit)}\n`, `: ${money(shown.bring)}\n`, "หนังสือเดินทาง"])
       expect(mine.text).toContain(part);
     for (const no of ["Marker", id, "/orders/"]) expect(mine.text + mine.html + mine.subject).not.toContain(no);
     for (const part of ["Anna Marker", "Hotel Marker", `2 × ${bike.name}`, `https://site.test/${shop.slug}/orders/${id}`])
@@ -263,6 +264,93 @@ describe("changed before the mail left", () => {
     expect(ends(outbox(shop, "booking_canceled"))).toEqual(["booking_canceled cancelled customer_deleted"]);
     expect(await standing(id)).toBeNull();
     expect(await press(id)).toMatchObject({ ok: false, reason: "nothing_to_send" });
+  });
+});
+
+describe("the sums at pickup", () => {
+  const facts = (id: string) =>
+    JSON.parse(sqlValue(`select platform_private.booking_mail_facts(m) from platform.notification_outbox m
+      where m.dedupe_key = 'booking_confirmed:${id}';`)) as Record<string, string>;
+  const now = () => new Date().toISOString();
+
+  it("a part paid: what was paid, what is open, the deposit, and both together", async () => {
+    const { id } = await booked();
+    const before = facts(id);
+    expect(before).toMatchObject({ paid: "0", rental_open: before.total });
+    expect(Number(before.deposit)).toBeGreaterThan(0);
+    expect(Number(before.due)).toBe(Number(before.total) + Number(before.deposit));
+    await asServer.pay(shop, id, 16_000, now());
+    expect(facts(id)).toMatchObject({
+      total: before.total,
+      paid: "16000",
+      rental_open: String(Number(before.total) - 16_000),
+      deposit: before.deposit,
+      due: String(Number(before.due) - 16_000),
+    });
+  });
+
+  it("the deposit is the deposit rule's: held on a card once, it is not due again", async () => {
+    const { id } = await booked();
+    const before = facts(id);
+    const { payment_id } = await asServer.deposit(shop, id, "deposit_hold", Number(before.deposit), now(), { method: "card" });
+    expect(facts(id)).toMatchObject({ deposit: "0", due: before.total });
+    await asServer.deposit(shop, id, "deposit_release", Number(before.deposit), now(), { deposit_source_id: payment_id });
+    expect(facts(id)).toMatchObject({ deposit: "0", due: before.total });
+  });
+});
+
+describe("two runs at once", () => {
+  it("the run after the booking and the timer's never send one email twice", async () => {
+    await booked();
+    await booked();
+    const fake = new FakeTransport();
+    fake.beforeSend = () => new Promise((done) => setTimeout(done, 150));
+    const runs = await Promise.all([1, 2, 3].map(() => run(later(5_000), fake)));
+    expect(runs.reduce((n, r) => n + r.report.sent, 0)).toBe(4);
+    expect(fake.sent).toHaveLength(4);
+    expect(fake.attempts).toBe(4);
+    expect(fake.repeats).toBe(0);
+    expect((await run(later(6_000), fake)).report.sent).toBe(0);
+  });
+});
+
+describe("'Booked' that never reached the customer", () => {
+  const failed = async (id: string, db: Db = shop.members.staff.db) => {
+    const { data, error } = await db.rpc("booking_mail_failed", { p_tenant_id: shop.id, p_order_id: id });
+    if (error) throw new Error(`${error.code} ${error.message}`);
+    return data;
+  };
+  const row = (id: string, set: string) =>
+    sqlValue(`update platform.notification_outbox set ${set} where dedupe_key = 'booking_confirmed:${id}';`);
+
+  it("said once it is given up, to the team, and only while the pickup is ahead", async () => {
+    const { id } = await booked();
+    expect(await failed(id)).toBe(false);
+    const fake = new FakeTransport();
+    fake.failures = 99;
+    await run(later(1_000), fake);
+    // It will be tried again: nothing is lost yet.
+    expect(await failed(id)).toBe(false);
+    for (let hours = 1; hours <= 20; hours += 1) await run(later(hours * HOUR), fake);
+    expect(outbox(shop, "booking_confirmed").map((x) => x.status)).toEqual(["failed"]);
+    expect(await failed(id)).toBe(true);
+    expect(await failed(id, other.members.staff.db)).toBe(false);
+    expect(await failed(id, shop.members.mechanic.db)).toBe(false);
+    await cancelIt(id);
+    expect(await failed(id)).toBe(false);
+  });
+
+  it("changed or too old after a try in vain: said. Never tried, or sent: not", async () => {
+    const { id } = await booked();
+    row(id, "status = 'cancelled', last_error = 'facts_changed', held_reason = null");
+    expect(await failed(id)).toBe(false);
+    row(id, "first_tried_at = now()");
+    expect(await failed(id)).toBe(true);
+    row(id, "status = 'expired', last_error = null");
+    expect(await failed(id)).toBe(true);
+    const sent = await booked();
+    await run();
+    expect(await failed(sent.id)).toBe(false);
   });
 });
 
