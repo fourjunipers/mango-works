@@ -675,6 +675,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
+set lock_timeout = '6s'
 as $function$
 declare
   v_staff int;

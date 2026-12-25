@@ -20,7 +20,7 @@ import {
 import { addCharge, makeOrder } from "./ledger";
 import { outUntil, queueDue, setShop, ts } from "./order-jobs";
 import { minutes } from "./order-status";
-import { BANGKOK, paperOf, papers, reissue, saveBuyer, COMPANY, switchOn } from "./papers";
+import { BANGKOK, papers, reissue, saveBuyer, COMPANY, switchOn } from "./papers";
 import { booked, rpc, signNow, th } from "./signed-agreements";
 import { pay } from "./staff-charges";
 
