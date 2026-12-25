@@ -22,6 +22,7 @@ import {
   reservedOrder,
   returnedOrder,
 } from "@/lib/order-view-fixtures";
+import { takeSumOf } from "@/lib/take-money";
 import { CancelRentalView } from "./cancel-rental";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DateTimePicker } from "./date-time-picker";
@@ -271,6 +272,7 @@ describe("the deposit card", () => {
     const payments = text(
       render(
         <PaymentsCard
+          sum={takeSumOf(longRentalOrder, FIXTURE_NOW)}
           payments={longRentalOrder.payments}
           currency="THB"
           timeZone={longRentalOrder.timeZone}

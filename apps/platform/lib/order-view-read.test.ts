@@ -281,7 +281,8 @@ describe("orderViewFrom", () => {
       left: null,
     });
     expect(view.payments.paid).toBe(0);
-    expect(dueOf(view, NOW)).toEqual({ dueNow: 90000, dueLater: 0 });
+    // Its pickup is tomorrow: due then, whatever day the order was made.
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 0, dueLater: 90000 });
     expect(view.main).toEqual({
       action: "pick_up",
       rentalId: null,

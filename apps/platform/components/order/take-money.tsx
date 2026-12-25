@@ -100,7 +100,7 @@ function TakeForm({
   onSend: (press: TakePress) => void;
 }) {
   // As it was when the form opened: a field doesn't go while it is typed in.
-  const [fill] = useState(() => fillOf(sum, state.byHand));
+  const [fill] = useState(() => fillOf(sum, state.later));
   const [typed, setTyped] = useState<Typed>(() => {
     const text = (minor: number) => (minor > 0 ? moneyInputValue(minor, rest.currency) : "");
     const { press } = state;
@@ -203,7 +203,7 @@ export function TakeFields({
       ) : sum.rentalLater > 0 ? (
         <Line>{t("rentalLater", { amount: f.money(sum.rentalLater) })}</Line>
       ) : (
-        sum.paid && <Line>{t("rentalPaid")}</Line>
+        sum.paid > 0 && <Line>{t("rentalPaid")}</Line>
       )}
       {fill.deposit > 0 ? (
         <Amount

@@ -9,7 +9,7 @@ updated: 2026-12-25
 
 # Take a payment on an order
 
-The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), what was **Paid**, and **Paid too much** when the customer paid more than the order costs. Below are the payments recorded so far, each with what it was, how it was paid, when and how much. Who recorded it is in the **History**.
+The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (before the pickup, or later months of a long rental, for example), what was **Paid**, and **Paid too much** when the customer paid more than the order costs. Below are the payments recorded so far, each with what it was, how it was paid, when and how much. Who recorded it is in the **History**.
 
 Recording a payment writes down money you have received. It doesn't charge a card: for a credit card, take the payment on the bank's terminal first, then record it here. Online payments come in a later update.
 
@@ -34,7 +34,7 @@ Rental and deposit are saved together or not at all. The payment appears in the 
 
 Take one part first, for example the rental by **Credit card** with **Deposit** emptied. The window stays open with what is left to pay now. Choose the other way and press again. You can close the window at any time: what is left stays on the order.
 
-Money that is due later is filled in when you open the window yourself. After a press it is only mentioned: **"Rental {amount} due later"**.
+Money that is due later is filled in when you open the window yourself. If you take only a part, the window stays open with the rest. A month paid in full closes it: the next month is not asked for, only mentioned if the deposit is still open: **"Rental {amount} due later"**.
 
 ## If the customer pays too much
 
@@ -50,7 +50,7 @@ Money that was paid too much for the rental is not used for the deposit: **"{amo
 - **"Type an amount above 0, with no more decimals than the currency has."**
 - **"The order is archived: unarchive it first."**
 - **"Someone else was changing this order. Nothing was saved: try again."**
-- **"The order changed. Look again."** Someone else took money or changed the order while your window was open. Nothing was saved. The window shows the new amounts: check them, choose the way again and press.
+- **"Somebody else changed this order. Nothing was saved. Look at the new figures."** Someone else took money or changed the order while your window was open. The window shows the new amounts: check them, choose the way again and press.
 - **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you close the window and open it again, it reads the order and shows what is still to pay.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 

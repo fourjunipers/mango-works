@@ -309,6 +309,22 @@ describe("the window after each answer", () => {
       // A part of it: the rest of that month, never the next.
       expect(shows(stored(three, typed("5000", ""), months([100_000, 600_000, 600_000], 500_000)))).toEqual({ rental: 100_000, deposit: 0 });
     });
+    it("two bikes with one pickup, one of them paid exactly: the other's rental stays", () => {
+      const two = (a: number, paid: number) =>
+        takeSumOf(
+          order({
+            dues: [
+              { at: at(-5), open: a, total: 100_000 },
+              { at: at(-4), open: 175_000, total: 175_000 },
+            ],
+            pickupAt: at(10_080),
+            paid,
+            due: 200_000,
+          }),
+          NOW,
+        );
+      expect(shows(stored(two(100_000, 0), typed("1000", ""), two(0, 100_000)))).toEqual({ rental: 175_000, deposit: 200_000 });
+    });
     it("this month was filled in and paid: the next one, a part of it paid long ago, is not offered", () => {
       const now = { at: at(-5), open: 600_000, total: 600_000 };
       const next = { at: at(43_200), open: 400_000, total: 600_000 };
