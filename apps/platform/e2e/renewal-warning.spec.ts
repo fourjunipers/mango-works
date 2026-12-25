@@ -15,6 +15,7 @@ import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   dayAfter,
   newCustomer,
   placeOrder,
@@ -61,9 +62,7 @@ test("a pickup with expired insurance shows the warning and still confirms", asy
   const from = bangkokNow(30);
   await setWhen(page, "Pickup", from.date, from.time);
   await setWhen(page, "Return", dayAfter(from.date, 2), from.time);
-  await page
-    .getByLabel("Vehicle", { exact: true })
-    .selectOption({ label: vehicle.plates[0] });
+  await chooseBike(page, vehicle.plates[0]);
   await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
 

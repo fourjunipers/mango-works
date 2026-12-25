@@ -16,6 +16,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate, When, type Tone } from "./bits";
 import { useChargeWords } from "./charge-words";
+import { ChooseBike } from "./choose-bike";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
 import { RemoveButton, type LineRemoval } from "./line-remove";
@@ -215,7 +216,9 @@ function RentalBlock({
             {r.shortage && <Chip tone="bad">{t("lines.shortage")}</Chip>}
           </p>
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {r.plate ? (
+            {onRentalAction && r.actions.some((a) => a.action === "assign_unit") ? (
+              <ChooseBike plate={r.plate} onPress={() => onRentalAction(r.id, "assign_unit")} />
+            ) : r.plate ? (
               <Plate>{r.plate}</Plate>
             ) : (
               <span className="text-xs text-muted-foreground">
@@ -226,7 +229,7 @@ function RentalBlock({
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap content-start gap-1.5">
-          {r.actions.map((a, i) => (
+          {r.actions.map((a, i) => a.action !== "assign_unit" && (
             <Button
               key={a.action}
               size="sm"

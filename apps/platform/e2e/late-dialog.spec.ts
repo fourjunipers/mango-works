@@ -34,6 +34,7 @@ import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   newCustomer,
   orderIdOf,
   placeOrder,
@@ -84,7 +85,7 @@ async function outLate(page: Page, vehicle: OwnVehicle) {
   const start = wall(-(2 * 24 * 60 + 180));
   await setWhen(page, "Pickup", start.date, start.time);
   await setWhen(page, "Return", end.date, end.time);
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: vehicle.plates[0] });
+  await chooseBike(page, vehicle.plates[0]);
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   await page.getByTestId("main-action").click();

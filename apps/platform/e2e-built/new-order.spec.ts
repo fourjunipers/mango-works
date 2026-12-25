@@ -250,7 +250,9 @@ test("a draft with a plate chosen is saved, says it holds nothing, counts live, 
   test.setTimeout(150_000);
   await signIn(page);
   await start(page, FAZZIO, 30, 33);
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: `FZ1-${run.toUpperCase()}` });
+  await line(page, 0).getByTestId("choose-bike").click();
+  await page.getByRole("dialog").getByRole("button", { name: `FZ1-${run.toUpperCase()}` }).click();
+  await expect(line(page, 0).getByTestId("choose-bike")).toHaveText(`FZ1-${run.toUpperCase()}`);
   await expect(page.getByText("so the vehicle you chose isn't kept")).toBeVisible();
   await save(page, "draft");
   const draft = page.url();
@@ -357,11 +359,11 @@ test("overbooking on: Reserve says 1 short; the red line stays on the order unti
     // The shop buys one more: it can be set, and the red line goes.
     await addBikes(FAZZIO, ["FZ2"]);
     await page.reload();
-    await expect(page.getByText("1 free now: set it with “Change bike”.")).toBeVisible();
-    await page.getByRole("button", { name: "Change bike" }).click();
+    await expect(page.getByText("1 free now: set it with “Assign a bike”.")).toBeVisible();
+    await page.getByRole("button", { name: "Assign a bike" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.locator("[data-testid^='assign-unit-']").first().click();
-    await dialog.getByTestId("assign-confirm").click();
+    await expect(dialog).toBeHidden();
     await expect(short).toHaveCount(0);
   } finally {
     await overbooking(false);

@@ -32,6 +32,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
+
+Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.
+
+- **Numbers** (was, is): signed agreements 3700, `20270101003720`; agreements to clean 3720, `...3730`; payment books 3800, `...3760`. `...3740` and `...3750` are free.
+- **Deleting a customer**: `anonymise_customer()` is the second join's text with the agreements' lines added, and papers 1.3's trigger `customers_erase_papers` is in place. `customer-delete-together.test.ts` deletes one customer who has a signed agreement, a photo, a passport number and a buyer's name on a paper, and looks for each; it is red without either half.
+- **The X and an order from the booking page that is still held**: no X, and no "Cancel rental" in the row's menu (`online_hold`).
+- **Tests whose expectation changed**: `order-view-read.test.ts` (the held order above) and `expected-agreements.test.ts` (the hash of version 1's template files: the credit card added "terminal" to two of them; the 17 drawn samples are the same bytes). `passport-number.test.ts` looked for "987" in a random locked value too, which failed now and then; locked values are left out now. `order-changes.test.ts` has the second join's own later correction (`0f7dca0`).
+- **Who may call what**, before and after, on both stacks: no function that was there lost or gained a caller. One is made again (`anonymise_customer()`), 39 are new.
+- 575 functions, aggregate `6d34cd735f7b150b59817c04bf3d85f1` (counted as in the second join's section), line by line the same on a new stack and on a Supabase stack, both from nothing (158 migrations, and 7 more of the new stack alone).
+- **CI**: the browser tests' split counts 423 tests (`122:74:104:123`): the signing page's 13 and the X's 17 are new.
+
 ## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)
 
 One branch for the next seven sections, on top of the night join (its fifth round, `61ee256`): money rules (`dfdc476`), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
@@ -54,6 +66,17 @@ One branch for the next seven sections, on top of the night join (its fifth roun
 - **Open (part 6b):** a payment by link doesn't confirm a hold that staff made: the routine confirms online orders only.
 - **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
 - `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
+
+## 25 Dec 2026: the bike list, the screens (branch `platform/bike-list-screen`, not merged; stands on `platform/second-join` at `8bbaaaa`)
+
+Part H of the one order page (`one-order-page.md` §20) on the screens. No migration.
+
+- **On an order, before pickup:** the plate is a button that opens the list; a line without a bike says "Assign a bike". "Change bike" is gone from the button row, and so is the window's second button: one press sets the bike and closes. The calendar's drag onto another bike opens the same list at that bike.
+- **New order:** the same list for the dates typed, in place of the select. A chosen plate that is no longer free, or that another line has at an overlapping or touching time, turns grey with its reason and Reserve and Hold are off.
+- **The app works out nothing itself:** `lib/bike-list-read.ts` asks `unit_choices()`; the working-out in `lib/order-assign.ts` is gone, and New order no longer reads every bike of the shop. `tests/db/bike-list-screens.test.ts` presses every bike of a made-up fleet through the screens' own actions and holds "free" to the answers.
+- **What `unit_choices()` does not say** (worked round in the app, the function untouched): that the order's own bike is lost, sold or retired (it is simply not in the list), and that it is in the workshop (it comes as free). Both are read from the bike's status on the order.
+- **Known limit, from the database half:** with overbooking on, a bike kept back for an order saved short is free in New order's list and Reserve still refuses.
+- Browser tests: `e2e-built/bike-list.spec.ts` (375 and 1280 px; `BIKE_LIST_SHOTS=<folder>` keeps pictures). In `e2e/` the select is now `chooseBike()` in `e2e/orders.ts`.
 
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
 
@@ -84,6 +107,19 @@ Part I of the one-page order plan. App code only: no migration; `cancel_rental()
 - **Words:** after the X the refusals say "removed", and History says "Removed from the order", for old entries too. Cancel order keeps its own.
 - **Known and accepted:** a deposit or a card hold taken in the same split second as the X goes through without a window. Nothing is lost: the Deposit card shows it.
 - **Known:** a helmet of a bike that is out can't be removed.
+
+## 25 Dec 2026: The deposit rule (branch `platform/deposit-rule`, not merged)
+
+Part D of `one-order-page.md` (section 13). Migration `20270101003740` (it was 3745). `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
+
+- **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
+- New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
+- The pencil, `platform.set_order_deposit()`: each bike's own deposit, an own amount (shared over the bikes on the order now), or no deposit. For those who may change a price. History says who and how much.
+- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent; the database works the number out itself and refuses another.
+- After the review: a kept deposit covers its own bike and no later one; ended holds are each measured by themselves; "As set for the bikes" keeps a bike change; every deposit entry carries its "covers" number.
+- On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
+- **A press from an old screen stores nothing twice** (Mark, 25 Dec): `take_order_money()` gets what the window showed (`shown`: `rental_open`, `deposit_due`), compares it under the order's row after the look for a request sent again, and answers `figures_changed` with both new numbers. Staff must send both. No screen calls it yet; today's own deposit window (`record_deposit()`) has no such check.
+- **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
 
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 

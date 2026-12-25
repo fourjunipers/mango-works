@@ -54,8 +54,8 @@ export async function bigShop(
     create temporary table d on commit drop as
       select g, gen_random_uuid() as id, gen_random_uuid() as capture, o.id as order_id
       from generate_series(0, 6999) g join o on o.n = g * 5;
-    insert into platform.payments (id, tenant_id, order_id, kind, method, amount, currency, source, received_at)
-    select d.id, ${t}, d.order_id, 'deposit_in', 'cash', 300000, 'THB', 'system', ${when("d.g", 7000)} from d;
+    insert into platform.payments (id, tenant_id, order_id, kind, method, amount, currency, source, received_at, deposit_covers)
+    select d.id, ${t}, d.order_id, 'deposit_in', 'cash', 300000, 'THB', 'system', ${when("d.g", 7000)}, 300000 from d;
     insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, deposit_source_id, received_at)
     select ${t}, d.order_id, 'deposit_out', 'cash', 180000, 'THB', 'system', d.id, ${when("d.g", 6000)}
     from d where d.g < 6000;

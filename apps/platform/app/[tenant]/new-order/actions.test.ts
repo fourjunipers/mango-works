@@ -99,7 +99,7 @@ vi.mock("@/lib/staff-booking", () => ({
 
 vi.mock("@/lib/free-count-data", () => ({ readFreeCounts: state.counted }));
 
-const { addCustomer, findCustomers, freeForLines, placeOrder, priceDraft } = await import("./actions");
+const { addCustomer, bikesForLines, findCustomers, freeForLines, placeOrder, priceDraft } = await import("./actions");
 
 const KEY = "00000000-0000-4000-8000-0000000000aa";
 /**
@@ -283,6 +283,61 @@ describe("freeForLines()", () => {
     state.counted.mockRejectedValueOnce(Object.assign(new Error("boom"), { code: "57014" }));
     expect(await freeForLines("bsr", locationId, lines, dates)).toBeNull();
     logged.mockRestore();
+  });
+});
+
+describe("bikesForLines(): the bikes to choose from, for the dates typed", () => {
+  const BIKE = "00000000-0000-4000-8000-0000000000e1";
+  const PLACE = "00000000-0000-4000-8000-000000000009";
+  const ask = {
+    productId: "00000000-0000-4000-8000-000000000001",
+    pickupAt: "2026-12-05T03:00:00.000Z",
+    returnAt: "2026-12-06T03:00:00.000Z",
+  };
+  const kept_by = { what: "late", order_id: "o31", number: 1031, due: "2026-12-04T03:00:00Z" };
+  const answers = (...all: unknown[]) => {
+    state.rpc.mockReset();
+    for (const a of all) state.rpc.mockResolvedValueOnce(a);
+  };
+
+  it("asks once for each model and dates, and answers in the same order", async () => {
+    answers(
+      { data: { ok: true, units: [{ unit_id: BIKE, plate: "1AB", label: null, current: false, free: false, kept_by }] }, error: null },
+      { data: { ok: false, reason: "not_allowed" }, error: null },
+    );
+    const later = { ...ask, returnAt: "2026-12-08T03:00:00.000Z" };
+    expect(await bikesForLines("bsr", PLACE, [ask, later])).toEqual([
+      {
+        ok: true,
+        bikes: [
+          {
+            unitId: BIKE, name: "1AB", current: false, free: false,
+            kept: { what: "late", orderId: "o31", number: 1031, due: "2026-12-04T03:00:00Z" },
+          },
+        ],
+      },
+      { ok: false, reason: "not_allowed" },
+    ]);
+    expect(state.rpc).toHaveBeenNthCalledWith(1, "unit_choices", {
+      p_tenant_id: expect.any(String),
+      p_request: { product_id: ask.productId, location_id: PLACE, starts_at: ask.pickupAt, ends_at: ask.returnAt },
+    });
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+  });
+  it("a return before its pickup is said, and not asked; a mechanic or another shape gets nothing", async () => {
+    answers();
+    expect(await bikesForLines("bsr", PLACE, [{ ...ask, returnAt: ask.pickupAt }])).toEqual([
+      { ok: false, reason: "dates_invalid" },
+    ]);
+    expect(await bikesForLines("bsr", "x", [ask])).toBeNull();
+    expect(await bikesForLines("bsr", PLACE, [{ ...ask, productId: "x" }])).toBeNull();
+    state.role = "mechanic";
+    try {
+      expect(await bikesForLines("bsr", PLACE, [ask])).toBeNull();
+    } finally {
+      state.role = "staff";
+    }
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });
 

@@ -2862,6 +2862,58 @@
       "periods_24h": "24-hour periods",
       "calendar_days": "calendar days"
     },
+    "depositRule": {
+      "title": "Deposit",
+      "edit": "Change the deposit",
+      "toPay": "To pay",
+      "ownAmount": "Own amount",
+      "asked": "Asked {asked} · {taken} taken {date}",
+      "askedNoDate": "Asked {asked} · {taken} taken",
+      "giveBack": "Give back {amount}",
+      "word": {
+        "notYetReceived": "Not yet received",
+        "more": "{amount} more for the {product}",
+        "moreNoName": "{amount} more to pay",
+        "paid": "Paid",
+        "heldOnCard": "Held on card",
+        "holdReleased": "Hold released",
+        "paidWithShop": "Paid, still with the shop",
+        "refunded": "Refunded",
+        "keptPart": "Kept {kept}, {refunded} refunded",
+        "kept": "Kept",
+        "noDeposit": "No deposit",
+        "notNeeded": "Not needed"
+      },
+      "sentence": {
+        "none": "No deposit on this order.",
+        "first": "Deposit {asked} to pay.",
+        "more": "Deposit {asked}, {taken} taken: {toPay} more to pay.",
+        "covered": "Deposit {asked}, {taken} taken: nothing more to pay."
+      },
+      "pencil": {
+        "title": "Deposit for this order",
+        "choose": "What this order asks",
+        "bikes": "Each bike's own deposit",
+        "asSet": "As set",
+        "own": "Own amount",
+        "none": "No deposit",
+        "ownHint": "Own amount: for the bikes on the order now. A bike added later brings its own deposit.",
+        "noneHint": "No deposit: nothing is asked on this order, also for bikes added later.",
+        "share": "{product}: {amount}",
+        "save": "Save",
+        "loading": "Loading…",
+        "refusal": {
+          "price_change_not_allowed": "Changing the deposit needs the permission to change prices. Ask a manager.",
+          "order_changed": "The bikes on this order changed meanwhile. Nothing was saved: close this and open it again.",
+          "key_reused": "Your first press was saved, with what was chosen then: look at the order. For another change, close this and start again.",
+          "not_per_vehicle": "This shop's deposit is not per vehicle, so an own amount can't be set. Choose \"As set\" or \"No deposit\".",
+          "order_canceled": "The order is canceled: its deposit can't be changed.",
+          "order_archived": "The order is archived: unarchive it first.",
+          "try_again": "Someone else was changing this order. Nothing was saved: try again.",
+          "other": "The deposit was not changed. Close this and try again."
+        }
+      }
+    },
     "paidTooMuch": {
       "label": "Paid too much",
       "refund": "Refund",
@@ -3222,7 +3274,8 @@
         "price_changed": "Price changed",
         "price_change_kept": "Price change kept",
         "price_change_dropped": "Special price dropped: standard price",
-        "price_change_restored": "Special price restored (early return undone)"
+        "price_change_restored": "Special price restored (early return undone)",
+        "set_deposit": "Deposit changed"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)",
@@ -3230,7 +3283,9 @@
       "returnedLateWaived": "Returned late, late charge waived",
       "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
       "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
-      "customerAdded": "Customer added"
+      "customerAdded": "Customer added",
+      "depositSet": "Deposit set to {amount}",
+      "depositSetNone": "Deposit set to: no deposit"
     }
   },
   "NewOrderForm": {
@@ -3239,7 +3294,6 @@
     "location": "Pickup and return place",
     "priceCheck": "Price check",
     "noLines": "Search above to add vehicles, gear or services.",
-    "unit": "Vehicle",
     "anyUnit": "Any free vehicle",
     "quantity": "Quantity",
     "with": "With",
@@ -3501,14 +3555,7 @@
       "vatChanged": "The VAT rate has changed."
     },
     "assign": {
-      "title": "Bike for {name}",
-      "current": "Now: {plate}",
-      "none": "No bike yet: the rental is short of one.",
-      "to": "Give it",
-      "any": "The best free one",
-      "noUnits": "No other bike of this model is free at this place for these dates.",
-      "samePrice": "The same model costs the same: nothing is charged or credited.",
-      "confirm": "Set bike"
+      "title": "Bike for {name}"
     },
     "special": {
       "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
@@ -4688,7 +4735,7 @@
     "draft": "This draft holds no vehicle: others can still book it. Each line says how many are free now.",
     "still": "Still {count} short.",
     "freeNow": "{count} free now.",
-    "freeNowSet": "{count} free now: set it with “Change bike”."
+    "freeNowSet": "{count} free now: set it with “Assign a bike”."
   },
   "NextPickup": {
     "line": "Next pickup of this bike: {when}."
@@ -4975,5 +5022,38 @@
         "unread": "This customer's record couldn't be read. Load the page again."
       }
     }
+  },
+  "BikeList": {
+    "search": "Search by plate",
+    "list": "Bikes",
+    "any": "The best free one",
+    "loading": "Loading the bikes…",
+    "free": "free",
+    "onThisOrder": "on this order",
+    "chosen": "chosen",
+    "order": "on <link>#{number}</link> until {time}",
+    "orderOpen": "on <link>#{number}</link>",
+    "late": "out on <link>#{number}</link>, due back {date}",
+    "lateWord": "late",
+    "workshop": "in the workshop",
+    "workshopUntil": "in the workshop until {date}",
+    "thisOrder": "on this order already",
+    "otherLine": "on another line of this order",
+    "notAvailable": "not available",
+    "noPlate": "No plate yet",
+    "openOrder": "Order #{number}",
+    "openOrderNewTab": "Order #{number}, opens in a new tab",
+    "gone": "{plate} is no longer in the fleet. Choose another.",
+    "goneNoPlate": "This order's bike is no longer in the fleet. Choose another.",
+    "noneFree": "None is free for these dates.",
+    "empty": "There is no bike of this model at this place.",
+    "noMatch": "No bike with this plate.",
+    "faster": "Somebody was faster. Choose another bike.",
+    "lost": "No answer came back. Press the bike again: that does no harm.",
+    "readAgain": "Load again",
+    "found": "{count, plural, one {# bike} other {# bikes}}",
+    "change": "{plate}, change bike",
+    "assign": "Assign a bike",
+    "choose": "{plate}, choose a bike"
   }
 }

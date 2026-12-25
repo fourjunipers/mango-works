@@ -16,6 +16,7 @@ import {
   CLICK,
   dayAfter,
   farDay,
+  freeBike,
   newCustomer,
   placeOrder,
   releaseMade,
@@ -99,7 +100,7 @@ test("the pencil is shown only to members who may change a price", async ({ page
   });
 });
 
-test("Change bike before pickup: another free bike of the same model, no money moved", async ({
+test("another bike before pickup: the plate opens the list, one press on a free bike of the same model, no money moved", async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -115,15 +116,14 @@ test("Change bike before pickup: another free bike of the same model, no money m
   await expect(status(page)).toHaveText("Reserved");
   const rental = page.locator("[data-testid^='rental-']").first();
   const summary = await page.getByTestId("payments-summary").textContent();
-  await rental.getByRole("button", { name: "Change bike" }).click();
+  const now = (await rental.getByTestId("choose-bike").textContent())!.trim();
+  const other = own.plates.find((plate) => plate !== now)!;
+  await rental.getByTestId("choose-bike").click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByTestId("assign-current")).toContainText("Now:");
-  const choice = sheet.locator("[data-testid^='assign-unit-']").first();
-  const plate = (await choice.textContent())!.trim();
-  await choice.getByRole("radio").check();
-  await sheet.getByTestId("assign-confirm").click();
+  await expect(freeBike(page, now)).toHaveAttribute("aria-pressed", "true");
+  await freeBike(page, other).click();
   await expect(sheet).toBeHidden();
-  await expect(rental).toContainText(plate);
+  await expect(rental.getByTestId("choose-bike")).toHaveText(other);
   // The same model costs the same: nothing charged or credited.
   await expect(page.getByTestId("payments-summary")).toHaveText(summary!);
 });

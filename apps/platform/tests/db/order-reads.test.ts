@@ -1685,11 +1685,11 @@ describe("the reads after a swap re-issues a long rental's later months (PR 102)
       );
     // The mark is on the old bike's lines since issue 333 (Mark, 20 Dec
     // 2026): the rental is named by its current bike, the new one.
+    // The voided months are not among the lines while the bike has one in
+    // force (Mark, 25 Dec 2026): Charges, above, keeps them with their numbers.
     expect(periods.sort()).toEqual(
       [
         "1 live other",
-        "2 void other",
-        "3 void other",
         "2 live own",
         "3 live own",
         "- live own",
