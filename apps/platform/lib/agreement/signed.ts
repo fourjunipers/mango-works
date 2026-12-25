@@ -9,7 +9,10 @@ export type SignedAgreement = {
   signed_at: string;
   language: Language;
   version: number;
-  signed_by: string;
+  /** Null once it was withdrawn: the name is erased with the rest. */
+  signed_by: string | null;
+  /** On the shop's device, or on the customer's own phone by a link. */
+  way: "device" | "link";
   given_by_name: string | null;
   answer: CoverAnswer;
   /** The first pickup and the last return, as signed. */
@@ -21,6 +24,20 @@ export type SignedAgreement = {
   differs: DetailField[];
   to_check: boolean;
   erased: boolean;
+  /** "Withdraw and erase", only of one signed by link. */
+  withdrawn_at: string | null;
+  withdrawn_by_name: string | null;
+};
+
+/** How the order's last link stands: platform_private.agreement_link_state(). */
+export type SentLink = {
+  id: string;
+  state:
+    | "open" | "signed" | "withdrawn" | "replaced" | "refused" | "expired" | "pickup"
+    | "order" | "customer" | "newer" | "maker";
+  until: string;
+  made_at: string;
+  made_by_name: string | null;
 };
 
 export type OrderAgreements =
@@ -36,11 +53,31 @@ export type OrderAgreements =
       noPlate: string[];
       /** The languages the terms are written in, for the paper to sign by hand; none when it can't be given. */
       languages: Language[];
+      /** The customer's name as it is now, to hold against who signed by link. */
+      nameOnOrder: string | null;
+      /** The last link made for it. */
+      link: SentLink | null;
+      /** Links can be sent: the server's setting is there. */
+      sends: boolean;
+      /** This person may withdraw and erase: owners and managers. The database asks again. */
+      mayErase: boolean;
     };
 
-/** The agreement that counts: the newest. A withdrawn one, once there are any, is left out here. */
+/** The agreement that counts: the newest that wasn't withdrawn. */
 export const countingAgreement = (all: OrderAgreements | null): SignedAgreement | null =>
-  (all?.read && all.agreements[0]) || null;
+  (all?.read && all.agreements.find((one) => !one.withdrawn_at)) || null;
+
+const plainName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * Signed by link under another name than the order's: that name, or null.
+ * Nobody of the shop stood by, so the card says it in red. Other capitals or
+ * spaces are no other name.
+ */
+export function otherName(signed: SignedAgreement, nameOnOrder: string | null): string | null {
+  if (signed.way !== "link" || signed.erased || !signed.signed_by || !nameOnOrder) return null;
+  return plainName(signed.signed_by) === plainName(nameOnOrder) ? null : nameOnOrder;
+}
 
 /** The addresses of the agreement's pages, all under the order. */
 export const agreementPaths = (slug: string, orderId: string) => {
