@@ -26,6 +26,7 @@ apps/platform/      rental management platform (scaffolded in platform Phase 0)
 packages/core/      @mango/core: pure rules (rental days, pricing, availability, closures, money, time)
 packages/db/        @mango/db: Supabase client factories + generated database types
 packages/booking/   @mango/booking: server-only booking code: bookOnline(), the one entry point for online bookings
+packages/payments/  @mango/payments: server-only: paymentsFor(), the one way to a payment provider, and the pretend provider
 packages/config/    @mango/config: shared tsconfig, ESLint, Prettier
 supabase/           the one migrations folder for the one database
 docs/               platform/, marketplace/, INTEGRATION.md, PROGRESS.md
@@ -38,6 +39,7 @@ npm workspaces, one `package-lock.json` at the root. Run `npm install` at the ro
 - An app never imports from another app. Shared code goes in `packages/`.
 - `packages/core` is pure TypeScript: no React, Next.js or Supabase. Packages never import from an app or use an app's `@/` alias.
 - The marketplace reads shop data only through its `lib/data` adapter (see `apps/marketplace/CLAUDE.md`).
+- A payment provider's code (`stripe` and its like) stays in `packages/payments`; everything else calls `paymentsFor()`. The pretend provider is imported by tests only.
 - Table ownership follows `docs/INTEGRATION.md` §1.
 
 ## Branches, commits and migrations
