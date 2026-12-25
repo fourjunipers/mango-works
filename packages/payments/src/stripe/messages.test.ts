@@ -193,8 +193,11 @@ describe("which page is it about?", () => {
     stripe.bank.customerDisputes(latest_charge);
     const messages = post();
     expect(messages).toHaveLength(5);
+    stripe.requests.length = 0;
     for (const message of messages)
       expect(await hears(message)).toEqual({ ok: true, about: null });
+    // Only a refund and a chargeback don't say themselves whose they are.
+    expect(stripe.requests.map(({ call }) => call)).toEqual([LOOK, LOOK]);
     const changed = await payments.changedSince(
       new Date(stripe.clock.now() - MINUTE).toISOString(),
     );

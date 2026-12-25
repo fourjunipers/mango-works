@@ -52,8 +52,11 @@ export type Acts = {
   messages(): Promise<Message[]>;
 };
 
-/** Refunding by our own call: a key may not have that right (yet). */
-export type Need = keyof Acts | "refundByCall";
+/**
+ * Refunding by our own call: a key may not have that right (yet). Another
+ * account: where there is only one, `bench.other` is never touched.
+ */
+export type Need = keyof Acts | "refundByCall" | "anotherAccount";
 
 export type Bench = {
   payments: Payments;
@@ -723,22 +726,26 @@ export function providerSuite(
     });
 
     describe("§7.9 somebody else's", () => {
-      when(["pays"], "another account's page and hold: not_found", async () => {
-        const { ref } = await paid();
-        const hold = await held();
-        const { other } = bench;
-        for (const answer of [
-          await other.standing(ref),
-          await other.closePage(ref),
-          await other.takeFromHold({ key: id("x"), ref: hold, amount: 1 }),
-          await other.letGoHold({ key: id("x"), ref: hold }),
-        ])
-          expect(answer).toEqual(refusal("not_found"));
-        expect((await ask(hold)).state).toBe("held");
-      });
+      when(
+        ["pays", "anotherAccount"],
+        "another account's page and hold: not_found",
+        async () => {
+          const { ref } = await paid();
+          const hold = await held();
+          const { other } = bench;
+          for (const answer of [
+            await other.standing(ref),
+            await other.closePage(ref),
+            await other.takeFromHold({ key: id("x"), ref: hold, amount: 1 }),
+            await other.letGoHold({ key: id("x"), ref: hold }),
+          ])
+            expect(answer).toEqual(refusal("not_found"));
+          expect((await ask(hold)).state).toBe("held");
+        },
+      );
 
       when(
-        ["pays", "refundByCall"],
+        ["pays", "refundByCall", "anotherAccount"],
         "another account's payment: not_found",
         async () => {
           const { ref, payment } = await paid();
@@ -749,12 +756,16 @@ export function providerSuite(
         },
       );
 
-      it("two accounts may use the same key", async () => {
-        const page = pageFor();
-        const mine = good(await payments.openPage(page));
-        const theirs = await bench.other.openPage(page);
-        expect(theirs.ok && theirs.standing.ref).not.toBe(mine.ref);
-      });
+      when(
+        ["anotherAccount"],
+        "two accounts may use the same key",
+        async () => {
+          const page = pageFor();
+          const mine = good(await payments.openPage(page));
+          const theirs = await bench.other.openPage(page);
+          expect(theirs.ok && theirs.standing.ref).not.toBe(mine.ref);
+        },
+      );
 
       it("a number that doesn't exist: not_found", async () => {
         expect(await payments.standing("made_up_number")).toEqual(
@@ -784,7 +795,7 @@ export function providerSuite(
       });
 
       when(
-        ["pays", "messages"],
+        ["pays", "messages", "anotherAccount"],
         "changed, unsigned or another account's: not_genuine",
         async () => {
           await paid();
@@ -814,7 +825,7 @@ export function providerSuite(
 
     describe("what no message told us", () => {
       when(
-        ["pays", "dashboardRefund"],
+        ["pays", "dashboardRefund", "anotherAccount"],
         "changedSince() finds the page",
         async () => {
           const { ref, payment } = await paid();
