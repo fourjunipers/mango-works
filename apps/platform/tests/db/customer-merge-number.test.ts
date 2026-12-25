@@ -62,8 +62,8 @@ const history = () =>
   sqlValue(`select coalesce(string_agg(e::text, ' '), '') from platform.audit_events e where e.tenant_id = '${a.id}';`);
 const photoOf = (customer: string) =>
   sqlValue(
-    `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, drive_file_id, last_send_at, created_by, root_folder_id, folder_id)
-     values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'ready', 'made-up-${randomBytes(6).toString("hex")}', now(), '${a.members.owner.id}', 'root', 'docs')
+    `insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state, drive_file_id, last_send_at, created_by, created_at, root_folder_id, folder_id, size, sha256, ready_at)
+     values ('${a.id}', 'customer', '${customer}', 'passport', 'image/jpeg', 'ready', 'made-up-${randomBytes(6).toString("hex")}', now(), '${a.members.owner.id}', now(), 'root', 'docs', 1000, '${randomBytes(32).toString("hex")}', now())
      returning id;`,
   );
 async function sides(one: string, two: string): Promise<[MergeSide, MergeSide]> {
