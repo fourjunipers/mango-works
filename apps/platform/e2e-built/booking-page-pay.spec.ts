@@ -424,6 +424,8 @@ test("the shop switches its page off meanwhile: who paid sees Booked, who didn't
 test("what is paid now moved while the page was open: said, nothing booked, then taken", async ({ browser }) => {
   const share = (pay: string, bp: number | null) =>
     rows("update platform.online_booking_settings set pay_now = $2, pay_share_bp = $3 where tenant_id = $1", [SHOP.id, pay, bp]);
+  // The tests before this one booked ten times: with "Nothing" that is a shop's day.
+  await rows("update platform_private.booking_page_requests set created_at = created_at - interval '2 days' where tenant_id = $1", [SHOP.id]);
   const orders = async () => (await rows("select id from platform.orders where tenant_id = $1", [SHOP.id])).length;
   const page = await phone(browser);
   await fill(page, CLICK, []);
@@ -467,10 +469,10 @@ test("the shop: its orders list says when the page is full, and Settings when no
     await c.query(
       `insert into platform.orders select (jsonb_populate_record(o, jsonb_build_object(
          'id', gen_random_uuid(), 'idempotency_key', gen_random_uuid(), 'status', 'new', 'number', null,
-         'code', 'FULL' || n, 'hold_expires_at', now() + interval '30 minutes',
+         'code', 'FULLA' || substr('ABCDEFGHJK', n, 1), 'hold_expires_at', now() + interval '30 minutes',
          'canceled_at', null, 'cancelled_by', null, 'cancel_reason', null))).*
-       from (select * from platform.orders where tenant_id = $1 and channel = 'booking_page' order by created_at limit 1) o,
-         generate_series(10, 19) n`,
+       from platform.orders o, generate_series(1, 10) n
+       where o.id = (select id from platform.orders where tenant_id = $1 and channel = 'booking_page' order by created_at limit 1)`,
       [SHOP.id],
     );
     await c.query("commit");
