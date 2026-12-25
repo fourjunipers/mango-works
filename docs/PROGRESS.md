@@ -45,7 +45,7 @@ Parts C and F of the one-page order plan. App code and `@mango/core` only: no mi
 - **While a line is short** the page counts again every 30 seconds, and at once when staff come back to the window (`lib/recount.ts`).
 - **A plate chosen is judged by the time its bike is blocked**, the time between rentals included, as Reserve does. "MW Online Booking Rules" (`20270101003410`) takes that time away for staff: `gapBindsStaff()` in `lib/free-count-data.ts` asks the database which rule is in force, so the count is right before and after that migration. Remove it once the migration is live.
 - **Speed:** one call for 10 lines, on a local stack: 38 ms when free, 88 ms when all are short.
-- **Red before this branch too** (a9db882, installed Chrome on Windows, every time): `cancel-rental.spec.ts` "Change dates, the answer lost and the sheet closed", `handover.spec.ts` "the vehicle went out and the answer was lost" and "a lost answer with no deposit ticked". The order page keeps its old state after a lost answer.
+- **Joined with the simpler order page** (`order-page-4`, which holds `lost-answers-10`): a draft refused at Reserve says so on the page, there is no window any more.
 
 ## A simpler order page, parts A and B (branch `platform/order-page-fixes`, 25 Dec 2026, in review)
 
