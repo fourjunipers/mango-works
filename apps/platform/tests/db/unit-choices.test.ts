@@ -12,6 +12,7 @@
 import { exactlyOne } from "@mango/db/rows";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  holdJobsOffForFile,
   anonClient,
   createTenant,
   createUser,
@@ -35,6 +36,10 @@ import {
   service,
   vehicle,
 } from "./order-status";
+
+// A test here needs a hold that has run out and is not swept yet: the stack's
+// own minute job is held off for this file, so it can't sweep it first.
+holdJobsOffForFile();
 
 vi.setConfig({ testTimeout: 60_000 });
 

@@ -222,29 +222,31 @@ describe("L1: the units in repair are the shop's own number", () => {
     return data[0].free;
   };
   let before: number;
+  // Read once: at midnight in Bangkok a second reading is another day.
+  const [yesterday, today] = [bangkokDay(-1), bangkokDay(0)];
 
   beforeAll(async () => {
     before = await free(anon);
     await repair(null);
-    await repair(bangkokDay(0));
+    await repair(today);
   });
 
   it("RED a signed-in user of no shop gets 0", async () => {
-    const { data, error } = await inRepair(stranger.db, bangkokDay(-1));
+    const { data, error } = await inRepair(stranger.db, yesterday);
     expect(error).toBeNull();
     expect(data).toBe(0);
   });
 
   it("the shop's owner and the server get the count; an entry is not counted on its back-on day", async () => {
-    expect((await inRepair(bsrOwner, bangkokDay(-1))).data).toBe(2);
-    expect((await inRepair(service, bangkokDay(-1))).data).toBe(2);
-    expect((await inRepair(bsrOwner, bangkokDay(0))).data).toBe(1);
-    expect((await inRepair(service, bangkokDay(0))).data).toBe(1);
+    expect((await inRepair(bsrOwner, yesterday)).data).toBe(2);
+    expect((await inRepair(service, yesterday)).data).toBe(2);
+    expect((await inRepair(bsrOwner, today)).data).toBe(1);
+    expect((await inRepair(service, today)).data).toBe(1);
   });
 
   it("RED a caller with no claims at all (a job inside the database) gets the count, as the server does", async () => {
     const { out, failed } = await psql(
-      `select public.units_in_repair('${model}', '${bangkokDay(-1)}');`,
+      `select public.units_in_repair('${model}', '${yesterday}');`,
     );
     expect(failed).toBe("");
     expect(out.trim()).toBe("2");
@@ -253,7 +255,7 @@ describe("L1: the units in repair are the shop's own number", () => {
   it("RED claims with a user id and no role are no server's: a user of no shop gets 0", async () => {
     const { out, failed } = await psql(`
       select set_config('request.jwt.claims', '{"sub":"${stranger.id}"}', false);
-      select public.units_in_repair('${model}', '${bangkokDay(-1)}');`);
+      select public.units_in_repair('${model}', '${yesterday}');`);
     expect(failed).toBe("");
     expect(out.trim().split("\n").at(-1)).toBe("0");
   });

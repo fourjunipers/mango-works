@@ -95,11 +95,13 @@ describe("repair entries", () => {
 
   it("report bookings that no longer fit", async () => {
     // The seeded booking holds BSR's only PCX from 2 days ago to 12 days on.
+    // Read once: at midnight in Bangkok a second reading is another day.
+    const [today, tomorrow] = [bangkokDay(0), bangkokDay(1)];
     const conflicts = async () =>
       (
         await bsrOwner.rpc("repair_conflicts", {
           p_bike_model_id: seed.bsrPcx,
-          p_from: bangkokDay(0),
+          p_from: today,
         })
       ).data?.map((c) => c.code);
     expect(await conflicts()).toEqual([]);
@@ -118,7 +120,7 @@ describe("repair entries", () => {
       .eq("bike_model_id", seed.bsrPcx);
     await service
       .from("bike_model_downtime")
-      .insert({ bike_model_id: seed.bsrPcx, units: 1, back_on: bangkokDay(1) });
+      .insert({ bike_model_id: seed.bsrPcx, units: 1, back_on: tomorrow });
     expect(await conflicts()).toEqual(["K7Q4ZP"]);
   });
 });
