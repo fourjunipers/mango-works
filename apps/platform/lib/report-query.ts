@@ -10,6 +10,7 @@ export const salesMethods = [
   "transfer",
   "card",
   "promptpay",
+  "terminal",
   "deposit",
   "other",
 ] as const;

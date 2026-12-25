@@ -4,7 +4,7 @@ summary: How "Should be in the drawer now" is worked out, with an example, and w
 roles: [owner, manager, staff]
 keywords: [cash drawer, drawer, expected cash, float, should be in the drawer, ลิ้นชักเงินสด, เงินสดในลิ้นชัก, เงินทอนตั้งต้น, ยอดที่ควรมี]
 screens: [/[tenant]/cash, /[tenant]/dashboard]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # What the cash drawer figure means
@@ -36,7 +36,7 @@ The card shows your shop's default location. If you have more than one, press th
 
 Deposits are not takings, so they are listed apart. After a close is reopened, cash already taken out at that close is also taken off (**Already taken out at closing**).
 
-Only cash is in the drawer. Transfers, cards, PromptPay and other payments are under **Not in the drawer: today's other takings**.
+Only cash is in the drawer. Transfers, credit cards, online card payments, PromptPay and other payments are under **Not in the drawer: today's other takings**.
 
 ## Example
 

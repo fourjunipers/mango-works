@@ -34,6 +34,7 @@ describe("parseReportQuery", () => {
     expect(
       parse(`period=own&from=2026-12-01&to=2026-12-23&place=${id}&method=cash&who=${id}`),
     ).toMatchObject({ period: "own", from: "2026-12-01", to: "2026-12-23", place: id, method: "cash", who: id, problem: false });
+    expect(parse("method=terminal")).toMatchObject({ method: "terminal", problem: false });
     expect(parse("place=&method=&who=")).toMatchObject({ place: null, method: null, who: null, problem: false });
   });
   it.each([

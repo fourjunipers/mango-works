@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: Credit card at the counter (branch `platform/counter-fixes`, not merged)
+
+Migration `20270101003740`; `docs/platform/credit-card-functions.md` lists each function's change.
+
+- Staff note a payment taken on the bank's terminal, and its refund, as "Credit card" (`terminal`). `card` stays a payment a provider confirmed; the screens call it "Card (online)" now, papers keep "Card".
+- Never for a deposit (`payments_terminal_check`). A refund by it names the terminal payment it gives back.
+- Not cash: the cash close lists it under the other takings. It has its own line and filter in Sales, and its word in the file, in History and on the papers.
+- The refund window starts on the latest payment that has the whole credit left, and suggests Credit card if that one was by card.
+- Papers stay at template version 1: a paper keeps the code of its way, the words come from a list, and one entry was added.
+- "Own dates" in Reports is "Select dates".
+
 ## 25 Dec 2026: Money rules (branch `platform/money-fixes`, not merged)
 
 Migration `20270101003300`; `docs/platform/money-fixes-functions.md` lists each function's change.
