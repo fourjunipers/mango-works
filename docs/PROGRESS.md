@@ -13,6 +13,16 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
+
+Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-2`; no PR yet, the migration's number (`20270101003760`) changes at the join.
+
+- **`platform.refund_order(p_tenant_id, p_request)`**: a refund on a paid order in one call. The money is recorded as given back (by `record_refund()`, unchanged), the order costs less by one credit charge (kind `difference`, through `store_charges()`, unchanged), the paper is made as for any refund, and nothing is owed again. Staff only, on their own token; the server has no grant. One lock, the order's row. The request, the answers and the refusals: `mango-works-plans/refund-order.md`.
+- **Proven:** `store_charges()` takes a `difference` whose credit lines name no bike and no period (the plan's "Not proven", part R).
+- **Charge by charge:** `apply_order_credit()` sets a credit against the oldest open charge. `refund_order()` compares what stands open before and after, by charge and rate (`platform_private.order_open_parts()`), and where the trigger closed another charge than the one the refund opened it undoes that in `credit_applied` rows and sets the credit against the very charge. No existing function was created again.
+- **A kept deposit is never chosen by itself**: without `payment_id` the money comes off the rental's payments, by named calls of `record_refund()`.
+- **Decided for now (the smaller way):** `lowers` is needed in every request; a paper is not named in a first answer (papers are made at the end of the transaction), a repeat names it; a refund that cannot be stored with every charge open as before is refused (`open_changed`), not stored. No undo. No existing test's expectation changed; three lists got the new function (charge-writers, lock-takers, sales-one-place).
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.

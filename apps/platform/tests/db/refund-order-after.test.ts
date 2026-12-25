@@ -571,7 +571,8 @@ describe("sent again, and a key used for other money", () => {
 
   it("no key: idempotency_key_required", async () => {
     const { order: orderId } = await click();
-    const { idempotency_key: _key, ...keyless } = request(orderId, thb(200), thb(200));
+    const keyless: Record<string, unknown> = request(orderId, thb(200), thb(200));
+    delete keyless.idempotency_key;
     expect((await refundOrder(owner, shop, keyless)).data).toEqual({
       ok: false,
       reason: "idempotency_key_required",

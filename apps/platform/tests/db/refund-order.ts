@@ -253,14 +253,12 @@ export async function linesOf(chargeId: string): Promise<LineRow[]> {
   const { data, error } = await serviceClient()
     .from("order_lines")
     .select(
-      "kind, rental_id, product_id, period_start, period_end, amount, tax_amount, tax_rate_bp, position",
+      "kind, rental_id, product_id, period_start, period_end, amount, tax_amount, tax_rate_bp",
     )
     .eq("charge_id", chargeId)
     .order("position");
   if (error) throw new Error(error.message);
-  return (data as unknown as (LineRow & { position: number })[]).map(
-    ({ position: _position, ...line }) => line,
-  );
+  return data as unknown as LineRow[];
 }
 
 export type ChargeRow = {
