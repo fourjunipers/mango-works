@@ -2634,6 +2634,8 @@ describe("a staff price change on New order (bookAsStaff, as the screen books)",
       ok: false,
       reason: "price_too_high",
       line: 0,
+      // The prices the line was worked out from: New order's pencil stays open on them.
+      units: [expect.objectContaining({ per: "day", list: thb(300), count: 1 })],
     });
     const same = await bookChanged(lines, [{ line: 0, amount: thb(300), reason: "Same" }]);
     if (!same.ok) throw new Error(JSON.stringify(same));
