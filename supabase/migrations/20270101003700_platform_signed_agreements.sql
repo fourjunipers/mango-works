@@ -468,9 +468,9 @@ $function$;
 -- 7. The offer --------------------------------------------------------------------------------------
 -- What the customer is shown, and signs. No role check: callable by nobody
 -- from outside. {ok: true, order, order_hash, terms, customer}, or {ok:
--- false, reason}: not_found, order_canceled, hold_expired (an online order
--- whose hold has run out: the next order function cancels it), no_customer,
--- customer_deleted, no_terms.
+-- false, reason}: not_found, order_canceled, hold_expired (its hold
+-- has run out: settle_order_hold() cancels an online order and makes a
+-- shop's own a draft), no_customer, customer_deleted, no_terms.
 --   order     the order's half, signed as it is: hashed for the comparison
 --             at Sign. Left out on purpose: what was paid, picked up or
 --             returned, and every note. Times are UTC. Only a vehicle has
@@ -512,10 +512,9 @@ begin
   if v_order.status = 'canceled' then
     return jsonb_build_object('ok', false, 'reason', 'order_canceled');
   end if;
-  -- As settle_order_hold() judges it; nothing is changed here.
-  if v_order.status = 'new' and v_order.hold_expires_at <= clock_timestamp()
-    and v_order.channel in ('booking_page', 'marketplace', 'api')
-  then
+  -- Whoever made it: its bikes are free for others now. Nothing is changed
+  -- here; the next order function settles it.
+  if v_order.status = 'new' and v_order.hold_expires_at <= clock_timestamp() then
     return jsonb_build_object('ok', false, 'reason', 'hold_expired');
   end if;
   if v_order.customer_id is null then
@@ -697,7 +696,7 @@ $function$;
 -- {ok: false, reason}, with nothing written:
 --   key_used        this key signed something else on this order
 --   not_found, order_canceled, no_customer, customer_deleted, no_terms
---   order_changed   with the new offer (none if an online hold ran out)
+--   order_changed   with the new offer (none if its hold ran out)
 --   terms_changed   with the new offer; only when the order did not change
 --   invalid         with `field` (and `why` for a detail or the strokes)
 -- `way` and "given by" come from the door.

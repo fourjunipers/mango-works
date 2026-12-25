@@ -1,8 +1,8 @@
 /**
  * Signing against what else happens at the same moment (migration
- * 20270101003700): the same key twice, "Delete customer" and a merge, in
- * both orders, a bike moved to another product, and an order changed between
- * two of the offer's reads.
+ * 20270101003700): the same key twice; "Delete customer", a merge, a cancel
+ * and a change of dates, each in both orders; "checked" against the delete;
+ * and an order changed, or a bike moved, between two of the offer's reads.
  *
  * Forced, never left to chance: the first session is held at a gate with its
  * transaction open, the second is seen waiting for a lock, then the gate is
@@ -16,7 +16,7 @@ import {
 } from "./helpers";
 import { answer, cancel, deadlocks, vehicle } from "./order-status";
 import {
-  booked, countOf, type Offer, offerOf, RECORD, request, shopWithTerms, sign, stored,
+  agreementHistory, booked, countOf, DETAILS, type Offer, offerOf, RECORD, request, shopWithTerms, sign, stored,
 } from "./signed-agreements";
 import { must } from "./staff-charges";
 
@@ -119,18 +119,106 @@ describe("Sign and a merge", () => {
   });
 });
 
+describe("Sign and a cancel", () => {
+  const cancelSql = (orderId: string) => `platform.cancel_order('${shop.id}', '${orderId}')`;
+
+  it("Sign first: the cancel waits; signed stays signed, and the order is canceled", async () => {
+    const s = await scene();
+    const signing = await holdAfter(staff, signSql(s.sent));
+    const canceling = await waits(owner, cancelSql(s.orderId));
+    expect(answered(await signing.finish())).toMatchObject({ ok: true });
+    expect(answered(await canceling.run)).toMatchObject({ ok: true });
+    expect(countOf(s.orderId)).toBe(1);
+    expect(sqlValue(`select status from platform.orders where id = '${s.orderId}';`)).toBe("canceled");
+  });
+  it("the cancel first: Sign waits, and is refused", async () => {
+    const s = await scene();
+    const canceling = await holdAfter(owner, cancelSql(s.orderId));
+    const signing = await waits(staff, signSql(s.sent));
+    expect(answered(await canceling.finish())).toMatchObject({ ok: true });
+    expect(answered(await signing.run)).toEqual({ ok: false, reason: "order_canceled" });
+    expect(countOf(s.orderId)).toBe(0);
+  });
+});
+
+describe("Sign and a change of dates", () => {
+  /** One hour longer, at the price as booked. */
+  async function longer() {
+    const s = await scene();
+    const old = await offerOf(shop, s.orderId);
+    const [{ starts_at, ends_at }] = old.order.bikes as unknown as { starts_at: string; ends_at: string }[];
+    const until = new Date(Date.parse(ends_at) + 3_600_000).toISOString();
+    const change = `platform.change_rental_dates('${shop.id}', '${s.orderId}', ${json({
+      priced_as: "booked", rentals: [{ rental_id: s.rentalIds[0], starts_at, ends_at: until }],
+    })})`;
+    return { ...s, old, until, change };
+  }
+
+  it("Sign first: the change waits; the old dates are what was signed, and the next signature is stopped", async () => {
+    const s = await longer();
+    const signing = await holdAfter(staff, signSql(s.sent));
+    const changing = await waits(owner, s.change);
+    expect(answered(await signing.finish())).toMatchObject({ ok: true });
+    expect(answered(await changing.run)).toMatchObject({ ok: true });
+    expect(stored(idOf(s.orderId)).content.order).toEqual(s.old.order);
+    const now = await offerOf(shop, s.orderId);
+    expect(now.order.bikes[0].ends_at).toBe(s.until);
+    expect(await sign(shop, request(s.orderId, s.old))).toEqual({ ok: false, reason: "order_changed", offer: now });
+  });
+  it("the change first: Sign waits, and nothing is signed: order_changed, with the new dates", async () => {
+    const s = await longer();
+    const changing = await holdAfter(owner, s.change);
+    const signing = await waits(staff, signSql(s.sent));
+    expect(answered(await changing.finish())).toMatchObject({ ok: true });
+    const got = answered(await signing.run);
+    expect(got).toEqual({ ok: false, reason: "order_changed", offer: await offerOf(shop, s.orderId) });
+    expect((got.offer as Offer).order.bikes[0].ends_at).toBe(s.until);
+    expect(countOf(s.orderId)).toBe(0);
+  });
+});
+
+describe("Checked and Delete customer", () => {
+  /** Signed with another email than the record's, on an order that is over. */
+  async function toCheck() {
+    const s = await over();
+    const { id } = await sign(shop, { ...s.sent, details: { ...DETAILS, email: "other@example.test" } });
+    return { ...s, id, check: `platform.mark_agreement_checked('${shop.id}', '${id}')` };
+  }
+
+  it("checked first: the delete waits for the agreement's row, then erases it; who checked it stays", async () => {
+    const s = await toCheck();
+    const checking = await holdAfter(staff, s.check);
+    const deleting = await waits(owner, deleteSql(shop, await deleteRequest(s.customer)));
+    expect(answered(await checking.finish())).toEqual({ ok: true });
+    expect(answered(await deleting.run)).toMatchObject({ ok: true });
+    expect(stored(s.id)).toMatchObject({ ...NOTHING_LEFT, checked_by: staff });
+    expect(agreementHistory(s.id).map((e) => e.action)).toEqual(["signed", "checked", "erased"]);
+  });
+  it("the delete first: checked waits, finds it erased and writes nothing", async () => {
+    const s = await toCheck();
+    const deleting = await holdAfter(owner, deleteSql(shop, await deleteRequest(s.customer)));
+    const checking = await waits(staff, s.check);
+    expect(answered(await deleting.finish())).toMatchObject({ ok: true });
+    expect(answered(await checking.run)).toEqual({ ok: true });
+    expect(stored(s.id)).toMatchObject({ ...NOTHING_LEFT, checked_at: null, checked_by: null });
+    expect(agreementHistory(s.id).map((e) => e.action)).toEqual(["signed", "erased"]);
+  });
+});
+
 /**
- * Holds the table the offer reads LAST but one (order_lines) until the
- * reader, which has read the order and its bikes, is seen waiting for it;
- * then `change` is made and committed, and the reader goes on.
+ * Holds `table`, which the offer reads after the order, until the reader is
+ * seen waiting for it; then `change` is made and committed, and the reader
+ * goes on: whatever it reads from there on must still be from before.
  */
-async function between<T>(change: string, reader: (marker: string) => Promise<T>, userId: string | null = null): Promise<T> {
+async function between<T>(
+  table: "order_lines" | "rentals", change: string, reader: (marker: string) => Promise<T>, userId: string | null = null,
+): Promise<T> {
   const mark = `offer-look-${Math.random().toString(36).slice(2, 10)}`;
   const gate = await closedGate();
   const claims = JSON.stringify({ sub: userId, role: "authenticated" });
   const holder = sqlBackground([
     "begin;", userId ? `select set_config('request.jwt.claims', '${claims}', true);` : "",
-    "lock table platform.order_lines in access exclusive mode;", gate.wait(`${mark}-gate`), change, "commit;",
+    `lock table platform.${table} in access exclusive mode;`, gate.wait(`${mark}-gate`), change, "commit;",
   ].join("\n"));
   await holding(`${mark}-gate`, holder);
   const reading = reader(`${mark}-reader`);
@@ -147,6 +235,7 @@ describe("one look", () => {
     const o = await booked(shop);
     const old = await offerOf(shop, o.orderId);
     const ran = await between(
+      "order_lines",
       `set local session_replication_role = replica;
        update platform.products set name = 'After' where id = '${o.products[0]}';
        update platform.units set plate = 'AFTER-1' where id = '${o.unitIds[0][0]}';
@@ -164,7 +253,10 @@ describe("one look", () => {
     const s = await scene();
     const old = await offerOf(shop, s.orderId);
     const other = await vehicle(shop);
+    // Held before the bikes are read: a look of its own for them would see
+    // the move, and answer order_changed.
     const ran = await between(
+      "rentals",
       `select platform.move_unit('${shop.id}', '${s.unitIds[0][0]}', '${other.id}', '${shop.locationId}', 1);`,
       (marker) => inSession(staff, signSql(s.sent), marker),
       owner,

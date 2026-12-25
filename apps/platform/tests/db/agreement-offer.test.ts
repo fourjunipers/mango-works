@@ -1,7 +1,7 @@
 /**
  * What a customer is shown and signs (migration 20270101003700,
  * agreement_offer_core()): it says of an order what order_view() says, on
- * the ten orders customer-page.md §14 names. WHOEVER CHANGES ONE OF THE TWO
+ * the ten orders customer-page.md §14 names and two more. WHOEVER CHANGES ONE OF THE TWO
  * CHANGES THE OTHER. And who may ask, what is refused, what stands in for a
  * missing address, and what is in its hash and what isn't.
  */
@@ -19,7 +19,7 @@ import { asSeen, cancelRental, changeDates, chargesOf, creditLine, periodLine, p
 import { bookWithDeposit, keysIn, orderView } from "./order-reads";
 import { answer, between, cancel, customer, order, pickUp, runOut, vehicle } from "./order-status";
 import { saveSettings, SELLER } from "./papers";
-import { extendRental, extension, gear, swapCharge, swapUnit } from "./rental-changes";
+import { extendRental, extension, gear, longRental, swapCharge, swapUnit } from "./rental-changes";
 import { booked, type Offer, offerAs, offerOf, run, shopWithTerms, th } from "./signed-agreements";
 import { addStaffCharge, done, must, outBike, pay } from "./staff-charges";
 
@@ -228,6 +228,58 @@ describe("the offer says what order_view() says", () => {
     await takeDeposit(shop, o.orderId, baht(2_000));
     expect(await agree(o.orderId)).toEqual(before);
   });
+  it("11: by the month: every month's line, those not due yet too, and all of them in the total", async () => {
+    const bike = await vehicle(shop);
+    const start = new Date();
+    const bounds = [0, 30, 60, 90].map((days) => new Date(start.getTime() + days * DAY * 60_000));
+    const o = await longRental(shop, bike.id, bike.units[0], bounds, [3_000, 2_000, 1_000]);
+    const got = await agree(o.orderId);
+    expect(got.order.bikes).toHaveLength(1);
+    // All charges are written in one moment, so the months can come in any order.
+    expect(got.order.lines.map((l) => [at(l.from), at(l.to), l.amount]).sort((a, b) => a[0]! - b[0]!)).toEqual([
+      [bounds[0].getTime(), bounds[1].getTime(), 3_000], [bounds[1].getTime(), bounds[2].getTime(), 2_000],
+      [bounds[2].getTime(), bounds[3].getTime(), 1_000],
+    ]);
+    expect(got.order.total).toBe(6_000);
+  });
+  it("12: two bikes with VAT on top, both paid, one canceled: the VAT given back counts too", async () => {
+    const [click, pcx] = [await vehicle(shop), await vehicle(shop)];
+    const { start, end } = between(15 * DAY, 16 * DAY);
+    const vat = (line: Row, sign: 1 | -1) => ({
+      ...line, amount: sign * 1_000, tax_rate_bp: 700, tax_profile_name: "VAT", tax_inclusive: false, tax_amount: sign * 70,
+    });
+    const charge = (kind: string, lines: Row[], times: number) => ({
+      ...plainCharge(kind, []), lines, total: times * 1_070, tax_total: times * 70, snapshot: { non_taxable: 0 },
+      rate_groups: [{ rate_bp: 700, base: times * 1_000, net: times * 1_000, vat: times * 70, gross: times * 1_070 }],
+    });
+    const period = (rental: number, id: string) => vat(periodLine(rental, id, start, end, 0), 1);
+    const { data, error } = await staff().rpc("create_order", {
+      p_tenant_id: shop.id,
+      p_order: {
+        channel: "walk_in", mode: "staff", action: "reserve", customer_id: await customer(shop),
+        lines: [click, pcx].map((b) => ({
+          product_id: b.id, location_id: shop.locationId, quantity: 1, starts_at: start.toISOString(), ends_at: end.toISOString(),
+        })),
+        charges: [charge("booking", [period(0, click.id), period(1, pcx.id)], 2)],
+      } as never,
+    });
+    if (error) throw new Error(error.message);
+    const made = must(data as unknown as { ok: boolean; order_id: string; lines: { rental_id: string }[] });
+    expect((await agree(made.order_id)).order).toMatchObject({ vat_on_top: 140, total: 2_140 });
+    await pay(shop, made.order_id, 2_140);
+    must(await answer(cancelRental(staff(), shop, made.order_id, made.lines[1].rental_id, {
+      priced_as: "booked", replace: [asSeen(chargesOf(made.order_id)[0])],
+      charges: [charge("difference", [
+        period(0, click.id), vat(creditLine(0, click.id, 0), -1), vat(creditLine(1, pcx.id, 0), -1),
+      ], -1)],
+    })));
+    const got = await agree(made.order_id);
+    expect(got.order.bikes.map((b) => b.rental_id)).toEqual([made.lines[0].rental_id]);
+    expect(got.order.lines.map((l) => [l.kind, l.amount, l.vat])).toEqual([
+      ["period", 1_000, 70], ["period", 1_000, 70], ["period", 1_000, 70], ["credit", -1_000, -70], ["credit", -1_000, -70],
+    ]);
+    expect(got.order).toMatchObject({ vat_on_top: 70, total: 1_070 });
+  });
   it("a ฿0 difference that only stores a decision is in neither", async () => {
     const o = await booked(shop);
     const before = await offerOf(shop, o.orderId);
@@ -402,12 +454,12 @@ describe("who, and which order", () => {
       await deleteTenant(bare);
     }
   });
-  it("an online order whose hold ran out: hold_expired, and nothing is changed; a shop's own hold counts on", async () => {
+  it.each(["walk_in", "booking_page"])("a hold that ran out (%s): hold_expired, and nothing is changed", async (channel) => {
     const { start: from, end: to } = between(DAY, 2 * DAY);
     const o = await booked(shop, { action: "hold", rentals: [{ from, to }] });
-    runOut(o.orderId);
+    run(`begin; set local session_replication_role = replica; update platform.orders set channel = '${channel}' where id = '${o.orderId}'; commit;`);
     expect(await offerAs(staff(), shop, o.orderId)).toMatchObject({ ok: true });
-    run(`begin; set local session_replication_role = replica; update platform.orders set channel = 'booking_page' where id = '${o.orderId}'; commit;`);
+    runOut(o.orderId);
     expect(await offerAs(staff(), shop, o.orderId)).toEqual({ ok: false, reason: "hold_expired" });
     expect(sqlValue(`select status from platform.orders where id = '${o.orderId}';`)).toBe("new");
   });
