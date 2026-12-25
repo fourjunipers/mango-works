@@ -386,7 +386,7 @@ jobs:
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
   # Sharded by file (vitest --shard, split by recorded duration:
-  # apps/platform/tests/db/shard-sequencer.ts): 12 shards, each with its own
+  # apps/platform/tests/db/shard-sequencer.ts): 14 shards, each with its own
   # stack (4 until 15 Dec 2026, when the weights were refreshed and a fifth
   # shard added: the slowest of 4 was predicted at about 11.7 min; 6 since
   # 17 Dec 2026: the same shard took 10m25s and then 12m18s on two runs with
@@ -403,7 +403,10 @@ jobs:
   # job spent a median 88 s outside its files, and the files' slowest times
   # add up to 4,565 s, so 10 shards predict 9m06s and 11 predict 8m25s; 12
   # since 24 Dec 2026: with the extra charges' and the sales reports' files the
-  # weights predict 10m30s for the slowest of 11 and 9m45s of 12). The
+  # weights predict 10m30s for the slowest of 11 and 9m45s of 12; 14 since
+  # 25 Dec 2026: on run 51772180088 a part of 12 took 12m31s, its files
+  # 10m18s of it, and a part spends 85 to 133 s outside its files, so the
+  # weights from that run predict 9m22s at most for the slowest of 14). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -415,8 +418,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        of: [12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        of: [14]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -494,7 +497,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:12
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:14
         run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:

@@ -34,7 +34,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)
 
-One branch for the next seven sections, on top of the night join (its sixth round, `e5168cd`): money rules (`dfdc476`, and `c5901dc`, money-3), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
+One branch for the next seven sections, on top of the night join (its seventh round, `a8ca4fd`; main `97d3a06`): money rules (`dfdc476`, and `c5901dc`, money-3), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
 
 - **Numbers** (was, is; the parts' own sections may say the old one): money 3300, `20270101003660`; rights 3320, 3330 and 3340 (new stack only), `...3670`, `...3680` and `...3685`; one payment 3510, `...3690`; credit card 3740, `...3700`; cancel note 3500, `...3705`; bike list 3770, `...3710`.
 - **The order page is the newer design**; the money rules, the credit card and the papers' panel were put into it. Refund and "Keep the money" are offered only while something is paid too much, never on an archived order. The refund window's words say "paid too much", not "credit".
@@ -43,6 +43,7 @@ One branch for the next seven sections, on top of the night join (its sixth roun
 - **`unit_choices()` read at the join** (it had no review of its own): no fault found. It writes and locks nothing, refuses another shop's rental as not found, refuses an online order still held (`online_hold`, by `order_caller()`), names no customer, and its five underlying functions are the ones it was written against. Its own known limits stand in its section below.
 - **Who may call what**, compared before and after these migrations on both stacks: no function made again lost or gained a caller, but Better Auth's login role on the new stack, which may no longer call `disable_user()` and `wipe_user()` (the reason stands in `20270101003685`).
 - **Known limit, older than this join:** once a part of a deposit was given back, the deposit card has no "Give back or keep" for the rest.
+- **CI:** the new stack's database tests run in 14 parts (12 before), split by run 51772180088's measured times.
 - 536 functions, aggregate `b5917ea75adee79bc6d2a103638bcb2c`, line by line the same on a new stack and on a Supabase stack, both from nothing (155 migrations, and 7 more of the new stack alone). The sum here: the md5 of `schema.name(arguments) md5(body)` for each function of `platform`, `platform_private` and `public`, sorted, one a line, extensions left out; not the sum of the earlier sections. `database.types.ts` is what the CLI makes.
 
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
