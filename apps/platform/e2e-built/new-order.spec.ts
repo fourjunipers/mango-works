@@ -285,6 +285,57 @@ test("a colleague was first: refused in words, and the line is counted again", a
   await expect(button(page, "reserve")).toBeDisabled();
 });
 
+// Before the shop buys its second Fazzio, below.
+test("short, then a bike comes free: counted again by itself, and at a click on the window; what was typed stays", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, FAZZIO, 80, 82);
+  await save(page, "reserve");
+  const order = page.url().split("/").pop();
+  /** The colleague's order moves to another week, or back. */
+  const move = (days: number) =>
+    withLocalStackDb(async (c) => {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query(
+        `update platform.reservations set starts_at = starts_at + $2 * interval '1 day', ends_at = ends_at + $2 * interval '1 day',
+           block_period = tstzrange(lower(block_period) + $2 * interval '1 day', upper(block_period) + $2 * interval '1 day', '[)')
+         where booking_id = $1`,
+        [order, days],
+      );
+      await c.query(
+        `update platform.unit_blocks b set period = r.block_period
+         from platform.reservations r where r.id = b.reservation_id and r.booking_id = $1`,
+        [order],
+      );
+      await c.query("commit");
+    });
+  await start(page, FAZZIO, 80, 82);
+  await page.locator("#new-notes").fill("Hotel Sea View");
+  await expect(free(page, 0)).toContainText("None free");
+  await expect(button(page, "reserve")).toBeDisabled();
+  await page.getByTestId("new-line-0-price").click();
+  await page.getByLabel("Price a day").fill("27");
+  await move(7);
+  // Nobody touches the page.
+  await expect(free(page, 0)).toHaveText("1 free", { timeout: 40_000 });
+  await expect(page.getByLabel("Price a day")).toHaveValue("27");
+  await expect(page.getByLabel("Price a day")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#new-notes")).toHaveValue("Hotel Sea View");
+  await expect(button(page, "reserve")).toBeEnabled();
+
+  await move(-7);
+  await start(page, FAZZIO, 80, 82);
+  await expect(free(page, 0)).toContainText("None free");
+  await move(7);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(free(page, 0)).toHaveText("1 free", { timeout: 5_000 });
+  await expect(button(page, "reserve")).toBeEnabled();
+});
+
 test("overbooking on: Reserve says 1 short; the red line stays on the order until a bike is set", async ({
   page,
 }) => {
@@ -367,56 +418,6 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   await expect(page.getByTestId("new-total")).toContainText("1,000.00");
   await save(page, "reserve");
   await expect(page.getByTestId("history")).toContainText("Price changed");
-});
-
-test("short, then a bike comes free: counted again by itself, and at a click on the window; what was typed stays", async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  await signIn(page);
-  await start(page, FAZZIO, 80, 82);
-  await save(page, "reserve");
-  const order = page.url().split("/").pop();
-  /** The colleague's order moves to another week, or back. */
-  const move = (days: number) =>
-    withLocalStackDb(async (c) => {
-      await c.query("begin");
-      await c.query("set local session_replication_role = replica");
-      await c.query(
-        `update platform.reservations set starts_at = starts_at + $2 * interval '1 day', ends_at = ends_at + $2 * interval '1 day',
-           block_period = tstzrange(lower(block_period) + $2 * interval '1 day', upper(block_period) + $2 * interval '1 day', '[)')
-         where booking_id = $1`,
-        [order, days],
-      );
-      await c.query(
-        `update platform.unit_blocks b set period = r.block_period
-         from platform.reservations r where r.id = b.reservation_id and r.booking_id = $1`,
-        [order],
-      );
-      await c.query("commit");
-    });
-  await start(page, FAZZIO, 80, 82);
-  await page.locator("#new-notes").fill("Hotel Sea View");
-  await expect(free(page, 0)).toContainText("None free");
-  await expect(button(page, "reserve")).toBeDisabled();
-  await page.getByTestId("new-line-0-price").click();
-  await page.getByLabel("Price a day").fill("27");
-  await move(7);
-  // Nobody touches the page.
-  await expect(free(page, 0)).toHaveText("1 free", { timeout: 40_000 });
-  await expect(page.getByLabel("Price a day")).toHaveValue("27");
-  await expect(page.getByLabel("Price a day")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#new-notes")).toHaveValue("Hotel Sea View");
-  await expect(button(page, "reserve")).toBeEnabled();
-
-  await move(-7);
-  await start(page, FAZZIO, 80, 82);
-  await expect(free(page, 0)).toContainText("None free");
-  await move(7);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(free(page, 0)).toHaveText("1 free", { timeout: 5_000 });
-  await expect(button(page, "reserve")).toBeEnabled();
 });
 
 test("a refused price holds Reserve back for its own line; a price that no longer fits names its line and keeps its pencil", async ({
