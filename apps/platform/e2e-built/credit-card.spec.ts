@@ -185,15 +185,17 @@ for (const width of [375, 1280])
     await expect(confirm).toBeDisabled();
     expect((await rows(order.id)).filter((r) => r.kind === "refund")).toEqual([]);
 
-    // Staff choose transfer themselves.
+    // Staff choose transfer themselves, and give back a part: the page offers
+    // a refund only while something is still paid too much.
+    await dialog.getByLabel(words.amount, { exact: true }).fill("200");
     await way(en.OrderPage.payments.method.transfer).check();
     await expect(notice).toHaveCount(0);
     await confirm.click();
     await expect
       .poll(async () => (await rows(order.id)).filter((r) => r.kind === "refund"))
-      .toEqual([{ kind: "refund", method: "transfer", amount: thb(500), named: true }]);
+      .toEqual([{ kind: "refund", method: "transfer", amount: thb(200), named: true }]);
     await openOrder(page, order.id);
     await more(page, en.OrderPage.more.refund);
-    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s2,500\.00 left of THB\s3,000\.00 · Cash/);
+    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s2,800\.00 left of THB\s3,000\.00 · Cash/);
     expect(errors).toEqual([]);
   });

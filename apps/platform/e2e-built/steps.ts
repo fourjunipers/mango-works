@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
+import { withLocalStackDb } from "@mango/db/testing/stack-db";
 
 type Mail = { to: string; subject: string; url: string };
 
@@ -85,6 +86,14 @@ export async function ownClientAddress(context: BrowserContext) {
   const n = () => 1 + Math.floor(Math.random() * 250);
   await context.setExtraHTTPHeaders({ "x-nf-client-connection-ip": `10.${n()}.${n()}.${n()}` });
 }
+
+/**
+ * Forgets the sign-in tries counted so far on the test's own stack. One made-up
+ * person signs in for every test of a file here, which is more than an email
+ * may in 15 minutes (platform_private.take_sign_in_try()).
+ */
+export const forgetTries = () =>
+  withLocalStackDb((c) => c.query("delete from platform_private.tries"));
 
 /**
  * Plays the person who presses Cancel at Google or LINE: the provider sends
