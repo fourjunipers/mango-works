@@ -25,7 +25,7 @@ import {
   type PriceChoice,
 } from "@/lib/order-changes";
 import { nowSent } from "@/lib/order-change-rules";
-import { assignOptionsFor } from "@/lib/order-assign";
+import { readOrderBikes } from "@/lib/bike-list-read";
 import { isKnownRefusal, refusalWords } from "@/lib/order-refusals";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
@@ -2703,7 +2703,7 @@ describe("a paid re-price with VAT on top (review of PR 106)", () => {
 });
 
 // Assign or change the bike before pickup (the order follow-ups;
-// lib/order-assign.ts and assign_order_units()): the same product, a free
+// lib/bike-list-read.ts and assign_order_units()): the same product, a free
 // bike, no money moved.
 describe("assign or change the bike before pickup", () => {
   let model: { id: string; units: string[] };
@@ -2728,12 +2728,12 @@ describe("assign or change the bike before pickup", () => {
     const mine = await book([{ product: model.id, start, end }]);
     const theirs = await book([{ product: model.id, start, end: new Date(start.getTime() + DAY) }]);
     const ctx = await ctxOf(mine.orderId);
-    const options = await assignOptionsFor(ctx, mine.rentalIds[0]);
-    if (!options.ok) throw new Error(JSON.stringify(options));
+    const list = await readOrderBikes(ctx.db, shop.id, { id: mine.rentalIds[0] });
+    if (!list.ok) throw new Error(JSON.stringify(list));
     const holding = blockUnit(mine.rentalIds[0]);
     const busy = blockUnit(theirs.rentalIds[0]);
-    expect(options.current?.unitId).toBe(holding);
-    const offered = options.units.map((u) => u.unitId);
+    expect(list.bikes.find((b) => b.current)?.unitId).toBe(holding);
+    const offered = list.bikes.filter((b) => b.free && !b.current).map((b) => b.unitId);
     expect(offered).toHaveLength(2);
     expect(offered).not.toContain(holding);
     expect(offered).not.toContain(busy);
@@ -2768,7 +2768,7 @@ describe("assign or change the bike before pickup", () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const o = await book([{ product: model.id, start: minutes(-60), end: minutes(24 * 60) }]);
     await pickUp(o.orderId);
-    expect(await assignOptionsFor(await ctxOf(o.orderId), o.rentalIds[0])).toEqual({
+    expect(await readOrderBikes((await ctxOf(o.orderId)).db, shop.id, { id: o.rentalIds[0] })).toEqual({
       ok: false,
       reason: "not_assignable",
     });

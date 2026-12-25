@@ -62,7 +62,9 @@ import {
   type ShownLateChange,
 } from "@/lib/order-edit-confirm";
 import { readProductOrders } from "@/lib/order-data";
-import { assignable, assignOptionsFor, liveProductId, type AssignOptions } from "@/lib/order-assign";
+import type { OrderBikes } from "@/lib/bike-list";
+import { readOrderBikes } from "@/lib/bike-list-read";
+import { assignable, liveProductId } from "@/lib/order-assign";
 import {
   getPriceCheckProducts,
   getPriceCheckReads,
@@ -719,20 +721,24 @@ export async function swapRental(
 // ------------------------------------------------------------ assign a bike
 
 /**
- * The bikes a held or reserved rental can be given (lib/order-assign.ts):
- * the one it has, and the free ones of the same product at its place.
+ * The bikes of a held or reserved rental's model at its place, each free or
+ * with what keeps it, as the database says (lib/bike-list-read.ts).
  */
 export async function assignOptions(
   slug: string,
   orderId: string,
   rentalId: string,
-): Promise<ActionResult<AssignOptions>> {
+): Promise<ActionResult<OrderBikes>> {
   if (!UUID.test(rentalId)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const options = await assignOptionsFor(o.ctx, rentalId);
-  if (!options.ok) return refused(options);
-  return { ok: true, current: options.current, units: options.units };
+  if (!o.ctx.rentals.some((r) => r.id === rentalId)) return bad("not_found");
+  const list = await readOrderBikes(
+    o.db,
+    o.tenantId,
+    o.ctx.read.rentals.find((r) => r.id === rentalId) ?? { id: rentalId },
+  );
+  return list.ok ? list : refused(list);
 }
 
 /**

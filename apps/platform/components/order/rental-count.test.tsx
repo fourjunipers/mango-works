@@ -88,7 +88,7 @@ describe("saved short: the red line stays until a vehicle is set", () => {
   it("one came free: still red, and how to set it", () => {
     const free = { ...none, free: 1, short: 0, reasons: [] };
     expect(say([one({ waiting: 1, line: free })])).toBe(
-      'Still 1 short. 1 free now: set it with "Change bike".',
+      'Still 1 short. 1 free now: set it with "Assign a bike".',
     );
     expect(say([one({ waiting: 2, vehicle: false, name: "Helmet", line: free })])).toBe(
       "Helmet: Still 2 short. 1 free now.",
