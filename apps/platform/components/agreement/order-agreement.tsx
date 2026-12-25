@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { PrintToSign, ShowAgreementPdf } from "@/components/agreement/agreement-pdf-links";
+import { SendByEmail } from "@/components/mail/order-mail";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ export function AgreementCard(props: OrderAgreementProps) {
             <LinkButton href={paths.view(newest.id)}>{t("open")}</LinkButton>
             {newest.to_check && <LinkButton href={paths.check(newest.id)}>{t("check")}</LinkButton>}
             <ShowAgreementPdf slug={slug} orderId={orderId} agreementId={newest.id} />
+            <SendByEmail mailKey={`agreement:${newest.id}`} what={t("signedTitle")} />
           </div>
         )}
         <Give {...props} />

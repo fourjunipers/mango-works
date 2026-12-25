@@ -20,6 +20,8 @@ import "./lib/auth/sign-in";
  * PAYMENTS_DB_SECRET), and /api/payments/messages the address for a provider's
  * messages, which checks that each is genuine; both are a 404 while payments
  * are off.
+ * /api/webhooks/resend is the email provider's address for returned emails: it
+ * checks each report's signature, and is a 404 while sending is off.
  * /api/storage/google/callback is the return from Google when a shop
  * connects its Drive: its address carries Google's one-time code and our
  * state, so it is never redirected, neither to /login?next= nor through
@@ -30,7 +32,7 @@ import "./lib/auth/sign-in";
  * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/webhooks\/resend|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

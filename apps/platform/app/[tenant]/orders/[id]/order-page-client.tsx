@@ -27,6 +27,8 @@ import { RemovedNote, useLineRemoval } from "@/components/order/line-remove";
 import { CorrectReadingDialog } from "@/components/order/correct-reading";
 import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
+import { LateMailLine, MailTop, OrderMailProvider, OrderMessages } from "@/components/mail/order-mail";
+import type { OrderMails } from "@/lib/order-mail";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
@@ -195,6 +197,7 @@ export function OrderPageClient({
   papers,
   canceledMail,
   bookedMailFailed,
+  mails,
   onlinePayments,
 }: {
   slug: string;
@@ -225,6 +228,8 @@ export function OrderPageClient({
   canceledMail: CanceledMail | null;
   /** "Booked" never reached the customer. */
   bookedMailFailed: boolean;
+  /** What can be emailed and what was; null: sending is off. */
+  mails: OrderMails | null;
   /** <OrderPayments>: drawn by the server, right under the header. */
   onlinePayments: ReactNode;
 }) {
@@ -483,7 +488,7 @@ export function OrderPageClient({
   );
 
   return (
-    <>
+    <OrderMailProvider {...base} timeZone={order.timeZone} mails={mails}>
       <OrderPageView
         order={order}
         now={now}
@@ -516,6 +521,8 @@ export function OrderPageClient({
         banner={
           <>
             {onlinePayments}
+            <MailTop />
+            <LateMailLine />
             <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
             {failed.map((f, i) => (
               <div key={f.late ?? i} className="mb-4">
@@ -585,12 +592,15 @@ export function OrderPageClient({
           </>
         )}
         asideEnd={
-          <HistoryCard
-            cancelNote={order.cancel?.note}
-            events={history}
-            currency={order.currency}
-            timeZone={order.timeZone}
-          />
+          <>
+            <OrderMessages />
+            <HistoryCard
+              cancelNote={order.cancel?.note}
+              events={history}
+              currency={order.currency}
+              timeZone={order.timeZone}
+            />
+          </>
         }
         handlers={{
           onMainAction: (main) => {
@@ -902,7 +912,7 @@ export function OrderPageClient({
         now={now}
         pending={pending}
       />
-    </>
+    </OrderMailProvider>
   );
 }
 

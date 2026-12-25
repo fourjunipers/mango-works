@@ -737,7 +737,7 @@ where x.status = 'queued' and x.kind in ('end_of_rental', 'overdue_customer');
 --   reply     whether the shop has an address for the customer's answer
 --   offers    what Send can be pressed for: { key, kind, refused, state, at, last }
 --   messages  what was sent and what waits, newest first, 50 at most:
---             { id, kind, recipient, name, to, code, state, returned_why, why,
+--             { id, kind, recipient, name, to, code, paper, state, returned_why, why,
 --               at, sent_at, subject, text }
 -- `to` is said while the customer still has the address it went to; it isn't
 -- stored. One that ended untried is listed when somebody pressed Send for it,
@@ -769,12 +769,13 @@ as $function$
         select x.id, jsonb_build_object(
           'id', x.id, 'kind', x.kind, 'recipient', x.recipient,
           'name', w.full_name, 'to', w.email,
-          'code', (select d.code from platform.documents d
-            where d.tenant_id = x.tenant_id and d.id = (x.payload ->> 'document_id')::uuid),
+          'code', p.code, 'paper', p.kind,
           'state', platform_private.mail_standing(x), 'returned_why', x.returned_why,
           'why', x.last_error, 'at', x.created_at, 'sent_at', x.sent_at,
           'subject', x.words ->> 'subject', 'text', x.words ->> 'text') as message
         from platform.notification_outbox x
+        left join platform.documents p on p.tenant_id = x.tenant_id
+          and p.id = (x.payload ->> 'document_id')::uuid
         -- Whom it was for: gone when they were deleted.
         left join lateral (
           select k.full_name, case

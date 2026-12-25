@@ -746,10 +746,10 @@
         "intro": "A vehicle not back on time is on the Dashboard at once. Alerts then repeat on the days you choose, counted from the end of the grace time.",
         "staffDays": "Alert the shop after (days)",
         "staffDaysHelp": "Days overdue, separated by commas, e.g. 1, 3, 15, 30. Up to 10 days, each 1 to 365. Blank: no repeat alerts.",
-        "customerDays": "Remind the customer after (days)",
-        "customerDaysHelp": "Optional, in the same way. Blank: customers get no overdue reminders.",
-        "endOfRental": "Email the customer when a rental ends and the vehicle is not back",
-        "endOfRentalHelp": "Sent to customers with an email address, in their language.",
+        "customerDays": "Remind staff to email the customer after (days)",
+        "customerDaysHelp": "Optional, in the same way. Blank: no reminders to email.",
+        "endOfRental": "Remind staff to send an email when a rental ends and the vehicle is not back",
+        "endOfRentalHelp": "It goes only when someone presses Send, on the order or on the Dashboard under Late.",
         "sendingOff": "Emails are not sent yet: until they are switched on in a later update, alerts show on the Dashboard only."
       },
       "archive": {
@@ -2989,6 +2989,90 @@
     },
     "bookedMailFailed": "The booking email could not be sent."
   },
+  "OrderMail": {
+    "send": "Send by email",
+    "sendNow": "Send",
+    "again": "Send again",
+    "sending": "Sending…",
+    "to": "This email goes to",
+    "noEmail": "The customer has no email address. Add it to the customer first.",
+    "noReply": "Your shop has no email address for the customer's answer, so nothing can be sent.",
+    "toLocations": "Add it in Locations",
+    "passport": "The customer's passport number is in the agreement. Check the address well.",
+    "state": {
+      "waiting": "Email waiting to be sent.",
+      "sent": "Emailed {time}.",
+      "returned": "The email came back.",
+      "unclear": "We don't know if the email arrived.",
+      "not_sent": "The email wasn't sent."
+    },
+    "refused": {
+      "other_customer": "Made for another customer, so it can't be emailed.",
+      "to_check": "Check it first, then it can be emailed."
+    },
+    "address": {
+      "returned": "An email to this address came back. Is it right?",
+      "complained": "This address reported an email from you as spam."
+    },
+    "ask": {
+      "sent": "It was emailed already, {time}. Send it once more?",
+      "unclear": "We don't know if the last one arrived. The customer may get it twice."
+    },
+    "refusal": {
+      "email_changed": "The customer's address has changed. Look at it again, then press Send.",
+      "nothing_to_send": "This can't be sent any more: the order has changed. Nothing was sent.",
+      "already_sent": "It was sent already. Look at it again before you send it once more.",
+      "may_have_been_sent": "The last one may have arrived. Look at it again before you send it once more.",
+      "not_allowed": "Your role can't send emails to customers.",
+      "try_again": "Someone else is working on this order. Nothing was sent: try again.",
+      "no_answer": "No answer came back. Press Send again: the customer still gets it only once.",
+      "sending_off": "Emails are switched off now. Nothing was sent.",
+      "other": "It could not be sent. Nothing was sent."
+    },
+    "top": {
+      "returned": "An email to {email} came back. Ask the customer for the right address. Until it is changed, no email goes there by itself.",
+      "complained": "{email} reported an email from you as spam. Until the address is changed, no email goes there by itself."
+    },
+    "late": {
+      "end_of_rental": "The rental has ended.",
+      "overdue_customer": "The rental is overdue."
+    },
+    "lateList": {
+      "title": "Remind customers by email",
+      "ended": "Rental ended",
+      "days": "{days, plural, one {# day late} other {# days late}}",
+      "order": "Order #{number}"
+    },
+    "messages": "{count, plural, one {Messages (#)} other {Messages (#)}}",
+    "kind": {
+      "booking_confirmed": "Booked",
+      "booking_new": "New online booking",
+      "booking_canceled": "Booking canceled",
+      "end_of_rental": "Rental ended",
+      "overdue_customer": "Rental overdue",
+      "overdue_staff": "Overdue alert",
+      "paper": "Paper",
+      "agreement": "Signed agreement"
+    },
+    "toShop": "Your shop",
+    "toDeleted": "A deleted customer",
+    "toEarlier": "{name}, at an earlier address",
+    "stands": {
+      "waiting": "Waiting to be sent",
+      "sent": "Sent",
+      "unclear": "May have been sent",
+      "not_sent": "Not sent"
+    },
+    "came": {
+      "returned": "Came back",
+      "complained": "Reported as spam"
+    },
+    "why": {
+      "address_changed": "The customer's address changed before it went.",
+      "address_returned": "This address sent an earlier email back."
+    },
+    "text": "Show the text"
+  },
   "Emails": {
     "item": "{product} ({plate})",
     "order": "Order #{number}",
@@ -3060,6 +3144,40 @@
         "customer": "Customer",
         "hotel": "Hotel",
         "order": "Order #{number}"
+      }
+    },
+    "paper": {
+      "TI": {
+        "subject": "Your tax invoice {number} from {shop}",
+        "body": "Thank you for your payment of {amount} on {date}. Your tax invoice is attached."
+      },
+      "RC": {
+        "subject": "Your receipt {number} from {shop}",
+        "body": "Thank you for your payment of {amount} on {date}. Your receipt is attached."
+      },
+      "CN": {
+        "subject": "Your credit note {number} from {shop}",
+        "body": "We gave you back {amount} on {date}. Your credit note is attached."
+      },
+      "RF": {
+        "subject": "Your refund receipt {number} from {shop}",
+        "body": "We gave you back {amount} on {date}. Your refund receipt is attached."
+      },
+      "DP": {
+        "subject": "Your deposit slip {number} from {shop}",
+        "body": "We received your deposit of {amount} on {date}. Your deposit slip is attached."
+      },
+      "DR": {
+        "subject": "Your deposit return slip {number} from {shop}",
+        "body": "We gave you back {amount} of your deposit on {date}. Your deposit return slip is attached."
+      },
+      "INV": {
+        "subject": "Your invoice {number} from {shop}",
+        "body": "Your invoice of {date} for {amount} is attached."
+      },
+      "agreement": {
+        "subject": "Your rental agreement with {shop}",
+        "body": "Your signed rental agreement is attached."
       }
     }
   },

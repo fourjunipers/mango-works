@@ -107,6 +107,30 @@ export async function agreementPdf(
   );
 }
 
+/**
+ * A signed one for an email, read by the server alone (agreement_for_mail()):
+ * the same drawing as "Show PDF".
+ */
+export async function agreementMailPdf(
+  db: Pick<Client, "rpc">,
+  tenantId: string,
+  id: string,
+): Promise<AgreementPdfAnswer> {
+  const { data, error } = await db.rpc("agreement_for_mail", {
+    p_tenant_id: tenantId,
+    p_agreement_id: id,
+  });
+  const answer = read(data, error);
+  if ("no" in answer) return answer.no;
+  const agreement = answer.ok.agreement as
+    { content: { order: { number: number } } } | undefined;
+  if (!agreement) return failed("read", "answer");
+  return drawn(
+    () => drawAgreement(agreement, { test: !papersAreLive() }),
+    () => `agreement-${agreement.content.order.number}`,
+  );
+}
+
 export async function agreementToSignPdf(
   db: Client,
   tenantId: string,

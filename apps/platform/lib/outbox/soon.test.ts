@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ after: vi.fn(), send: vi.fn() }));
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("./sender", () => ({ sendDueMessages: mocks.send }));
+vi.mock("./attachments", () => ({ databaseAttachments: () => "attach" }));
 vi.mock("./store", () => ({ databaseOutboxStore: () => "store" }));
 vi.mock("./transport", () => ({ resendTransport: (key: string) => `transport ${key}` }));
 
@@ -29,7 +30,7 @@ describe("one run of the sender right after a booking", () => {
     expect(mocks.send).not.toHaveBeenCalled();
     await later()();
     expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ config: { enabled: true }, store: "store", transport: "transport key" });
+    expect(mocks.send.mock.calls[0]![0]).toMatchObject({ config: { enabled: true }, store: "store", transport: "transport key", attach: "attach" });
   });
   it("sending off, or no key: nothing is started", () => {
     vi.stubEnv("RESEND_API_KEY", "");

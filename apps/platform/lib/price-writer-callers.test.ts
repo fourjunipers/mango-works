@@ -104,6 +104,7 @@ const ORDER_FUNCTIONS = Object.keys({
   confirm_order: 1,
   cancel_order: 1,
   send_booking_canceled: 1,
+  send_order_mail: 1,
   assign_order_units: 1,
   pick_up: 1,
   revert_pickup: 1,

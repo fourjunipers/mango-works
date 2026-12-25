@@ -19,6 +19,9 @@ export class KeyUsedError extends Error {
   }
 }
 
+/** The tag that says which outbox message an email is: its idempotency key. */
+export const MESSAGE_TAG = "message";
+
 /**
  * Sends through Resend's HTTP API, with the message's idempotency key (a
  * repeat within 24 hours is answered with the first result and not sent
@@ -42,6 +45,18 @@ export function resendTransport(apiKey: string): EmailTransport {
           subject: email.subject,
           text: email.text,
           html: email.html,
+          ...(email.attachment
+            ? {
+                attachments: [
+                  {
+                    filename: email.attachment.name,
+                    content: email.attachment.content,
+                  },
+                ],
+              }
+            : {}),
+          // Comes back with the report of a returned email (came-back.ts).
+          tags: [{ name: MESSAGE_TAG, value: email.idempotencyKey }],
         }),
         signal: AbortSignal.timeout(limits.timeoutMs),
       });

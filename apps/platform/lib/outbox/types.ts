@@ -19,6 +19,8 @@ export const outboxKinds = [
   "booking_confirmed",
   "booking_new",
   "booking_canceled",
+  "paper",
+  "agreement",
 ] as const;
 export type OutboxKind = (typeof outboxKinds)[number];
 
@@ -55,6 +57,8 @@ export type SentWords = {
   subject: string;
   text: string;
   html: string;
+  /** The file that went along: its name and fingerprint, never the file. */
+  attachment?: { name: string; sha256: string };
 };
 
 /** A message that may go now (platform.start_outbox_send), as it is now. */
@@ -135,6 +139,8 @@ export type Email = {
   subject: string;
   text: string;
   html: string;
+  /** A PDF, in base64. */
+  attachment?: { name: string; content: string };
   /**
    * The same for every attempt at one outbox message
    * (`outbox-<environment>-<id>`, config.ts): a provider that has already
