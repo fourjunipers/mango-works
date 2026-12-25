@@ -300,6 +300,12 @@ describe("the card window", () => {
     expect(await readCardHold(engine, db(), shop.id, orderId, page.pageId, false)).toMatchObject({ ok: true, page: { stands: "held" } });
   });
 
+  it("the hold stands already: cash instead is refused, and nothing is sent", async () => {
+    const hold = await held();
+    expect(await closeCardHold(engine, db(), shop.id, hold.orderId, hold.pageId)).toEqual({ ok: false, reason: "already_paid" });
+    expect(stateOf(hold)).toBe("held");
+  });
+
   it("no answer to the closing: not closed, so no cash; the same press again closes it", async () => {
     const orderId = await order();
     const page = await ask(orderId);
