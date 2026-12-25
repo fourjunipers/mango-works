@@ -31,7 +31,8 @@ export const read = () =>
     expect(
       await refused(call(""), "app/[tenant]/fleet/probe.ts"),
     ).toHaveLength(1);
-  }, 60_000);
+    // Its own limit: the first to run, so it loads ESLint and all its rules.
+  }, 120_000);
 
   it("lets through a call that asks for it", async () => {
     expect(await refused(call(`, { count: "exact" }`))).toEqual([]);

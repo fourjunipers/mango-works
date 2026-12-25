@@ -35,7 +35,8 @@ describe("one pricer: no money arithmetic in the app", () => {
     for (const code of cases) {
       expect((await refused(code)).length, code).toBeGreaterThan(0);
     }
-  }, 60_000);
+    // Its own limit: the first to run, so it loads ESLint and all its rules.
+  }, 120_000);
 
   it("refuses it in a page and in a component too", async () => {
     const code = "export const x = (price: number) => price * 7;";

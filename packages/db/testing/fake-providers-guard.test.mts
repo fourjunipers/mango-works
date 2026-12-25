@@ -59,7 +59,7 @@ describe("the fake providers' preload can't reach a site", () => {
   });
 
   // Reads every file in the repo: past the default 5 s on a busy laptop.
-  it("no file in the repo names it, or its switch, but the harness, its tests and the docs", { timeout: 30_000 }, () => {
+  it("no file in the repo names it, or its switch, but the harness, its tests and the docs", { timeout: 60_000 }, () => {
     const naming = filesNaming(REPO, tracked());
     expect(naming.filter((p) => !allowed(p))).toEqual([]);
     // And the harness does load it (or this test would pass for nothing).

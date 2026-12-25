@@ -44,7 +44,8 @@ describe("sign-in only through @mango/db/auth", () => {
           .toBeGreaterThan(0);
       }
     }
-  }, 60_000);
+    // Its own limit: the first to run, so it loads ESLint and all its rules.
+  }, 120_000);
 
   it("still refuses .single() alongside it", async () => {
     const [result] = await eslint.lintText(

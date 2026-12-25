@@ -37,7 +37,8 @@ describe("sign-in only through @mango/db/auth", () => {
       expect((await refused(stray, filePath)).length, filePath)
         .toBeGreaterThan(0);
     }
-  }, 60_000);
+    // Its own limit: the first to run, so it loads ESLint and all its rules.
+  }, 120_000);
 
   it("refuses admin, bracket and destructured reaches too", async () => {
     for (const code of [

@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "..", "scripts", "netlify-ignore.sh");
 const APP = "apps/marketplace";
@@ -33,13 +33,16 @@ function commit(path: string, text: string) {
   return git("rev-parse", "HEAD");
 }
 
+// Its own limit: each starts git or bash, slow to start on a busy computer.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeAll(() => {
   repo = mkdtempSync(join(tmpdir(), "mw-ignore-"));
   git("init", "-q");
   base = commit(`${APP}/page.ts`, "1");
   docsOnly = commit("docs/note.md", "docs");
   appChange = commit(`${APP}/page.ts`, "2");
-});
+}, 60_000);
 afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
 /** The script's exit code: 0 skips the build, anything else builds. */
