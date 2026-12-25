@@ -2,7 +2,9 @@
 
 import { createClient } from "@mango/db/platform-server";
 import { canBooking } from "@/lib/booking-permissions";
+import { askCardHold, askHoldStep, closeCardHold, readCardHold } from "@/lib/payments/card-hold";
 import { paymentEngine } from "@/lib/payments/engine";
+import type { HoldAsked, HoldRead, PageClosed, StepAsked, StepWish } from "@/lib/payments/hold-shown";
 import { checkOrderPayments, readOrderPayments, type CheckAnswer } from "@/lib/payments/order";
 import { requireMembership } from "@/lib/session";
 import { isOrderTryAgain } from "@/lib/try-again";
@@ -21,6 +23,44 @@ export async function checkPaymentsAction(slug: string, orderId: string): Promis
   const payments = await readOrderPayments(await createClient(), membership.tenant.id, orderId);
   if (payments === "not_allowed") return { ok: false, reason: "not_allowed" };
   return payments ? checkOrderPayments(engine, payments) : { ok: false, reason: "try_again" };
+}
+
+/** Who may take money on this shop's orders, as "Check now" asks it. Null: nobody here. */
+async function moneyTaker(slug: string, ...ids: string[]) {
+  const { membership } = await requireMembership(slug);
+  const engine = paymentEngine();
+  if (!engine || !canBooking(membership.role, "orders") || !ids.every((id) => UUID.test(String(id)))) return null;
+  return { engine, db: await createClient(), tenantId: membership.tenant.id };
+}
+
+/** "Hold on card": the card page for the order's deposit, and its QR code. */
+export async function askCardHoldAction(slug: string, orderId: string): Promise<HoldAsked> {
+  const by = await moneyTaker(slug, orderId);
+  return by ? askCardHold(by.engine, by.db, by.tenantId, orderId) : { ok: false, reason: "not_allowed" };
+}
+
+/** How one hold stands: our own books, or (`ask`) the provider first. Writes no step. */
+export async function readCardHoldAction(
+  slug: string,
+  orderId: string,
+  pageId: string,
+  ask: boolean,
+): Promise<HoldRead> {
+  const by = await moneyTaker(slug, orderId, pageId);
+  if (!by) return { ok: false, reason: "not_allowed" };
+  return readCardHold(by.engine, by.db, by.tenantId, orderId, pageId, ask === true);
+}
+
+/** "Take cash instead": closes the card page at the provider first. */
+export async function closeCardPageAction(slug: string, orderId: string, pageId: string): Promise<PageClosed> {
+  const by = await moneyTaker(slug, orderId, pageId);
+  return by ? closeCardHold(by.engine, by.db, by.tenantId, orderId, pageId) : { ok: false, reason: "not_allowed" };
+}
+
+/** "Keep" a part of a hold, or "Let go". Who may keep, the database checks (ask_hold_step()). */
+export async function holdStepAction(slug: string, wish: StepWish): Promise<StepAsked> {
+  const by = await moneyTaker(slug, wish?.orderId, wish?.pageId);
+  return by ? askHoldStep(by.engine, by.db, by.tenantId, wish) : { ok: false, reason: "not_allowed" };
 }
 
 export type SettleAnswer = { ok: true } | { ok: false; reason: "not_allowed" | "try_again" | "failed" };

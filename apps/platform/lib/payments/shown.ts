@@ -10,6 +10,10 @@ export type OrderPage = {
   amount: number;
   currency: string;
   closes_at: string;
+  /** When the hold on the card ends, as the provider said it last. Not `closes_at`, the page's own end. */
+  hold_ends_at?: string | null;
+  /** On a hold that stands: what was asked of it and is not answered yet. */
+  step?: { what: "keep" | "let_go"; amount: number } | null;
 };
 
 export type RedLine = {

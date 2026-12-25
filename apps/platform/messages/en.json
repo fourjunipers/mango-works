@@ -4768,5 +4768,91 @@
       "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
       "other": "Something about this payment needs a look."
     }
+  },
+  "PayBack": {
+    "title": "Card page",
+    "held": {
+      "title": "Your card is ready",
+      "body": "The deposit is held on your card, not charged. You can close this page."
+    },
+    "stopped": {
+      "title": "Not finished",
+      "body": "You left the card page before it was finished. Nothing was charged. The shop can show you the code again."
+    }
+  },
+  "CardHold": {
+    "title": "Hold the deposit on a card",
+    "ask": "Hold {amount} on the customer's card",
+    "opening": "Opening the card page…",
+    "qr": "QR code of the card page",
+    "scan": "The customer scans this code with their phone.",
+    "notCharged": "Held, not charged. Open until {time}.",
+    "waiting": "Waiting for the customer",
+    "checking": "Still checking. Please wait.",
+    "tablet": "Open on this tablet",
+    "check": "Check now",
+    "checkWorking": "Checking…",
+    "cash": "Take cash instead",
+    "cashWorking": "Closing the card page…",
+    "held": "Held {amount} until {time}.",
+    "heldNoEnd": "Held {amount}.",
+    "done": "Done",
+    "closed": "The page closed. Nothing is held.",
+    "again": "Ask again",
+    "refused": {
+      "not_allowed": "You can't hold a deposit on a card for this order.",
+      "nothing_to_pay": "No deposit is to be paid on this order.",
+      "order_closed": "This order is closed.",
+      "no_account": "This shop has no account for card payments yet.",
+      "being_paid": "The customer's bank is at it. Wait a moment and check again.",
+      "no_answer": "We don't know yet. Try again: a second card page can't be opened this way.",
+      "try_again": "Someone else was working on this order. Try again.",
+      "failed": "This didn't work. Mango Works has been told. Please take the deposit another way."
+    },
+    "keep": {
+      "title": "Keep from the card hold",
+      "amount": "Keep",
+      "once": "{amount} is let go. This can be done once.",
+      "onceAll": "Nothing is let go. This can be done once.",
+      "atMost": "At most {amount}",
+      "confirm": "Keep {keep}, let go {rest}",
+      "confirmAll": "Keep {keep}",
+      "working": "Working…",
+      "nothingOpen": "Nothing is open on this order. Add the charge first.",
+      "kept": "{amount} kept.",
+      "keptAndRest": "{amount} kept, {rest} let go.",
+      "unknown": "We don't know yet whether {amount} was taken.",
+      "again": "Send again: {amount}",
+      "againHint": "Sending again takes nothing twice. Another amount can't be sent until this one is answered.",
+      "stillHeld": "The whole hold still stands. Nothing was taken so far."
+    },
+    "letGo": {
+      "title": "Let the card hold go",
+      "question": "Let {amount} go?",
+      "warning": "This can't be undone. The customer's bank may take some days to show it.",
+      "confirm": "Let go",
+      "working": "Working…",
+      "done": "{amount} let go.",
+      "unknown": "We don't know yet whether {amount} was let go.",
+      "again": "Send again",
+      "againHint": "Sending it again is safe.",
+      "stillHeld": "The hold still stands."
+    },
+    "problem": {
+      "hold_ended": "This hold has ended. Nothing was taken.",
+      "already_taken": "Money was already taken from this hold. The page shows how much.",
+      "already_let_go": "This hold was already let go. Nothing was taken.",
+      "nothing_held": "Nothing is held on the card.",
+      "step_open_keep": "Keep {amount} was asked for and isn't answered yet. Nothing else can be sent until then.",
+      "step_open_let_go": "Let go was asked for and isn't answered yet. Nothing else can be sent until then.",
+      "order_changed": "The order changed meanwhile: {open} is open and {held} is held. Nothing was sent. Look again.",
+      "overpayment": "Only {open} is open on this order. Nothing was sent.",
+      "deposit_exceeded": "Only {left} is held. Nothing was sent.",
+      "not_in_books": "This hold isn't entered on the order, so nothing can be kept from it. Mango Works must look at it.",
+      "not_allowed": "You can't do this. Ask an owner or manager.",
+      "dispute_open": "The customer's bank disputes this. Nothing was sent.",
+      "try_again": "Someone else was working on this order. Nothing was sent. Try again.",
+      "failed": "This didn't work. Nothing was taken. Mango Works has been told."
+    }
   }
 }

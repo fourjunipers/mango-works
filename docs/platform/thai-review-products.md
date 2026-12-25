@@ -3735,3 +3735,78 @@ Branch `platform/payments-engine`. How a payment made on a payment page stands, 
 | `OnlinePayments.red.not_understood` | The payment provider's answer can't be read. Look in its Dashboard. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ กรุณาตรวจสอบใน Dashboard ของผู้ให้บริการ |
 | `OnlinePayments.red.hold_missing` | A hold on the card couldn't be entered. No money has moved. | บันทึกการกันวงเงินบนบัตรไม่ได้ ยังไม่มีการตัดเงิน |
 | `OnlinePayments.red.other` | Something about this payment needs a look. | มีเรื่องเกี่ยวกับการชำระเงินนี้ที่ต้องตรวจสอบ |
+
+## The deposit as a hold on a card (card hold, part A)
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `PayBack.title` | Card page | หน้าบัตร |
+| `PayBack.held.title` | Your card is ready | บัตรของคุณเรียบร้อยแล้ว |
+| `PayBack.held.body` | The deposit is held on your card, not charged. You can close this page. | กันวงเงินมัดจำบนบัตรของคุณแล้ว ยังไม่ได้ตัดเงิน คุณปิดหน้านี้ได้เลย |
+| `PayBack.stopped.title` | Not finished | ยังไม่เสร็จ |
+| `PayBack.stopped.body` | You left the card page before it was finished. Nothing was charged. The shop can show you the code again. | คุณออกจากหน้าบัตรก่อนทำรายการเสร็จ ยังไม่มีการตัดเงิน ทางร้านแสดงโค้ดให้คุณใหม่ได้ |
+| `CardHold.title` | Hold the deposit on a card | กันวงเงินมัดจำบนบัตร |
+| `CardHold.ask` | Hold {amount} on the customer's card | กันวงเงิน {amount} บนบัตรของลูกค้า |
+| `CardHold.opening` | Opening the card page… | กำลังเปิดหน้าบัตร… |
+| `CardHold.qr` | QR code of the card page | คิวอาร์โค้ดของหน้าบัตร |
+| `CardHold.scan` | The customer scans this code with their phone. | ให้ลูกค้าสแกนโค้ดนี้ด้วยโทรศัพท์ |
+| `CardHold.notCharged` | Held, not charged. Open until {time}. | กันวงเงินไว้ ไม่ได้ตัดเงิน เปิดถึง {time} |
+| `CardHold.waiting` | Waiting for the customer | รอลูกค้า |
+| `CardHold.checking` | Still checking. Please wait. | กำลังตรวจสอบ กรุณารอสักครู่ |
+| `CardHold.tablet` | Open on this tablet | เปิดบนแท็บเล็ตนี้ |
+| `CardHold.check` | Check now | ตรวจสอบตอนนี้ |
+| `CardHold.checkWorking` | Checking… | กำลังตรวจสอบ… |
+| `CardHold.cash` | Take cash instead | รับเงินสดแทน |
+| `CardHold.cashWorking` | Closing the card page… | กำลังปิดหน้าบัตร… |
+| `CardHold.held` | Held {amount} until {time}. | กันวงเงิน {amount} แล้ว ถึง {time} |
+| `CardHold.heldNoEnd` | Held {amount}. | กันวงเงิน {amount} แล้ว |
+| `CardHold.done` | Done | เสร็จสิ้น |
+| `CardHold.closed` | The page closed. Nothing is held. | หน้าบัตรปิดแล้ว ไม่มีการกันวงเงิน |
+| `CardHold.again` | Ask again | ขอใหม่อีกครั้ง |
+| `CardHold.refused.not_allowed` | You can't hold a deposit on a card for this order. | คุณไม่มีสิทธิ์กันวงเงินมัดจำบนบัตรสำหรับออเดอร์นี้ |
+| `CardHold.refused.nothing_to_pay` | No deposit is to be paid on this order. | ออเดอร์นี้ไม่มีมัดจำที่ต้องชำระ |
+| `CardHold.refused.order_closed` | This order is closed. | ออเดอร์นี้ปิดแล้ว |
+| `CardHold.refused.no_account` | This shop has no account for card payments yet. | ร้านนี้ยังไม่มีบัญชีสำหรับรับชำระด้วยบัตร |
+| `CardHold.refused.being_paid` | The customer's bank is at it. Wait a moment and check again. | ธนาคารของลูกค้ากำลังดำเนินการ รอสักครู่แล้วตรวจสอบอีกครั้ง |
+| `CardHold.refused.no_answer` | We don't know yet. Try again: a second card page can't be opened this way. | ยังไม่ทราบผล ลองอีกครั้งได้ จะไม่มีการเปิดหน้าบัตรซ้ำเป็นหน้าที่สอง |
+| `CardHold.refused.try_again` | Someone else was working on this order. Try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ลองอีกครั้ง |
+| `CardHold.refused.failed` | This didn't work. Mango Works has been told. Please take the deposit another way. | ทำรายการไม่สำเร็จ ระบบแจ้ง Mango Works แล้ว กรุณารับมัดจำด้วยวิธีอื่น |
+| `CardHold.keep.title` | Keep from the card hold | หักจากวงเงินที่กันไว้บนบัตร |
+| `CardHold.keep.amount` | Keep | หัก |
+| `CardHold.keep.once` | {amount} is let go. This can be done once. | จะปล่อยวงเงิน {amount} ทำได้เพียงครั้งเดียว |
+| `CardHold.keep.onceAll` | Nothing is let go. This can be done once. | ไม่มีวงเงินที่จะปล่อย ทำได้เพียงครั้งเดียว |
+| `CardHold.keep.atMost` | At most {amount} | สูงสุด {amount} |
+| `CardHold.keep.confirm` | Keep {keep}, let go {rest} | หัก {keep} ปล่อย {rest} |
+| `CardHold.keep.confirmAll` | Keep {keep} | หัก {keep} |
+| `CardHold.keep.working` | Working… | กำลังทำรายการ… |
+| `CardHold.keep.nothingOpen` | Nothing is open on this order. Add the charge first. | ออเดอร์นี้ไม่มียอดค้างชำระ กรุณาเพิ่มค่าใช้จ่ายก่อน |
+| `CardHold.keep.kept` | {amount} kept. | หัก {amount} แล้ว |
+| `CardHold.keep.keptAndRest` | {amount} kept, {rest} let go. | หัก {amount} แล้ว ปล่อยวงเงิน {rest} แล้ว |
+| `CardHold.keep.unknown` | We don't know yet whether {amount} was taken. | ยังไม่ทราบว่าหัก {amount} ไปแล้วหรือไม่ |
+| `CardHold.keep.again` | Send again: {amount} | ส่งอีกครั้ง: {amount} |
+| `CardHold.keep.againHint` | Sending again takes nothing twice. Another amount can't be sent until this one is answered. | ส่งอีกครั้งจะไม่หักเงินซ้ำ ยังส่งยอดอื่นไม่ได้จนกว่าจะทราบผลของรายการนี้ |
+| `CardHold.keep.stillHeld` | The whole hold still stands. Nothing was taken so far. | วงเงินทั้งหมดยังกันอยู่ จนถึงตอนนี้ยังไม่มีการหักเงิน |
+| `CardHold.letGo.title` | Let the card hold go | ปล่อยวงเงินที่กันไว้บนบัตร |
+| `CardHold.letGo.question` | Let {amount} go? | ปล่อยวงเงิน {amount} หรือไม่ |
+| `CardHold.letGo.warning` | This can't be undone. The customer's bank may take some days to show it. | ทำแล้วย้อนกลับไม่ได้ ธนาคารของลูกค้าอาจใช้เวลาหลายวันกว่าจะแสดงผล |
+| `CardHold.letGo.confirm` | Let go | ปล่อยวงเงิน |
+| `CardHold.letGo.working` | Working… | กำลังทำรายการ… |
+| `CardHold.letGo.done` | {amount} let go. | ปล่อยวงเงิน {amount} แล้ว |
+| `CardHold.letGo.unknown` | We don't know yet whether {amount} was let go. | ยังไม่ทราบว่าปล่อยวงเงิน {amount} ไปแล้วหรือไม่ |
+| `CardHold.letGo.again` | Send again | ส่งอีกครั้ง |
+| `CardHold.letGo.againHint` | Sending it again is safe. | ส่งอีกครั้งได้อย่างปลอดภัย |
+| `CardHold.letGo.stillHeld` | The hold still stands. | วงเงินยังกันอยู่ |
+| `CardHold.problem.hold_ended` | This hold has ended. Nothing was taken. | การกันวงเงินนี้สิ้นสุดแล้ว ไม่มีการหักเงิน |
+| `CardHold.problem.already_taken` | Money was already taken from this hold. The page shows how much. | มีการหักเงินจากวงเงินนี้ไปแล้ว ดูยอดได้ในหน้านี้ |
+| `CardHold.problem.already_let_go` | This hold was already let go. Nothing was taken. | ปล่อยวงเงินนี้ไปแล้ว ไม่มีการหักเงิน |
+| `CardHold.problem.nothing_held` | Nothing is held on the card. | ไม่มีวงเงินที่กันไว้บนบัตร |
+| `CardHold.problem.step_open_keep` | Keep {amount} was asked for and isn't answered yet. Nothing else can be sent until then. | มีการขอหัก {amount} ไว้และยังไม่ทราบผล ยังส่งรายการอื่นไม่ได้จนกว่าจะทราบผล |
+| `CardHold.problem.step_open_let_go` | Let go was asked for and isn't answered yet. Nothing else can be sent until then. | มีการขอปล่อยวงเงินไว้และยังไม่ทราบผล ยังส่งรายการอื่นไม่ได้จนกว่าจะทราบผล |
+| `CardHold.problem.order_changed` | The order changed meanwhile: {open} is open and {held} is held. Nothing was sent. Look again. | ออเดอร์มีการเปลี่ยนแปลง: ค้างชำระ {open} และกันวงเงินไว้ {held} ยังไม่ได้ส่งรายการ กรุณาตรวจดูอีกครั้ง |
+| `CardHold.problem.overpayment` | Only {open} is open on this order. Nothing was sent. | ออเดอร์นี้ค้างชำระเพียง {open} ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.deposit_exceeded` | Only {left} is held. Nothing was sent. | กันวงเงินไว้เพียง {left} ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.not_in_books` | This hold isn't entered on the order, so nothing can be kept from it. Mango Works must look at it. | การกันวงเงินนี้ยังไม่ได้บันทึกในออเดอร์ จึงหักเงินไม่ได้ Mango Works ต้องตรวจสอบ |
+| `CardHold.problem.not_allowed` | You can't do this. Ask an owner or manager. | คุณไม่มีสิทธิ์ทำรายการนี้ กรุณาแจ้งเจ้าของร้านหรือผู้จัดการ |
+| `CardHold.problem.dispute_open` | The customer's bank disputes this. Nothing was sent. | ธนาคารของลูกค้าปฏิเสธรายการนี้ ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.try_again` | Someone else was working on this order. Nothing was sent. Try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ส่งรายการ ลองอีกครั้ง |
+| `CardHold.problem.failed` | This didn't work. Nothing was taken. Mango Works has been told. | ทำรายการไม่สำเร็จ ไม่มีการหักเงิน ระบบแจ้ง Mango Works แล้ว |

@@ -93,6 +93,34 @@ export type Levelled =
     }
   | { ok: false; reason: "not_found" | "try_again" };
 
+/** How a step of a hold ended: done, given up after a day, or the provider's refusal. */
+export type StepEnd =
+  | "done"
+  | "given_up"
+  | "nothing_held"
+  | "already_taken"
+  | "already_let_go"
+  | "hold_ended"
+  | "too_much"
+  | "not_supported"
+  | "invalid_request"
+  | "not_allowed"
+  | "not_found"
+  | "not_ours"
+  | "key_reused"
+  | "dispute_open";
+
+export type HoldStep = {
+  step_id: string;
+  what: "keep" | "let_go";
+  amount: number;
+  /** Null while nobody knows. */
+  outcome: StepEnd | null;
+  /** More than a day old: the provider has forgotten its key. Never sent again. */
+  old: boolean;
+  page: PageRow;
+};
+
 export type AccountToAsk = PaymentAccount & {
   id: string;
   live: boolean;
@@ -145,6 +173,14 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_page_id: pageId,
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
+      }),
+    holdStep: (stepId: string) =>
+      call<({ ok: true } & HoldStep) | { ok: false; reason: "not_found" }>("hold_step", { p_step_id: stepId }),
+    /** `not_yet`: the books don't say so. Then nothing is noted. */
+    holdStepDone: (stepId: string, end: StepEnd) =>
+      call<{ ok: true; outcome: StepEnd } | { ok: false; reason: "not_found" | "not_yet" }>("hold_step_done", {
+        p_step_id: stepId,
+        p_code: end,
       }),
     nextPage: async (): Promise<string | null> => {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });

@@ -31,6 +31,14 @@ const publicPaths =
   /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
+ * Where a card page sends the customer, who has no account here: two fixed
+ * sentences (app/pay/back). Exactly that address, nothing else under /pay. So
+ * no shop's address can be "pay".
+ */
+const payBackPath = /^\/pay\/back\/?$/;
+const isPublic = (path: string) => publicPaths.test(path) || payBackPath.test(path);
+
+/**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static
  * file the build writes; neon-move-plan.md §8b.7). The matcher below already
  * leaves it out (it has an extension); this passes it straight through, with
@@ -63,8 +71,8 @@ export async function proxy(request: NextRequest) {
   );
   const { pathname, search } = request.nextUrl;
 
-  if (refresh && !publicPaths.test(pathname)) return refresh;
-  if (!signedIn && !publicPaths.test(pathname)) {
+  if (refresh && !isPublic(pathname)) return refresh;
+  if (!signedIn && !isPublic(pathname)) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";
     login.search = "";
