@@ -97,7 +97,7 @@ describe("the checks, in their order", () => {
       { ...good(), version: "3" }, { ...good(), version: 1.5 }, { ...good(), language: "de" }, { ...good(), order_hash: "\u0000" },
       { ...good(), cover: "maybe" }, { ...good(), ticks: "x" }, { ...good(), ticks: ["\u0000"] }, { ...good(), strokes: {} },
       { ...good(), strokes: [["\u0000"]] }, { ...good(), details: [] }, { ...good(), details: { ...annaDetails, passport: "1" } },
-      { ...good(), details: { ...annaDetails, name: 5 } }, (({ cover: _cover, ...rest }) => rest)(good()),
+      { ...good(), details: { ...annaDetails, name: 5 } }, Object.fromEntries(Object.entries(good()).filter(([key]) => key !== "cover")),
     ])
       await refused(request(wrong), 400, "bad_input");
   });
@@ -115,7 +115,7 @@ describe("what is sent on", () => {
   it("the page's request without the shop, as the signed-in person", async () => {
     const answer = await POST(request());
     expect([answer.status, await answer.json()]).toEqual([200, { ok: true, id: ORDER_ID, differs: ["email"] }]);
-    const { shop: _shop, ...rest } = good();
+    const rest = Object.fromEntries(Object.entries(good()).filter(([key]) => key !== "shop"));
     expect(world.calls).toEqual([{ fn: "sign_agreement", args: { p_tenant_id: "tenant-of-island-bikes", p_request: rest } }]);
   });
   it("cleaned: NUL, direction signs, the hyphen that never breaks, tabs and line breaks", async () => {
