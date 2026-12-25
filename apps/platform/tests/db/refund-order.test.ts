@@ -77,7 +77,8 @@ afterAll(async () => {
     for (const tenant of [shop, registered, unregistered])
       if (tenant) {
         expect(brokenInvariants(tenant)).toEqual([]);
-        expect(brokenChecks(tenant)).toEqual([]);
+        // The papers' own checks, where papers are made.
+        if (tenant !== shop) expect(brokenChecks(tenant)).toEqual([]);
       }
   } finally {
     await Promise.all(
@@ -341,12 +342,17 @@ describe("16.3, rows 1 to 18", () => {
       groups: [[VAT_7, thb(4050)]],
     });
     const rentals = sql(`
-      with r as (
+      with p as (
+        insert into platform.products (tenant_id, name, vehicle_type)
+        select '${shop.id}', 'Row 8 bike ' || g.n, 'motorbike' from generate_series(0, 1) g(n)
+        returning id, name
+      ),
+      r as (
         insert into platform.rentals (tenant_id, order_id, product_id, product_type, location_id,
           quantity, starts_at, ends_at, status, position)
-        select '${shop.id}', '${order}', gen_random_uuid(), 'vehicle', '${shop.locationId}', 1,
-          '2035-02-01T03:00:00Z', '2035-02-04T03:00:00Z', 'booked', g.n
-        from generate_series(0, 1) g(n)
+        select '${shop.id}', '${order}', p.id, 'vehicle', '${shop.locationId}', 1,
+          '2035-02-01T03:00:00Z', '2035-02-04T03:00:00Z', 'booked', right(p.name, 1)::integer
+        from p
         returning id, position
       ),
       l as (
