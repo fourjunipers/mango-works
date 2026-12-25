@@ -89,6 +89,10 @@ const REVIEWED: Record<string, string> = {
   "platform_private.agreements_to_clean":
     "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
 
+  // Restore of an online booking (20270101003800).
+  "platform.restore_order":
+    "Asks only whether the order has a payment row at all, to tell a booking from a hold that was never paid. Adds up nothing. restore-online.test.ts.",
+
   // The cash close.
   "platform_private.cash_moves":
     "Its own signs, for the drawer: sales-parity.test.ts, row by row.",
