@@ -33,6 +33,10 @@
 --    added to what the rental asked (never below 0).
 -- 5. platform.set_order_deposit(): the pencil. New.
 -- 6. platform.order_history(): the pencil's line.
+-- 7. platform.take_order_money(): takes the two numbers the window showed
+--    ("shown": rental_open, deposit_due) and stores nothing when one of them
+--    is not the order's any more (figures_changed, with both new numbers).
+--    Staff always send them. After the credit card (20270101003700).
 --
 -- Not touched, on purpose: store_charges(), replace_charges(), the order
 -- lists, money_owed(), customer_order_money(), sales_moves(). No list and no
@@ -72,6 +76,7 @@ begin
     ('platform_private.record_deposit(uuid,jsonb,boolean)', '19aa5a9f9d3d05f0d8121a45a9b650d4'),
     ('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '7e216e79b393627b7a6d82397b59d335'),
     ('platform.order_history(uuid,uuid)', '27ba7713253e39d44bd107703d481a97'),
+    ('platform.take_order_money(uuid,jsonb)', '083abc98ff25ecb9925d34b47168a33c'),
     -- Not re-created: it must still be the body that passes order_deposits()
     -- and order_money_core() on whole.
     ('platform.order_view(uuid,uuid)', 'ac35a62ca7bd3ac4cef8d46a661701eb')) f(name, body)
@@ -96,7 +101,8 @@ where p.oid = any (array[
   to_regprocedure('platform_private.order_money_core(uuid,uuid)'),
   to_regprocedure('platform_private.record_deposit(uuid,jsonb,boolean)'),
   to_regprocedure('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)'),
-  to_regprocedure('platform.order_history(uuid,uuid)')]);
+  to_regprocedure('platform.order_history(uuid,uuid)'),
+  to_regprocedure('platform.take_order_money(uuid,jsonb)')]);
 
 -- 1. The three columns --------------------------------------------------------------------------
 -- Which of the pencil's three choices is on. 'none' is the only one the sum
@@ -2006,7 +2012,224 @@ begin
 end;
 $function$;
 
--- 7. The end check --------------------------------------------------------------------------------
+-- 7. The numbers the payment window showed -------------------------------------------------------
+-- take_order_money(): as 20270101003690 left it (guard above), with "shown"
+-- in p_request: { "rental_open", "deposit_due" }, what the window showed as
+-- still to pay. The first is what record_payment() calls "open" (the
+-- balance, never below 0), the second order_deposits()'s "due". One more
+-- answer, about the whole request and so without a "part":
+--   { ok: false, reason: 'figures_changed', rental_open, deposit_due }
+-- with both numbers as they are now and NOTHING stored. The order: a request
+-- sent again is answered first (its keys), then the numbers, then the cores.
+create or replace function platform.take_order_money(p_tenant_id uuid, p_request jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_caller text := platform_private.ledger_caller(p_tenant_id);
+  v_order_id uuid;
+  v_shared jsonb;
+  v_part text;
+  v_parts text[] := '{}';
+  v_key uuid;
+  v_keys uuid[] := '{}';
+  v_amount bigint;
+  v_row record;
+  v_known integer := 0;
+  v_reused jsonb;
+  v_answer jsonb;
+  v_refusal jsonb;
+  v_done jsonb := '{}'::jsonb;
+  -- The two numbers the window showed, and what they are now.
+  v_shown jsonb;
+  v_shown_open bigint;
+  v_shown_due bigint;
+  v_open bigint;
+  v_due bigint;
+begin
+  if v_caller is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+
+  -- The request as a whole. What the two parts share is checked by the
+  -- cores' own checks; here only that nothing else is in it, so that no part
+  -- and no caller can name a kind, an order or a provider of its own.
+  if p_request is null or jsonb_typeof(p_request) <> 'object'
+    or p_request - array['order_id', 'method', 'received_at', 'note', 'source',
+      'rental', 'deposit', 'shown'] <> '{}'::jsonb
+    or jsonb_typeof(p_request -> 'method') is distinct from 'string'
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_order_id := platform_private.json_uuid(p_request, 'order_id', 'invalid_request');
+  v_shared := p_request - array['rental', 'deposit', 'shown'];
+  if v_caller = 'staff' then
+    perform platform_private.ledger_staff_request(v_shared);
+  end if;
+  foreach v_part in array array['rental', 'deposit'] loop
+    continue when coalesce(jsonb_typeof(p_request -> v_part), 'null') = 'null';
+    if jsonb_typeof(p_request -> v_part) <> 'object'
+      or (p_request -> v_part) - array['amount', 'idempotency_key'] <> '{}'::jsonb
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    v_parts := v_parts || v_part;
+  end loop;
+  if v_order_id is null or cardinality(v_parts) = 0 then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_part := null;
+
+  -- What the window showed: both numbers, whole and not below 0, also when
+  -- one part alone is paid. Staff always send them; the server may leave
+  -- them out.
+  v_shown := nullif(p_request -> 'shown', 'null'::jsonb);
+  if v_shown is null then
+    if v_caller = 'staff' then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  else
+    if jsonb_typeof(v_shown) <> 'object'
+      or v_shown - array['rental_open', 'deposit_due'] <> '{}'::jsonb
+      or jsonb_typeof(v_shown -> 'rental_open') is distinct from 'number'
+      or jsonb_typeof(v_shown -> 'deposit_due') is distinct from 'number'
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    v_shown_open := platform_private.json_whole(v_shown, 'rental_open', 'invalid_request');
+    v_shown_due := platform_private.json_whole(v_shown, 'deposit_due', 'invalid_request');
+    if v_shown_open < 0 or v_shown_due < 0 then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end if;
+
+  -- A key each: a double click, or a retry after a lost answer, must never
+  -- take the money twice.
+  foreach v_part in array v_parts loop
+    v_key := platform_private.json_uuid(
+      p_request -> v_part, 'idempotency_key', 'invalid_request');
+    if v_key is null then
+      return jsonb_build_object(
+        'ok', false, 'reason', 'idempotency_key_required', 'part', v_part);
+    end if;
+    if v_key = any (v_keys) then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    v_keys := v_keys || v_key;
+  end loop;
+
+  -- A DEPOSIT IS TAKEN IN CASH, BY TRANSFER OR "OTHER", and in no other way,
+  -- whatever a rental may be paid with: the bank's card terminal never holds
+  -- a deposit, and a card hold is a provider's. Named here, not left to the
+  -- check both share, which lets a way through as soon as a rental takes it.
+  if 'deposit' = any (v_parts)
+    and (p_request ->> 'method') not in ('cash', 'transfer', 'other')
+  then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_request', 'part', 'deposit');
+  end if;
+
+  perform 1 from platform.orders o
+  where o.id = v_order_id and o.tenant_id = p_tenant_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- One time for both rows, read once: midnight never falls between them.
+  -- The server says its own (its cores refuse it without one).
+  if v_caller = 'staff' and (p_request ->> 'received_at') is null then
+    v_shared := v_shared || jsonb_build_object('received_at',
+      to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
+  end if;
+
+  begin
+    -- SENT AGAIN? Under the row, so a second call has waited for the first
+    -- and finds it. Every key known, each on exactly its part: the first
+    -- answer. No key known: a first call. Anything between is refused.
+    foreach v_part in array v_parts loop
+      v_amount := platform_private.json_whole(
+        p_request -> v_part, 'amount', 'invalid_request');
+      select p.order_id, p.kind, p.method, p.amount into v_row
+      from platform.payments p
+      where p.tenant_id = p_tenant_id
+        and p.idempotency_key = v_keys[array_position(v_parts, v_part)];
+      continue when not found;
+      v_known := v_known + 1;
+      v_answer := jsonb_build_object('ok', false, 'reason', 'key_reused', 'part', v_part,
+        'stored', v_row.order_id = v_order_id
+          and v_row.kind = case v_part when 'rental' then 'payment' else 'deposit_in' end
+          and v_row.method is not distinct from p_request ->> 'method'
+          and v_row.amount is not distinct from v_amount);
+      -- One that is something else is said before one that is stored.
+      if v_reused is null
+        or (v_reused ->> 'stored')::boolean and not (v_answer ->> 'stored')::boolean
+      then
+        v_reused := v_answer;
+      end if;
+    end loop;
+    if v_known > 0
+      and (v_known < cardinality(v_parts) or not (v_reused ->> 'stored')::boolean)
+    then
+      return v_reused;
+    end if;
+
+    -- IS IT STILL WHAT THE WINDOW SHOWED? Somebody else may have taken this
+    -- money meanwhile, on another tablet: a deposit has no upper limit, and
+    -- a later month would take a payment made twice. Under the row, and only
+    -- for a first call: a request sent again was answered by its keys. The
+    -- same two numbers as record_payment()'s "open" and the order page's
+    -- deposit; what is typed may be more or less than them.
+    if v_shown is not null and v_known = 0 then
+      v_open := greatest(platform_private.order_balance(p_tenant_id, v_order_id), 0);
+      v_due := (platform_private.order_deposits(p_tenant_id, v_order_id) ->> 'due')::bigint;
+      if v_open is distinct from v_shown_open or v_due is distinct from v_shown_due then
+        return jsonb_build_object(
+          'ok', false, 'reason', 'figures_changed', 'rental_open', v_open, 'deposit_due', v_due);
+      end if;
+    end if;
+
+    -- BOTH OR NEITHER: a refused part is raised, so this block undoes
+    -- whatever the other one wrote.
+    foreach v_part in array v_parts loop
+      v_answer := case v_part
+        when 'rental' then platform_private.record_payment(
+          p_tenant_id, v_shared || (p_request -> v_part), v_caller = 'staff')
+        else platform_private.record_deposit(
+          p_tenant_id,
+          v_shared || (p_request -> v_part) || jsonb_build_object('kind', 'deposit_in'),
+          v_caller = 'staff')
+      end;
+      if (v_answer ->> 'ok')::boolean is not true then
+        v_refusal := v_answer;
+        raise exception 'part_refused' using errcode = 'TOM01';
+      end if;
+      v_done := v_done || jsonb_build_object(v_part, v_answer);
+    end loop;
+  exception
+    when sqlstate 'TOM01' then
+      return v_refusal || jsonb_build_object('part', v_part);
+    -- A core raises these two words; the answer adds the part.
+    when invalid_parameter_value then
+      if sqlerrm not in ('invalid_request', 'key_reused') then
+        raise;
+      end if;
+      return jsonb_build_object('ok', false, 'reason', sqlerrm, 'part', v_part);
+  end;
+
+  return jsonb_build_object(
+      'ok', true, 'order_id', v_order_id, 'balance', v_answer -> 'balance')
+    || v_done
+    || case when v_known > 0 then jsonb_build_object('repeat', true) else '{}'::jsonb end;
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+-- 8. The end check --------------------------------------------------------------------------------
 do $check$
 begin
   -- The re-created functions: their bodies alone changed.
@@ -2017,7 +2240,7 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and coalesce(array(select unnest(p.proconfig) order by 1), '{}')
         = coalesce(array(select unnest(b.proconfig) order by 1), '{}')
-  ) <> 6 then
+  ) <> 7 then
     raise exception 'deposit-rule: a re-created function is not what it was apart from its body';
   end if;
   if not exists (

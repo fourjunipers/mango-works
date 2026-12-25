@@ -42,6 +42,7 @@ Part D of `one-order-page.md` (section 13). Migration `20270101003745` for now: 
 - A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent; the database works the number out itself and refuses another.
 - After the review: a kept deposit covers its own bike and no later one; ended holds are each measured by themselves; "As set for the bikes" keeps a bike change; every deposit entry carries its "covers" number.
 - On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
+- **A press from an old screen stores nothing twice** (Mark, 25 Dec): `take_order_money()` gets what the window showed (`shown`: `rental_open`, `deposit_due`), compares it under the order's row after the look for a request sent again, and answers `figures_changed` with both new numbers. Staff must send both. No screen calls it yet; today's own deposit window (`record_deposit()`) has no such check.
 - **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
 
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)

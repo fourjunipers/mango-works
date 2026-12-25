@@ -48,7 +48,7 @@ export function figuresOf(orderId: string): Shown {
   const { out, failed } = sql(`
     select 'figures ' || jsonb_build_object(
       'rental_open', greatest(coalesce((m ->> 'balance')::bigint, 0), 0),
-      'deposit_due', coalesce((m ->> 'deposit_due')::bigint, 0))
+      'deposit_due', coalesce((m ->> 'deposit_due')::bigint, 0))::text
     from (select platform_private.order_money_core(o.tenant_id, o.id) m
       from platform.orders o where o.id = '${orderId}') x;`);
   if (failed) throw new Error(failed);
