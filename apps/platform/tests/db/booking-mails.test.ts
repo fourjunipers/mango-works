@@ -19,6 +19,7 @@ import { anonClient, createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, t
 import { outbox, ts, type OutboxRow } from "./order-jobs";
 import { asServer } from "./sales";
 import { answer, cancel, order, service, type Answer } from "./order-status";
+import { onlineHold } from "./payment-books";
 
 vi.setConfig(GATE_TIMEOUTS);
 withBookingSecret();
@@ -412,6 +413,20 @@ describe("Canceled, on Send", () => {
     expect(await standing(id)).toBe("unclear");
     expect(await press(id)).toMatchObject({ ok: false, reason: "may_have_been_sent" });
     expect(await press(id, undefined, true)).toMatchObject({ ok: true, state: "waiting" });
+  });
+
+  it("is not offered for an order that was only held and never booked; once booked, it is", async () => {
+    const { orderId: held } = await onlineHold(shop, 100_000, bike);
+    await cancelIt(held);
+    expect(sqlValue(`select status from platform.orders where id = '${held}';`)).toBe("canceled");
+    expect(await standing(held)).toBeNull();
+    expect(await press(held)).toMatchObject({ ok: false, reason: "nothing_to_send" });
+    expect(outbox(shop)).toEqual([]);
+
+    const { orderId: paid } = await onlineHold(shop, 100_000, bike);
+    expect(await answer(service.rpc("confirm_order" as never, { p_tenant_id: shop.id, p_order_id: paid } as never) as never)).toMatchObject({ ok: true });
+    await cancelIt(paid);
+    expect(await standing(paid)).toBe("offer");
   });
 
   it("is for the team that may cancel, for an online booking that staff canceled, with an address", async () => {

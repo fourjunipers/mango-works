@@ -350,8 +350,9 @@ execute function platform_private.orders_booking_mails();
 -- 5. Canceled: only when staff press Send -----------------------------------------------------
 
 -- Where the mail about an online booking's cancel stands. Null: there is none
--- to speak of (another kind of order, not canceled, a hold that ran out, its
--- time is over, the customer deleted). Else { state, at }:
+-- to speak of (another kind of order, not canceled, a hold that ran out, an
+-- order that was only held and never booked, its time is over, the customer
+-- deleted). Else { state, at }:
 --   offer      nobody has pressed Send since this cancel
 --   no_email   and there is no address to send to
 --   waiting    in the outbox; `at` when Send was pressed
@@ -387,6 +388,12 @@ as $function$
   where o.tenant_id = p_tenant_id and o.id = p_order_id
     and o.channel = 'booking_page' and o.status = 'canceled'
     and o.cancelled_by is distinct from 'system'
+    -- Booked once: nobody is told that a booking is canceled which they never
+    -- had. The history has every change of an order's status.
+    and exists (
+      select 1 from platform.audit_events a
+      where a.tenant_id = o.tenant_id and a.entity = 'orders' and a.entity_id = o.id::text
+        and a.after ->> 'status' = 'booked')
     and exists (
       select 1 from platform.rentals n
       where n.tenant_id = o.tenant_id and n.order_id = o.id
