@@ -266,12 +266,18 @@ export async function booked(shop: TestTenant, total = 1_050_000): Promise<strin
   return orderId;
 }
 
+/** Tomorrow for a day, both ends from one reading of the clock. */
+function nextDay(): [Date, Date] {
+  const now = Date.now();
+  return [minutes(24 * 60, now), minutes(48 * 60, now)];
+}
+
 /** An online order held for a customer who is about to pay (the booking page). */
 export async function onlineHold(
   shop: TestTenant,
   charge = 1_050_000,
   bike?: { id: string },
-  when: { from: Date; to: Date } = { from: minutes(24 * 60), to: minutes(48 * 60) },
+  [starts, ends]: [Date, Date] = nextDay(),
 ): Promise<{ orderId: string; bikeId: string }> {
   const service = serviceClient();
   const product = bike ?? (await vehicle(shop));
@@ -280,8 +286,8 @@ export async function onlineHold(
     .insert({ tenant_id: shop.id, full_name: "Online", email: "online@example.test" })
     .select("id");
   if (person.error) throw new Error(person.error.message);
-  const from = when.from.toISOString();
-  const to = when.to.toISOString();
+  const from = starts.toISOString();
+  const to = ends.toISOString();
   const { data, error } = await service.rpc("create_order", {
     p_tenant_id: shop.id,
     p_order: {

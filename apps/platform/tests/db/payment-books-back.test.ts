@@ -209,6 +209,19 @@ describe("a refund made at the provider", () => {
     ]);
   });
 
+  it("what didn't fit is a person's: it isn't written behind their back when room appears later", async () => {
+    const page = await pageFor();
+    const [one, two] = [paid(AMOUNT, { paidAt: at(-9) }), paid(AMOUNT, { paidAt: at(-2) })];
+    const answer = standing(page, { payments: [{ ...one, refunds: [givenBack(AMOUNT)] }, two] });
+    await level(page, answer);
+    const lines = linesOf(page.order_id);
+    // The credit is used up, so the ledger would take the refund now.
+    await addCharge(shop, page.order_id, { total: AMOUNT });
+    await level(page, answer);
+    expect(sumsOf(page.order_id)).toEqual([["payment", AMOUNT], ["payment", AMOUNT]]);
+    expect(linesOf(page.order_id)).toEqual(lines);
+  });
+
   it("on an archived order: written, and the order is in sight again", async () => {
     const page = await pageFor();
     const payment = paid(AMOUNT);
