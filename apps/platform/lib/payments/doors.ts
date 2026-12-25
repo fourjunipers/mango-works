@@ -3,7 +3,7 @@ import type { OpenPage, PaymentAccount, Standing } from "@mango/payments";
 import { isOrderTryAgain } from "../try-again";
 
 /**
- * The database's doors for the payment engine (20270101003760 and 3950), one
+ * The database's doors for the payment engine (20270101003760, 3950 and 3980), one
  * function each, called as our server: the anon token and the secret. What a
  * door answers is read here and nowhere else. A door that breaks is a
  * `DoorError` with a code only, never the database's text.
@@ -66,6 +66,8 @@ export type PageRow = {
 export type Ask =
   | { kind: "payment"; part: "open" }
   | { kind: "payment"; part: "share"; share_bp: number }
+  /** How much is the link's, worked out anew (lib/payments/link.ts). */
+  | { kind: "payment"; part: "link"; link_id: string }
   | { kind: "hold"; part: "deposit" };
 
 export type OpenRefusal =
@@ -74,7 +76,9 @@ export type OpenRefusal =
   | "order_closed"
   | "no_account"
   | "hold_too_short"
-  | "nothing_to_pay";
+  | "nothing_to_pay"
+  /** Paid, withdrawn, replaced, or its 30 days are over. */
+  | "link_over";
 
 export type OpenStep =
   | { ok: true; step: "new" | "use" | "close"; page: PageRow }
@@ -92,6 +96,19 @@ export type Levelled =
       written?: boolean;
     }
   | { ok: false; reason: "not_found" | "try_again" };
+
+/** What is true of a payment link now. The ids are for the server alone. */
+export type LinkRow = {
+  link_id: string;
+  tenant_id: string;
+  order_id: string;
+  state: "pay" | "checking" | "paid" | "nothing" | "over";
+  shop: string;
+  amount: number | null;
+  currency: string | null;
+  /** Its pages at the provider on which something can still happen. */
+  pages: string[];
+};
 
 export type AccountToAsk = PaymentAccount & {
   id: string;
@@ -148,6 +165,18 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
       }),
+    link: (secret: string) =>
+      call<({ ok: true } & LinkRow) | { ok: false; reason: "not_found" }>("payment_link_look", {
+        p_link_secret: secret,
+      }),
+    /** Pages opened from a link that no living link asks for any more; of every shop without `order`. */
+    staleLinkPages: async (order: { tenantId: string; orderId: string } | null) =>
+      (
+        await call<{ ok: true; pages: string[] }>("payment_links_stale", {
+          p_tenant_id: order?.tenantId ?? null,
+          p_order_id: order?.orderId ?? null,
+        })
+      ).pages,
     nextPage: async (): Promise<string | null> => {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });
       return pages[0] ?? null;

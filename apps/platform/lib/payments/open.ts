@@ -57,19 +57,12 @@ export async function openPaymentPage(
       const step = await again(() => engine.doors.open(tenantId, orderId, ask, sent));
       if (!step.ok) return step;
       const { page } = step;
-      const done = step.step === "close" ? await closeFirst(page) : await putToUse(page, step.step === "new");
+      const done = step.step === "close" ? await closeFirst(engine, page) : await putToUse(page, step.step === "new");
       if (done) return done;
     }
     return { ok: false, reason: "try_again" };
   } catch (error) {
-    if (error instanceof PaymentsSetupError) {
-      engine.report({ what: "setup", detail: error.code });
-      return { ok: false, reason: "failed" };
-    }
-    if (!(error instanceof DoorError)) throw error;
-    if (error.code === "try_again") return { ok: false, reason: "try_again" };
-    engine.report({ what: "books_refused", detail: error.detail });
-    return { ok: false, reason: "failed" };
+    return troubleOf(engine, error);
   }
 
   /** Null: this page is over and nothing was paid. Ask for the next step. */
@@ -105,41 +98,82 @@ export async function openPaymentPage(
         return { ok: false, reason: "already_paid", pageId };
     }
   }
+}
 
-  /** Null: it is closed, and nobody can pay there. */
-  async function closeFirst(page: PageRow): Promise<Opened | null> {
-    const pageId = page.page_id;
-    if (!page.provider_ref) {
-      // Its answer was lost: its number first. Then this step comes again.
-      const looked = await lookAtPage(engine, pageId);
-      if (looked.ok ? looked.written : looked.reason === "never_opened") return null;
-      return { ok: false, reason: looked.ok ? "failed" : asProblem(looked.reason), pageId };
+const CLOSED = ["expired", "canceled", "failed"];
+
+/**
+ * CLOSE A PAGE of an order, because the money comes another way. Only `ok`
+ * means that nobody can pay there any more. Paid (or held) in the last
+ * second it is `already_paid`, and the books know it by then.
+ */
+export async function closeOrderPage(
+  engine: Engine,
+  pageId: string,
+): Promise<{ ok: true } | { ok: false; reason: OpenProblem }> {
+  try {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const page = await again(() => engine.doors.look(pageId));
+      if (!page.ok) return { ok: false, reason: "not_found" };
+      if (CLOSED.includes(page.state ?? "")) return { ok: true };
+      if (page.state && !["awaiting_customer", "processing"].includes(page.state))
+        return { ok: false, reason: "already_paid" };
+      // No number, and too late to ask for it: open somewhere, perhaps, until its time is up.
+      if (!page.provider_ref && !page.lost)
+        return Date.now() >= Date.parse(page.closes_at) ? { ok: true } : { ok: false, reason: "no_answer" };
+      const wrong = await closeFirst(engine, page);
+      if (wrong && !wrong.ok) return { ok: false, reason: wrong.reason };
     }
-    if (page.live !== engine.config.live) {
-      engine.report({ what: "wrong_site", pageId });
+    return { ok: false, reason: "try_again" };
+  } catch (error) {
+    return troubleOf(engine, error);
+  }
+}
+
+function troubleOf(engine: Engine, error: unknown): { ok: false; reason: "try_again" | "failed" } {
+  if (error instanceof PaymentsSetupError) {
+    engine.report({ what: "setup", detail: error.code });
+    return { ok: false, reason: "failed" };
+  }
+  if (!(error instanceof DoorError)) throw error;
+  if (error.code === "try_again") return { ok: false, reason: "try_again" };
+  engine.report({ what: "books_refused", detail: error.detail });
+  return { ok: false, reason: "failed" };
+}
+
+/** Null: it is closed, or its number is known by now: read the row again. */
+async function closeFirst(engine: Engine, page: PageRow): Promise<Opened | null> {
+  const pageId = page.page_id;
+  if (!page.provider_ref) {
+    // Its answer was lost: its number first. Then this step comes again.
+    const looked = await lookAtPage(engine, pageId);
+    if (looked.ok ? looked.written : looked.reason === "never_opened") return null;
+    return { ok: false, reason: looked.ok ? "failed" : asProblem(looked.reason), pageId };
+  }
+  if (page.live !== engine.config.live) {
+    engine.report({ what: "wrong_site", pageId });
+    return { ok: false, reason: "failed", pageId };
+  }
+  const closed = await engine.paymentsFor(accountOf(page)).closePage(page.provider_ref);
+  if (!closed.ok && (closed.code === "no_answer" || closed.code === "busy"))
+    return { ok: false, reason: "no_answer", pageId };
+  // Closed, or paid in the last moment: either way the books hear it now.
+  const looked = await lookAtPage(engine, pageId);
+  if (!closed.ok) {
+    if (closed.code === "already_paid" || closed.code === "being_paid") return { ok: false, reason: closed.code, pageId };
+    if (closed.code === "not_understood") {
+      // The look just now says whether it is closed; if not, nothing new is opened.
+      if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
+      if (!CLOSED.includes(looked.standing.state))
+        return { ok: false, reason: "no_answer", pageId };
+    } else if (closed.code !== "page_closed") {
+      engine.report({ what: "close_refused", detail: closed.code, pageId });
       return { ok: false, reason: "failed", pageId };
     }
-    const closed = await engine.paymentsFor(accountOf(page)).closePage(page.provider_ref);
-    if (!closed.ok && (closed.code === "no_answer" || closed.code === "busy"))
-      return { ok: false, reason: "no_answer", pageId };
-    // Closed, or paid in the last moment: either way the books hear it now.
-    const looked = await lookAtPage(engine, pageId);
-    if (!closed.ok) {
-      if (closed.code === "already_paid" || closed.code === "being_paid") return { ok: false, reason: closed.code, pageId };
-      if (closed.code === "not_understood") {
-        // The look just now says whether it is closed; if not, nothing new is opened.
-        if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
-        if (!["expired", "canceled", "failed"].includes(looked.standing.state))
-          return { ok: false, reason: "no_answer", pageId };
-      } else if (closed.code !== "page_closed") {
-        engine.report({ what: "close_refused", detail: closed.code, pageId });
-        return { ok: false, reason: "failed", pageId };
-      }
-    }
-    if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
-    if (!looked.written) return { ok: false, reason: "failed", pageId };
-    return null;
   }
+  if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
+  if (!looked.written) return { ok: false, reason: "failed", pageId };
+  return null;
 }
 
 /** What can't be read may be money that moved: "still checking", as no answer is. */
