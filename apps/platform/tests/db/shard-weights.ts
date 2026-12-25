@@ -19,6 +19,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/board-wording.test.ts": 1,
   "tests/db/booked-price-papers.test.ts": 5,
   "tests/db/booked-price.test.ts": 198,
+  // The booking mails: timed locally only (20 s on Mark's laptop, 16 tests).
+  "tests/db/booking-mails.test.ts": 20,
   "tests/db/booking-page-book.test.ts": 78,
   "tests/db/booking-page-doors.test.ts": 14,
   "tests/db/booking-page-server.test.ts": 18,
