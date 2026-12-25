@@ -2151,11 +2151,11 @@ isOneToOne: false
 "booking_inputs":
 { Args: { "p_location_id": string,"p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
                            },
-"bookings_at_risk":
-{ Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
-                           },
 "booking_page_full":
 { Args: { "p_tenant_id": string }; Returns: number
+                           },
+"bookings_at_risk":
+{ Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
 "can_take_payments":
 { Args: { "p_tenant_id": string }; Returns: boolean
