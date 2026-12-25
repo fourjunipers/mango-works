@@ -22,7 +22,7 @@ Everyone can read this page. Only owners and managers change roles.
 | | Owner | Manager | Staff | Mechanic | Driver |
 | --- | --- | --- | --- | --- | --- |
 | **Dashboard** | Yes | Yes | Yes | Yes | Yes |
-| **Orders** | Yes | Yes | Yes | No | Yes (read only) |
+| **Orders** | Yes | Yes | Yes | No | The tab, but not the list |
 | **New order** | Yes | Yes | Yes | No | No |
 | **Calendar** | Yes | Yes | Yes | Yes (read only) | Yes (read only) |
 | **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |

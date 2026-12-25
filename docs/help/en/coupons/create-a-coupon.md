@@ -49,7 +49,7 @@ For example, a returning customer with 10% off and SONGKRAN10 on a 900 baht rent
 
 For how to type numbers, see [Typing amounts, percentages and other numbers](../general/typing-numbers.md).
 
-Try it in **Check a price** on a product's Pricing tab, or in the **Price check**: see [Check a price](../products/check-a-price.md). Then use it on **New order**: type it under **Coupon code** and press **Apply** (see [Create an order](../orders/create-an-order.md)).
+Try it in **Check a price** on a product's Pricing tab, or in the **Price check**: see [Check a price](../products/check-a-price.md). Then use it on **New order**: type it in the **Coupon** box, and the price changes by itself (see [Create an order](../orders/create-an-order.md)).
 
 ## Common problems
 
