@@ -116,7 +116,7 @@ describe("a signed one", () => {
       on conflict (tenant_id) do update set legal_name = excluded.legal_name, address = excluded.address;`);
     // The staff's own names are on no paper: they are read as they are today.
     run(
-      `update public.profiles set full_name = 'CHANGED staff' where id = '${shop.members.staff.id}';`,
+      `update public.profiles set name = 'CHANGED staff' where id = '${shop.members.staff.id}';`,
     );
     must(
       await answer(
@@ -130,7 +130,7 @@ describe("a signed one", () => {
       en: {
         ...full,
         terms: "# CHANGED terms",
-        ticks: ["CHANGED"],
+        ticks: ["CHANGED", "CHANGED too"],
         notice: "CHANGED",
       },
       th,

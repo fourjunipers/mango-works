@@ -272,6 +272,29 @@ function lineName(
   return quantity > 1 ? fill(say.quantity, { count: quantity, name }) : name;
 }
 
+type Line = AgreementPaper["order"]["lines"][number];
+
+/**
+ * A long rental's months are stored in any order (they are signed as they
+ * came): each bike's stand by their dates here, in the places its months
+ * have. Every other line stays where it is.
+ */
+function byDate(lines: readonly Line[]): Line[] {
+  const monthOf = (line: Line) =>
+    line.kind === "period" && line.from !== null ? line.rental_id : null;
+  const months = new Map<string, Line[]>();
+  for (const line of lines) {
+    const bike = monthOf(line);
+    if (bike !== null) months.set(bike, [...(months.get(bike) ?? []), line]);
+  }
+  for (const of of months.values())
+    of.sort((a, b) => Date.parse(a.from!) - Date.parse(b.from!));
+  return lines.map((line) => {
+    const bike = monthOf(line);
+    return bike === null ? line : months.get(bike)!.shift()!;
+  });
+}
+
 function rental(job: Job) {
   const { paper, say, only, sheet } = job;
   const { order } = paper;
@@ -326,7 +349,7 @@ function rental(job: Job) {
         bold,
       },
     ]);
-  const lines = order.lines.map(
+  const lines = byDate(order.lines).map(
     (line) => () =>
       sheet.keep(() => {
         money(lineName(say, line), figure(line.amount, order.decimals));

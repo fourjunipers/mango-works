@@ -4052,7 +4052,7 @@
     "failed": "This agreement can't be shown right now. Try again in a moment.",
     "refused": {
       "order_canceled": "This order is canceled, so there is nothing to sign.",
-      "hold_expired": "The hold on this order ran out, so there is nothing to sign.",
+      "hold_expired": "The hold on this order has run out. Reserve the order again, then print this.",
       "no_customer": "Add the customer to the order first.",
       "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
       "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."

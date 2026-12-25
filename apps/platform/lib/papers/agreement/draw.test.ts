@@ -184,6 +184,53 @@ describe("what was signed", () => {
     hasNot(none, "Frame number");
     hasNot(none, "Plate");
   });
+  it("a long rental's months stand by their dates, whatever order they are stored in; other lines keep their place", async () => {
+    const line = sampleOrder.lines[0]!;
+    const month = (
+      from: string,
+      to: string,
+      amount: number,
+      id = line.rental_id,
+    ) => ({
+      ...line,
+      rental_id: id,
+      from: `${from}T03:00:00.000Z`,
+      to: `${to}T03:00:00.000Z`,
+      amount,
+    });
+    const second = "00000000-0000-4000-8000-0000000000b2";
+    const agreement = change((a) => {
+      a.content.order.lines = [
+        month("2027-02-25", "2027-03-25", 333300),
+        month("2027-01-05", "2027-02-05", 555500, second),
+        month("2026-12-25", "2027-01-25", 111100),
+        {
+          ...line,
+          kind: "fee",
+          name: null,
+          from: null,
+          to: null,
+          amount: 444400,
+        },
+        month("2027-01-25", "2027-02-25", 222200),
+        month("2026-12-05", "2027-01-05", 666600, second),
+      ];
+    });
+    const stored = structuredClone(agreement);
+    const text = letters(paperText(await read(agreement)));
+    const amounts = [
+      "1,111.00",
+      "6,666.00",
+      "2,222.00",
+      "4,444.00",
+      "3,333.00",
+      "5,555.00",
+    ];
+    const at = amounts.map((amount) => text.indexOf(amount));
+    expect(Math.min(...at)).toBeGreaterThan(0);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(agreement).toEqual(stored);
+  });
   it("a paid bike that was canceled: one bike, five lines, credits below zero, the total", async () => {
     const line = sampleOrder.lines[0]!;
     const text = paperText(
