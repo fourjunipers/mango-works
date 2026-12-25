@@ -54,12 +54,16 @@ describe("the page", () => {
   });
 
   it("afterwards: how many are still on their way, and where to see them", () => {
-    const left = (count: number, locale: Locale = "en") => render(<FilesLeft slug="bsr" count={count} />, locale);
+    const left = (count: number | null, locale: Locale = "en") => render(<FilesLeft slug="bsr" count={count} />, locale);
     expect(text(left(2))).toContain("2 photos are being deleted from Google Drive.");
     expect(text(left(1))).toContain("1 photo is being deleted from Google Drive.");
     expect(left(2)).toContain('href="/bsr/settings/files"');
     expect(left(2, "th")).toMatch(/[ก-๙]/);
     expect(left(0)).toBe("");
+    // The list couldn't be read: said, never only "deleted".
+    expect(text(left(null))).toContain("We couldn't check whether photos are still in Google Drive.");
+    expect(left(null)).toContain('href="/bsr/settings/files"');
+    expect(left(null, "th")).toMatch(/[ก-๙]/);
   });
 
   it("marked Do not rent: that the mark goes, and that nobody is warned; not said of anyone else", () => {

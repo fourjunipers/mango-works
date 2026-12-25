@@ -3672,7 +3672,8 @@
       "numberUnreadable": "{name}: this number can't be read any more",
       "numberOther": "The other number will be lost.",
       "numberNeeded": "Choose which passport number stays.",
-      "notShown": "can't be shown here"
+      "notShown": "can't be shown here",
+      "numberChanged": "{name}'s passport number was changed. Check it."
     },
     "delete": {
       "title": "Delete customer",
@@ -3731,7 +3732,8 @@
         "read_failed": "This customer couldn't be read. Try again."
       },
       "filesLeft": "{count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive.",
-      "filesLeftLink": "See what is left in Settings"
+      "filesLeftLink": "See what is left in Settings",
+      "filesLeftUnknown": "We couldn't check whether photos are still in Google Drive."
     },
     "number": {
       "unreadable": "Can't be read, type it again.",

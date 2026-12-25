@@ -19,7 +19,7 @@ import { customerCall } from "./customers-data";
 import { filesConfig } from "./files/config";
 import type { FilesDb } from "./files/connect";
 import { shownNumber } from "./files/customer-number";
-import { recordFiles } from "./files/delete";
+import { inDriveCount, recordFiles } from "./files/delete";
 
 /**
  * The merge page's read and its one write, as the signed-in member (the
@@ -115,7 +115,7 @@ export async function readMergePair(
       ...(on
         ? {
             number: numberOfRow(tenantId, row.passport_number),
-            photos: photos[i]?.ok ? photos[i].files.length : 0,
+            photos: photos[i]?.ok ? inDriveCount(photos[i].files) : 0,
           }
         : {}),
     };
@@ -156,7 +156,10 @@ type Answer = {
  * in the way, so a refusal after that is a busy row or somebody's change:
  * the kept customer's own number is put back. If even that fails, or our
  * server stops in between, both customers hold the number that was chosen:
- * the one that is lost is the one the person gave up.
+ * the one that is lost is the one the person gave up. When it couldn't be
+ * put back the answer says so (`numberChanged`). A later database part is to
+ * let merge_customers() take the choice itself, in one step
+ * (docs/PROGRESS.md, "Photos of a customer's documents").
  */
 export async function sendMerge(
   db: Client,
@@ -248,7 +251,10 @@ export async function sendMerge(
   // No answer: they may be one already, with the number that was chosen.
   if (!answer.ok && answer.reason !== "no_answer") {
     const back = await put(moved.updated_at, kept);
-    if (!back.ok) console.error("customer call failed", "merge: number back", back.reason);
+    if (!back.ok) {
+      console.error("customer call failed", "merge: number back", back.reason);
+      return { ...answer, numberChanged: true };
+    }
   }
   return answer;
 }

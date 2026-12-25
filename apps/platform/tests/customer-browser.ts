@@ -1,7 +1,7 @@
 /**
  * The customer's form, the order's customer picker and the photo field in a
  * real browser (tests/browser-kit.ts), with made-up answers of our server:
- * what customer-photos.browser.test.tsx and passport-number.browser.test.tsx
+ * what customer-photos, passport-number and merge-number (.browser.test.tsx)
  * share.
  */
 import { afterAll, beforeAll, beforeEach } from "vitest";
@@ -17,13 +17,14 @@ const ENTRY = `
   import th from "@/messages/th.json";
   import { emptyCustomer } from "@/lib/customers";
   import { CustomerForm } from "@/components/customer/customer-form";
+  import { MergeScreen } from "@/components/customer/merge-screen";
   import { CustomerPicker } from "@/components/order/customer-picker";
   import { RecordFiles } from "@/components/files/record-files";
   const Picker = (props) => {
     const [customer, setCustomer] = useState(props.customer ?? null);
     return h(CustomerPicker, { ...props, customer, onChange: setCustomer });
   };
-  const kinds = { form: (p) => h(CustomerForm, { initial: emptyCustomer, countries: [], languages: [], ...p }), picker: (p) => h(Picker, p), files: (p) => h(RecordFiles, p) };
+  const kinds = { form: (p) => h(CustomerForm, { initial: emptyCustomer, countries: [], languages: [], ...p }), picker: (p) => h(Picker, p), files: (p) => h(RecordFiles, p), merge: (p) => h(MergeScreen, p) };
   let root;
   window.server = async (name, args) => {
     window.calls.push([name, args]);
@@ -48,7 +49,7 @@ type Win = {
 export let kit: Kit | null = null;
 beforeAll(async () => {
   kit = await start(ENTRY, {
-    "customers/actions": ["addCustomerDetails", "findDuplicates", "saveCustomer", "checkExisting", "findExisting", "customerPhotos"],
+    "customers/actions": ["addCustomerDetails", "findDuplicates", "saveCustomer", "checkExisting", "findExisting", "customerPhotos", "mergeCustomers"],
     "new-order/actions": ["addCustomer", "findCustomers"],
   });
   await kit?.open("phone");

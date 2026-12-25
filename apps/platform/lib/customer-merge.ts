@@ -59,7 +59,7 @@ export type MergeSide = {
   orders: number;
   /** Missing while file storage is off for the site: nothing of it shows. */
   number?: MergeNumber;
-  /** Document photos, of every state the customer's page lists. */
+  /** Document photos that are in Drive (inDriveCount()). */
   photos?: number;
 };
 
@@ -97,6 +97,8 @@ export type MergeRefusal = {
   fields?: MergeField[];
   /** With `details_lost`: which passport number stays has to be chosen. */
   askNumber?: true;
+  /** The kept customer's own passport number was replaced and couldn't be put back: it must be checked. */
+  numberChanged?: true;
   /** An earlier press got no answer, and this one doesn't settle it (afterLostAnswer()). */
   unsure?: true;
 };

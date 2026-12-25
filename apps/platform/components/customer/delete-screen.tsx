@@ -36,7 +36,7 @@ const mayBeDeleted = (refusal: DeleteRefusal) => refusal.reason === "no_answer" 
 export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead }) {
   const t = useTranslations("Customers.delete");
   const router = useRouter();
-  const [done, setDone] = useState<{ list: string; left: number } | null>(null);
+  const [done, setDone] = useState<{ list: string; left: number | null } | null>(null);
   const [refusal, setRefusal] = useState<DeleteRefusal | null>(null);
   /** The copy (updated_at) "I understand" was ticked for: another copy is to be looked at first. */
   const [understoodFor, setUnderstoodFor] = useState<string | null>(null);
@@ -125,7 +125,9 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
       const answer = said.ok ? said : afterLostDelete(said, lost);
       if (answer.ok) {
         const list = `/${slug}/customers?deleted=${customer.id}`;
-        setDone({ list, left: answer.filesLeft ?? 0 });
+        // Done by an earlier press whose answer was lost: what is left isn't known.
+        const unknown = !said.ok && !!customer.photos;
+        setDone({ list, left: unknown ? null : answer.filesLeft === undefined ? 0 : answer.filesLeft });
         // Not push: Back must not lead to a delete that is done.
         router.replace(list);
         return;
@@ -270,13 +272,13 @@ export function DeleteScreen({ slug, read }: { slug: string; read: DeleteRead })
   );
 }
 
-/** After a delete: photos still on their way out of the shop's Google Drive, and the list of them. */
-export function FilesLeft({ slug, count }: { slug: string; count: number }) {
+/** After a delete: photos still on their way out of the shop's Google Drive (null: not known), and the list of them. */
+export function FilesLeft({ slug, count }: { slug: string; count: number | null }) {
   const t = useTranslations("Customers.delete");
   if (count === 0) return null;
   return (
     <div data-testid="files-left">
-      <p>{t("filesLeft", { count })}</p>
+      <p>{count === null ? t("filesLeftUnknown") : t("filesLeft", { count })}</p>
       <a
         href={`/${slug}/settings/files`}
         className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"

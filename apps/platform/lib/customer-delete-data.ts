@@ -10,7 +10,7 @@ import {
 import { pageReadReason, writeReasonOfError } from "./customer-write";
 import { filesConfig } from "./files/config";
 import type { FilesDb } from "./files/connect";
-import { filesStillToDelete, recordFiles } from "./files/delete";
+import { filesStillToDelete, inDriveCount, recordFiles } from "./files/delete";
 import type { OrderStatus } from "./order-view";
 
 /**
@@ -62,7 +62,7 @@ export async function readDeleteCustomer(
       doNotRent: row.do_not_rent,
       archived: row.archived_at !== null,
       orders: counted.count,
-      ...(photos ? { photos: photos.files.length } : {}),
+      ...(photos ? { photos: inDriveCount(photos.files) } : {}),
     },
   };
 }
@@ -81,13 +81,13 @@ export async function wasDeleted(db: Client, tenantId: string, id: string): Prom
   return !!data[0]?.anonymised_at;
 }
 
-/** How many photos of a deleted customer still wait for Google Drive; 0 when it isn't known. */
-export async function photosOnTheirWay(db: Client, tenantId: string, id: string): Promise<number> {
+/** How many photos of a deleted customer still wait for Google Drive; null when it can't be read. */
+export async function photosOnTheirWay(db: Client, tenantId: string, id: string): Promise<number | null> {
   if (!filesConfig()) return 0;
   const waiting = await filesStillToDelete(db as unknown as FilesDb, tenantId);
   return waiting.ok
     ? waiting.files.filter((f) => f.recordKind === "customer" && f.recordId === id.toLowerCase()).length
-    : 0;
+    : null;
 }
 
 /** order_state()'s words as the order page has them: `new` is a hold. */
@@ -197,7 +197,8 @@ export async function sendDelete(
     if (typeof answer?.ok !== "boolean") return { ok: false, reason: "no_answer" };
     if (!answer.ok) return refusalOf(answer);
     const { files_left: left } = answer;
-    return filesConfig() && isAmount(left) && left > 0 ? { ok: true, filesLeft: left } : { ok: true };
+    if (!filesConfig() || left === 0) return { ok: true };
+    return { ok: true, filesLeft: isAmount(left) && left > 0 ? left : null };
   };
   const first = await ask(false);
   if (first.ok || !first.money) return first;

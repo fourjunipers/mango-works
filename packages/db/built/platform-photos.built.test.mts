@@ -418,14 +418,19 @@ describe("switched on", () => {
     await page.getByRole("checkbox").first().check();
     await page.getByRole("button", { name: "Delete customer" }).click();
     await see(page.getByTestId("customer-deleted")).toContainText("The customer was deleted.");
-    await see(page.getByTestId("files-left")).toContainText("1 photo is being deleted from Google Drive.");
-    await holds(page, "deleted-en-375");
-    await page.getByRole("link", { name: "See what is left in Settings" }).click();
-    await page.getByRole("button", { name: "Check now" }).click();
-    await see.poll(() => inDrive().length, { timeout: 30_000 }).toBe(before - 1);
-    await go(page, `/customers?deleted=${dana}`);
-    await see(page.getByTestId("customer-deleted")).toBeVisible();
+    // Gone from Drive with the press itself: no timer, no "Check now".
+    expect(inDrive().length).toBe(before - 1);
     await see(page.getByTestId("files-left")).toHaveCount(0);
+
+    // Photos sent a moment ago leave Drive just as soon, but stay listed until 5 minutes after they were sent.
+    const [{ id: nils }] = await rows<{ id: string }>("select id from platform.customers where tenant_id = $1 and full_name = 'Nils Newcomer'", [SHOP.id]);
+    await go(page, `/customers/${nils}/delete`);
+    await page.getByRole("checkbox").first().check();
+    await page.getByRole("button", { name: "Delete customer" }).click();
+    await see(page.getByTestId("customer-deleted")).toContainText("The customer was deleted.");
+    await see(page.getByTestId("files-left")).toContainText("2 photos are being deleted from Google Drive.");
+    expect(inDrive().length).toBe(before - 3);
+    await holds(page, "deleted-en-375");
     await page.context().close();
   }, 300_000);
 

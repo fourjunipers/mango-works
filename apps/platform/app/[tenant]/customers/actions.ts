@@ -37,6 +37,7 @@ import {
   readDuplicates,
 } from "@/lib/customers-data";
 import { filesConfig } from "@/lib/files/config";
+import { removeCustomerPhotos } from "@/lib/files/customer-delete-work";
 import { numberToSave } from "@/lib/files/customer-number";
 import { customerPhotoList, type CustomerPhotos } from "@/lib/files/customer-photos";
 import { requireMembership } from "@/lib/session";
@@ -353,7 +354,7 @@ export async function deleteCustomer(slug: string, input: DeleteRequest): Promis
   const answer = await sendDelete(m.db, m.tenantId, { customerId, expectedUpdatedAt, accepted });
   // Deleted already: by a press whose answer was lost, or by somebody else.
   if (answer.ok || answer.reason === "anonymised") changed(slug);
-  return answer;
+  return answer.ok ? removeCustomerPhotos(m.tenantId, customerId, answer) : answer;
 }
 
 /** Every page that shows a customer is read again. */

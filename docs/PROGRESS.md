@@ -32,6 +32,12 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## Photos of a customer's documents and the passport number (branch `platform/customer-photos`, 25 Dec 2026, reviewed, not merged)
+
+- Built: the documents block on the customer's page, the same photo field on Add customer and on an order, the passport number on the form, the page and the merge page, the merge's question which number stays, and what a delete takes with it. No migration. With file storage switched off for the site nothing of it shows.
+- **For a later database part: `merge_customers()` takes the choice of the passport number itself, in one step.** Today our server first saves the chosen number on the kept customer and then merges (`sendMerge()`, `lib/customer-merge-data.ts`). If the merge is then refused, the first number is put back; if that fails too, the page says that the number was changed and must be checked. If our server stops in between, or the answer to the save or to the merge is lost, the kept customer can hold the chosen number with nothing merged, and only the lost merge answer tells the person to look.
+- The help pages don't name the documents yet: they wait until file storage is switched on.
+
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
 App code and `@mango/core` only: no migration, no change to a database function.

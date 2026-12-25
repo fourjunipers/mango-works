@@ -140,6 +140,13 @@ describe("two different numbers", () => {
     expect(rows[MERGE].gone).toBeUndefined();
   });
 
+  it("the kept customer's own can't be put back: the page is told that the number was changed", async () => {
+    instead = { 3: { error: { code: "55P03", message: "lock ZZ" } }, 4: { data: { ok: false, reason: "stale" } } };
+    expect(await send({ numberOf: MERGE })).toEqual({ ok: false, reason: "try_again", numberChanged: true });
+    expect(plain(rows[KEEP].passport_number)).toBe("ZZ2");
+    expect(rows[MERGE].gone).toBeUndefined();
+  });
+
   it("no answer to the merge: it may be done, so the number that was chosen is left there", async () => {
     instead = { 3: { error: { code: "08006", message: "lost" } } };
     expect(await send({ numberOf: MERGE })).toEqual({ ok: false, reason: "no_answer" });
@@ -217,6 +224,7 @@ describe("what the page works out", () => {
 });
 
 describe("the page's read", () => {
+  const ready = (id: string) => ({ id, state: "ready", problem: null });
   const client = (photos: unknown) => ({
     from: (name: string) => {
       const builder = {
@@ -237,9 +245,14 @@ describe("the page's read", () => {
 
   it("the plain numbers and how many photos each has; never the stored text", async () => {
     rows[MERGE].passport_number = null;
-    const answer = await readMergePair(client([{ id: "f" }, { id: "g" }]), "t1", KEEP, MERGE, "en");
+    const answer = await readMergePair(client([ready("f"), ready("g")]), "t1", KEEP, MERGE, "en");
     expect(answer).toMatchObject({ ok: true, sides: [{ number: { state: "read", number: "ZZ1" }, photos: 2 }, { number: { state: "none" }, photos: 2 }] });
     expect(JSON.stringify(answer)).not.toContain("v1.");
+  });
+
+  it("counts only photos that are in Drive: not one still being checked, that never arrived, or that Drive no longer has", async () => {
+    const list = [ready("f"), { ...ready("g"), problem: "in_bin" }, { ...ready("h"), problem: "not_in_drive" }, { ...ready("i"), state: "uploading" }, { ...ready("j"), state: "failed" }];
+    expect(await readMergePair(client(list), "t1", KEEP, MERGE, "en")).toMatchObject({ ok: true, sides: [{ photos: 2 }, { photos: 2 }] });
   });
 
   it("switched off: neither, and photos that can't be counted are a page that can't be read", async () => {

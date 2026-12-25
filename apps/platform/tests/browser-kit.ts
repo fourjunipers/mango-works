@@ -17,7 +17,7 @@ const ROOT = process.cwd();
 const NAVIGATION = `
   export const useRouter = () => router;
   export const usePathname = () => "/";
-  const router = { refresh() { window.refreshed += 1; }, push(to) { window.went.push(to); } };
+  const router = { refresh() { window.refreshed += 1; }, push(to) { window.went.push(to); }, replace(to) { window.went.push(to); } };
 `;
 const LINK = `
   import { createElement as h } from "react";

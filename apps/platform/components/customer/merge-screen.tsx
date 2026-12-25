@@ -72,6 +72,8 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
   const [chosen, setChosen] = useState<{ copies: string; id: string } | null>(null);
   const [unchosen, setUnchosen] = useState(false);
   const numbers = useRef<HTMLInputElement>(null);
+  /** Whose number was replaced and not put back. It stays on the page, after Reload too. */
+  const [changed, setChanged] = useState<{ id: string; name: string } | null>(null);
   /** A press for these two got no answer: they may be one already. */
   const [lost, setLost] = useState(false);
   const [merging, startMerging] = useTransition();
@@ -116,7 +118,10 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         {t("merging")}
       </p>
     ) : (
-      <MergeRefusalMessage refusal={read} slug={slug} onReload={reload} busy={busy} />
+      <div className="space-y-4">
+        {changed && <NumberChanged slug={slug} {...changed} />}
+        <MergeRefusalMessage refusal={read} slug={slug} onReload={reload} busy={busy} />
+      </div>
     );
 
   const [first, second] = read.sides;
@@ -162,6 +167,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         return;
       }
       if (answer.reason === "no_answer") setLost(true);
+      if (answer.numberChanged) setChanged({ id: keep.id, name: nameOf(keep) });
       setRefusal(afterLostAnswer(answer, lost));
       if (answer.reason === "details_lost") {
         // More would be lost than was shown: both are read and asked about again.
@@ -305,6 +311,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         </div>
       </OrderCard>
 
+      {changed && <NumberChanged slug={slug} {...changed} />}
       {refusal && (
         <MergeRefusalMessage
           refusal={refusal}
@@ -394,6 +401,32 @@ function SideChoice({
         </span>
       </span>
     </label>
+  );
+}
+
+/** A merge that failed half way left the other number on this customer. */
+function NumberChanged({ slug, id, name }: { slug: string; id: string; name: string }) {
+  const t = useTranslations("Customers.merge");
+  const tC = useTranslations("Customers");
+  return (
+    <div
+      role="alert"
+      data-testid="number-changed"
+      className="max-w-2xl rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+    >
+      <p className="break-words">{t("numberChanged", { name })}</p>
+      <Link
+        href={`/${slug}/customers/${id}`}
+        target="_blank"
+        rel="noopener"
+        className="flex min-h-11 items-center font-medium underline underline-offset-4"
+      >
+        <span className="min-w-0 break-words">
+          {t("openProfile", { name })}
+          <span className="sr-only"> ({tC("duplicates.newTab")})</span>
+        </span>
+      </Link>
+    </div>
   );
 }
 
