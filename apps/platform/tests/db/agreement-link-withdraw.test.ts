@@ -65,6 +65,15 @@ describe("Withdraw and erase", () => {
     expect(countOf(s.orderId)).toBe(2);
   });
 
+  it("the erased page's key on the order's next link signs nothing, and is never called signed", async () => {
+    const s = await signedByLink(shop);
+    expect(await withdrawAs(shop.members.owner.db, shop, s.id)).toEqual({ ok: true });
+    const next = await make(shop, s.orderId);
+    expect(await signBy(next.secret, s.sent)).toEqual({ ok: false, reason: "key_used" });
+    expect(linkRow(next.id)).toMatchObject({ ended: null, agreement_id: null });
+    expect(await signBy(next.secret, linkRequest(await show(next.secret)))).toEqual({ ok: true });
+  });
+
   it("owners and managers, of this shop, and only what was signed by link; twice is once", async () => {
     const s = await signedByLink(shop);
     expect(await withdrawAs(shop.members.staff.db, shop, s.id)).toEqual({ ok: false, reason: "not_allowed" });

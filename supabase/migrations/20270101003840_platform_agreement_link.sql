@@ -780,6 +780,11 @@ begin
   end;
 
   if (v_answer -> 'ok')::boolean then
+    -- An open link has signed nothing: the key is another page's of this
+    -- order, one that was withdrawn since.
+    if v_state = 'open' and v_answer ? 'repeat' then
+      return jsonb_build_object('ok', false, 'reason', 'key_used');
+    end if;
     if v_state = 'open' then
       update platform_private.agreement_links l
       set ended = 'signed', ended_at = clock_timestamp(),

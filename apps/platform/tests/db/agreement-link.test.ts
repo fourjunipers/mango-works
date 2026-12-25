@@ -5,7 +5,6 @@
  * plan's table "The secret" and of "Guessing and flooding" (customer-page.md,
  * chapter 8) each have a test named after them. Shops and people are made up.
  */
-import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   address, linked, linkRequest, linkRow, listed, make, makeAs, SECRET, show, showCall, signBy, signCall, signedByLink, toCome,
@@ -273,9 +272,11 @@ describe("guessing and flooding", () => {
     expect((await signCall(s.link.secret, { ...sent, order_id: victim.orderId })).error).toMatchObject({ code: "22023" });
     expect((await signCall(s.link.secret, [sent])).error).toMatchObject({ code: "22023" });
     expect(countOf(victim.orderId) + countOf(s.orderId)).toBe(0);
-    // Nor can a key signed elsewhere be used to hear anything of it.
+    // A page's key counts on its own order alone: one signed elsewhere is just a new one here.
     const elsewhere = await signedByLink(shop);
-    expect(await signBy(s.link.secret, { ...sent, key: elsewhere.sent.key })).toEqual({ ok: false, reason: "key_used" });
-    expect(await signBy(s.link.secret, { ...sent, key: randomUUID() })).toEqual({ ok: true });
+    const before = stored(elsewhere.id);
+    expect(await signBy(s.link.secret, { ...sent, key: elsewhere.sent.key })).toEqual({ ok: true });
+    expect(stored(String(linkRow(s.link.id).agreement_id)).order_id).toBe(s.orderId);
+    expect(stored(elsewhere.id)).toEqual(before);
   });
 });
