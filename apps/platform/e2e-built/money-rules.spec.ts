@@ -8,7 +8,7 @@ import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, type People } from "./cash-shop";
 import { SalesShop } from "./sales-shop";
-import { moneyWindow, openMoneyByMenu } from "../e2e/take-money";
+import { openMoneyByMenu, pressMoney } from "../e2e/take-money";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -110,10 +110,9 @@ for (const width of [375, 1280])
         await openMoneyByMenu(page);
         const notice = page.getByTestId("nothing-reserved");
         if (status === "draft") await expect(notice).toHaveText(words.money.nothingReserved);
-        await moneyWindow(page).rental.fill("500");
         if (status === "booked") await expect(notice).toHaveCount(0);
         await noSideways(page);
-        await moneyWindow(page).take.click();
+        await pressMoney(page, { rental: 500 });
         await expect.poll(() => paid(order.id)).toBe(1);
       }
       expect(errors).toEqual([]);
@@ -123,6 +122,7 @@ for (const width of [375, 1280])
       browser,
     }) => {
       const order = await shop.order("Hal Hold", "draft");
+      await shop.charge(order.id, 3000, 0);
       await shop.run(
         "update platform.orders set status = 'new', hold_expires_at = now() + interval '1 hour' where id = $1",
         [order.id],
@@ -130,9 +130,11 @@ for (const width of [375, 1280])
       const { page, errors } = await shop.open(browser, "staff", width);
       await openOrder(page, order.id);
       await expect(page.getByTestId("money-after-hold")).toHaveCount(0);
-      await (await openMoneyByMenu(page)).rental.fill("3000");
+      const money = await openMoneyByMenu(page);
+      await expect(money.rental).toHaveValue(/^3000/);
+      await money.way("Cash").check();
       await shop.run("update platform.orders set hold_expires_at = now() - interval '1 second' where id = $1", [order.id]);
-      await moneyWindow(page).take.click();
+      await money.take.click();
       await expect(page.getByText(words.refusal.hold_expired_money)).toBeVisible();
       expect(await paid(order.id)).toBe(0);
 

@@ -10,6 +10,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import { leavePayment } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -90,6 +91,8 @@ async function newOrder(customer: Person | null, how: "hold" | "draft" = "hold")
   await expect(page.getByTestId("new-total")).toContainText("600", { timeout: 20_000 });
   await page.getByRole("button", { name: how === "hold" ? /^Hold for / : "Save as draft" }).click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
+  // The payment window opens by itself for a pickup that is now.
+  await leavePayment(page);
   const id = page.url().split("/").at(-1)!;
   if (customer) {
     await asOwner("platform.save_order(p_tenant_id => $1, p_order_id => $2, p_request => $3)", [

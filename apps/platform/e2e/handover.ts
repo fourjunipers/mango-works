@@ -23,17 +23,14 @@ export async function typeReadings(dialog: Locator) {
   }
 }
 
-/** Leaves a deposit asked at pickup for later: the Pick-up form takes none. */
-export async function leaveDeposit(dialog: Locator) {
-  const deposit = dialog.getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-}
+/** The Pick-up form's button: "Pick up", or "Pick up, ฿2,750.00 not paid". */
+export const pickUpButton = (dialog: Locator) =>
+  dialog.getByRole("button", { name: /^Pick up(, .+ not paid)?$/ });
 
-/** Fills in the open Pick-up form with no money taken, presses it, and waits until the vehicle is out. */
+/** Fills in the open Pick-up form, whatever is not paid, presses it, and waits until the vehicle is out. */
 export async function pickUpUnpaid(page: Page) {
   const dialog = page.getByRole("dialog");
-  await leaveDeposit(dialog);
   await typeReadings(dialog);
-  await dialog.getByRole("button", { name: "Pick up" }).click();
+  await pickUpButton(dialog).click();
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
 }
