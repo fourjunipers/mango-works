@@ -51,5 +51,7 @@ describe("SettleDepositForm", () => {
     expect(amount(form(extra(false, 30_000)))).toBe("300.00");
     expect(amount(form(extra(false), 50_000))).toBe("500.00");
     expect(amount(form(null, 50_000))).toBe("500.00");
+    // Paid since it was opened: nothing is left to keep for it.
+    expect(amount(form({ ...extra(false), status: { kind: "paid" } as ChargeView["status"] }))).toBe("");
   });
 });
