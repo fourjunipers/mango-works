@@ -215,6 +215,7 @@ Not merged; on top of PR 388 (lost answers, merged) and PR 385 (agreement terms)
   - `delete_file()` takes no server secret: a signed-in owner, manager or staff member can call it past our server. It only marks the file, and the hourly run removes it.
   - An old key taken out of `FILES_KEYS` too early: the shop's token can't be opened any more, while Settings still says "connected".
   - The photo field on iPhones before iOS 16.4; a deleted shop's "Still to delete" list; the lines for the SPEC.
+- **The platform's build no longer type-checks the tests** (25 Dec 2026). Netlify's build has about 2 GB for the check; with file storage and the agreement together it needed 2.5, and the preview failed with "JavaScript heap out of memory". `next build` now uses `apps/platform/tsconfig.build.json`, what the site ships (1.3 GB); `npm run typecheck` in CI goes on checking every file (`tests/build-typecheck.test.ts`).
 - **Tried with the real Google** (the sitting, `npm run drive-sitting`, 25 Dec 2026): old files open after access was removed and given again; a send under a deleted id is refused (400); the checksum comes every time. Google's page shows the Drive box not ticked, so Settings says to tick it.
 
 ## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)
