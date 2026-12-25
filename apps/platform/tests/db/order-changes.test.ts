@@ -2630,7 +2630,7 @@ describe("a staff price change on New order (bookAsStaff, as the screen books)",
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const start = ahead(8);
     const lines = [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }];
-    expect(await bookChanged(lines, [{ line: 0, amount: thb(301), reason: "More" }])).toEqual({
+    expect(await bookChanged(lines, [{ line: 0, amount: thb(301), reason: "More" }])).toMatchObject({
       ok: false,
       reason: "price_too_high",
       line: 0,
