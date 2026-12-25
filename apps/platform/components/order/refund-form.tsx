@@ -312,13 +312,13 @@ export function RefundFields({
         </div>
       </fieldset>
       {rows && (
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
           <label htmlFor="refund-payment" className="shrink-0 font-medium">
             {t("refundOf")}
           </label>
           <select
             id="refund-payment"
-            className={cn(field, "min-w-0 max-w-72")}
+            className={cn(field, "min-w-0 sm:max-w-72")}
             value={chosen}
             onChange={(e) => onType(choosePayment(e.target.value, method, payments))}
           >

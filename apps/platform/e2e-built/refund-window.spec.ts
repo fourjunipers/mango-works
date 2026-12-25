@@ -10,7 +10,7 @@ import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, thb, type People } from "./cash-shop";
-import { charge, deposit, papersOn, pay } from "./papers-shop";
+import { deposit, papersOn, pay } from "./papers-shop";
 import { SalesShop } from "./sales-shop";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -39,10 +39,20 @@ const M = (baht: number) =>
   new Intl.NumberFormat("en", { style: "currency", currency: "THB" }).format(baht);
 const main = (page: Page) => page.getByRole("main");
 
+/** Something the order costs, 7% VAT in it, due at once or days ago. */
+const charge = (order: string, baht: number, kind = "booking", ago = 0) => {
+  const vat = Math.round((thb(baht) * 7) / 107);
+  return shop.run(
+    `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, deposit, rate_groups, snapshot)
+     values ($1, $2, $3, 'THB', now(), now() - $6 * interval '1 day', $4, $5, 0, $7::jsonb, '{}'::jsonb)`,
+    [shop.id, order, kind, thb(baht), vat, ago, JSON.stringify([{ rate_bp: 700, gross: String(thb(baht)) }])],
+  );
+};
+
 /** An order that costs this much, with these payments on it. */
 async function order(costs: number, ...paid: (readonly [baht: number, method: string])[]) {
   const { id } = await shop.order("Anna Berg");
-  await charge(shop, id, costs);
+  await charge(id, costs);
   const payments: string[] = [];
   for (const [baht, method] of paid) payments.push(await pay(shop, id, baht, method));
   return { id, payments };
@@ -50,7 +60,7 @@ async function order(costs: number, ...paid: (readonly [baht: number, method: st
 /** ฿750 paid in cash, and ฿1,500 kept from the deposit for something else. */
 async function withKeptDeposit() {
   const { id } = await order(750, [750, "cash"]);
-  await charge(shop, id, 1500, "addition");
+  await charge(id, 1500, "addition");
   const source = await deposit(shop, id, 1500);
   const kept = await withLocalStackDb((c) =>
     c.query<{ a: { ok: boolean } }>("select platform_private.record_deposit($1, $2, false) a", [
@@ -188,7 +198,7 @@ for (const width of [375, 1280])
     test("rows 2 and 3: what was paid too much goes first, and is filled in", async ({ browser }) => {
       const { page, errors } = await as(browser);
       const more = await order(750, [750, "cash"]);
-      await charge(shop, more.id, -100, "difference");
+      await charge(more.id, -100, "difference");
       const w = await open(page, more.id);
       await expect(w.amount).toHaveValue(/^100(\.00)?$/);
       await expect(w.lines).toHaveText(`Paid too much: ${M(100)}.`);
@@ -204,7 +214,7 @@ for (const width of [375, 1280])
       expect(await sums(more.id)).toEqual({ total: 450, credit: 0, balance: 0 });
 
       const only = await order(750, [750, "cash"]);
-      await charge(shop, only.id, -90, "difference");
+      await charge(only.id, -90, "difference");
       const o = await open(page, only.id);
       await o.press.click();
       await expect(o.dialog).toBeHidden();
@@ -217,12 +227,8 @@ for (const width of [375, 1280])
       browser,
     }) => {
       const { id } = await order(300, [300, "cash"]);
-      await charge(shop, id, 450, "addition");
       // The open one is the older one: the credit goes to it first and is moved.
-      await shop.run(
-        "update platform.order_charges set due_at = now() - interval '1 day' where order_id = $1 and kind = 'addition'",
-        [id],
-      );
+      await charge(id, 450, "addition", 1);
       const { page, errors } = await as(browser);
       const w = await open(page, id);
       await w.amount.fill("301");
@@ -399,7 +405,7 @@ for (const width of [375, 1280])
       browser,
     }) => {
       const { id } = await order(750, [750, "cash"]);
-      await charge(shop, id, -100, "difference");
+      await charge(id, -100, "difference");
       const { page, errors } = await as(browser, "staff");
       await openOrder(page, id);
       await expect(page.getByTestId("paid-too-much")).toContainText("Ask a manager to refund it.");
@@ -413,7 +419,7 @@ for (const width of [375, 1280])
 
     test("in Thai", async ({ browser }) => {
       const id = await withKeptDeposit();
-      await charge(shop, id, -100, "difference");
+      await charge(id, -100, "difference");
       const { page, errors } = await as(browser);
       await openOrder(page, id);
       await page.context().addCookies([{ name: localeCookie, value: "th", url: page.url() }]);
