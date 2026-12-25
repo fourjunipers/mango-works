@@ -61,6 +61,12 @@ const REVIEWED: Record<string, string> = {
     "Check-out PR 3 (20270101002600): the record's unit lock, the order's row, then the unit's row for no key update nowait; no product-and-location lock, for it moves no block and no money. Root CLAUDE.md, the hand-overs.",
   "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
+  // ---- The shop's own booking page (20270101003900).
+  "platform_private.booking_page_order":
+    "The shop's page lock (`1a04`, before class 1: only this function takes it, first, so nothing that holds another lock waits for it), then class 1 with keys sorted, then the new customer's insert and create_order(), which takes its own locks in its own order (its stock locks are in hand already). Root CLAUDE.md, the booking page.",
+  "platform_private.forget_booking_page_requests":
+    "Rows of booking_page_requests a day old, `for update skip locked`: it never waits. Last of all in a booking.",
+
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
