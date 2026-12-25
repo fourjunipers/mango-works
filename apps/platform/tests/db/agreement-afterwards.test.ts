@@ -6,13 +6,13 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { full, plain, save } from "./agreement-terms";
-import { deleteCustomer } from "./customer-delete";
-import { type Fields, mergeInto, person } from "./customer-merge";
+import { deleteCustomer, deleteRequest, deleteSql } from "./customer-delete";
+import { answered, type Fields, inSession, mergeInto, person } from "./customer-merge";
 import { anonClient, deleteTenant, serviceClient, sql, sqlValue, type Db, type TestTenant } from "./helpers";
 import { keysIn } from "./order-reads";
 import { answer, cancel } from "./order-status";
 import {
-  agreementHistory, booked, DETAILS, offerOf, request, rpc, shopWithTerms, sign, signNow, stored, STROKES,
+  agreementHistory, booked, DETAILS, offerOf, request, rpc, shopWithTerms, sign, signNow, stored, STROKES, th,
 } from "./signed-agreements";
 import { must } from "./staff-charges";
 
@@ -78,8 +78,14 @@ describe("the guard", () => {
     const mine = await shopWithTerms("agreement-shop-delete");
     const o = await booked(mine);
     const { id } = await signNow(mine, o.orderId);
-    expect(sql(`delete from platform.orders where id = '${o.orderId}';`).failed).not.toBe("");
-    expect(sql(`delete from platform.agreement_versions where tenant_id = '${mine.id}';`).failed).not.toBe("");
+    // Everything else that would stop these two deletes is taken away first:
+    // what refuses is the agreement's own key, by name.
+    const others = ["order_lines where order_id", "order_charges where order_id", "reservations where booking_id", "rentals where order_id"]
+      .map((from) => `delete from platform.${from} = '${o.orderId}';`).join(" ");
+    expect(sql(`begin; set local session_replication_role = replica; ${others} set local session_replication_role = origin;
+      delete from platform.orders where id = '${o.orderId}'; rollback;`).failed).toContain("agreements_order_fkey");
+    expect(sql(`begin; alter table platform.agreement_versions disable trigger agreement_versions_guard;
+      delete from platform.agreement_versions where tenant_id = '${mine.id}'; rollback;`).failed).toContain("agreements_version_fkey");
     await deleteTenant(mine);
     expect(sqlValue(`select count(*) from platform.agreements where id = '${id}';`)).toBe("0");
   });
@@ -156,13 +162,16 @@ describe("reading", () => {
     });
     expect([...keysIn(got)]).not.toContain("random");
   });
-  it("new terms later: the old one still shows its own", async () => {
+  it("new terms later, without the signed language: the old one still shows its own words, in its own language", async () => {
     const mine = await shopWithTerms("agreement-old-terms");
     try {
-      const { id } = await signNow(mine, (await booked(mine)).orderId);
-      await save(mine.members.owner.db, mine.id, 1, { en: plain("new") });
+      const { orderId } = await booked(mine);
+      const { id } = await sign(mine, request(orderId, await offerOf(mine, orderId, "th")));
+      expect(await save(mine.members.owner.db, mine.id, 1, { en: plain("new") })).toMatchObject({ ok: true });
       expect(await rpc(mine.members.staff.db, "agreement_view", { p_tenant_id: mine.id, p_agreement_id: id }))
-        .toMatchObject({ agreement: { texts: full } });
+        .toMatchObject({ agreement: { language: "th", texts: th } });
+      expect(await rpc(mine.members.staff.db, "order_agreements", { p_tenant_id: mine.id, p_order_id: orderId }))
+        .toMatchObject({ agreements: [{ id, language: "th", version: 1 }] });
     } finally {
       await deleteTenant(mine);
     }
@@ -211,8 +220,13 @@ describe("Delete customer", () => {
     must(await deleteCustomer(shop, keep));
     expect(stored(id)).toMatchObject(LEFT);
   });
-  it("the mark of the delete is gone afterwards: nothing else of that transaction erases", async () => {
-    expect(sqlValue("select coalesce(current_setting('platform.erasing_customer', true), '');")).toBe("");
+  it("the mark of the delete names nobody once it is done, in the same transaction already", async () => {
+    const who = await person(shop);
+    await signedBy(who);
+    const ran = await inSession(shop.members.owner.id, deleteSql(shop, await deleteRequest(who)), "agreement-mark",
+      "select 'mark=' || current_setting('platform.erasing_customer', true);");
+    expect(answered(ran)).toMatchObject({ ok: true });
+    expect(ran.out.split("\n")).toContain("mark=done");
   });
 });
 
