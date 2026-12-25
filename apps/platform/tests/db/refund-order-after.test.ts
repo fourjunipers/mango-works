@@ -767,7 +767,8 @@ describe("the VAT of the order and of the papers is the same number", () => {
     expect([totalOf(orderId), vatOfOrder(orderId), await paperVat(orderId)]).toEqual([
       0, 0, 0,
     ]);
-  });
+    // Some forty readings of the database, one process each.
+  }, 60_000);
 
   it("with money paid too much on the same invoice (taxed at the shop's rate): the lowering carries its share of the refund row's VAT", async () => {
     const taxed = await createTenant("refund-after-vat", BANGKOK);
