@@ -410,9 +410,10 @@ describe("a payment page and Keep, never both", () => {
     const page = await opened(engine, all(shop, hold.orderId));
     world.customer.pays(refOf(page.pageId), { method: "promptpay" });
     expect(await asked(keep(hold))).toEqual({ ok: false, reason: "page_open" });
-    for (const state of ["'processing'", "null"]) {
-      sqlValue(`update platform_private.payment_pages set state = ${state} where id = '${page.pageId}';`);
-      expect(await asked(keep(hold)), state).toEqual({ ok: false, reason: "page_open" });
+    // The bank at it; then a page whose answer was lost, number and all.
+    for (const how of ["state = 'processing'", "state = null, provider_ref = null, asked_at = null, looked_at = null"]) {
+      sqlValue(`update platform_private.payment_pages set ${how} where id = '${page.pageId}';`);
+      expect(await asked(keep(hold)), how).toEqual({ ok: false, reason: "page_open" });
     }
     await lookAtPage(engine, page.pageId);
     expect(await asked(keep(hold))).toEqual({ ok: false, reason: "order_changed", held: HELD, open: 0 });

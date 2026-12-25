@@ -34,12 +34,15 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: The deposit as a hold on a card, part A (branch `platform/card-hold`, not merged)
 
-Plan: `card-hold-and-pay-when-booking.md`, part A. Pretend provider only; nothing is on the order page yet (the two windows wait for the payment window).
+Plan: `card-hold-and-pay-when-booking.md`, part A. Pretend provider only. Of the windows, only Let go is reachable, and only on a canceled order (below); the rest waits for the payment window.
 
-- **Database** (`20270101003960`): `payment_pages.hold_ref` and `hold_ends_at`; the table `platform_private.hold_steps` (a wish and its key, never money); `platform.ask_hold_step()` for staff; `public.hold_step()` and `public.hold_step_done()` for our server. Three bodies created again, each with one addition: `level_hold()`, `order_payment_pages()`, `record_deposit()` (staff can't keep a card hold by hand: `card_hold`).
-- **Keep a part, Let go**: `askHoldStep()` (`lib/payments/card-hold.ts`) and `doHoldStep()` (`hold.ts`). Keeping is for who may refund, never more than is open or held; letting go is for everybody who takes money. An unanswered step can only be sent again as it was, for a day; then it is only looked at.
+- **Database** (`20270101003960`): `payment_pages.hold_ref`, `hold_ends_at` and `hold_taken`; the table `platform_private.hold_steps` (a wish and its key, never money); `platform.ask_hold_step()` for staff; `public.hold_step()` and `public.hold_step_done()` for our server. Four bodies created again, each the newest one with an addition: `level_hold()`, `order_payment_pages()`, `record_deposit()` (staff can't keep a card hold by hand: `card_hold`), `open_payment_page()`. No shop's address can be "pay".
+- **Keep a part, Let go**: `askHoldStep()` (`lib/payments/card-hold.ts`) and `doHoldStep()` (`hold.ts`). Keeping is for who may refund, never more than is open or held; letting go is for everybody who takes money. An unanswered step can only be sent again as it was, for a day. Every look settles it, the timer's too: done, ended another way, or given up when the hold stands untouched 5 minutes after it was sent last; then Keep or Let go can be asked anew.
+- **Keep and a payment page exclude each other**: Keep is refused while one is open (`page_open`, "Close the payment page first."), and `openPaymentPage()` answers `keep_open` while a Keep has no answer. **The payment window and the booking page need words for `keep_open`.**
+- **What was taken**: `order_payment_pages()` answers `taken: { amount, in_books }`. "Kept" is said only with `in_books`; else "taken, but not in the books yet: tell the manager".
+- **A canceled order whose hold stands** says "5,000 still held on a card" with Let go, on the order's own payment line (`payment-lines.tsx`). For the order page's chats: `order_payment_pages()` answers `order_status`, and such a hold is a page of kind `hold` with state `held`. If the new order page or its Deposit card shows holds itself, it must say the same there and open `LetHoldGo`.
 - **The customer comes back** to `/pay/back` (open without signing in): it says thank you, or that nothing was held, and reads nothing.
-- **Windows**: `card-hold-window.tsx` and `keep-from-hold.tsx`, shown by tests only.
+- **Windows**: `card-hold-window.tsx` and Keep in `keep-from-hold.tsx`, shown by tests only.
 - **Left for later**: the deposit card, the pickup form, the settling of the deposit and the order page; "Kept from a card hold: refund it in Stripe" in the refund window.
 
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
