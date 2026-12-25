@@ -509,6 +509,64 @@ test("the pencil on a monthly rental asks for the price a month; without the rig
   }
 });
 
+// The pencil on a saved order (one-order-page.md, 14.4).
+const saved = (page: Page) => page.locator('[data-testid^="line-price-"]:not([data-testid^="line-price-form"])').first();
+const says = (page: Page) => page.getByTestId("line-price-says");
+
+test("a saved order: the sentence before Enter, Esc undoes, lower and higher, and what is paid too much", async ({ page }) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, CLICK, 110, 113);
+  await save(page, "reserve");
+  await saved(page).click();
+  const field = page.getByLabel("Price a day");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("250.00");
+  await field.fill("220");
+  await expect(says(page)).toHaveText(/^.*90\.00 less to pay$/);
+  await look(page, "11-saved-typing");
+  await field.press("Escape");
+  await expect(saved(page)).toContainText("250.00");
+  await saved(page).click();
+  await field.fill("220");
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("220.00", { timeout: 20_000 });
+  await expect(page.getByText(/List price .*250\.00 a day/).first()).toBeVisible();
+
+  // Paid ฿660: ฿300 a day is ฿240 more, ฿200 a day is ฿60 too much.
+  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await saved(page).click();
+  await field.fill("300");
+  await expect(says(page)).toHaveText(/^.*240\.00 more to pay$/);
+  await field.fill("200");
+  await expect(says(page)).toHaveText(/^.*60\.00 too much paid$/);
+  await look(page, "12-saved-paid");
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("200.00", { timeout: 20_000 });
+  await expect(page.getByTestId("history")).toContainText("Price of Honda Click 125");
+  await look(page, "13-saved-after");
+});
+
+test("a saved monthly rental: From now on, or This month alone", async ({ page }) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, NMAX, 120, 215);
+  await save(page, "reserve");
+  await saved(page).click();
+  const field = page.getByLabel("Price a month");
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: "From now on" })).toBeChecked();
+  await page.getByRole("radio", { name: "This month" }).check();
+  await field.fill("5500");
+  await expect(says(page)).toHaveText(/^.*500\.00 less to pay$/);
+  await look(page, "14-saved-month");
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("5,500.00", { timeout: 20_000 });
+  await expect(page.getByTestId("history")).toContainText("for this month only");
+});
+
 test("in Thai", async ({ page, baseURL }) => {
   test.setTimeout(150_000);
   await signIn(page);
