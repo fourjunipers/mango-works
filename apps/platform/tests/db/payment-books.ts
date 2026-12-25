@@ -9,7 +9,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll } from "vitest";
-import type { Hold, Payment, Refund, Standing } from "@mango/payments/types";
+import { newPretendWorld } from "@mango/payments/pretend";
+import type { Answer, Hold, Payment, Refund, Standing } from "@mango/payments/types";
 import { answerOf, callPublic, newSecret, sha256, type Called } from "./files";
 import { anonClient, serviceClient, sql, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, brokenInvariants, makeOrder, money } from "./ledger";
@@ -219,6 +220,43 @@ export async function level(
 /** The same call as SQL text, for a session of its own. */
 export const levelSql = (page: Page, answer: Standing, askedAt = "clock_timestamp()") =>
   `select public.level_payment('${SECRET}', '${page.page_id}', ${askedAt}, '${JSON.stringify(answer).replaceAll("'", "''")}'::jsonb);`;
+
+/** The pretend provider, for one account, as our server would use it. */
+export function pretend(account: string) {
+  process.env.PAYMENTS_ENVIRONMENT ??= "test";
+  const world = newPretendWorld();
+  const payments = world.paymentsFor({ provider: "pretend", account });
+  const good = (answer: Answer): Standing => {
+    if (!answer.ok) throw new Error(`refused: ${answer.code}`);
+    return answer.standing;
+  };
+  return {
+    world,
+    payments,
+    good,
+    ask: async (ref: string) => good(await payments.standing(ref)),
+    /** The page our row is for, opened there and written here. */
+    async open(page: Page): Promise<Standing> {
+      const opened = good(
+        await payments.openPage({
+          key: page.page_id,
+          reference: page.page_id,
+          kind: page.kind,
+          amount: page.amount,
+          currency: page.currency,
+          methods: page.kind === "hold" ? ["card"] : ["card", "promptpay"],
+          closesAt: page.closes_at,
+          title: "Booking K7Q4AB",
+          returnTo: "https://shop.example/done",
+          backTo: "https://shop.example/back",
+          locale: "th",
+        }),
+      );
+      await level(page, opened);
+      return opened;
+    },
+  };
+}
 
 // --------------------------------------------------------------------- orders
 /** A booked order with one charge of `total`. */

@@ -1084,7 +1084,6 @@ declare
   v_paid boolean := jsonb_array_length(p_standing -> 'payments') > 0;
   v_claims text := current_setting('request.jwt.claims', true);
   v_confirmed boolean := false;
-  v_answer jsonb;
   v_payment jsonb;
   v_payment_id uuid;
   v_row jsonb;
@@ -1110,8 +1109,8 @@ begin
     and p_asked_at >= coalesce(v_page.asked_at, p_asked_at)
     and v_order.status = 'new' and v_order.channel in ('booking_page', 'marketplace', 'api')
   then
-    v_answer := platform_private.confirm_hold(v_page.tenant_id, v_page.order_id);
-    perform platform_private.ledger_took(v_answer);
+    perform platform_private.ledger_took(
+      platform_private.confirm_hold(v_page.tenant_id, v_page.order_id));
     v_confirmed := true;
   end if;
 
@@ -1133,6 +1132,11 @@ begin
       'written', false);
   end if;
   if p_asked_at < v_page.asked_at then
+    -- A newer answer landed while this one waited, and this one has just
+    -- confirmed the order without writing its payment: neither, then.
+    if v_confirmed then
+      perform platform_private.ledger_took('{"ok": false, "reason": "try_again"}'::jsonb);
+    end if;
     perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
     return jsonb_build_object('ok', true, 'page_id', p_page_id, 'order_id', v_page.order_id,
       'order_status', v_order.status, 'state', v_page.state, 'wrong', to_jsonb(v_wrong),
