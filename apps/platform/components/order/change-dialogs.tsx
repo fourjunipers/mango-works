@@ -259,7 +259,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
       <div data-testid={`change-${kind}`} className="flex flex-col gap-3">
         {rental && (
           <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            {rental.productName}
+            <span>{rental.productName}</span>
             {rental.plate && <Plate>{rental.plate}</Plate>}
             {t("rentalDates", {
               from: f.short(rental.pickupAt),
