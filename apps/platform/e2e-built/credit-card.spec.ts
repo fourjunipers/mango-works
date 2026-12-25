@@ -121,7 +121,7 @@ for (const width of [375, 1280])
     await look(page, `sales-${width}`);
 
     // In Thai.
-    await page.context().addCookies([{ name: localeCookie, value: "th", url: page.url() }]);
+    await page.context().addCookies([{ name: localeCookie, value: "th", url: new URL("/", page.url()).href }]);
     await page.reload();
     await expect(page.getByTestId("report-filtered")).toContainText(thai);
     await expect(page.getByText("เลือกวันที่", { exact: true })).toBeVisible();
