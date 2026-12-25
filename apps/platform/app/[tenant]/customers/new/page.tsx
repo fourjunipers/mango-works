@@ -33,7 +33,8 @@ export default async function NewCustomerPage({
       {ready === true ? (
         <CustomerForm
           slug={slug}
-          initial={emptyCustomer}
+          // The passport number shows with the photos: file storage is on.
+          initial={photos ? { ...emptyCustomer, passport_number: "" } : emptyCustomer}
           countries={countryChoices(locale, "")}
           languages={languageChoices(locale, "")}
           photos={photos}

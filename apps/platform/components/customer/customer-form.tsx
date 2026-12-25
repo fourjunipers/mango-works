@@ -52,6 +52,8 @@ export function CustomerForm({
   countries,
   languages,
   photos,
+  numberUnreadable = false,
+  numberFailed = false,
 }: {
   slug: string;
   /** The customer edited; none when adding one. */
@@ -61,6 +63,10 @@ export function CustomerForm({
   languages: Choice[];
   /** Adding one: photos can be chosen before saving. None: nothing of it shows. */
   photos?: PhotoField | null;
+  /** A passport number is stored and can't be read any more: typed again it is replaced, left empty it stays. */
+  numberUnreadable?: boolean;
+  /** It couldn't be read from the database: said, with no field to type over it. */
+  numberFailed?: boolean;
 }) {
   const t = useTranslations("Customers");
   const tPhotos = useTranslations("Files.photos");
@@ -402,6 +408,38 @@ export function CustomerForm({
         </>,
       )}
       {area("notes", 4)}
+      {numberFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("number.failed")}
+        </p>
+      )}
+      {/* With no name, no memory and no spelling help: a browser may send a word to its maker to check it. */}
+      {values.passport_number !== undefined &&
+        wrap(
+          "passport_number",
+          t("number.help"),
+          <>
+            {numberUnreadable && (
+              <p id="passport_number-unreadable" className="text-sm text-destructive">
+                {t("number.unreadable")}
+              </p>
+            )}
+            <input
+              {...props("passport_number", t("number.help"))}
+              aria-describedby={cn(
+                numberUnreadable && "passport_number-unreadable",
+                describedBy("passport_number", { help: true, error: problems.passport_number }),
+              )}
+              value={values.passport_number}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              className={inputClass}
+              onChange={(event) => set({ passport_number: event.target.value })}
+            />
+          </>,
+        )}
       {photos && (
         <WaitingPhotos
           slug={slug}

@@ -36,6 +36,8 @@ import {
   readCustomerOrders,
   readDuplicates,
 } from "@/lib/customers-data";
+import { filesConfig } from "@/lib/files/config";
+import { numberToSave } from "@/lib/files/customer-number";
 import { customerPhotoList, type CustomerPhotos } from "@/lib/files/customer-photos";
 import { requireMembership } from "@/lib/session";
 
@@ -111,6 +113,9 @@ export async function findDuplicates(
 
 const detailColumns =
   "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, updated_at, merged_into_id, anonymised_at";
+/** With the passport number, locked, to see whether there is one: not read while file storage is off. */
+const withNumber = `${detailColumns}, passport_number` as const;
+const columnsNow = () => (filesConfig() ? withNumber : (detailColumns as typeof withNumber));
 
 /**
  * Customers who may be the new one being typed, on New order's quick add
@@ -136,7 +141,7 @@ export async function checkExisting(
   // At most five (customer_duplicates()).
   const { data, error } = await m.db
     .from("customers")
-    .select(detailColumns)
+    .select(columnsNow())
     .eq("tenant_id", m.tenantId)
     .in("id", found.rows.map((row) => row.id));
   if (error) return { ok: false, reason: reasonOfError(error, "possible duplicates") };
@@ -175,7 +180,7 @@ export async function addCustomerDetails(
   if (!isCustomerId(input.id) || !input.expectedUpdatedAt) return invalid;
   const { data, error } = await m.db
     .from("customers")
-    .select(detailColumns)
+    .select(columnsNow())
     .eq("tenant_id", m.tenantId)
     .eq("id", input.id);
   if (error) return { ok: false, reason: reasonOfError(error, "customer details") };
@@ -189,17 +194,21 @@ export async function addCustomerDetails(
     if (typeof value === "string") typed[field] = value;
   }
   if (Array.isArray(input.details?.tags)) typed.tags = input.details.tags;
+  if (typeof input.details?.passport_number === "string")
+    typed.passport_number = input.details.passport_number;
   const asked = detailsToAdd(typed, detailFields);
   if (Object.keys(asked).length === 0) return invalid;
-  const details = detailsToAdd(typed, emptyDetails(row));
+  const { passport_number: number, ...details } = detailsToAdd(typed, emptyDetails(row));
   if (
     row.updated_at !== input.expectedUpdatedAt ||
-    Object.keys(details).length !== Object.keys(asked).length
+    Object.keys(details).length + (number === undefined ? 0 : 1) !== Object.keys(asked).length
   )
     return { ok: false, reason: "stale" };
+  const locked = number === undefined ? null : await numberToSave(m.db, m.tenantId, undefined, number);
+  if (locked && !locked.ok) return locked;
   const saved = await customerCall(m.db, "save_customer", {
     p_tenant_id: m.tenantId,
-    p_customer: { id: input.id, expected_updated_at: input.expectedUpdatedAt, ...details },
+    p_customer: { id: input.id, expected_updated_at: input.expectedUpdatedAt, ...details, ...locked?.field },
   });
   if (!saved.ok) return saved;
   changed(slug);
@@ -232,6 +241,12 @@ export async function saveCustomer(
     if (typeof value === "string") fields[field] = field === "notes" ? value : value.trim();
   }
   if (Array.isArray(input.changes?.tags)) fields.tags = input.changes.tags;
+  const number = input.changes?.passport_number;
+  if (typeof number === "string") {
+    const locked = await numberToSave(m.db, m.tenantId, input.id, number);
+    if (!locked.ok) return locked;
+    Object.assign(fields, locked.field);
+  }
   const saved = await customerCall<{ id: string }>(m.db, "save_customer", {
     p_tenant_id: m.tenantId,
     p_customer: {

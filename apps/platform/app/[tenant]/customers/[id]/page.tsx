@@ -6,6 +6,7 @@ import { BackLink } from "@/components/back-link";
 import { ArchiveButton } from "@/components/customer/archive-button";
 import { CustomersClosed } from "@/components/customer/closed";
 import { CustomerOrders } from "@/components/customer/customer-orders";
+import { DocumentsCard } from "@/components/customer/documents-card";
 import { FlagActions, FlagNotice } from "@/components/customer/flag-card";
 import {
   ChangesCard,
@@ -13,7 +14,6 @@ import {
   PossibleDuplicatesCard,
   TotalsCards,
 } from "@/components/customer/profile-cards";
-import { RecordFiles } from "@/components/files/record-files";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { nameOf } from "@/lib/customer-choices";
@@ -25,6 +25,7 @@ import {
   readCustomerOrders,
   readDuplicates,
 } from "@/lib/customers-data";
+import { customerNumber } from "@/lib/files/customer-number";
 import { customerPhotoList } from "@/lib/files/customer-photos";
 import { getMemberNames } from "@/lib/fleet-data";
 import { cn } from "@/lib/utils";
@@ -48,11 +49,7 @@ export default async function CustomerPage({
 }: PageProps<"/[tenant]/customers/[id]">) {
   const [{ tenant: slug, id }, { merged }] = await Promise.all([params, searchParams]);
   const { membership, read } = await customerForPage(slug, id);
-  const [t, locale] = await Promise.all([
-    getTranslations("Customers"),
-    getLocale(),
-  ]);
-  const tPhotos = await getTranslations("Files.photos");
+  const [t, locale] = await Promise.all([getTranslations("Customers"), getLocale()]);
   const back = <BackLink href={`/${slug}/customers`} label={t("back")} />;
   if (!read.ok)
     return (
@@ -65,7 +62,7 @@ export default async function CustomerPage({
   const { tenant, role } = membership;
   const manages = managesCustomers(role);
   const db = await createClient();
-  const [orders, duplicates, audit, members, photos] = await Promise.all([
+  const [orders, duplicates, audit, members, photos, number] = await Promise.all([
     readCustomerOrders(db, tenant.id, customer.id, null),
     manages
       ? readDuplicates(db, tenant.id, {
@@ -78,6 +75,7 @@ export default async function CustomerPage({
     manages ? readCustomerAudit(tenant.id, customer.id) : null,
     manages ? getMemberNames(tenant.id) : null,
     customerPhotoList(membership, customer.id),
+    customerNumber(membership, customer.id),
   ]);
   const archived = customer.archived_at !== null;
   // After a merge the address names the customer who was merged away; what is
@@ -133,23 +131,8 @@ export default async function CustomerPage({
           />
           <TotalsCards totals={read.totals} completedRentals={read.completed_rentals} />
         </div>
-        {photos && (
-          <OrderCard title={tPhotos("title")}>
-            {photos === "failed" ? (
-              <p role="alert" className="text-sm text-destructive">
-                {tPhotos("listFailed")}
-              </p>
-            ) : (
-              <RecordFiles
-                slug={slug}
-                recordKind="customer"
-                recordId={customer.id}
-                files={photos.files}
-                connected={photos.connected}
-                mayConnect={photos.mayConnect}
-              />
-            )}
-          </OrderCard>
+        {photos && number && (
+          <DocumentsCard slug={slug} customerId={customer.id} number={number} photos={photos} />
         )}
         {customer.notes && (
           <OrderCard title={t("field.notes")}>

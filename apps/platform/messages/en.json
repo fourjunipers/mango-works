@@ -3492,7 +3492,8 @@
       "language": "Language",
       "local_address": "Local address",
       "notes": "Notes",
-      "tags": "Tags"
+      "tags": "Tags",
+      "passport_number": "Passport number"
     },
     "form": {
       "addTitle": "Add customer",
@@ -3516,7 +3517,8 @@
         "tooLong": "This is too long.",
         "emailInvalid": "Check the email address.",
         "tagTooLong": "A tag can have 40 characters at most.",
-        "tooManyTags": "A customer can have 20 tags at most."
+        "tooManyTags": "A customer can have 20 tags at most.",
+        "numberLetters": "Use only the letters A to Z, digits, spaces, / and -."
       }
     },
     "duplicates": {
@@ -3719,6 +3721,11 @@
         "no_answer": "No answer came back. The customer may have been deleted: look at the customer before you try again.",
         "read_failed": "This customer couldn't be read. Try again."
       }
+    },
+    "number": {
+      "unreadable": "Can't be read, type it again.",
+      "failed": "The passport number couldn't be read. Refresh the page.",
+      "help": "As printed in the passport. You can leave it empty."
     }
   },
   "Cash": {

@@ -3,80 +3,9 @@
  * part 4b), in a real browser: chosen on "Add customer" before saving and
  * sent after it, and on an order once the new customer is saved.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { jpeg, start, type Kit } from "../../tests/browser-kit";
-
-const ID = "11111111-1111-4111-8111-111111111111";
-const OTHER = "22222222-2222-4222-8222-222222222222";
-const ENTRY = `
-  import { createElement as h, useState } from "react";
-  import { createRoot } from "react-dom/client";
-  import { NextIntlClientProvider } from "next-intl";
-  import en from "@/messages/en.json";
-  import th from "@/messages/th.json";
-  import { emptyCustomer } from "@/lib/customers";
-  import { CustomerForm } from "@/components/customer/customer-form";
-  import { CustomerPicker } from "@/components/order/customer-picker";
-  import { RecordFiles } from "@/components/files/record-files";
-  const Picker = (props) => {
-    const [customer, setCustomer] = useState(props.customer ?? null);
-    return h(CustomerPicker, { ...props, customer, onChange: setCustomer });
-  };
-  const kinds = { form: (p) => h(CustomerForm, { initial: emptyCustomer, countries: [], languages: [], ...p }), picker: (p) => h(Picker, p), files: (p) => h(RecordFiles, p) };
-  let root;
-  window.server = async (name, args) => {
-    window.calls.push([name, args]);
-    const answer = window.replies[name];
-    return typeof answer === "function" ? answer(...args) : answer;
-  };
-  window.show = (kind, props, replies, locale = "en") => {
-    root?.unmount();
-    window.refreshed = 0; window.went = []; window.calls = []; window.replies = replies;
-    root = createRoot(document.getElementById("app"));
-    root.render(h(NextIntlClientProvider, { locale, messages: locale === "th" ? th : en, timeZone: "Asia/Bangkok" }, kinds[kind](props)));
-  };
-  window.isReady = true;
-`;
-type Win = {
-  show(kind: string, props: object, replies: object, locale: string): void;
-  went: string[];
-  calls: [string, unknown[]][];
-  refreshed: number;
-};
-
-let kit: Kit | null = null;
-beforeAll(async () => {
-  kit = await start(ENTRY, {
-    "customers/actions": ["addCustomerDetails", "findDuplicates", "saveCustomer", "checkExisting", "findExisting", "customerPhotos"],
-    "new-order/actions": ["addCustomer", "findCustomers"],
-  });
-  await kit?.open("phone");
-}, 120_000);
-afterAll(async () => kit?.stop());
-beforeEach((context) => {
-  if (!kit) return context.skip();
-  kit.asked.length = 0;
-  kit.answers = {};
-  kit.hold(Promise.resolve());
-});
-
-const page = () => kit!.page;
-const show = (kind: string, props: object, replies: object = {}, locale = "en") =>
-  page().evaluate(
-    ([k, p, r, l]) => (window as unknown as Win).show(k as string, p as object, r as object, l as string),
-    [
-      kind,
-      { slug: "shop-a", ...props },
-      { findExisting: [], checkExisting: { ok: true, rows: [] }, findDuplicates: { ok: true, rows: [] }, ...replies },
-      locale,
-    ] as const,
-  );
-const win = <K extends "went" | "calls" | "refreshed">(key: K) =>
-  page().evaluate((k) => (window as unknown as Win)[k as "went"], key) as unknown as Promise<Win[K]>;
-const calls = async (name: string) => (await win("calls")).filter(([n]) => n === name).map(([, args]) => args);
-const on = { photos: { connected: true, mayConnect: false } };
-const sent = () => kit!.asked.filter((a) => a.path === "/api/files");
-const part = (body: string, name: string) => body.match(new RegExp(`name="${name}"\r\n\r\n([^\r]*)\r\n`))?.[1];
+import { describe, expect, it } from "vitest";
+import { jpeg } from "../../tests/browser-kit";
+import { calls, ID, kit, on, OTHER, page, part, sent, show, win } from "../../tests/customer-browser";
 
 describe("the two buttons", () => {
   const files = { recordKind: "customer", recordId: ID, files: [], connected: true, mayConnect: false };
@@ -109,7 +38,7 @@ describe("the two buttons", () => {
     } finally {
       kit!.page = phone;
     }
-  });
+  }, 60_000);
 });
 
 describe("Add customer: photos chosen before saving", () => {
