@@ -3675,3 +3675,92 @@ Branch `platform/file-storage`. One line under the Connect button. Google's own 
 | Key | English | Thai |
 | --- | --- | --- |
 | `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |
+
+## Online booking, part 3: the booking page and its settings (25 Dec 2026)
+
+Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/<shop>, on their phone. The time between and the notice moved from Booking rules to Online booking.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.nav.onlineBooking` | Online booking | จองออนไลน์ |
+| `Settings.onlineBooking.title` | Online booking | จองออนไลน์ |
+| `Settings.onlineBooking.intro` | Your own page, where customers book a bike by themselves. | หน้าของร้านคุณเอง ที่ลูกค้าจองรถได้ด้วยตัวเอง |
+| `Settings.onlineBooking.filledIn` | Filled in for you. It counts once you press Save. | ใส่ไว้ให้แล้ว จะมีผลเมื่อกดบันทึก |
+| `Settings.onlineBooking.page.title` | Your booking page | หน้าจองของร้าน |
+| `Settings.onlineBooking.page.on` | Take bookings online | รับจองออนไลน์ |
+| `Settings.onlineBooking.page.onHelp` | A booking is confirmed at once when a bike is free. You confirm nothing. | ถ้ามีรถว่าง การจองจะยืนยันทันที ร้านไม่ต้องกดยืนยัน |
+| `Settings.onlineBooking.page.notOpen` | Booking pages aren't open here yet. You can already fill in the rest. | หน้าจองยังไม่เปิดให้ใช้ที่นี่ แต่กรอกส่วนที่เหลือไว้ก่อนได้ |
+| `Settings.onlineBooking.page.address` | Address of the page | ลิงก์ของหน้าจอง |
+| `Settings.onlineBooking.page.copy` | Copy | คัดลอก |
+| `Settings.onlineBooking.page.copied` | Copied. | คัดลอกแล้ว |
+| `Settings.onlineBooking.page.copyFailed` | Couldn't copy. The address is selected: copy it yourself. | คัดลอกไม่ได้ เลือกลิงก์ไว้ให้แล้ว กรุณาคัดลอกเอง |
+| `Settings.onlineBooking.page.payNow` | Paid when booking | จ่ายตอนจอง |
+| `Settings.onlineBooking.page.payNothing` | Nothing. The customer pays at pickup. | ไม่ต้องจ่าย ลูกค้าจ่ายตอนรับรถ |
+| `Settings.onlineBooking.when.title` | Time | เวลา |
+| `Settings.onlineBooking.when.intro` | For online bookings only. Your team can always book. | ใช้กับการจองออนไลน์เท่านั้น ทีมงานจองได้เสมอ |
+| `Settings.onlineBooking.when.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Settings.onlineBooking.when.timeBetweenHelp` | Between one rental and the next on the same bike. 0 is none; up to 168. A model can have its own. | ระหว่างการเช่าหนึ่งกับครั้งถัดไปของรถคันเดียวกัน 0 คือไม่มี สูงสุด 168 รถแต่ละรุ่นตั้งเวลาของตัวเองได้ |
+| `Settings.onlineBooking.when.notice` | Minimum notice (hours) | แจ้งล่วงหน้าอย่างน้อย (ชั่วโมง) |
+| `Settings.onlineBooking.when.noticeAt` | Minimum notice, {name} (hours) | แจ้งล่วงหน้าอย่างน้อย {name} (ชั่วโมง) |
+| `Settings.onlineBooking.when.noticeHelp` | How long before pickup a customer must book. 0 is none; up to 720. | ลูกค้าต้องจองก่อนรับรถนานแค่ไหน 0 คือไม่ต้องแจ้งล่วงหน้า สูงสุด 720 |
+| `Settings.onlineBooking.cancel.title` | Canceling | การยกเลิก |
+| `Settings.onlineBooking.cancel.text` | What your page says about canceling | ข้อความเรื่องการยกเลิกในหน้าจอง |
+| `Settings.onlineBooking.cancel.help` | Customers can't cancel by themselves: they write to you, and you cancel the order. Leave it blank to say nothing. | ลูกค้ายกเลิกเองไม่ได้ ต้องติดต่อร้าน แล้วร้านยกเลิกออเดอร์ให้ เว้นว่างไว้ถ้าไม่ต้องการแสดงข้อความ |
+| `Settings.bookingRules.intro` | How short a rental can be, how long a booking is held while someone pays, and same-day bookings on Moto Mangos. | เช่าสั้นที่สุดได้กี่วัน กันรถไว้นานแค่ไหนระหว่างที่ลูกค้าชำระเงิน และการจองวันเดียวกันบน Moto Mangos |
+| `Settings.bookingRules.location.intro` | Blank is no rule. | เว้นว่างคือไม่มีกฎ |
+| `FormErrors.onlineBookingNotOpen` | Booking pages aren't open here yet. | หน้าจองยังไม่เปิดให้ใช้ที่นี่ |
+| `FormErrors.onlineBookingTextLong` | Keep it under 1,000 characters. | ใส่ได้ไม่เกิน 1,000 ตัวอักษร |
+| `FormErrors.onlineBookingBothNeeded` | Fill in the time between and the notice first. 0 is allowed. | กรอกเวลาเว้นและการแจ้งล่วงหน้าก่อน ใส่ 0 ได้ |
+| `Book.title` | Book at {shop} | จองกับ {shop} |
+| `Book.pickup` | Pickup | รับรถ |
+| `Book.return` | Return | คืนรถ |
+| `Book.time` | Time | เวลา |
+| `Book.howMany` | How many bikes | จำนวนรถ |
+| `Book.shopTime` | Times are the shop's local time. | เวลาตามเวลาท้องถิ่นของร้าน |
+| `Book.looking` | Looking… | กำลังค้นหา… |
+| `Book.longer` | Longer than {days} days, or more bikes? | เช่านานกว่า {days} วัน หรือต้องการรถเพิ่ม? |
+| `Book.ask` | Ask on WhatsApp | สอบถามทาง WhatsApp |
+| `Book.shorter` | Return by {time} and pay {days, plural, one {# day} other {# days}} instead of {now}. | คืนรถภายใน {time} จ่ายเพียง {days, plural, other {# วัน}} แทน {now} วัน |
+| `Book.bikes` | Bikes | รถ |
+| `Book.for` | {bikes, plural, one {} other {# bikes, }}{days, plural, one {# day} other {# days}} | {bikes, plural, =1 {} other {# คัน }}{days, plural, other {# วัน}} |
+| `Book.fromDays` | Only for {days} days or longer | เช่าขั้นต่ำ {days} วัน |
+| `Book.notFree` | Not free | ไม่ว่าง |
+| `Book.noBikes` | No bikes for this time. Try another day. | ไม่มีรถในช่วงเวลานี้ ลองเลือกวันอื่น |
+| `Book.nothing` | Online booking isn't possible right now. Please ask us. | ตอนนี้ยังจองออนไลน์ไม่ได้ กรุณาสอบถามทางร้าน |
+| `Book.gone` | This bike isn't free for this time any more. Choose another one. | รถรุ่นนี้ไม่ว่างในช่วงเวลานี้แล้ว กรุณาเลือกรุ่นอื่น |
+| `Book.back` | Other bikes and times | รถรุ่นอื่นและเวลาอื่น |
+| `Book.included` | Included: {list} | รวมแล้ว: {list} |
+| `Book.extras` | Extras | ของเสริม |
+| `Book.eachBike` | With each bike. | ต่อรถแต่ละคัน |
+| `Book.boxes.hotel` | Hotel name and address | ชื่อและที่อยู่โรงแรม |
+| `Book.boxes.name` | Name | ชื่อ |
+| `Book.boxes.phone` | Phone | เบอร์โทร |
+| `Book.boxes.phoneHelp` | With your country code, for example +49 | ใส่รหัสประเทศด้วย เช่น +66 |
+| `Book.boxes.email` | Email | อีเมล |
+| `Book.errors.hotel` | Write the hotel's name and address. | กรอกชื่อและที่อยู่โรงแรม |
+| `Book.errors.name` | Write your name. | กรอกชื่อของคุณ |
+| `Book.errors.phone` | Start with + and your country code, for example +49 171 1234567. | เริ่มด้วย + และรหัสประเทศ เช่น +66 81 234 5678 |
+| `Book.errors.email` | Check your email address. | ตรวจสอบอีเมลของคุณ |
+| `Book.sums.total` | Total | รวมทั้งหมด |
+| `Book.sums.deposit` | Deposit, given back at return | เงินมัดจำ ได้คืนเมื่อคืนรถ |
+| `Book.sums.bring` | Bring with you | เงินที่ต้องเตรียมมา |
+| `Book.payNothing` | You pay nothing now. You pay at pickup. | ตอนนี้ยังไม่ต้องจ่าย จ่ายตอนรับรถ |
+| `Book.book` | Book | จอง |
+| `Book.booking` | Booking… | กำลังจอง… |
+| `Book.others` | See other bikes and times | ดูรถรุ่นอื่นและเวลาอื่น |
+| `Book.trouble.taken` | Just taken. Somebody was faster. | เพิ่งมีคนจองไปก่อน |
+| `Book.trouble.dates` | This time can't be booked any more. | เวลานี้จองไม่ได้แล้ว |
+| `Book.trouble.price` | The price is now {total}. Nothing is booked yet. Press Book to take it. | ราคาตอนนี้คือ {total} ยังไม่ได้จอง กดจองถ้าตกลงราคานี้ |
+| `Book.trouble.try_again` | Nothing is booked yet. Please press Book again. | ยังไม่ได้จอง กรุณากดจองอีกครั้ง |
+| `Book.trouble.no_answer` | We don't know yet whether your booking arrived. Press Book again: you won't book twice. | ยังไม่แน่ใจว่าการจองส่งถึงร้านหรือไม่ กดจองอีกครั้งได้ ระบบจะไม่จองซ้ำ |
+| `Book.trouble.ask` | This can't be booked online. Please ask us. | รายการนี้จองออนไลน์ไม่ได้ กรุณาสอบถามทางร้าน |
+| `Book.done.title` | Booked | จองแล้ว |
+| `Book.done.code` | Your code is | รหัสการจองของคุณคือ |
+| `Book.done.picture` | Take a picture of this. | ถ่ายภาพหน้าจอนี้เก็บไว้ |
+| `Book.done.from` | Pickup: {when} | รับรถ: {when} |
+| `Book.done.to` | Return: {when} | คืนรถ: {when} |
+| `Book.done.map` | Map | แผนที่ |
+| `Book.notFound.title` | Page not found | ไม่พบหน้านี้ |
+| `Book.notFound.body` | There is no booking page here. | ไม่มีหน้าจองที่นี่ |
+| `Book.broken` | Something went wrong. Please try again. | เกิดข้อผิดพลาด กรุณาลองอีกครั้ง |
+| `Book.again` | Try again | ลองอีกครั้ง |

@@ -32,6 +32,19 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)
+
+On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where a shop's customers book by themselves, `/book/<shop>`. Nothing is paid in this part: confirmed at once, and only where a server setting says it is not the real site.
+
+- **The two doors worked as the plan advised** (`20270101003900`): `public.show_booking_page()` and `public.book_from_page()`, granted to anon, volatile, refusing a GET, with the secret (`server_secrets`, name `booking`) checked first. "I am the service role" holds around the one inner call and is put back, after a failure too. No master key in the page's code.
+- **One decision for shown and booked:** `decideOnline()` in `packages/booking/src/book-online.ts`, asked by `bookOnline()` and by the page (`booking-page.ts`). `bookOnline()` refuses the page's channel when it would have to use the master key. A static test holds the doors' names to that one file.
+- **Limits while nothing is paid** (`booking_page_limits()`): 2 bikes, 14 days, 6 months ahead, 2 open bookings per phone, 5 a day per internet address, 10 a day per shop. A refusal by a limit reads like any other: "Ask on WhatsApp".
+- **Settings › Online booking** (owner, manager) has the switch, the address, the time between, the notice and the text for canceling. The time between and the notice are no longer on Booking rules.
+- **Words sent to the browser:** the root layout sends none any more. A shop's pages always had their own provider, so every page carried all words twice. A new part of the app outside `[tenant]` needs a layout that is `Words` (`components/words.tsx`).
+- **Server settings:** `BOOKING_ENVIRONMENT` (local, test, preview or staging; missing means closed) and `BOOKING_DB_SECRET` (64 hex characters; its SHA-256 goes into `platform_private.server_secrets`).
+- **564 functions, aggregate `9dc05cdcb8996255836c33252473e167`** (the standard check); 550, `1cc07dbaa5bef495bc238924fc8a568a` before. 14 new, none changed; `reserve_core()` untouched.
+- **Left for later parts:** photos, emails, paying, the customer's own link. No tick says "delivery", so every service that isn't damage cover asks for the hotel.
+
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
 One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.
