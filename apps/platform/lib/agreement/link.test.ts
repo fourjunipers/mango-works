@@ -58,6 +58,8 @@ describe("the database's answer", () => {
   it("an error: only a sure one says nothing was signed", async () => {
     const kind = async (code: string) => (await understand(linkAnswerOf({ data: null, error: { code } }))).kind;
     expect(await kind("55P03")).toBe("try_again");
+    // Supabase ends a call without a sign-in after 3 seconds.
+    expect(await kind("57014")).toBe("try_again");
     expect(await kind("22023")).toBe("bad");
     // Our server's secret is wrong: nothing the customer can mend by signing in.
     expect(await kind("42501")).toBe("not_allowed");

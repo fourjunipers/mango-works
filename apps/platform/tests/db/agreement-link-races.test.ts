@@ -7,9 +7,9 @@
  * second is seen waiting. No deadlock at the end.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { address, linked, linkRequest, linkRow, SECRET, show, signBy, signedByLink, withAgreementSecret } from "./agreement-links";
+import { address, linked, linkRequest, linkRow, SECRET, show, signBy, signCall, signedByLink, withAgreementSecret } from "./agreement-links";
 import { answered, type Fields, holdAfter, holdRow, json, waits } from "./customer-merge";
-import { deleteTenant, GATE_TIMEOUTS, type TestTenant } from "./helpers";
+import { deleteTenant, GATE_TIMEOUTS, NEW_STACK, type TestTenant } from "./helpers";
 import { deadlocks } from "./order-status";
 import { countOf, offerOf, request, shopWithTerms, stored } from "./signed-agreements";
 
@@ -134,7 +134,11 @@ describe("a busy lock", () => {
   it("answers try_again, nothing stored and no try counted; then it goes", async () => {
     const s = await scene();
     const busy = await holdRow(`select 1 from platform.orders where id = '${s.orderId}' for update;`);
-    expect(await signBy(s.link.secret, s.sent)).toEqual({ ok: false, reason: "try_again" });
+    // Supabase ends a call without a sign-in after 3 seconds, before the lock's
+    // 6: lib/agreement/link.ts tells the customer the same (link.test.ts).
+    const { data, error } = await signCall(s.link.secret, s.sent);
+    if (NEW_STACK) expect(data).toEqual({ ok: false, reason: "try_again" });
+    else expect(error?.code).toBe("57014");
     await busy.release();
     expect(linkRow(s.link.id)).toMatchObject({ ended: null, refused: 0 });
     expect(await signBy(s.link.secret, s.sent)).toEqual({ ok: true });
