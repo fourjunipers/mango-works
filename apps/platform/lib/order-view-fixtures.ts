@@ -188,8 +188,6 @@ export const reservedOrder: OrderView = {
   },
   payments: {
     paid: 130000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 0,
     balance: 0,
     dues: [],
@@ -357,13 +355,11 @@ export const longRentalOrder: OrderView = {
   },
   payments: {
     paid: 380000,
-    dueNow: 380000,
-    dueLater: 380000,
     credit: 0,
     balance: 760000,
     dues: [
-      { at: "2026-11-20T03:00:00Z", open: 380000 },
-      { at: "2099-01-01T03:00:00Z", open: 380000 },
+      { at: "2026-11-20T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
+      { at: "2099-01-01T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
     ],
     entries: [
       {
@@ -545,8 +541,6 @@ export const returnedOrder: OrderView = {
   },
   payments: {
     paid: 310000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 0,
     balance: 0,
     dues: [],
@@ -710,8 +704,6 @@ export const canceledOrder: OrderView = {
   },
   payments: {
     paid: 60000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 60000,
     balance: -60000,
     dues: [],
@@ -833,7 +825,7 @@ export const motoMangosOrder: OrderView = {
     taxInclusive: true,
     deposit: 300000,
   },
-  payments: { paid: 0, dueNow: 92000, dueLater: 0, credit: 0, balance: 92000, dues: [{ at: "2026-11-20T03:00:00Z", open: 92000 }], entries: [] },
+  payments: { paid: 0, credit: 0, balance: 92000, dues: [{ at: "2026-11-20T03:00:00Z", open: 92000, total: 92000, pickupAt: null }], entries: [] },
   deposits: [
     {
       rentalId: "ren-1047-1",

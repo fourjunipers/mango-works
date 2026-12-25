@@ -267,6 +267,8 @@ export async function takeOrderMoney(
     !["cash", "transfer", "terminal", "other"].includes(press.way) ||
     // The bank's terminal never holds a deposit.
     (deposit && press.way === "terminal") ||
+    // None was to pay on the screen: it had no field for one.
+    (deposit && depositDue === 0) ||
     !whole(rentalOpen) ||
     !whole(depositDue)
   )

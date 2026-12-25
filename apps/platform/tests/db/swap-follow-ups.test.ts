@@ -63,6 +63,7 @@ import {
 } from "./helpers";
 import { between, customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
 import { orderView } from "./order-reads";
+import { dueOf } from "../due-of";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -837,8 +838,8 @@ describe("issue 265: a later month that prices the same", () => {
       expect(Date.parse(added[2].due)).toBeLessThanOrEqual(Date.now());
       expect(Date.parse(added[3].due)).toBeLessThanOrEqual(Date.now());
       const view = await viewOf(s.orderId);
-      expect(view.payments.dueNow).toBe(swapped + thb(75) * d2);
-      expect(view.payments.dueLater).toBe(0);
+      expect(dueOf(view).dueNow).toBe(swapped + thb(75) * d2);
+      expect(dueOf(view).dueLater).toBe(0);
       // Both of month 3's charges are on the page (neither is a ฿0 difference).
       const shown = new Map(view.charges.map((c) => [c.id, c.total]));
       expect(added.slice(0, 2).map((c) => shown.get(c.id))).toEqual([thb(300) * d3, -thb(300) * d3]);
@@ -861,7 +862,7 @@ describe("issue 265: a later month that prices the same", () => {
         ["difference", -thb(300) * d2, 0],
         ["swap", swapped, swapped],
       ]);
-      expect((await viewOf(s.orderId)).payments.dueNow).toBe(swapped);
+      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(swapped);
     });
 
   for (const daysAgo of [10, 9])
@@ -880,7 +881,7 @@ describe("issue 265: a later month that prices the same", () => {
         ["difference", -thb(300) * d3, 0],
         ["swap", swapped, swapped],
       ]);
-      expect((await viewOf(s.orderId)).payments.dueNow).toBe(swapped);
+      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(swapped);
       expect(sorted(billedPeriodLines(s.rental, m2))).toEqual(
         sorted([
           { product_id: s.fresh.id, amount: thb(300) * d2 },
@@ -927,8 +928,8 @@ describe("issue 265: a later month that prices the same", () => {
       ]);
       expect(Date.parse(added[0].due)).toBe(Date.parse(m3));
       const view = await viewOf(s.orderId);
-      expect(view.payments.dueNow).toBe(swapped + thb(75) * d2);
-      expect(view.payments.dueLater).toBe(thb(2_500));
+      expect(dueOf(view).dueNow).toBe(swapped + thb(75) * d2);
+      expect(dueOf(view).dueLater).toBe(thb(2_500));
     });
 
   for (const daysAgo of [10, 9])
@@ -1033,7 +1034,7 @@ describe("issue 265: a later month that prices the same", () => {
     ]);
     expect(total(s.rental)).toBe(booked + thb(60) * d2);
     expect(billed(s.rental, m2, m3)).toBe(thb(360) * d2);
-    expect((await viewOf(s.orderId)).payments.dueNow).toBe(thb(60) * d2);
+    expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(thb(60) * d2);
   });
 });
 
@@ -1264,7 +1265,7 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
         [s.fresh.id, 0],
         [s.fresh.id, 0],
       ]);
-      expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
+      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(0);
     });
 
   for (const daysAgo of [10, 9])
@@ -1287,7 +1288,7 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
       expect(total(s.rental)).toBe(booked);
       expect(billed(s.rental, m2, m3)).toBe(thb(300) * d2);
       expect(billed(s.rental, m3, end)).toBe(thb(300) * d3 + thb(600));
-      expect((await viewOf(s.orderId)).payments.dueNow).toBe(0);
+      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(0);
     });
 
   for (const daysAgo of [10, 9])
@@ -1678,7 +1679,7 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
         ["period", thb(375) * d3, thb(375) * d3 - left],
       ]);
       const view = await viewOf(s.orderId);
-      expect([view.payments.dueNow, view.payments.dueLater]).toEqual([0, thb(375) * d3 - left]);
+      expect([dueOf(view).dueNow, dueOf(view).dueLater]).toEqual([0, thb(375) * d3 - left]);
     });
 
   // 265e's part-paid setup with a cheaper month 2 (−40%) and month 3 dearer
@@ -1702,7 +1703,7 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
         ["difference", thb(75) * d3, thb(75) * d3],
       ]);
       const view = await viewOf(s.orderId);
-      expect([view.payments.dueNow, view.payments.dueLater]).toEqual([thb(75) * d3, thb(2_500) - left]);
+      expect([dueOf(view).dueNow, dueOf(view).dueLater]).toEqual([thb(75) * d3, thb(2_500) - left]);
     });
 
   // Fable 3(b), the ledger's rule (a pin; it can't be red): credit goes to
@@ -1732,7 +1733,7 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
         await call("add_to_order", { p_order_id: o.orderId, p_request: { lines: added.lines, charges: [added.charge] } }),
       ).toMatchObject({ ok: true });
       await pickUp(o.orderId);
-      expect((await viewOf(o.orderId)).payments.dueNow).toBe(thb(500));
+      expect(dueOf(await viewOf(o.orderId)).dueNow).toBe(thb(500));
       const seq = lastSeq(o.orderId);
       const { answer } = await swap(o.orderId, rental, fresh.units[0]);
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
@@ -1748,7 +1749,7 @@ describe("issue 265, round 2 (Fable's review of PR 287): only the pairs before t
       expect([byKind.swap.total, byKind.swap.open]).toEqual([swapped, swapped]);
       expect(byKind["difference+"].open).toBe(thb(75) * d2);
       const view = await viewOf(o.orderId);
-      expect([view.payments.dueNow, view.payments.dueLater]).toEqual([swapped + thb(75) * d2, thb(500)]);
+      expect([dueOf(view).dueNow, dueOf(view).dueLater]).toEqual([swapped + thb(75) * d2, thb(500)]);
     });
 
   // "pairs_first" refused by its shape, before any write: invalid_request,

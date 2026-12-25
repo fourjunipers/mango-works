@@ -3213,7 +3213,7 @@
       "no_email": "The customer has no email address. Tell them another way.",
       "may_have_been_sent": "The last email may have arrived. Look at the order again before you send another.",
       "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
-      "figures_changed": "The order changed. Look again."
+      "figures_changed": "Somebody else changed this order. Nothing was saved. Look at the new figures."
     },
     "working": "Working…",
     "back": "Back",

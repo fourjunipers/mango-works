@@ -93,6 +93,16 @@ describe("takeOrderMoney()", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await takeOrderMoney(base, press, false)).toEqual({ ok: true, left: null });
   });
+  it("a deposit where none was to pay is refused here: no old or made-up screen takes one", async () => {
+    for (const rental of [press.rental, null])
+      expect(
+        await takeOrderMoney(base, { ...press, rental, shown: { rentalOpen: 75_000, depositDue: 0 } }, false),
+      ).toMatchObject({ ok: false, refusal: { reason: "invalid_request" } });
+    expect(state.call).not.toHaveBeenCalled();
+    // More than is asked still goes, while something is.
+    await takeOrderMoney(base, { ...press, shown: { rentalOpen: 75_000, depositDue: 1 } }, false);
+    expect(state.call).toHaveBeenCalledTimes(1);
+  });
   it("sends nothing that isn't whole", async () => {
     for (const wrong of [
       { ...press, rental: null, deposit: null },
