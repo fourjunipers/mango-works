@@ -119,6 +119,9 @@ const REVIEWED: Record<string, string> = {
     "Refuses a change of a charge that holds money.",
   "platform_private.replace_charges":
     "Asks whether a charge holds money; since 20270101002950 it refuses to replace a staff charge. Writes no ledger row.",
+  // The pencil on a saved order (20270101003790).
+  "platform.change_line_price":
+    "Compares what is placed on each live charge with what the app priced from, to refuse a price worked out from older figures. In no figure; writes no ledger row. saved-price.test.ts.",
   // Extra charges typed by staff (20270101002950). Each writes or asks about
   // a bill; a sale is money that moved, so sales_moves() stays right. What
   // moves with them is placed by apply_order_credit(), pinned below, whose
