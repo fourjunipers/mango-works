@@ -32,6 +32,15 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
+
+Part H of the one order page (`one-order-page.md` §20.3). One new read, `platform.unit_choices(p_tenant_id, p_request)`, migration `20270101003710` (a number for now). No screen yet, and no existing function is created again.
+
+- For a rental on an order, or a line of New order not stored yet: every bike of the model at the place that is active or in maintenance, whether it is free, and what keeps it if not (`this_order`, `late`, `workshop`, `order`). Owner, manager and staff; no customer in the answer; no lock, no write.
+- "Free" is `unit_free_except()` with `unit_on_order()`, never a rule of its own. `apps/platform/tests/db/unit-choices.test.ts` tries every bike of a made-up fleet through `assign_order_units()` and `create_order()` and holds `free` to their answers.
+- **Known limits:** when an order was saved short, `reserve_core()` keeps that many free bikes back from new orders (`unavailable`); that rule counts bikes and names none, so such a bike is free in the list and Reserve still refuses. A bike marked lost, sold or retired is not in the list, even when it is the order's own.
+- The migration refuses to run if `free_units()`, `unit_free_except()`, `unit_on_order()`, `assign_units()` or `assign_order_units()` is not the text it was written against.
+
 ## Photos of a customer's documents and the passport number (branch `platform/customer-photos`, 25 Dec 2026, reviewed, not merged)
 
 - Built: the documents block on the customer's page, the same photo field on Add customer and on an order, the passport number on the form, the page and the merge page, the merge's question which number stays, and what a delete takes with it. No migration. With file storage switched off for the site nothing of it shows.
