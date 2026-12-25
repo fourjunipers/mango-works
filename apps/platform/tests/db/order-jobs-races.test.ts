@@ -114,6 +114,11 @@ describe("queue_due_messages: one runner", () => {
   });
 
   it("eight runs released together: each message once, 0 deadlocks", async () => {
+    // The bikes of the test before are back: they are on no list.
+    const back = await sqlBackground(
+      `update platform.reservations set state = 'returned' where tenant_id = '${shop.id}' and state = 'out';`,
+    );
+    expect(back.failed).toBe("");
     const end = new Date("2035-11-12T10:00:00Z");
     const rentals = [];
     for (let i = 0; i < 4; i++)

@@ -13,9 +13,9 @@ import type { OutboxStore } from "@/lib/outbox/types";
 import type { LateMail, MailOffer, OrderMails } from "@/lib/order-mail";
 import { full, save } from "./agreement-terms";
 import { deleteCustomer, giveOrder } from "./customer-delete";
-import { mergeInto, person } from "./customer-merge";
+import { answered, holdRow, mergeInto, person, waits } from "./customer-merge";
 import {
-  anonClient, createTenant, type Db, deleteTenant, serviceClient, sql, sqlBackground, sqlValue, type TestTenant,
+  anonClient, createTenant, type Db, deleteTenant, GATE_TEST_TIMEOUT, serviceClient, sql, sqlValue, type TestTenant,
 } from "./helpers";
 import { addCharge, makeOrder } from "./ledger";
 import { outUntil, queueDue, setShop, ts } from "./order-jobs";
@@ -49,6 +49,14 @@ beforeEach(() => {
     update platform.notification_outbox set status = 'cancelled', held_reason = null, claimed_until = null
     where tenant_id = '${shop.id}' and status = 'queued';`);
 });
+
+/** Out since long, and past its end for so many minutes. */
+async function lateOut(minutesAgo: number, customer: string) {
+  const out = await outUntil(shop, minutes(60), customer);
+  owner(`update platform.rentals set starts_at = ${ts(minutes(-minutesAgo - 24 * 60))}, ends_at = ${ts(minutes(-minutesAgo))}
+    where id = '${out.rentalIds[0]}';`);
+  return out;
+}
 
 let n = 0;
 const address = () => `renter${++n}@example.test`;
@@ -196,6 +204,22 @@ describe("never to somebody else", () => {
     expect(await press(o.order, { key: o.key, email, last: null })).toMatchObject({ ok: true });
     expect((await run()).sent.map((e) => e.to)).toEqual([[email]]);
   });
+  it("made before the order had a customer, with somebody's details on it: to the order's customer, never to the next one", async () => {
+    const order = await makeOrder(shop);
+    await addCharge(shop, order, { total: 150000, groups: [[700, 150000]] });
+    await saveBuyer(staff(), shop, order, COMPANY);
+    await pay(shop, order, 150000);
+    const key = `paper:${(await papers(order))[0]!.id}`;
+    const [first, second] = [address(), address()];
+    giveOrder(order, await person(shop, { full_name: "Anna Example", email: first }));
+    expect(await offerOf(order, key)).toMatchObject({ refused: null });
+    await press(order, { key, email: first, last: null });
+    giveOrder(order, await person(shop, { full_name: "Ben Example", email: second }));
+    expect((await run()).attempts).toBe(0);
+    const now = (await offerOf(order, key))!;
+    expect(now.refused).toBe("other_customer");
+    expect(await press(order, { key, email: second, last: now.last })).toEqual({ ok: false, reason: "other_customer" });
+  });
   it("another order's paper, another shop's order, a role that may not, a stranger: nothing", async () => {
     const [a, b] = [await paid(), await paid()];
     expect(await press(a.order, { key: b.key, email: a.email, last: null })).toEqual({ ok: false, reason: "nothing_to_send" });
@@ -224,7 +248,10 @@ describe("never to somebody else", () => {
   it("the customer is deleted: a waiting one ends, and nothing of them stays in the list", async () => {
     const o = await paid();
     await press(o.order, { key: o.key, email: o.email, last: null });
-    await deleteCustomer(shop, o.customer);
+    // Nothing open on it: an order that runs keeps its customer from being deleted.
+    owner(`update platform.orders set status = 'archived', archived_at = now() where id = '${o.order}';`);
+    expect(await deleteCustomer(shop, o.customer, { acknowledge_money: true })).toMatchObject({ ok: true });
+    expect(rowsOf(o.order)[0]).toMatchObject({ status: "cancelled", last_error: "customer_deleted" });
     expect((await run()).attempts).toBe(0);
     const seen = await mailsOf(o.order);
     expect(seen.email).toBeNull();
@@ -272,7 +299,7 @@ describe("late rentals: on Send, never by themselves", () => {
   const late = async (hoursAgo: number) => {
     const email = address();
     const customer = await person(shop, { full_name: "Late Example", email, language: "en" });
-    const out = await outUntil(shop, minutes(-hoursAgo * 60 - 1), customer);
+    const out = await lateOut(hoursAgo * 60 + 1, customer);
     return { ...out, email };
   };
   const list = async (db: Db = staff()) =>
@@ -371,7 +398,7 @@ describe("an email that came back", () => {
       update platform.locations set email = '${o.email}' where tenant_id = '${shop.id}';`);
     try {
       setShop(shop, "overdue_alert_days = '{1}'");
-      const out = await outUntil(shop, minutes(-26 * 60), await person(shop, { email: address() }));
+      const out = await lateOut(26 * 60, await person(shop, { email: address() }));
       await queueDue(shop, new Date());
       expect((await run()).sent.filter((e) => e.to.includes(o.email))).toEqual([]);
       expect(rowsOf(out.orderId)).toMatchObject([{ kind: "overdue_staff", status: "cancelled", last_error: "address_returned" }]);
@@ -405,9 +432,11 @@ describe("an email that came back", () => {
 
 it("a press waits for who holds the order, and then sees what they left", async () => {
   const o = await paid();
-  const holder = sqlBackground(`begin; select 1 from platform.orders where id = '${o.order}' for no key update;
-    update platform.customers set email = 'moved-${o.email}' where id = '${o.customer}'; select pg_sleep(1.5); commit;`);
-  await new Promise((r) => setTimeout(r, 500));
-  expect(await press(o.order, { key: o.key, email: o.email, last: null })).toEqual({ ok: false, reason: "email_changed" });
-  await holder;
-});
+  const held = await holdRow(`select 1 from platform.orders where id = '${o.order}' for no key update;
+    update platform.customers set email = 'moved-${o.email}' where id = '${o.customer}';`);
+  const second = await waits(shop.members.staff.id,
+    `platform.send_order_mail('${shop.id}', '${o.order}', '${JSON.stringify({ key: o.key, email: o.email, last: null })}'::jsonb)`);
+  await held.release();
+  expect(answered(await second.run)).toEqual({ ok: false, reason: "email_changed" });
+  expect(rowsOf(o.order)).toEqual([]);
+}, GATE_TEST_TIMEOUT);

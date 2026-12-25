@@ -269,7 +269,9 @@ $function$;
 
 -- Whether a paper, or a signed agreement, may go to its order's customer of
 -- now: it is there, not canceled and not erased, and it was made for that
--- customer (merges followed) or for nobody.
+-- customer (merges followed) or for nobody. One made before the order had a
+-- customer, but with a buyer's details on it, goes only while those are still
+-- the order's: they are cleared when the order goes to somebody else.
 create function platform_private.paper_mail_true(
   p_tenant_id uuid, p_order_id uuid, p_document_id uuid, p_agreement_id uuid)
 returns boolean
@@ -283,15 +285,23 @@ as $function$
     select 1
     from platform.orders o
     cross join lateral (
-      select d.customer_id from platform.documents d
+      select d.customer_id,
+        coalesce(d.content #>> '{buyer,name}', d.content #>> '{buyer,address}',
+          d.content #>> '{buyer,tax_id}') is null
+        or exists (
+          select 1 from platform.order_buyers b
+          where b.tenant_id = o.tenant_id and b.order_id = o.id
+            and b.name is not distinct from d.content #>> '{buyer,name}'
+            and b.tax_id is not distinct from d.content #>> '{buyer,tax_id}') as anybodys
+      from platform.documents d
       where d.tenant_id = o.tenant_id and d.order_id = o.id and d.id = p_document_id
         and d.status = 'issued' and d.erased_at is null
       union all
-      select a.customer_id from platform.agreements a
+      select a.customer_id, true from platform.agreements a
       where a.tenant_id = o.tenant_id and a.order_id = o.id and a.id = p_agreement_id
         and a.erased_at is null) made
     where o.tenant_id = p_tenant_id and o.id = p_order_id
-      and (made.customer_id is null
+      and (made.customer_id is null and made.anybodys
         or platform_private.merged_customer(o.tenant_id, made.customer_id)
           = platform_private.merged_customer(o.tenant_id, o.customer_id)));
 $function$;
