@@ -2578,6 +2578,21 @@
       }
     }
   },
+  "OrderSheet": {
+    "pickUpNotPaid": "รับรถ ยังไม่ได้ชำระ {amount}",
+    "pickUpNamedNotPaid": "รับรถ {name} ยังไม่ได้ชำระ {amount}",
+    "addDiscount": "เพิ่มส่วนลด",
+    "undoPickup": "ย้อนการรับรถ",
+    "undoReturn": "ย้อนการคืนรถ",
+    "extend": "ต่อเวลา",
+    "swap": "เปลี่ยนรถ",
+    "months": "{count, plural, other {เดือนที่ {list}}}",
+    "partPaid": "ชำระแล้ว {paid} · ค้าง {open}",
+    "inAll": "รวมทั้งหมด {amount}",
+    "next": "ครั้งถัดไป {date}",
+    "toGiveBack": "ต้องคืนลูกค้า",
+    "sumPaid": "ชำระแล้ว {amount}"
+  },
   "OrderPage": {
     "onlineHold": "ลูกค้ากำลังทำการจองนี้ทางออนไลน์ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน",
     "status": {

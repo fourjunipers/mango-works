@@ -43,6 +43,7 @@
   --color-section: var(--section);
   --color-section-foreground: var(--section-foreground);
   --color-primary-text: var(--primary-text);
+  --color-info: var(--info);
   --color-leaf: var(--leaf);
   --color-leaf-soft: var(--leaf-soft);
   --color-highlight: var(--highlight);
@@ -112,6 +113,8 @@
   --sidebar-ring: #c2410c;
   --section: #fff7ed;
   --section-foreground: #9a3412;
+  /* Reserved, on the order page: the state's pill (--card on it 6.70:1). */
+  --info: #1d4ed8;
   --leaf: #336600;
   --leaf-soft: #f0f7e6;
 }
@@ -164,6 +167,8 @@
   --sidebar-ring: #fb923c;
   --section: #3b2516;
   --section-foreground: #fdba74;
+  /* --card on it 9.2:1. */
+  --info: #93c5fd;
   /* Light leaf on the dark panels 10.5:1, on --leaf-soft 9.3:1. */
   --leaf: #a3d977;
   --leaf-soft: #1f2d12;
