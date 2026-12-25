@@ -3668,7 +3668,7 @@
       },
       "photos": "{count, plural, other {ย้ายรูปเอกสาร # รูป}}",
       "whichNumber": "จะเก็บเลขหนังสือเดินทางไหนไว้",
-      "numberOf": "{number} ({name})",
+      "numberOf": "{number}, {name}",
       "numberUnreadable": "{name}: อ่านเลขนี้ไม่ได้แล้ว",
       "numberOther": "อีกเลขหนึ่งจะหายไป",
       "numberNeeded": "โปรดเลือกว่าจะเก็บเลขหนังสือเดินทางไหนไว้",

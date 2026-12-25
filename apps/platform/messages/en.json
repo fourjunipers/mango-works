@@ -3668,7 +3668,7 @@
       },
       "photos": "{count, plural, one {# document photo moves} other {# document photos move}}.",
       "whichNumber": "Which passport number stays?",
-      "numberOf": "{number} ({name})",
+      "numberOf": "{number}, {name}",
       "numberUnreadable": "{name}: this number can't be read any more",
       "numberOther": "The other number will be lost.",
       "numberNeeded": "Choose which passport number stays.",

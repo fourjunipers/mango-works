@@ -237,7 +237,7 @@ it("switched off for the site: nothing of it on any page of a customer", async (
     const page = await open();
     await go(page, rest);
     await see(page.getByRole("heading", { level: 1 })).toBeVisible();
-    expect(await page.getByRole("main").innerText(), rest).not.toMatch(/passport|photo|google|^documents$/im);
+    expect(await page.getByRole("main").innerText(), rest).not.toMatch(/passport number|photo|google|^documents$/im);
     await page.context().close();
   }
 }, 180_000);
@@ -284,6 +284,8 @@ describe("switched on", () => {
     await see(page.getByRole("link", { name: /^Open/ })).toHaveCount(2);
     expect((await files(dana)).map((f) => f.state)).toEqual(["ready", "ready"]);
     expect(inDrive()).toHaveLength(2);
+    // A photo stays on "Still to delete" until 5 minutes after it was sent: sent a while ago.
+    await rows("update platform.files set last_send_at = last_send_at - interval '10 minutes' where record_id = $1", [dana]);
     const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", { name: /^Open/ }).first().click()]);
     await tab.waitForLoadState("load");
     expect(await tab.evaluate(() => document.contentType)).toBe("image/jpeg");

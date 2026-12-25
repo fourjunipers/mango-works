@@ -95,8 +95,8 @@ describe("the passport number and the photos", () => {
     const html = screen({ ...john, number: number("ZZ1") }, { ...jon, number: number("ZZ2") });
     const said = text(html);
     expect(said).toContain("Which passport number stays?");
-    expect(said).toContain("ZZ1 (John Smith)");
-    expect(said).toContain("ZZ2 (Jon Smith)");
+    expect(said).toContain("ZZ1, John Smith");
+    expect(said).toContain("ZZ2, Jon Smith");
     expect(said).toContain("The other number will be lost.");
     expect(said).toContain("Passport number: ZZ1");
     expect(said).toContain("Passport number: ZZ2");
