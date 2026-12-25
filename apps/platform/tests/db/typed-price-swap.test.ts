@@ -26,7 +26,6 @@ vi.setConfig({ testTimeout: 60_000 });
 let shop: TestTenant;
 const owner = () => shop.members.owner.db;
 const {
-  price,
   bikeAt,
   helmetAt,
   book,
