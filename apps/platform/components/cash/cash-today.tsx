@@ -18,7 +18,7 @@ import { Hint, Line, bigButton, useCashText, useWho } from "./bits";
 import { MovementRow, Movements, useGroupTitle } from "./movements";
 
 /** payments_method_check's methods, without cash. */
-const methods = ["transfer", "card", "promptpay", "deposit", "other"] as const;
+const methods = ["transfer", "card", "promptpay", "terminal", "deposit", "other"] as const;
 
 type Props = {
   slug: string;

@@ -214,7 +214,7 @@ export type OrderViewRead = {
     order_required: number;
     required_total: number;
     /**
-     * The deposit rule (migration 20270101003730): which of the pencil's
+     * The deposit rule (migration 20270101003745): which of the pencil's
      * choices is on, what was covered once, what is still to pay, and what
      * is in hand as money and as open card holds. Absent on a read from
      * before it.

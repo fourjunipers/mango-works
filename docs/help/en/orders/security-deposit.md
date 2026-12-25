@@ -4,7 +4,7 @@ summary: Read the Security deposit box on an order, take the deposit, and give i
 roles: [owner, manager, staff]
 keywords: [security deposit, deposit, take deposit, give back deposit, keep deposit, hand back, hold, bond, deposit not taken, เงินมัดจำ, มัดจำ, รับเงินมัดจำ, คืนเงินมัดจำ, หักเงินมัดจำ, คืนหรือหักมัดจำ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Take, give back or keep a security deposit
@@ -19,7 +19,7 @@ Each rental has its amount and a status: **Not needed**, **Required at pickup, n
 
 ## Take the deposit
 
-Staff take a deposit as money (**Cash**, **Transfer** or **Other**). A card hold can't be made from the order page today.
+Staff take a deposit as money (**Cash**, **Transfer** or **Other**). A deposit is never taken or given back by **Credit card**. A card hold can't be made from the order page today.
 
 1. **At pickup:** in the **Pick up** dialog, leave **Take the deposit now ({amount})** ticked, check the **Amount** and **Paid by**, and press **Pick up** (see [Pick up a rental](pick-up-a-rental.md)). The dialog says **"Asked once for this rental, never with later months."** Where nothing is asked it says **"No deposit is asked for."**
 2. **Not taken at pickup:** the status is **Not taken at pickup** and the rental has a **Take deposit** button. Press it. The **Take deposit** dialog starts at the deposit's amount. Check **Amount** and **Paid by**, add a **Note (optional)** if you like, and press **Record**.

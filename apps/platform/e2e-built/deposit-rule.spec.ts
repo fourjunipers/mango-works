@@ -1,5 +1,5 @@
 // The deposit rule on today's order page (one-order-page plan, section 13.5;
-// migration 20270101003730), in a browser against the built app on the new
+// migration 20270101003745), in a browser against the built app on the new
 // stack, on a phone (375) and a desktop (1280), in English and in Thai: the
 // deposit's sum (its word, the amount still to pay, the grey line, "Give
 // back"), the pencil's window and its line in History. The numbers

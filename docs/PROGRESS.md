@@ -34,7 +34,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: The deposit rule (branch `platform/deposit-rule`, not merged)
 
-Part D of `one-order-page.md` (section 13). Migration `20270101003730` for now: its last number comes at the join. `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
+Part D of `one-order-page.md` (section 13). Migration `20270101003745` for now: its last number comes at the join. `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
 
 - **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
 - New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
@@ -42,6 +42,17 @@ Part D of `one-order-page.md` (section 13). Migration `20270101003730` for now: 
 - A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent.
 - On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
 - **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
+
+## 25 Dec 2026: Credit card at the counter (branch `platform/counter-fixes`, not merged)
+
+Migration `20270101003740`; `docs/platform/credit-card-functions.md` lists each function's change.
+
+- Staff note a payment taken on the bank's terminal, and its refund, as "Credit card" (`terminal`). `card` stays a payment a provider confirmed; the screens call it "Card (online)" now, papers keep "Card".
+- Never for a deposit (`payments_terminal_check`). A refund by it names the terminal payment it gives back.
+- Not cash: the cash close lists it under the other takings. It has its own line and filter in Sales, and its word in the file, in History and on the papers.
+- The refund window starts on the latest payment that has the whole credit left, and suggests Credit card if that one was by card.
+- Papers stay at template version 1: a paper keeps the code of its way, the words come from a list, and one entry was added.
+- "Own dates" in Reports is "Select dates".
 
 ## 25 Dec 2026: Money rules (branch `platform/money-fixes`, not merged)
 

@@ -6,7 +6,7 @@
  *   To pay for the deposit = Asked, less the larger of Covered and In hand.
  *
  * The database works the numbers out (order_deposits(): required_total,
- * covered, held, holds_open, due, mode; migration 20270101003730). Nothing
+ * covered, held, holds_open, due, mode; migration 20270101003745). Nothing
  * here works "to pay" out a second time for the order as it is: these are
  * the page's word for the numbers, the sentence a window says before a
  * change is stored, and the pencil's shares. Pure, so they can be tested.

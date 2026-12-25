@@ -65,6 +65,9 @@ export const historyEvents = [
 ] as const;
 type HistoryEvent = (typeof historyEvents)[number];
 
+/** payments_method_check's ways of paying; a row with another says none. */
+const ways = ["cash", "transfer", "card", "promptpay", "terminal", "deposit", "other"] as const;
+
 const isEvent = (e: string): e is HistoryEvent =>
   (historyEvents as readonly string[]).includes(e);
 
@@ -101,6 +104,7 @@ export function HistoryCard({
   timeZone: string;
 }) {
   const t = useTranslations("OrderActions.history");
+  const tWay = useTranslations("OrderPage.payments.method");
   const tStaff = useTranslations("StaffCharges");
   const f = useOrderFormat(currency, timeZone);
   const personName = usePersonName();
@@ -137,6 +141,7 @@ export function HistoryCard({
           {[...events].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
+            const way = ways.find((w) => w === e.detail.method);
             const by = personName(personIn(e.by, byPerson(e)));
             // An extra charge's reason is a code: said in words, as in Charges.
             const reason =
@@ -192,6 +197,7 @@ export function HistoryCard({
                               ? t(`event.${e.event}`)
                             : e.event}
                   {amount !== null && e.event !== "set_deposit" && ` · ${f.money(amount)}`}
+                  {way && ` · ${tWay(way)}`}
                   {reason && (
                     <span className="text-muted-foreground"> · {reason}</span>
                   )}

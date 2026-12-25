@@ -1,6 +1,6 @@
 /**
  * The deposit rule (one-order-page plan, section 13; migration
- * 20270101003730_platform_deposit_rule): what was taken or held once is
+ * 20270101003745_platform_deposit_rule): what was taken or held once is
  * never due again; the deposit of an added or a dearer bike is.
  *
  *   To pay for the deposit = Asked, less the larger of Covered and In hand.
@@ -1184,7 +1184,7 @@ describe("orders from before the migration get their numbers in it", () => {
     const file = readFileSync(
       fileURLToPath(
         new URL(
-          "../../../../supabase/migrations/20270101003730_platform_deposit_rule.sql",
+          "../../../../supabase/migrations/20270101003745_platform_deposit_rule.sql",
           import.meta.url,
         ),
       ),

@@ -67,7 +67,7 @@ begin
     ('platform_private.deposits_required(uuid,uuid)', 'deacb793c3cdae0689d9d4a4a05aa096'),
     ('platform_private.order_deposits(uuid,uuid)', 'a2878ffe68973996d36a92b57336d9b7'),
     ('platform_private.order_money_core(uuid,uuid)', '0ecbc2877ddbd4efe769620715fe7cde'),
-    ('platform_private.record_deposit(uuid,jsonb,boolean)', '87f115e9dba380ae59f9f4e0d244e3f3'),
+    ('platform_private.record_deposit(uuid,jsonb,boolean)', '19aa5a9f9d3d05f0d8121a45a9b650d4'),
     ('platform.swap_rental_unit(uuid,uuid,uuid,jsonb)', '7e216e79b393627b7a6d82397b59d335'),
     ('platform.order_history(uuid,uuid)', '27ba7713253e39d44bd107703d481a97'),
     -- Not re-created: it must still be the body that passes order_deposits()
@@ -536,6 +536,8 @@ begin
       'deposit_in', 'deposit_out', 'deposit_hold', 'deposit_release', 'deposit_capture')
     or (v_kind in ('deposit_in', 'deposit_out', 'deposit_hold') and v_method is null)
     or (v_kind in ('deposit_release', 'deposit_capture') and v_method is not null)
+    -- The bank's terminal never holds a deposit.
+    or v_method = 'terminal'
     or (v_kind in ('deposit_in', 'deposit_hold')) <> (v_source_id is null)
     or v_source is null or (not p_staff and v_source = 'staff')
     or (v_received is null and not p_staff)

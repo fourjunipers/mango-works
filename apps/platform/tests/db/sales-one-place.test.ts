@@ -280,7 +280,7 @@ const PINNED: Record<string, string> = {
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "c343fde67e579d4f6614412777622d04",
+    "dea27a0c4d319114520bc48b4e8eaa1d",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
     "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
@@ -288,7 +288,7 @@ const PINNED: Record<string, string> = {
   // an invoice refunded whole comes to 0.00. sales_moves() reads the amount
   // and the VAT each row stores. (3000's own guard names the body before it.)
   "platform_private.record_refund(uuid,jsonb,boolean)":
-    "2b0facff90574325b2f25347e0e2fe80",
+    "af7c99710b7daeee84ee7fadde85d5ff",
   "platform_private.record_reversal(uuid,jsonb)":
     "a8237eaa55cc659ab2ba7daa7841e23b",
   "platform_private.void_order_charges(uuid,uuid)":
@@ -332,7 +332,7 @@ function changed(lines: string[]): string[] {
 const CHECKS: Record<string, string> = {
   payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
-  // The deposit rule (20270101003730): how much of what was asked a deposit
+  // The deposit rule (20270101003745): how much of what was asked a deposit
   // entry covered, only on a deposit entry's row. No money that moved: a
   // report's plus and minus are the row's amount, as before.
   payments_deposit_covers_check: "369af99c67d6e5932a3aec7c4a6a3b71",
@@ -343,7 +343,7 @@ const CHECKS: Record<string, string> = {
   // row itself.
   payments_invoice_left_check: "5df955be142d220d21c1a1eab2c3b691",
   payments_kind_check: "c229b4471ff055c965cea48886d09dac",
-  payments_method_check: "3eb7671a70212f830e90cf1d66ef0e53",
+  payments_method_check: "07dfe70c873ee5c918b7658e8b147e54",
   payments_method_kind_check: "6b2301cbf9684276f56a1c41dd397d3a",
   payments_note_check: "42600143f81d8f51320e95cedd9ff303",
   payments_provider_check: "70dd5eac3323e8648cb7c652db001916",
@@ -355,6 +355,9 @@ const CHECKS: Record<string, string> = {
   payments_refunds_kind_check: "8a40ce718ed13c0d60a505eef28503ef",
   payments_reverses_kind_check: "4a659b515c4e217471e5371b436600e1",
   payments_source_check: "29559ecf91a4f066c8b8f2378672f6eb",
+  // Credit card (20270101003740): no deposit row by the bank's terminal. A
+  // payment or refund by it moves money as any other way does.
+  payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
   // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts
   // as any refund does. Nothing writes it yet.
   payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",

@@ -67,7 +67,7 @@ const REVIEWED: Record<string, string> = {
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
 
-  // ---- The deposit's pencil (the deposit rule, 20270101003730).
+  // ---- The deposit's pencil (the deposit rule, 20270101003745).
   "platform.set_order_deposit":
     "The order's row `for no key update` first, with nothing in hand; then the order's own update and its rentals (3.7). No advisory lock: no block and no money moves.",
 

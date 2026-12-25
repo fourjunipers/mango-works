@@ -2594,8 +2594,9 @@
       "method": {
         "cash": "Cash",
         "transfer": "Transfer",
-        "card": "Card",
+        "card": "Card (online)",
         "promptpay": "PromptPay",
+        "terminal": "Credit card",
         "deposit": "From the deposit",
         "other": "Other"
       }
@@ -2955,6 +2956,8 @@
       "refundConfirm": "Record refund",
       "refundOf": "Refund of",
       "refundAny": "Any payment with credit left",
+      "refundChooseCard": "Choose the card payment",
+      "terminalFirst": "First on the terminal. This only notes it.",
       "refundOtherPayment": "This credit belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
       "creditNow": "Credit on the order: {amount}.",
@@ -3875,8 +3878,9 @@
     },
     "method": {
       "transfer": "Transfer",
-      "card": "Card",
+      "card": "Card (online)",
       "promptpay": "PromptPay",
+      "terminal": "Credit card",
       "deposit": "Kept from deposits",
       "other": "Other"
     }
@@ -4024,7 +4028,7 @@
       "week": "This week",
       "month": "This month",
       "year": "This year",
-      "own": "Own dates",
+      "own": "Select dates",
       "range": "{from} to {to}",
       "unfinished": {
         "today": "not finished: today is still running",
@@ -4076,8 +4080,9 @@
     "method": {
       "cash": "Cash",
       "transfer": "Transfer",
-      "card": "Card",
+      "card": "Card (online)",
       "promptpay": "PromptPay",
+      "terminal": "Credit card",
       "deposit": "From a deposit",
       "other": "Other",
       "none": "No method"
