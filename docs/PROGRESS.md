@@ -220,7 +220,8 @@ Not merged; on top of file storage's customers part. Migration `20270101003700_p
 - **What it is:** the table `platform.agreements` (a row exists only once it is signed) and five functions for owners, managers and staff: `agreement_offer()`, `sign_agreement()`, `agreement_view()`, `order_agreements()`, `mark_agreement_checked()`. Their cores in `platform_private` have no role check and are callable by nobody; the link, the PDF and the copy in Drive will use them.
 - **What is signed:** the order's half (shop, bikes, other things, every money line, total, deposit), the version of the terms and the language, the ticked sentences, the cover question with its answer, word for word; beside it name, nationality, phone, email, address and the strokes. Both parts have a hash that can be worked out again from the row alone.
 - **It never changes**, but for "checked" and what "Delete customer" erases: signature, phone, email, address and the random value of the hash. Name, nationality, content and hashes stay. `anonymise_customer()` is created again for it, with one new statement.
-- **Two places say what is on an order:** `order_view()` and `agreement_offer_core()`. `agreement-offer.test.ts` holds them together on ten orders.
+- **Two places say what is on an order:** `order_view()` and `agreement_offer_core()`. `agreement-offer.test.ts` holds them together on twelve orders.
+- **A hold that ran out can't be given or signed**, an online order's or the shop's own: its bikes are free for others.
 - **`order_has_cover()` says no for every order** until the platform knows which product is damage cover. Only its inside changes then.
 - **The shared audit trigger must not be put on this table**: it writes whole rows, and the delete doesn't reach that history.
 

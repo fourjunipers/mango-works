@@ -32,7 +32,7 @@ import {
   type Db,
   type TestTenant,
 } from "./helpers";
-import { answer, cancel } from "./order-status";
+import { answer, between, cancel, DAY, runOut } from "./order-status";
 import {
   booked,
   run,
@@ -210,6 +210,17 @@ describe("to sign by hand", () => {
     expect(await toSign(staff(), o.orderId)).toEqual({
       kind: "refused",
       reason: "order_canceled",
+    });
+    const { start: from, end: to } = between(DAY, 2 * DAY);
+    const held = await booked(shop, {
+      action: "hold",
+      rentals: [{ from, to }],
+    });
+    expect((await toSign(staff(), held.orderId)).kind).toBe("ready");
+    runOut(held.orderId);
+    expect(await toSign(staff(), held.orderId)).toEqual({
+      kind: "refused",
+      reason: "hold_expired",
     });
     const empty = await booked(shop, { customer: null, action: "draft" });
     expect(await toSign(staff(), empty.orderId)).toEqual({

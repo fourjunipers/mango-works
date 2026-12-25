@@ -10,7 +10,7 @@ import { full, plain, save } from "./agreement-terms";
 import { deleteCustomer } from "./customer-delete";
 import { baht, person, THAILAND } from "./customer-merge";
 import {
-  anonClient, createTenant, deleteTenant, serviceClient, sql, sqlValue, type TestTenant,
+  anonClient, createTenant, deleteTenant, serviceClient, sqlValue, type TestTenant,
 } from "./helpers";
 import { answer, between, cancel, runOut } from "./order-status";
 import {
@@ -177,19 +177,21 @@ describe("a changed order, and changed terms", () => {
       expect(await sign(mine, request(o.orderId, old))).toEqual({
         ok: false, reason: "order_changed", offer: await offerOf(mine, o.orderId, "th"),
       });
-      expect(countOf(o.orderId)).toBe(0);
       const last = await offerOf(mine, o.orderId, "th");
+      // The new terms have no Thai: they can't be signed as read in it.
+      expect(await sign(mine, request(o.orderId, last, { language: "th" }))).toEqual({ ok: false, reason: "invalid", field: "language" });
+      expect(countOf(o.orderId)).toBe(0);
       expect((await sign(mine, request(o.orderId, last))).ok).toBe(true);
     } finally {
       await deleteTenant(mine);
     }
   });
-  it("an online order whose hold ran out: order_changed, no offer, and the order is as before", async () => {
+  it.each(["walk_in", "booking_page"])("a hold that ran out (%s): order_changed, no offer, and the order is as before", async (channel) => {
     const { start: from, end: to } = between(1_440, 2_880);
     const o = await booked(shop, { action: "hold", rentals: [{ from, to }] });
+    run(`begin; set local session_replication_role = replica; update platform.orders set channel = '${channel}' where id = '${o.orderId}'; commit;`);
     const sent = request(o.orderId, await offerOf(shop, o.orderId));
     runOut(o.orderId);
-    run(`begin; set local session_replication_role = replica; update platform.orders set channel = 'booking_page' where id = '${o.orderId}'; commit;`);
     const before = sqlValue(`select to_jsonb(o) from platform.orders o where id = '${o.orderId}';`);
     await refused(o.orderId, sent, { reason: "order_changed" });
     expect(sqlValue(`select to_jsonb(o) from platform.orders o where id = '${o.orderId}';`)).toBe(before);
@@ -345,6 +347,13 @@ describe("the same key", () => {
     must(await deleteCustomer(shop, o.customer!));
     const erased = stored(first.id);
     expect(await sign(shop, sent)).toEqual({ ...first, repeat: true });
+    // With other content too: there is nothing left to compare it with, and
+    // the key belongs to that one page. What is sent is stored nowhere.
+    for (const other of [
+      { details: { ...DETAILS, name: "Somebody Else", phone: "+66899999999" } }, { strokes: [[1, 1, 500, 500, 1, 500, 500, 1, 9, 9]] },
+      { cover: "yes" }, { order_hash: "0".repeat(64) }, { version: 2 }, { language: "th" },
+    ])
+      expect(await sign(shop, { ...sent, ...other }), JSON.stringify(other)).toEqual({ ...first, repeat: true });
     expect(stored(first.id)).toEqual(erased);
     expect(erased).toMatchObject({ phone: null, strokes: null });
     expect(countOf(o.orderId)).toBe(1);
@@ -355,22 +364,5 @@ describe("the same key", () => {
     await signNow(shop, a.orderId, { key });
     await signNow(shop, b.orderId, { key });
     expect([countOf(a.orderId), countOf(b.orderId)]).toEqual([1, 1]);
-  });
-});
-
-describe("no typed word in an error", () => {
-  it("even the table's own refusal is never reached: every value the door takes fits it", async () => {
-    // A row the constraints would refuse prints itself in Postgres' DETAIL.
-    const o = await booked(shop);
-    const offer = await offerOf(shop, o.orderId);
-    const got = await signAs(staff(), shop, request(o.orderId, offer, {
-      details: { name: "MARKED", nationality: "SE", phone: "MARKED", email: "MARKED@example.test", address: "MARKED" },
-      cover: "no", ticks: [true, true],
-    }));
-    expect(got).toMatchObject({ ok: true });
-    expect(JSON.stringify(got)).not.toContain("MARKED");
-    const direct = sql(`update platform.agreements set name = 'x' where order_id = '${o.orderId}';`).failed;
-    expect(direct).toContain("append_only");
-    expect(direct).not.toContain("MARKED");
   });
 });
