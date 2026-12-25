@@ -28,7 +28,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { cancel, customer, order, vehicle } from "./order-status";
+import { between, cancel, customer, order, pickUp, returnRental, vehicle } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -110,8 +110,8 @@ const newOrder = () => import("@/app/[tenant]/new-order/actions");
 const SLUG = "free-count";
 
 /** A model with `count` vehicles at ฿300 a day, and a week of its own. */
-async function model(count: number) {
-  const made = await vehicle(shop, count);
+async function model(count: number, buffers: { before?: number; after?: number } = {}) {
+  const made = await vehicle(shop, count, buffers);
   const priced = await owner().rpc("save_product_pricing", {
     p_product_id: made.id,
     p_settings: { pricing_method: "per_period", price_amount: 30_000, price_period: "day" } as never,
@@ -257,6 +257,77 @@ describe("what the lines say is what Reserve does", () => {
     expect(c.lines[0]).toMatchObject({ free: 0, short: 1, reasons: [{ kind: "repair", count: 2 }] });
     expect(Date.parse(String(c.lines[0]!.reasons[0].until))).toBe(at(m.week, 1).getTime());
     expect(c.lines[1]).toMatchObject({ free: 1, short: 0 });
+  });
+});
+
+// The time between two rentals: today it binds staff; "MW Online Booking
+// Rules" (20270101003410) takes it away for them. Each case holds on both:
+// what the line says of the vehicle chosen is what Reserve then does.
+describe("the vehicle chosen, and the time between rentals", () => {
+  const agree = async (lines: DraftLine[], i = 0) => {
+    const said = (await count(lines)).lines[i];
+    const answer = await place(lines, "reserve");
+    expect({ taken: said?.taken, answer }).toMatchObject({ taken: !answer.ok });
+    return said;
+  };
+  const chosen = (m: Model, from: number, to: number) => line(m, from, to, { unitId: m.units[0] });
+
+  it("back at 10:00 and kept a day: chosen from that evening", async () => {
+    const m = await model(2, { after: 1440 });
+    const other = await booked(m, 0, 2, m.units[0]);
+    const said = await agree([chosen(m, 2.5, 3.5)]);
+    if (said?.taken) {
+      expect(said.reasons).toMatchObject([{ number: numberOf(other.orderId), between: "after" }]);
+      expect(Date.parse(String(said.reasons[0].until))).toBe(at(m.week, 3).getTime());
+    }
+  });
+  it("its next rental starts too soon after this one; and time before", async () => {
+    const m = await model(2, { after: 1440 });
+    await booked(m, 3, 4, m.units[0]);
+    await agree([chosen(m, 1, 2.5)]);
+    const n = await model(2, { before: 1440 });
+    await booked(n, 0, 2, n.units[0]);
+    await agree([chosen(n, 2.5, 3.5)]);
+  });
+  it("time enough: free", async () => {
+    const m = await model(2, { after: 1440 });
+    await booked(m, 0, 2, m.units[0]);
+    expect(await agree([chosen(m, 3, 4)])).toMatchObject({ taken: false, short: 0 });
+  });
+  it("twice on one order with too little time between", async () => {
+    const m = await model(2, { after: 1440 });
+    await agree([chosen(m, 0, 2), chosen(m, 2.5, 3.5)], 1);
+  });
+  it("brought back early, its time after still running", async () => {
+    const m = await model(2, { after: 1440 });
+    const { start, end } = between(-2 * 1440, 1440);
+    const other = await order(shop, [{ product: m.id, from: start, to: end, unit: m.units[0] }]);
+    const db = shop.members.staff.db;
+    expect(await pickUp(db, shop, other.orderId)).toMatchObject({ ok: true });
+    expect(await returnRental(db, shop, other.orderId)).toMatchObject({ ok: true });
+    const hour = 3_600_000;
+    const from = (Math.floor(Date.now() / hour) + 2) * hour;
+    await agree([
+      {
+        ...chosen(m, 0, 1),
+        pickupAt: new Date(from).toISOString(),
+        returnAt: new Date(from + 48 * hour).toISOString(),
+      },
+    ]);
+  });
+});
+
+describe("a hold", () => {
+  it("is named until it runs out, not until the return", async () => {
+    const m = await model(1);
+    const id = placedId(await place([line(m)], "hold"));
+    const ends = Date.parse(
+      String(sqlValue(`select to_char(hold_expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') from platform.reservations where booking_id = '${id}';`)),
+    );
+    const [reason] = (await count([line(m)])).lines[0]!.reasons;
+    expect(reason).toMatchObject({ kind: "order", number: numberOf(id) });
+    expect(Math.abs(Date.parse(String(reason.until)) - ends)).toBeLessThan(2);
+    expect(reason).toHaveProperty("hold.asOf");
   });
 });
 

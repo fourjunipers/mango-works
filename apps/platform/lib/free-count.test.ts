@@ -5,6 +5,7 @@ import {
   countLines,
   holdUntil,
   linesWithNext,
+  namedTwice,
   reasonsFor,
   saveState,
   type CountLine,
@@ -123,6 +124,8 @@ describe("reasonsFor(): what keeps the bike", () => {
     late: false,
     waiting: false,
     ...over,
+    blockedFrom: over.blockedFrom ?? over.from ?? day(19),
+    blockedUntil: over.blockedUntil ?? over.until ?? day(22, 11),
   });
 
   it("the order that has it, until when", () => {
@@ -162,6 +165,48 @@ describe("reasonsFor(): what keeps the bike", () => {
       reasonsFor(line({ unitId: "u2" }), [order(), order({ unitId: "u2", orderId: "o2" })]),
     ).toMatchObject([{ orderId: "o2", several: false }]);
   });
+  it("a hold: until it runs out, not until the return", () => {
+    const hold = { until: day(20, 8), asOf: day(20, 7) };
+    expect(reasonsFor(line(), [order({ hold })])).toMatchObject([{ until: day(20, 8), hold }]);
+  });
+  it("a hold on one bike and a booking on another: the hold runs out first", () => {
+    const hold = { until: day(20, 8), asOf: day(20, 7) };
+    expect(
+      reasonsFor(line(), [order({ until: day(21) }), order({ unitId: "u2", orderId: "o2", until: day(26), hold })]),
+    ).toMatchObject([{ orderId: "o2", several: true, hold }]);
+  });
+
+  describe("the time between two rentals", () => {
+    const day24 = { before: 0, after: 24 * 60 };
+    it("back on the 19th, but its bike is kept a day longer: in the way, until then", () => {
+      const back = order({ from: day(15), until: day(19, 11), blockedUntil: day(20, 11) });
+      expect(reasonsFor(line(), [back])).toMatchObject([{ between: "after", until: day(20, 11) }]);
+      expect(reasonsFor(line({ pickupAt: day(20, 11) }), [back])).toEqual([]);
+    });
+    it("this rental needs a day after it, and the next one starts sooner: in the way, and by when to be back", () => {
+      const next = order({ from: day(23, 11), until: day(26) });
+      expect(reasonsFor(line(), [next], day24)).toMatchObject([{ between: "before", until: day(22, 11) }]);
+      // Staff not bound by it ("MW Online Booking Rules"): free.
+      expect(reasonsFor(line(), [next])).toEqual([]);
+    });
+    it("this rental needs time before it", () => {
+      const back = order({ from: day(15), until: day(20) });
+      expect(reasonsFor(line(), [back])).toEqual([]);
+      expect(reasonsFor(line(), [back], { before: 120, after: 0 })).toMatchObject([
+        { between: "after", until: day(20, 5) },
+      ]);
+    });
+    it("a bike back already is never said to be with its last customer", () => {
+      const back = order({ from: day(15), until: day(21), returned: true, blockedUntil: day(20, 11) });
+      expect(reasonsFor(line(), [back])).toMatchObject([{ between: "after", until: day(20, 11) }]);
+    });
+    it("the same bike twice on one order needs it too", () => {
+      const lines = [line({ unitId: "u1" }), line({ unitId: "u1", pickupAt: day(23, 9), returnAt: day(25) })];
+      expect(namedTwice(lines, 1)).toBe(false);
+      expect(namedTwice(lines, 1, day24)).toBe(true);
+    });
+  });
+
   it("an order still waiting for a bike of its own", () => {
     expect(reasonsFor(line(), [order({ unitId: null, waiting: true })])).toMatchObject([{ waiting: true }]);
   });

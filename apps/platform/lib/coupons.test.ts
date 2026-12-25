@@ -1101,7 +1101,8 @@ describe("a price typed per day or month", () => {
       }),
       priceChanges: [{ line: 0, each: BigInt(price.each), per: price.per, reason: "" }],
     });
-    if (!planned.ok) return { reason: planned.reason, line: planned.line };
+    // Refused: what the line's price is for comes along, so that its pencil stays.
+    if (!planned.ok) return { reason: planned.reason, line: planned.line, unit: planned.units?.[0] };
     return {
       total: planned.charges.reduce((sum, c) => sum + Number(c.total), 0),
       changed: planned.charges.some((c) => c.lines.some((l) => "price_changed" in l && l.price_changed)),
@@ -1122,13 +1123,17 @@ describe("a price typed per day or month", () => {
     expect(await typed({ each: 27_000, per: "day" }, { completed: 1 })).toMatchObject({ total: 81_000, changed: false });
   });
   it("higher: refused, naming the line", async () => {
-    expect(await typed({ each: 30_001, per: "day" })).toEqual({ reason: "price_too_high", line: 0 });
-    expect(await typed({ each: 30_000, per: "day" }, { completed: 1 })).toEqual({ reason: "price_too_high", line: 0 });
+    expect(await typed({ each: 30_001, per: "day" })).toMatchObject({ reason: "price_too_high", line: 0 });
+    expect(await typed({ each: 30_000, per: "day" }, { completed: 1 })).toMatchObject({
+      reason: "price_too_high",
+      line: 0,
+      unit: { per: "day", before: 81_000 },
+    });
   });
   it("typed per day, and the line is per month now: asked again, never guessed", async () => {
     expect(
       await typed({ each: 25_000, per: "day" }, { period: "month", amount: "600000", end: new Date("2026-08-15T03:00:00Z") }),
-    ).toEqual({ reason: "price_unit_changed", line: 0 });
+    ).toMatchObject({ reason: "price_unit_changed", line: 0, unit: { per: "month" } });
   });
   it("2 months at ฿6,000, typed ฿5,000 a month: ฿10,000 over its months", async () => {
     expect(

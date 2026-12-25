@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import en from "@/messages/en.json";
 import th from "@/messages/th.json";
 import type { LineUnit } from "@mango/core/line-price";
-import { LinePrice, readTyped, type LinePriceProps } from "./line-price";
+import { LinePrice, readTyped, RefusedLine, withUnread, type LinePriceProps } from "./line-price";
 
 const day: LineUnit = { per: "day", count: 3, qty: 1, extraDays: 0, num: 3, den: 1, before: 75_000, list: 75_000 };
 const month: LineUnit = {
@@ -79,6 +79,46 @@ describe("a line's price", () => {
     expect(text(render({}, "th"))).toBe("3 วัน × ฿250.00");
     for (const per of ["hour", "day", "week", "month", "rental"] as const)
       expect(text(render({ unit: { ...day, per }, startOpen: true }, "th"))).toMatch(/[ก-๙]/);
+  });
+});
+
+describe("a refused price", () => {
+  const say = (node: React.ReactNode, locale: "en" | "th" = "en") =>
+    text(
+      renderToStaticMarkup(
+        <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : th} timeZone="UTC">
+          {node}
+        </NextIntlClientProvider>,
+      ),
+    );
+  it("typed for a day, by the month now: said with both words, naming the line; the pencil stays", () => {
+    const price = { each: 22_000, per: "day" } as const;
+    expect(say(<RefusedLine index={1} name="Honda Click" reason="price_unit_changed" price={price} unit={month} currency="THB" />)).toBe(
+      "Line 2, Honda Click: This price was per day; the rental is now per month.",
+    );
+    const html = render({ unit: month, price });
+    expect(html).toContain('data-testid="new-line-0-price"');
+    expect(html).toContain('data-testid="new-line-0-price-undo"');
+  });
+  it("above what the line comes to now (a discount came on): how much at most", () => {
+    expect(
+      say(<RefusedLine index={0} name="Honda Click" reason="price_too_high" price={{ each: 24_000, per: "day" }} unit={{ ...day, before: 67_500 }} currency="THB" />),
+    ).toBe("Line 1, Honda Click: The price can only go down here: THB 225.00 a day at most.");
+  });
+  it("every unit has its words, in Thai too; another refusal, or a line without a price: nothing", () => {
+    for (const per of ["hour", "day", "week", "month", "rental"] as const)
+      for (const locale of ["en", "th"] as const)
+        expect(
+          say(<RefusedLine index={0} name="A" reason="price_unit_changed" price={{ each: 1, per }} unit={{ ...day, per: per === "day" ? "week" : "day" }} currency="THB" />, locale),
+        ).toMatch(locale === "en" ? /^Line 1, A: This price was .+; the rental is now .+\.$/ : /[ก-๙]/);
+    expect(say(<RefusedLine index={0} name="A" reason="cant_be_priced" price={null} unit={null} currency="THB" />)).toBe("");
+  });
+  it("holds Reserve back for its own line: another line's answer doesn't let it through", () => {
+    const refused = withUnread([], 0, true);
+    expect(withUnread(refused, 1, false)).toEqual([0]);
+    expect(withUnread(refused, 1, false)).toBe(refused);
+    expect(withUnread(withUnread(refused, 1, true), 0, false)).toEqual([1]);
+    expect(withUnread(refused, 0, false)).toEqual([]);
   });
 });
 

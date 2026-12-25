@@ -76,6 +76,31 @@ describe("a line's count", () => {
       "#1038 is still waiting for one.",
     );
   });
+  it("a hold: until it runs out, by the time alone on the same day; several: the first one", () => {
+    const hold = { until: "2026-12-20T08:40:00.000Z", asOf: "2026-12-20T07:50:00.000Z" };
+    const held = (over: object = {}) => order({ number: 12, until: hold.until, hold, ...over });
+    expect(say({ free: 0, short: 1, reasons: [held()] })).toBe(
+      "None free for these dates. #12 holds it until 15:40.",
+    );
+    expect(say({ free: 0, short: 1, reasons: [held({ several: true })] })).toContain(
+      "#12 holds the first one until 15:40.",
+    );
+    // Asked before midnight, over after it: the day is said too.
+    expect(
+      say({ free: 0, short: 1, reasons: [held({ hold: { ...hold, asOf: "2026-12-19T16:50:00.000Z" } })] }),
+    ).toContain("#12 holds it until Sun, Dec 20, 15:40.");
+    expect(say({ free: 0, short: 1, reasons: [held()] }, "th")).toMatch(/#12 .*[ก-๙].*15:40/);
+  });
+  it("kept for the time between two rentals", () => {
+    expect(say({ free: 3, short: 1, taken: true, reasons: [order({ between: "after" })] })).toBe(
+      "This vehicle isn't free for these dates. With the time between rentals, #1038 keeps it until Tue, Dec 22, 18:00.",
+    );
+    expect(say({ free: 3, short: 1, taken: true, reasons: [order({ between: "before" })] })).toContain(
+      "With the time between rentals, #1038 needs it back by Tue, Dec 22, 18:00.",
+    );
+    for (const between of ["after", "before"] as const)
+      expect(say({ free: 0, short: 1, reasons: [order({ between })] }, "th")).toMatch(/[ก-๙].*#1038/);
+  });
   it("in repair, with and without an end", () => {
     const repair = (over: object): Reason => ({
       kind: "repair",

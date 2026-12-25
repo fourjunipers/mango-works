@@ -369,6 +369,106 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   await expect(page.getByTestId("history")).toContainText("Price changed");
 });
 
+test("short, then a bike comes free: counted again by itself, and at a click on the window; what was typed stays", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, FAZZIO, 80, 82);
+  await save(page, "reserve");
+  const order = page.url().split("/").pop();
+  /** The colleague's order moves to another week, or back. */
+  const move = (days: number) =>
+    withLocalStackDb(async (c) => {
+      await c.query("begin");
+      await c.query("set local session_replication_role = replica");
+      await c.query(
+        `update platform.reservations set starts_at = starts_at + $2 * interval '1 day', ends_at = ends_at + $2 * interval '1 day',
+           block_period = tstzrange(lower(block_period) + $2 * interval '1 day', upper(block_period) + $2 * interval '1 day', '[)')
+         where booking_id = $1`,
+        [order, days],
+      );
+      await c.query(
+        `update platform.unit_blocks b set period = r.block_period
+         from platform.reservations r where r.id = b.reservation_id and r.booking_id = $1`,
+        [order],
+      );
+      await c.query("commit");
+    });
+  await start(page, FAZZIO, 80, 82);
+  await page.locator("#new-notes").fill("Hotel Sea View");
+  await expect(free(page, 0)).toContainText("None free");
+  await expect(button(page, "reserve")).toBeDisabled();
+  await page.getByTestId("new-line-0-price").click();
+  await page.getByLabel("Price a day").fill("27");
+  await move(7);
+  // Nobody touches the page.
+  await expect(free(page, 0)).toHaveText("1 free", { timeout: 40_000 });
+  await expect(page.getByLabel("Price a day")).toHaveValue("27");
+  await expect(page.getByLabel("Price a day")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#new-notes")).toHaveValue("Hotel Sea View");
+  await expect(button(page, "reserve")).toBeEnabled();
+
+  await move(-7);
+  await start(page, FAZZIO, 80, 82);
+  await expect(free(page, 0)).toContainText("None free");
+  await move(7);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(free(page, 0)).toHaveText("1 free", { timeout: 5_000 });
+  await expect(button(page, "reserve")).toBeEnabled();
+});
+
+test("a refused price holds Reserve back for its own line; a price that no longer fits names its line and keeps its pencil", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, CLICK, 90, 93);
+  const price = page.getByTestId("new-line-0-price");
+  await price.click();
+  await page.getByLabel("Price a day").fill("280");
+  await page.keyboard.press("Enter");
+  await expect(line(page, 0).getByRole("alert")).toBeVisible();
+  await add(page, NMAX);
+  await expect(free(page, 1)).toHaveText("1 free");
+  await expect(page.getByTestId("new-line-1-price")).toBeVisible();
+  await expect(line(page, 0).getByRole("alert")).toBeVisible();
+  await expect(button(page, "reserve")).toBeDisabled();
+  await page.getByLabel("Price a day").fill("240");
+  await page.keyboard.press("Enter");
+  await expect(button(page, "reserve")).toBeEnabled();
+
+  const priced = (amount: number, period: string) =>
+    rows("update platform.product_pricing set price_amount = $2, price_period = $3 where product_id = $1", [
+      ids[CLICK],
+      amount,
+      period,
+    ]);
+  try {
+    await priced(22500, "day");
+    await dates(page, 90, 94);
+    const refused = page.getByTestId("price-refused");
+    await expect(refused).toHaveText(
+      /^Line 1, Honda Click 125: The price can only go down here: .*225\.00 a day at most\.$/,
+    );
+    await look(page, "11-price-no-longer-fits");
+    await priced(600000, "month");
+    await dates(page, 90, 95);
+    await expect(refused).toHaveText(
+      "Line 1, Honda Click 125: This price was per day; the rental is now per month.",
+    );
+    await price.click();
+    await page.getByLabel("Price a month").fill("5000");
+    await page.keyboard.press("Enter");
+    await expect(refused).toHaveCount(0);
+    await expect(page.getByTestId("new-line-0-amount")).toContainText("5,000.00");
+    await expect(button(page, "reserve")).toBeEnabled();
+  } finally {
+    await priced(25000, "day");
+  }
+});
+
 /** The test's one member: a shop must keep an owner, so its check is off for this change alone. */
 const role = (to: "owner" | "staff") =>
   withLocalStackDb(async (c) => {
