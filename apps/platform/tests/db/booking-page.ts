@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll } from "vitest";
 import { answerOf, callPublic, newSecret, sha256, type Answer, type Called } from "./files";
 import { anonClient, sql, sqlValue, type TestTenant } from "./helpers";
-import { name, service, vehicle } from "./order-status";
+import { name, vehicle } from "./order-status";
 
 export const SECRET = newSecret();
 export const THAI = { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" };
