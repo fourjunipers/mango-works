@@ -241,6 +241,15 @@ describe("Stripe's faults", () => {
     expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
   });
 
+  it("a list that misses the refused card: no_answer, not 'never tried'", async () => {
+    const { ref } = await open();
+    stripe.customer.isRefused(ref, "declined");
+    stripe.faults.next("GET /v1/charges", {
+      spoil: (said) => (said.data = []),
+    });
+    expect(await payments.standing(ref)).toEqual(refusal("no_answer"));
+  });
+
   it("paid in a way we don't know: no_answer, not left out", async () => {
     const { ref } = await paid();
     stripe.faults.next("GET /v1/charges", {
