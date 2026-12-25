@@ -25,6 +25,12 @@ Owners, managers and staff.
 
 Later you find the same line on the order, under the payment. The slips for a deposit are in the deposit's card.
 
+## Who the paper is made out to
+
+The customer on the order. With no customer it says **Walk-in customer**. So check the customer's name before you take the money: a paper that is made doesn't change by itself.
+
+A company's name or a tax ID can't be put on a paper yet: that page isn't open. Ask the owner when a customer needs one.
+
 ## Paper missing
 
 The money is recorded. Only the paper wasn't made. Press **Make paper**.

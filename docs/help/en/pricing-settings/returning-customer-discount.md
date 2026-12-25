@@ -4,7 +4,7 @@ summary: Give customers who have rented before an automatic percentage off their
 roles: [owner, manager]
 keywords: [returning customer, repeat customer, loyalty discount, regular customer, automatic discount, ส่วนลดลูกค้าเก่า, ลูกค้าประจำ, ส่วนลดอัตโนมัติ]
 screens: [/[tenant]/settings/pricing, /[tenant]/products/[id], /[tenant]/new-order, /[tenant]/orders/[id]]
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 
 # Set up the returning-customer discount
@@ -43,7 +43,7 @@ The discount is taken after seasonal prices. Each coupon then decides whether it
 
 ## Try it
 
-Tick **Returning customer** in **Check a price** on any product's Pricing tab, or on the **Price check** tab. See [Check a price](../products/check-a-price.md). While the discount is off, the tick says "The shop’s returning-customer discount is off (Settings › Pricing and tax)."
+Tick **Returning customer** in **Check a price** on any product's Pricing tab, or in the **Price check**. See [Check a price](../products/check-a-price.md). While the discount is off, the tick says "The shop’s returning-customer discount is off (Settings › Pricing and tax)."
 
 ## Common problems
 

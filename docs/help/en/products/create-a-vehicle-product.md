@@ -4,7 +4,7 @@ summary: Create a product such as "Honda Click 160", choose its kind and categor
 roles: [owner, manager]
 keywords: [new product, add model, make and model, bike model, kind, category, scooter, motorbike, car, boat, buffer, minimum age, licence class, book online, สินค้าใหม่, เพิ่มรุ่น, ประเภท, หมวด, มอเตอร์ไซค์, สกู๊ตเตอร์, รถยนต์]
 screens: [/[tenant]/products, /[tenant]/products/new, /[tenant]/products/[id]]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Create a vehicle product (what you rent out)
@@ -29,7 +29,7 @@ Who can do this: owners and managers. Staff, mechanics and drivers can open a pr
 
    If you came here from **Add vehicle** (with **Product not here? Add it first**), there is no "What are you adding?" choice, and the button reads **Save and add a vehicle** instead: it saves the product and takes you back to adding the vehicle.
 
-The product opens with "Product saved. Add its vehicles on the Units tab." and its tabs: **Details**, **Units** (its vehicles), **Pricing**, **Extras**, **Moto Mangos** (motorbikes only) and **History**. Next:
+The product opens with "Product saved. Add its vehicles on the Units tab." and its tabs: **Details**, **Units** (its vehicles), **Pricing**, **Extras**, **Service schedule**, **Moto Mangos** (motorbikes only, and not open for every shop yet) and **History**. Next:
 
 - [Add a vehicle to your fleet](../fleet/add-a-vehicle.md)
 - [Set prices by rental length](price-by-rental-length.md)

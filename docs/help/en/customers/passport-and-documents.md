@@ -33,7 +33,7 @@ Don't type it in **Notes**.
 
 A photo or a PDF is fine, up to 4 MB.
 
-For a new customer, the photos are sent when you save the customer. Keep the page open until they are sent. **Remove** takes off a photo you haven't sent yet.
+For a new customer, the photos are sent when you save the customer. Keep the page open until they are sent. **Remove {type}** takes off a photo you haven't sent yet.
 
 ## Open or delete a photo
 

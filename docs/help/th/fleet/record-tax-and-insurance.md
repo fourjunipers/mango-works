@@ -4,7 +4,7 @@ summary: เพิ่มบันทึกการต่ออายุให�
 roles: [owner, manager, staff, mechanic]
 keywords: [road tax, insurance, compulsory insurance, voluntary insurance, inspection, renewal, expiry, policy number, receipt, tax disc, ภาษีรถ, ภาษีและประกัน, พ.ร.บ., ประกันภาคบังคับ, ประกันภาคสมัครใจ, ตรวจสภาพรถ, ต่อภาษี]
 screens: [/[tenant]/fleet/units/[id], /[tenant]/dashboard]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ
@@ -24,6 +24,8 @@ updated: 2026-12-23
 5. กด **เพิ่มบันทึก**
 
 รถที่ขายหรือปลดระวางแล้วไม่มีฟอร์ม **เพิ่มหรือต่ออายุ**
+
+ถ้าภาษีหรือประกันหมดอายุแล้ว หรือจะหมดอายุระหว่างการเช่า กล่อง **รับรถ** จะเตือนใต้ **ก่อนส่งมอบรถ** เป็นเพียงคำเตือน ยังส่งมอบรถได้
 
 แตะจำนวนบันทึกเพื่อดูประวัติ เรียงจากวันหมดอายุล่าสุด หน้าภาพรวมจะเตือนก่อนวันหมดอายุ ดู [ตั้งการเตือนภาษีและประกัน](../../en/shop-settings/tax-and-insurance-reminders.md)
 
