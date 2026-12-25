@@ -3853,7 +3853,8 @@ describe("a price change kept through a re-price (S1)", () => {
 
   it("survivors: a recalculate line must be marked dropped; same_price sent with a charge is refused", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
-    const o = await reviewersRental(minutes(-31 * 24 * 60));
+    const own = await freshBike(2);
+    const o = await reviewersRental(minutes(-31 * 24 * 60), own);
     await pickUp(o.orderId);
     const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentalIds[0], nowSent(), "credit", "recalculate");
     if (!built.ok) throw new Error(JSON.stringify(built));
@@ -3865,11 +3866,10 @@ describe("a price change kept through a re-price (S1)", () => {
       p_request: built.request,
     } as never);
     expect(unmarked.error?.message).toBe("invalid_charge");
-    const twin = await vehicle(shop, 1);
-    await price(twin.id, thb(300));
+    // The same model: to another one a typed price is priced again (14.9).
     const at = nowSent();
     const ctx = await ctxOf(o.orderId);
-    const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === twin.id)!.unitId;
+    const unit = (await swapUnitsFor(ctx, o.rentalIds[0], at)).find((u) => u.productId === own)!.unitId;
     const same = await swapFor(ctx, o.rentalIds[0], at, { unitId: unit, option: "remainder", leftover: "credit", repair: false });
     if (!same.ok) throw new Error(JSON.stringify(same));
     const withCharge = await staff().rpc("swap_rental_unit", {
