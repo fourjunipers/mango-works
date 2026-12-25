@@ -34,11 +34,18 @@ const FACTS = {
     whatsapp: "+1 555 000 0001",
   },
 };
+/** The shop's mail is given only what it prints (and the customer's id, for their delete). */
 const SHOP = {
-  ...FACTS,
+  order_id: FACTS.order_id,
+  code: FACTS.code,
+  timezone: FACTS.timezone,
+  currency: FACTS.currency,
+  bikes: FACTS.bikes,
+  extras: FACTS.extras,
+  total: FACTS.total,
   order_number: 1042,
   slug: "riverside",
-  customer: { name: "Ann Example", phone: "+4915550000", hotel: "Hotel Sea" },
+  customer: { id: "c-1", name: "Ann Example", phone: "+4915550000", hotel: "Hotel Sea" },
 };
 
 function mail(over: Partial<BookingMail> = {}): BookingMail {
@@ -66,7 +73,7 @@ describe("Booked, to the customer", () => {
       "2 × Helmet",
       "Delivery",
       "Total: $1,300.50",
-      "Total: $1,300.50\nDeposit, given back at return: $2,000\nDue at pickup: $3,300.50\n",
+      "Total: $1,300.50\nRefundable deposit: $2,000\nDue at pickup: $3,300.50\n",
       "Please bring your passport and your driving licence.",
       "1 Test Road\nTesttown",
       "https://maps.example/?q=a&b=c",
@@ -87,7 +94,7 @@ describe("Booked, to the customer", () => {
 
   it("no order number and nothing the sender typed, even when the facts had it; no link but the map and WhatsApp", () => {
     const { subject, text, html } = wordBookingMail(
-      mail({ payload: { ...SHOP, customer: { name: "BUY PILLS", phone: "+4999999", hotel: "evil.example" } } }),
+      mail({ payload: { ...FACTS, ...SHOP, customer: { name: "BUY PILLS", phone: "+4999999", hotel: "evil.example" } } }),
       "https://site.test",
     );
     for (const words of [subject, text, html])
@@ -115,23 +122,25 @@ describe("Booked, to the customer", () => {
       }),
       null,
     );
-    for (const no of ["Deposit", "Extras", "Canceling", "Reply", "javascript", "null", "undefined"]) {
+    for (const no of ["eposit", "Extras", "Canceling", "Reply", "javascript", "null", "undefined"]) {
       expect(text).not.toContain(no);
       expect(html).not.toContain(no);
     }
-    expect(text).toContain("Total: $1,300.50\n\n");
+    expect(text).toContain("Total: $1,300.50, to pay at pickup\n\n");
     expect(text).not.toMatch(/Paid|still to pay|Due/);
+    const free = { ...FACTS, total: "0", rental_open: "0", deposit: "0", due: "0" };
+    expect(wordBookingMail(mail({ payload: free }), null).text).not.toContain("to pay");
     expect(text).not.toMatch(/\n{3}/);
   });
 
   it("paid online in part: what was paid, what is still to pay, the deposit, and what is due at pickup", () => {
     const paid = { ...FACTS, total: "160000", paid: "16000", rental_open: "144000", deposit: "200000", due: "344000" };
     expect(wordBookingMail(mail({ payload: paid }), null).text).toContain(
-      "Total: $1,600\nPaid now: $160\nRental still to pay: $1,440\nDeposit, given back at return: $2,000\nDue at pickup: $3,440\n",
+      "Total: $1,600\nPaid now: $160\nRental still to pay: $1,440\nRefundable deposit: $2,000\nDue at pickup: $3,440\n",
     );
     const none = wordBookingMail(mail({ payload: { ...paid, deposit: "0", due: "144000" } }), null).text;
     expect(none).toContain("Total: $1,600\nPaid now: $160\nRental still to pay: $1,440\n\n");
-    expect(none).not.toMatch(/Deposit|Due/);
+    expect(none).not.toMatch(/deposit|Due|to pay at/);
     const thai = wordBookingMail(mail({ payload: { ...paid, language: "th" } }), null).text;
     expect(thai).toContain("หนังสือเดินทาง");
     expect(thai).toContain("ใบขับขี่");
@@ -232,7 +241,7 @@ describe("the sender's name", () => {
       due_at: "2035-03-14T10:00:00Z",
       to: ["x@example.test"],
       words: null,
-      ...mail({ kind, payload: SHOP }),
+      ...mail({ kind, payload: kind === "booking_new" ? SHOP : FACTS }),
     });
     const messages = [started(1, "booking_confirmed"), started(2, "booking_new")];
     const store: OutboxStore = {

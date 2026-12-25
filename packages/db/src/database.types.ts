@@ -2177,11 +2177,11 @@ isOneToOne: false
 "booking_canceled_mail":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
-"booking_mail_failed":
-{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: boolean
-                           },
 "booking_inputs":
 { Args: { "p_location_id": string,"p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
+                           },
+"booking_mail_failed":
+{ Args: { "p_order_id": string,"p_since"?: string,"p_tenant_id": string }; Returns: boolean
                            },
 "bookings_at_risk":
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
