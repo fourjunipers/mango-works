@@ -27,7 +27,7 @@
  */
 import { expect as baseExpect, test, type Page, type Request } from "@playwright/test";
 import { exactlyOne } from "@mango/db/rows";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid, typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned, type OwnVehicle } from "./own-fleet";
 import {
@@ -88,11 +88,7 @@ async function outLate(page: Page, vehicle: OwnVehicle) {
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   await page.getByTestId("main-action").click();
-  const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
   // Picked up at the booked start, as e2e/orders.spec.ts does: a return
   // time before the booked end must not be before the pickup.
   const moved = await service()

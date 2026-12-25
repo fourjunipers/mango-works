@@ -13,6 +13,8 @@ import { expect as baseExpect, test, type Locator, type Page, type Request, type
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, ownClientAddress } from "./steps";
+import { leaveDeposit } from "../e2e/handover";
+import { openMoney, takeMoney } from "../e2e/take-money";
 
 // Each step waits on the server (pricing, the order functions).
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -956,13 +958,6 @@ test("a late return asked about its reading first, then the charge changes: the 
 /** The page's own top: what a closed dialog's answer left there. */
 const READING_WORDS =
   "Nothing was saved: an odometer reading needs a look. Open the dialog again and check it.";
-const takePayment = async (page: Page) => {
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Take payment" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "Take payment" })).toBeVisible();
-  return dialog;
-};
 
 test("fuel: where a tap doesn't move the handle, it takes the stop under the finger, Empty only at its end", async ({
   page,
@@ -1024,13 +1019,13 @@ test("an answer closes only its own dialog: a payment being typed stays open, wh
     await dialog.getByTestId("odometer").fill("2010");
     await pickUpButton(dialog).click();
     await close(page);
-    const payment = await takePayment(page);
-    await payment.getByLabel("Amount").fill("12.34");
+    const { rental } = await openMoney(page);
+    await rental.fill("12.34");
     answer.go();
     if (reason)
       await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", reason);
     else await expect(page.getByTestId("handover-block")).toHaveCount(1);
-    await expect(payment.getByLabel("Amount")).toHaveValue("12.34");
+    await expect(rental).toHaveValue("12.34");
     await close(page);
   }
 });
@@ -1083,10 +1078,7 @@ test("a refusal that came after closing: in words, kept by a payment, gone when 
   await expect(refusal).toHaveAttribute("data-reason", "lower_reading");
   await expect(refusal).toHaveText(READING_WORDS);
 
-  const payment = await takePayment(page);
-  await payment.getByLabel("Amount").fill("10");
-  await payment.locator('button[type="submit"]').click();
-  await expect(payment).toBeHidden();
+  await takeMoney(page, [{ rental: 10 }]);
   await expect(refusal).toHaveText(READING_WORDS);
 
   await openPickup(page);
@@ -1116,9 +1108,7 @@ test("the deposit's line goes once the order shows the deposit as taken; the ref
   await expect(page.getByText(NOT_RECORDED)).toBeVisible();
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
 
-  await page.getByRole("button", { name: "Take deposit" }).click();
-  await dialog.locator('button[type="submit"]').click();
-  await expect(dialog).toBeHidden();
+  await takeMoney(page, [{ deposit: "shown" }]);
   await expect.poll(() => depositsTaken(orderId)).toEqual([3_000]);
   await expect(page.getByText(NOT_RECORDED)).toHaveCount(0);
   await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
@@ -1136,7 +1126,7 @@ test("a lost answer with no deposit ticked: the second press is refused at the t
   await onConfirms(page, answerLost);
   const dialog = await openPickup(page);
   await dialog.getByTestId("odometer").fill("2010");
-  await dialog.getByRole("checkbox", { name: /Take the deposit now/ }).uncheck();
+  await leaveDeposit(dialog);
   await pickUpButton(dialog).click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
   await expect(dialog).not.toContainText(NOT_RECORDED);
@@ -1726,10 +1716,7 @@ test("an extra charge on a phone: only the button saves, a lost answer pressed a
 
   // Kept from the deposit, by the dialog that keeps it today. What is kept
   // pays the order's open charges, the oldest first: the rental is paid before.
-  await page.getByRole("button", { name: "Take payment" }).click();
-  await sheet.getByLabel("Amount").fill("40");
-  await sheet.getByRole("button", { name: "Record" }).click();
-  await expect(sheet).toBeHidden();
+  await takeMoney(page, [{ rental: 40 }]);
   await charges.getByRole("button", { name: "Keep it from the deposit" }).click();
   await expect(sheet.getByLabel("Keep it (in part or whole)")).toBeChecked();
   await expect(sheet.getByLabel("Amount")).toHaveValue("8.50");

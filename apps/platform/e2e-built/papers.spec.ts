@@ -13,6 +13,7 @@ import en from "../messages/en.json" with { type: "json" };
 import { makePeople, removePeople, thb, type People, type Role } from "./cash-shop";
 import { buyer, charge, deposit, openSwitch, papersOn, pay, refund, SELLER } from "./papers-shop";
 import { SalesShop } from "./sales-shop";
+import { takeMoney } from "../e2e/take-money";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 const PHONE = 375;
@@ -98,8 +99,7 @@ test("at the counter, 375 px: after Take payment the paper's number stands there
   const { page, errors } = await open(browser, "staff", PHONE);
   await go(page, `orders/${anna.id}`);
   await expect(page.getByTestId("new-papers")).toHaveCount(0);
-  await button(page, "Take payment").first().click();
-  await page.getByRole("dialog").getByRole("button", { name: en.OrderActions.money.record }).click();
+  await takeMoney(page, [{ rental: "shown" }]);
 
   const fresh = page.getByTestId("new-papers");
   await expect(fresh).toContainText(/TI-\d{4}-00001/);

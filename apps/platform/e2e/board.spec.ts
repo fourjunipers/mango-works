@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid } from "./handover";
 import { demo } from "./helpers";
 import {
   addProduct,
@@ -33,7 +33,6 @@ import {
   service,
   setWhen,
   signInAs,
-  status,
 } from "./orders";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import { ownerClient } from "./shop-settings";
@@ -117,16 +116,7 @@ async function reserve(
 
 async function pickUp(page: Page) {
   await page.getByTestId("main-action").click();
-  const deposit = page
-    .getByRole("dialog")
-    .getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Pick up" })
-    .click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
 }
 
 /**

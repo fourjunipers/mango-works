@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * The one step a pickup and a return ask since check-out PR 2, and a swap
@@ -21,4 +21,19 @@ export async function typeReadings(dialog: Locator) {
     const last = await vehicle.getByText(/^Last reading /).innerText();
     await vehicle.getByTestId("odometer").fill(last.replace(/[^\d.]/g, ""));
   }
+}
+
+/** Leaves a deposit asked at pickup for later: the Pick-up form takes none. */
+export async function leaveDeposit(dialog: Locator) {
+  const deposit = dialog.getByRole("checkbox", { name: /Take the deposit now/ });
+  if (await deposit.isVisible()) await deposit.uncheck();
+}
+
+/** Fills in the open Pick-up form with no money taken, presses it, and waits until the vehicle is out. */
+export async function pickUpUnpaid(page: Page) {
+  const dialog = page.getByRole("dialog");
+  await leaveDeposit(dialog);
+  await typeReadings(dialog);
+  await dialog.getByRole("button", { name: "Pick up" }).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
 }
