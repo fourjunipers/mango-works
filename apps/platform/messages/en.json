@@ -4729,5 +4729,72 @@
       "taxIdMissing": "Save the tax ID first.",
       "changed": "The shop's details changed. Reload the settings page and open the sample again."
     }
+  },
+  "Book": {
+    "title": "Book at {shop}",
+    "pickup": "Pickup",
+    "return": "Return",
+    "time": "Time",
+    "howMany": "How many bikes",
+    "shopTime": "Times are the shop's local time.",
+    "looking": "Looking…",
+    "longer": "Longer than {days} days, or more bikes?",
+    "ask": "Ask on WhatsApp",
+    "shorter": "Return by {time} and pay {days, plural, one {# day} other {# days}} instead of {now}.",
+    "bikes": "Bikes",
+    "for": "{bikes, plural, one {} other {# bikes, }}{days, plural, one {# day} other {# days}}",
+    "fromDays": "Only for {days} days or longer",
+    "notFree": "Not free",
+    "noBikes": "No bikes for this time. Try another day.",
+    "nothing": "Online booking isn't possible right now. Please ask us.",
+    "gone": "This bike isn't free for this time any more. Choose another one.",
+    "back": "Other bikes and times",
+    "included": "Included: {list}",
+    "extras": "Extras",
+    "eachBike": "With each bike.",
+    "boxes": {
+      "hotel": "Hotel name and address",
+      "name": "Name",
+      "phone": "Phone",
+      "phoneHelp": "With your country code, for example +49",
+      "email": "Email"
+    },
+    "errors": {
+      "hotel": "Write the hotel's name and address.",
+      "name": "Write your name.",
+      "phone": "Start with + and your country code, for example +49 171 1234567.",
+      "email": "Check your email address."
+    },
+    "sums": {
+      "total": "Total",
+      "deposit": "Deposit, given back at return",
+      "bring": "Bring with you"
+    },
+    "payNothing": "You pay nothing now. You pay at pickup.",
+    "book": "Book",
+    "booking": "Booking…",
+    "others": "See other bikes and times",
+    "trouble": {
+      "taken": "Just taken. Somebody was faster.",
+      "dates": "This time can't be booked any more.",
+      "price": "The price is now {total}. Nothing is booked yet. Press Book to take it.",
+      "try_again": "Nothing is booked yet. Please press Book again.",
+      "no_answer": "We don't know yet whether your booking arrived. Press Book again: you won't book twice.",
+      "ask": "This can't be booked online. Please ask us."
+    },
+    "done": {
+      "title": "Booked",
+      "code": "Your code is",
+      "picture": "Take a picture of this.",
+      "from": "Pickup: {when}",
+      "to": "Return: {when}",
+      "map": "Map"
+    },
+    "notFound": {
+      "title": "Page not found",
+      "body": "There is no booking page here."
+    },
+    "broken": "Something went wrong. Please try again.",
+    "again": "Try again"
   }
 }

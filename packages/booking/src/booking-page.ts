@@ -296,6 +296,12 @@ function shorterOf(read: PageRead, time: PageTime, bikes: number, free: PageBike
   return cheaper ? { to: by, days } : null;
 }
 
+/**
+ * No tick says "delivery" yet. A service that isn't cover is brought
+ * somewhere or fetched from there: the page asks for the hotel.
+ */
+const asksHotel = (extra: PageRead["extras"][number]) => extra.type === "service" && !extra.damage_cover;
+
 /** At most this many extras can be ticked: each set of ticks has its price ready. */
 const MOST_EXTRAS = 8;
 
@@ -367,9 +373,7 @@ export function choiceOf(
       id: e.id,
       name: e.name,
       adds: String(BigInt(sets[1 << n].total) - BigInt(sets[0].total)),
-      // No tick says "delivery" yet. A service that isn't cover is brought
-      // somewhere or fetched from there: the page asks for the hotel.
-      hotel: e.type === "service" && !e.damage_cover,
+      hotel: asksHotel(e),
     })),
     sets,
   };
@@ -410,6 +414,8 @@ export type PageAnswer =
         | "taken"
         /** That time can't be booked (any more). */
         | "dates"
+        /** Something is brought to the hotel, and no hotel was named. */
+        | "hotel"
         /** Nothing was written, send it again. */
         | "try_again"
         /** Everything else, in one sentence: ask on WhatsApp. */
@@ -499,6 +505,9 @@ async function bookOnce(
     // One of this bike's that ran out is "taken"; any other was never there.
     const own = extrasOf(read.pricing, wanted.bike).map((row) => row.extra_product_id);
     return told(extras.every((id) => own.includes(id)) ? "unavailable" : "not_online");
+  }
+  if (!customer.hotel && read.extras.some((e) => extras.includes(e.id) && asksHotel(e))) {
+    return { ok: false, reason: "hotel" };
   }
   const decided = decide(read, time, wanted, now);
   if (!decided.ok) return told(decided.reason);

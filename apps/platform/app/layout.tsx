@@ -63,7 +63,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         )}
       </head>
       <body className="min-h-full">
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        {/* No words from here: a customer's booking page would carry the whole
+            staff app's. Each part that needs them sends them (Words). */}
+        <NextIntlClientProvider messages={null}>{children}</NextIntlClientProvider>
         <ServiceWorker />
         <ThemeSync theme={theme} />
       </body>

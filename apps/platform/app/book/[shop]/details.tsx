@@ -1,0 +1,210 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import type { PageAnswer, PageChoice, PageRead, WallTimes } from "@mango/booking/booking-page";
+import { Field, inputClass } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import { readDetails, type DetailErrors, type Typed } from "@/lib/booking-page-form";
+import { keyFor, remember, type Booked } from "@/lib/booking-page-memory";
+import { pageMoney, pageTime } from "@/lib/booking-page-words";
+import { bookAction } from "./actions";
+import { AskLink } from "./ask-link";
+import { Done, Sums } from "./done";
+import { useTyped } from "./typing";
+
+type Trouble = Exclude<Extract<PageAnswer, { ok: false }>["reason"], "hotel"> | "no_answer";
+
+/** Screen 2: extras, who books, the sum, and one button. Screen 3 once booked. */
+export function Details({
+  shop,
+  choice,
+  bikes,
+  times,
+  back,
+  currency,
+  cancelText,
+  place,
+}: {
+  shop: string;
+  choice: PageChoice;
+  bikes: number;
+  times: WallTimes;
+  back: string;
+  currency: string;
+  cancelText: string | null;
+  place: PageRead["place"];
+}) {
+  const t = useTranslations("Book");
+  const locale = useLocale();
+  const router = useRouter();
+  const [typed, setTyped] = useTyped();
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [errors, setErrors] = useState<DetailErrors>({});
+  const [trouble, setTrouble] = useState<Trouble>();
+  const [newTotal, setNewTotal] = useState("");
+  const [booked, setBooked] = useState<Booked>();
+  const [pending, startTransition] = useTransition();
+  /** The key while this screen is open, for a browser that keeps nothing. */
+  const key = useRef({ choice: "", key: "" });
+  const money = (minor: string) => pageMoney(minor, currency, locale);
+
+  if (booked) return <Done booked={booked} currency={currency} place={place} />;
+
+  const chosen = choice.extras.filter((extra) => ticked.includes(extra.id));
+  const sums = choice.sets[choice.extras.reduce((set, extra, n) => (ticked.includes(extra.id) ? set | (1 << n) : set), 0)];
+  const toHotel = chosen.some((extra) => extra.hotel);
+
+  function wrong(found: DetailErrors) {
+    setErrors(found);
+    const first = (["hotel", "name", "phone", "email"] as const).find((box) => found[box]);
+    if (first) document.getElementById(first)?.focus();
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    // A hotel typed before its extra was unticked stays here.
+    const sent: Typed = { ...typed, hotel: toHotel ? typed.hotel : "" };
+    const read = readDetails(sent);
+    const found: DetailErrors = read.ok ? {} : { ...read.errors };
+    if (toHotel && !sent.hotel.trim()) found.hotel = "hotel";
+    wrong(found);
+    if (Object.keys(found).length > 0) return;
+    const extras = chosen.map((extra) => extra.id);
+    const what = [choice.id, bikes, times.from, times.to, ...extras].join(" ");
+    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(localStorageOrNone(), shop, what, Date.now()) };
+    setTrouble(undefined);
+    startTransition(async () => {
+      let answer: PageAnswer;
+      try {
+        answer = await bookAction({
+          shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent,
+        });
+      } catch {
+        // The connection, or our server: it may have been booked. The same key goes again.
+        setTrouble("no_answer");
+        return;
+      }
+      if (answer.ok) {
+        const done = { code: answer.code, bike: choice.name, bikes, from: times.from, to: times.to, ...sums };
+        remember(localStorageOrNone(), shop, done, Date.now());
+        setBooked(done);
+        return;
+      }
+      if (answer.reason === "hotel") return wrong({ hotel: "hotel" });
+      setTrouble(answer.reason);
+      if (answer.reason === "price") {
+        setNewTotal(answer.total);
+        router.refresh();
+      }
+    });
+  }
+
+  const box = (name: keyof Typed, props: React.ComponentProps<"input">) => (
+    <Field
+      id={name}
+      label={t(`boxes.${name}`)}
+      help={name === "phone" ? t("boxes.phoneHelp") : undefined}
+      error={errors[name] && t(`errors.${errors[name]}`)}
+    >
+      <input
+        id={name}
+        name={name}
+        value={typed[name]}
+        onChange={(event) => setTyped({ ...typed, [name]: event.target.value })}
+        aria-invalid={errors[name] ? true : undefined}
+        aria-describedby={errors[name] ? `${name}-error` : name === "phone" ? "phone-help" : undefined}
+        className={`${inputClass} text-base`}
+        required
+        {...props}
+      />
+    </Field>
+  );
+
+  return (
+    <form onSubmit={send} noValidate className="space-y-6">
+      <div>
+        <Link href={back} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text">
+          ‹ {t("back")}
+        </Link>
+        <h2 className="text-lg font-semibold break-words">
+          {bikes > 1 && `${bikes} × `}
+          {choice.name}
+        </h2>
+        <p>
+          {pageTime(times.from, locale)} – {pageTime(times.to, locale)}
+        </p>
+        <p className="text-sm text-muted-foreground">{t("shopTime")}</p>
+        {choice.included.length > 0 && (
+          <p className="mt-2 text-sm">
+            {t("included", { list: choice.included.map((e) => `${e.quantity} × ${e.name}`).join(", ") })}
+          </p>
+        )}
+      </div>
+
+      {choice.extras.length > 0 && (
+        <fieldset>
+          <legend className="font-medium">{t("extras")}</legend>
+          <div className="mt-2 divide-y rounded-lg border">
+            {choice.extras.map((extra) => (
+              <label key={extra.id} className="flex min-h-12 cursor-pointer items-center gap-3 px-4 py-2">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-primary"
+                  checked={ticked.includes(extra.id)}
+                  onChange={(event) =>
+                    setTicked(event.target.checked ? [...ticked, extra.id] : ticked.filter((id) => id !== extra.id))
+                  }
+                />
+                <span className="min-w-0 flex-1 break-words">{extra.name}</span>
+                <span>{money(extra.adds)}</span>
+              </label>
+            ))}
+          </div>
+          {bikes > 1 && <p className="mt-1 text-sm text-muted-foreground">{t("eachBike")}</p>}
+        </fieldset>
+      )}
+
+      <div className="space-y-4">
+        {toHotel && box("hotel", { autoComplete: "off", maxLength: 500 })}
+        {box("name", { autoComplete: "name", maxLength: 200 })}
+        {box("phone", { type: "tel", autoComplete: "tel", placeholder: "+49 171 1234567", maxLength: 40 })}
+        {box("email", { type: "email", autoComplete: "email", maxLength: 320 })}
+      </div>
+
+      <div className="space-y-3">
+        <Sums sums={sums} money={money} />
+        <p className="text-sm text-muted-foreground">{t("payNothing")}</p>
+        {cancelText && <p className="text-sm break-words whitespace-pre-line">{cancelText}</p>}
+        <div role="alert">
+          {trouble && (
+            <div className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">
+              <p>{t(`trouble.${trouble}`, { total: newTotal ? money(newTotal) : "" })}</p>
+              {(trouble === "taken" || trouble === "dates") && (
+                <Link href={back} className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">
+                  {t("others")}
+                </Link>
+              )}
+              {trouble === "ask" && <AskLink place={place} label={t("ask")} />}
+            </div>
+          )}
+        </div>
+        <Button type="submit" className="h-12 w-full text-base" disabled={pending}>
+          {pending ? t("booking") : t("book")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Reading window.localStorage itself throws where a browser forbids it. */
+function localStorageOrNone(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  try {
+    return window.localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+  }
+}

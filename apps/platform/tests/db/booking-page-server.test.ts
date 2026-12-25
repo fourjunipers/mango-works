@@ -100,7 +100,9 @@ describe("what is shown is what is booked", () => {
     );
     expect(choice!.extras).toHaveLength(2);
     expect(choice!.sets.at(-1)).toEqual({ total: "160000", deposit: "200000", bring: "360000" });
-    const answer = await bookFromPage(booking(bike, "160000", { extras: [delivery, cover] }), deps);
+    const ask = booking(bike, "160000", { extras: [delivery, cover] });
+    expect(await bookFromPage(ask, deps)).toEqual({ ok: false, reason: "hotel" });
+    const answer = await bookFromPage({ ...ask, customer: { ...ask.customer, hotel: "Hotel Lotus" } }, deps);
     expect(answer).toEqual({ ok: true, code: expect.any(String) });
     expect(orderOf(answer)).toBe("160000 4");
     expect(
