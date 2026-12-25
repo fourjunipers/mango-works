@@ -4195,7 +4195,7 @@
       "remove": "Remove",
       "removeOne": "Remove {type}",
       "sending": "Customer saved. Sending photo {number} of {count}…",
-      "notArrived": "The customer is saved, but {count, plural, one {# photo} other {# photos}} didn't arrive. Add {count, plural, one {it} other {them}} again on their page.",
+      "notArrived": "{count, plural, one {The customer is saved, but # photo didn't arrive. Add it again on their page.} other {The customer is saved, but # photos didn't arrive. Add them again on their page.}}",
       "notArrivedOne": "{type}: {why}",
       "openCustomer": "Open the customer",
       "listFailed": "The photos couldn't be read. Refresh the page."
