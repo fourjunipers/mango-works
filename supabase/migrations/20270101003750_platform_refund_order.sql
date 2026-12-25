@@ -47,8 +47,17 @@
 -- call for each payment, the one the request names first, then the newest,
 -- each with a key made from the request's (md5(key || ':call:' || n)), so a
 -- repeat finds them all. A KEPT DEPOSIT (a payment made from a deposit) is
--- never chosen by the function: its money is given back only when the request
--- names that payment.
+-- never chosen by the function to lower the order: that takes its money only
+-- when the request names that payment. What was paid too much is another
+-- matter: it goes back wherever it sits, a kept deposit included, as
+-- record_refund() gives it back today.
+--
+-- BY CREDIT CARD, the bank's terminal (method 'terminal', 20270101003740).
+-- record_refund()'s rule: the request names the payment, that payment came by
+-- the terminal, and it gives back no more than it has left. One call for that
+-- one payment, never spread. Money paid too much is under the same rule: when
+-- it sits on another payment, or belongs to one, nothing is stored
+-- (terminal_credit_elsewhere): it is given back first, by its own way.
 --
 -- Locks (root CLAUDE.md, the payments ledger): the order's row, `for no key
 -- update`, first and once; the functions it calls ask for it again and have
@@ -64,8 +73,9 @@
 -- so it is not one of the price-writing functions.
 --
 -- p_request:
---   { "order_id", "amount", "method" (cash, transfer, other), "lowers",
---     "idempotency_key", "note"?, "payment_id"?, "received_at"? }
+--   { "order_id", "amount", "method" (cash, transfer, terminal, other),
+--     "lowers", "idempotency_key", "note"?, "payment_id"? (needed by
+--     terminal), "received_at"? }
 --
 -- Answers { ok: true, order_id, amount, lowered, credit_refunded, charge_id
 -- (the credit charge, or null), payment_id, payment_ids, refunds: [{
@@ -79,11 +89,16 @@
 --   key_reused              the key is in the ledger with another amount or
 --                           way, or on another order or kind of row;
 --   order_archived;
---   invalid_payment         payment_id is no payment of this order;
+--   invalid_payment         payment_id is no payment of this order, or the
+--                           way is terminal and it did not come by it;
 --   refund_exceeds_payment  more than can be given back, with "left";
 --   credit_changed          the lowering is not what the window showed, with
 --                           "lowers" and "credit";
---   open_changed            what is open could not be kept as it was;
+--   terminal_credit_elsewhere  by terminal, and what is paid too much does
+--                           not belong to the payment named, with "credit";
+--   open_changed            what is open could not be kept as it was
+--                           (record_refund()'s own credit_changed too: it
+--                           carries other figures than the one above);
 --   whatever record_refund() refuses with, its other fields included
 --   (refund_other_payment, refund_credit_first, ...), and a refusal that
 --   store_charges() raises (charge_rules_changed).
@@ -188,7 +203,7 @@ begin
     or p_request - array['order_id', 'amount', 'method', 'lowers', 'idempotency_key', 'note',
       'payment_id', 'received_at'] <> '{}'::jsonb
     or jsonb_typeof(p_request -> 'method') is distinct from 'string'
-    or (p_request ->> 'method') not in ('cash', 'transfer', 'other')
+    or (p_request ->> 'method') not in ('cash', 'transfer', 'terminal', 'other')
   then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
@@ -200,7 +215,9 @@ begin
   v_method := p_request ->> 'method';
   v_named := platform_private.json_uuid(p_request, 'payment_id', 'invalid_request');
   v_key := platform_private.json_uuid(p_request, 'idempotency_key', 'invalid_request');
-  if v_order_id is null or v_amount is null or v_amount < 1 or v_lowers is null then
+  if v_order_id is null or v_amount is null or v_amount < 1 or v_lowers is null
+    or (v_method = 'terminal' and v_named is null)
+  then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   -- A double click, or a retry after a lost answer, must never give the
@@ -267,7 +284,7 @@ begin
     if v_named is not null and not exists (
       select 1 from platform.payments p
       where p.id = v_named and p.tenant_id = p_tenant_id and p.order_id = v_order_id
-        and p.kind = 'payment')
+        and p.kind = 'payment' and (v_method <> 'terminal' or p.method = 'terminal'))
     then
       return jsonb_build_object('ok', false, 'reason', 'invalid_payment');
     end if;
@@ -279,16 +296,26 @@ begin
     v_before := platform_private.order_open_parts(p_tenant_id, v_order_id);
     v_credit := (platform_private.order_money_core(p_tenant_id, v_order_id) ->> 'credit')::bigint;
     v_lowering := greatest(v_amount - v_credit, 0);
-    -- What can be given back: what is left of every payment; of a kept
-    -- deposit that is not named, only what sits on no charge.
-    select coalesce(sum(case
-        when p.capture_id is null or p.id = v_named then m.amount - m.out_amount
-        else least(greatest(m.free, 0), m.amount - m.out_amount)
-      end), 0)::bigint
+    -- What can be given back: what is left of every payment; of the kept
+    -- deposits that are not named, only what is paid too much, be it money on
+    -- no charge or an open credit charge. By terminal: what is left of the
+    -- one payment named.
+    select coalesce(sum(r.room) filter (where r.chosen), 0)::bigint
+      + case when v_method = 'terminal' then 0 else least(
+        coalesce(sum(r.room) filter (where not r.chosen), 0),
+        coalesce(sum(least(r.free, r.room)) filter (where not r.chosen), 0) + (
+          select coalesce(sum(-c.open), 0)
+          from platform_private.order_charge_money(p_tenant_id, v_order_id) c
+          where c.status <> 'void' and c.total < 0 and c.open < 0))::bigint end
     into v_avail
-    from platform_private.payment_money(p_tenant_id, v_order_id) m
-    join platform.payments p on p.id = m.payment_id
-    where m.kind = 'payment';
+    from (
+      select greatest(m.amount - m.out_amount, 0) as room, greatest(m.free, 0) as free,
+        case when v_method = 'terminal' then p.id = v_named
+          else p.capture_id is null or p.id is not distinct from v_named end as chosen
+      from platform_private.payment_money(p_tenant_id, v_order_id) m
+      join platform.payments p on p.id = m.payment_id
+      where m.kind = 'payment'
+    ) r;
     if v_amount > v_avail then
       return jsonb_build_object(
         'ok', false, 'reason', 'refund_exceeds_payment', 'left', v_avail);
@@ -311,7 +338,8 @@ begin
       -- 4. The refund, by the function of today. The function steers the
       -- payment only when it must: a payment is named, or a kept deposit has
       -- money left that record_refund() would pick by itself.
-      v_steer := v_lowering > 0 and (v_named is not null or exists (
+      -- By terminal there is nothing to steer: the one payment, or nothing.
+      v_steer := v_method <> 'terminal' and v_lowering > 0 and (v_named is not null or exists (
         select 1
         from platform_private.payment_money(p_tenant_id, v_order_id) m
         join platform.payments p on p.id = m.payment_id
@@ -326,6 +354,15 @@ begin
         if (v_answer ->> 'ok')::boolean is true then
           v_calls := 1;
           v_ids := array(select jsonb_array_elements_text(v_answer -> 'payment_ids')::uuid);
+        elsif v_method = 'terminal' then
+          -- Never spread. What is paid too much sits on another payment, or
+          -- another payment paid what it is credited for.
+          v_refusal := case
+            when v_answer ->> 'reason' in ('refund_credit_first', 'refund_other_payment')
+              then jsonb_build_object(
+                'ok', false, 'reason', 'terminal_credit_elsewhere', 'credit', v_credit)
+            else v_answer end;
+          raise exception 'refused' using errcode = 'RFO01';
         elsif v_lowering > 0 and v_answer ->> 'reason' = 'refund_exceeds_payment' then
           -- No one payment has that much left: one call for each.
           v_chunk := true;
@@ -687,6 +724,11 @@ begin
       end if;
     exception
       when sqlstate 'RFO01' then
+        -- record_refund()'s own credit_changed carries "owed", not the
+        -- figures the window reads under that name.
+        if v_refusal ->> 'reason' = 'credit_changed' then
+          return jsonb_build_object('ok', false, 'reason', 'open_changed');
+        end if;
         return v_refusal;
       -- What store_charges() refuses by raising (charge_rules_changed).
       when sqlstate 'P0001' then
