@@ -99,11 +99,12 @@ describe("reading a folder", () => {
     expect(() => readFolder(dir, "migrations")).toThrow(/name/);
   });
 
+  // Its own limit: it reads every migration.
   it("reads every file in supabase/migrations", () => {
     expect(
       readFolder(join(REPO, "supabase/migrations"), "migrations").length,
     ).toBeGreaterThanOrEqual(87);
-  });
+  }, 30_000);
 });
 
 describe("merging the two folders", () => {
@@ -211,6 +212,7 @@ describe("the baseline", () => {
     expect(() => readBaseline(dir)).toThrow(/superseded/);
   });
 
+  // Its own limit: it reads every migration.
   it("the repository's baseline: plain SQL, LF only, superseding every migration it was made from", () => {
     const b = readBaseline(join(REPO, "supabase/baseline"))!;
     expect(
@@ -233,7 +235,7 @@ describe("the baseline", () => {
       expect(f.sql).not.toMatch(/^\\/m);
       expect(f.sql).not.toMatch(/^COPY /m);
     }
-  });
+  }, 30_000);
 
   it("the fixture baseline's list matches its fixture migrations", () => {
     const fixture = join(import.meta.dirname, "fixtures");

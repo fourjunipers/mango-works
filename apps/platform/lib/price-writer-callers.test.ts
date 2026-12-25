@@ -17,6 +17,9 @@ import { PRICE_WRITERS, isPriceWriter } from "@mango/db/price-writers";
 import type { OrderFunction } from "./order-calls";
 import type { StaffDb } from "./staff-booking";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const DATA_API = "https://ep-test.apirest.example.test/app/rest/v1";
 const STAFF = "3a7c0f2e-7d21-4d5e-9b1a-0c7e6f9d2b41";
 const TENANT = "8f0e5b8c-2f6a-4d0b-8b8e-6a3e1c9d7f20";

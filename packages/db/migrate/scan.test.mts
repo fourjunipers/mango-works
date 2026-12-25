@@ -62,6 +62,7 @@ describe("every file in supabase/migrations", () => {
     },
   );
 
+  // Its own limit: it reads every migration.
   it("is not a vacuous check: the bodies are full of begin, end and commit-like words", () => {
     let lines = 0;
     for (const file of files) {
@@ -71,7 +72,7 @@ describe("every file in supabase/migrations", () => {
         .filter((l) => /^\s*(begin|end|commit|rollback)\b/i.test(l)).length;
     }
     expect(lines).toBeGreaterThan(100);
-  });
+  }, 30_000);
 });
 
 describe("refused", () => {

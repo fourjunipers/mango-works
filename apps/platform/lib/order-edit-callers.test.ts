@@ -36,6 +36,7 @@ const NAMED =
   /["'`](?:extend_rental|add_to_order|save_order|edit_return_time|change_late_charge)["'`]/;
 
 describe("the five priced order edits' names outside the tests", () => {
+  // Its own limit: it reads every source file of the repo.
   it("are sent by lib/order-edit-confirm.ts alone; every other file holds them only as a type, a list or a UI key", () => {
     const files = ["apps", "packages"]
       .flatMap((top) => sources(join(ROOT, top)))
@@ -68,5 +69,5 @@ describe("the five priced order edits' names outside the tests", () => {
       // it sends nothing.
       "packages/db/src/price-writers.ts",
     ]);
-  });
+  }, 60_000);
 });

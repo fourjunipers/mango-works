@@ -1684,6 +1684,7 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     },
   );
 
+  // Its own limit: it reads every source file of the repo.
   it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only", () => {
     const listed = execFileSync(
       "git",
@@ -1781,5 +1782,5 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
       "packages/config/eslint/boundaries.mjs",
     ])
       expect(isTestCode(path), path).toBe(false);
-  });
+  }, 60_000);
 });

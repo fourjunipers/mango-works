@@ -8,6 +8,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const web = vi.hoisted(() => ({
   proto: null as string | null,
   sent: new Map<string, string>(),

@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRICE_WRITERS } from "../price-writers";
 import { ANON_KEY, DATA_API, SERVICE_KEY, SUPABASE_URL } from "./harness";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const state = vi.hoisted(() => ({
   signerLoaded: false,
   neonSideLoaded: false,

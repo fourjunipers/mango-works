@@ -76,6 +76,7 @@ describe("the committed baseline", () => {
     }
   });
 
+  // Its own limit: it reads every migration.
   it("writes rows only into the reference tables, each found by the scan of the migrations", () => {
     const tables = [
       ...new Set(
@@ -98,7 +99,7 @@ describe("the committed baseline", () => {
         .map((w) => w.table),
     );
     for (const t of tables) expect(written, t).toContain(t);
-  });
+  }, 30_000);
 });
 
 describe("the filter", () => {

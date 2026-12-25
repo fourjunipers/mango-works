@@ -265,6 +265,7 @@ describe("several pages", () => {
     );
     expect((await read(paper)).length).toBeGreaterThan(2);
   });
+  // Its own limit: it draws many papers, one after the other.
   it("the table's heading never stands alone at a page's end, nor twice: buyer's addresses of 1 to 60 lines", async () => {
     const heading = "Amount incl. VAT";
     for (let lines = 1; lines <= 60; lines++) {
@@ -284,7 +285,8 @@ describe("several pages", () => {
           );
       }
     }
-  });
+  }, 30_000);
+  // Its own limit: it draws many papers, one after the other.
   it('"Papers already issued" never stands alone either', async () => {
     for (let lines = 1; lines <= 50; lines++) {
       const pages = await read(
@@ -298,7 +300,7 @@ describe("several pages", () => {
           expect(text, `${lines} lines`).toContain("TI-2026-00001");
       }
     }
-  });
+  }, 30_000);
 });
 
 describe("how the money moved stands with the total", () => {
@@ -865,6 +867,7 @@ describe("what each paper says", () => {
         problems: ["content.seller.how_to_pay: more than three lines"],
       });
   });
+  // Its own limit: it draws many papers, one after the other.
   it("how to pay never stands on another page than the amount due", async () => {
     for (let lines = 1; lines <= 50; lines++) {
       const pages = await read(
@@ -877,7 +880,7 @@ describe("what each paper says", () => {
       expect(on("How to pay"), `${lines} lines`).toBeGreaterThan(-1);
       expect(on("How to pay"), `${lines} lines`).toBe(on("Amount due"));
     }
-  });
+  }, 30_000);
   it("yen without decimals", async () => {
     const pages = await readSample("14-order-summary-yen");
     const text = paperText(pages);
@@ -945,6 +948,7 @@ describe("the agreement", () => {
     for (const row of rows)
       expect(ends.has((at += letters(row).length)), row).toBe(true);
   });
+  // Its own limit: it draws many papers, one after the other.
   it("the signatures never stand alone: the renter's name, the date, the agreement's order and the version of the words stand with them", async () => {
     for (let paragraphs = 1; paragraphs <= 45; paragraphs++) {
       const pages = await read(
@@ -972,7 +976,7 @@ describe("the agreement", () => {
       ])
         expect(block, `${paragraphs}: ${part}`).toContain(letters(part));
     }
-  });
+  }, 30_000);
   it("a blank passport number prints the line to fill in", async () => {
     expect(
       paperText(await readSample("12-agreement", { passportNumber: " " })),

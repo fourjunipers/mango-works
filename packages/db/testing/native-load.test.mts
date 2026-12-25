@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 const REPO = join(import.meta.dirname, "../../..");
 
 describe("@mango/db/testing loads in plain Node, as the apps' database configs load it", () => {
+  // Its own limit: it starts a Node of its own.
   it.each(["platform", "marketplace"])("from apps/%s", (app) => {
     const r = spawnSync(
       process.execPath,
@@ -28,5 +29,5 @@ describe("@mango/db/testing loads in plain Node, as the apps' database configs l
     expect(r.stderr.split("\n").find((l) => /Error/.test(l)) ?? "").toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("function function");
-  });
+  }, 30_000);
 });

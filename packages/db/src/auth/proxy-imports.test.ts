@@ -178,6 +178,7 @@ describe("nothing reachable from either app's proxy.ts touches the database", ()
     });
   }
 
+  // Its own limit: it follows the sign-in library through all its files.
   it("the check finds pg, the registry and an adapter (fixtures, through the real resolver)", () => {
     expect(isRefusedPackage("pg")).toBe(true);
     expect(isRefusedPackage("pg-pool")).toBe(true);
@@ -201,7 +202,7 @@ describe("nothing reachable from either app's proxy.ts touches the database", ()
     // better-auth's main entry reaches adapters: the walk of its files sees it.
     const main = betterAuthReach("better-auth");
     expect([...main.packages].some(isRefusedPackage) || [...main.files].some((f) => /[\\/]adapters?[\\/]/.test(f))).toBe(true);
-  });
+  }, 30_000);
 
   it("the walk refuses a source it can't follow, and follows a JSON file that exists (fixtures)", () => {
     const root = mkdtempSync(join(tmpdir(), "mw-proxy-imports-"));

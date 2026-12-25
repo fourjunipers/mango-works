@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkedSession, type CheckedSession } from "../auth/checked";
 import { claimsOf, DATA_API, recordFetch, type Sent } from "./harness";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const state = vi.hoisted(() => ({
   session: null as unknown,
   sessionsAsked: 0,

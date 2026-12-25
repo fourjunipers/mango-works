@@ -260,6 +260,7 @@ describe("/auth/refresh: the mw-refreshed marker", () => {
 describe("the loop case: no secret on the Edge", () => {
   afterEach(() => vi.unstubAllEnvs());
 
+  // Its own limit: it loads the app's whole proxy.
   it("proxy -> /auth/refresh (signed in) -> proxy with the route's cookies passes on the second visit", async () => {
     vi.stubEnv("NEXT_PUBLIC_MW_SIGN_IN", "better-auth");
     vi.stubEnv("MW_SITE_URL", ORIGIN);
@@ -284,5 +285,5 @@ describe("the loop case: no secret on the Edge", () => {
     const second = await proxy(page([session, ...set].join("; ")));
     expect(second.headers.get("location")).toBeNull();
     expect(second.headers.get("x-middleware-next")).toBe("1");
-  });
+  }, 30_000);
 });

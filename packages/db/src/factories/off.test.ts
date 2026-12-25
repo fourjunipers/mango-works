@@ -13,6 +13,9 @@ import {
   type Sent,
 } from "./harness";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const loaded = vi.hoisted(() => ({
   signer: false,
   session: false,

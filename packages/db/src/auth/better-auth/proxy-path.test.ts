@@ -22,6 +22,9 @@ import { createHmac } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Its own limit: the first test here loads the sign-in library.
+vi.setConfig({ testTimeout: 30_000 });
+
 const touched = vi.hoisted(() => [] as string[]);
 
 vi.mock("pg", () => {

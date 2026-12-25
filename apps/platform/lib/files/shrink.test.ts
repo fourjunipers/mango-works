@@ -146,6 +146,7 @@ describe("shrinkPhoto", () => {
     expect(await shrinkPhoto(html, decode)).toEqual({ ok: false, reason: "not_a_photo" });
   });
 
+  // Its own limit: it works through photos of 6 MB, byte by byte.
   it("a photo the browser can't redraw is refused in words, never sent as it is: large or small", async () => {
     const cantRead = async (): Promise<Picture> => {
       throw new Error("decode");
@@ -164,7 +165,7 @@ describe("shrinkPhoto", () => {
       for (const decode of [cantRead, cantDraw, givesBack(new TextEncoder().encode("data:,")), givesBack(new Uint8Array())])
         expect(await shrinkPhoto(jpeg(size), decode)).toEqual({ ok: false, reason: "cant_redraw" });
     expect(await shrinkPhoto(original, givesBack(original))).toEqual({ ok: false, reason: "cant_redraw" });
-  });
+  }, 30_000);
 });
 
 describe("sniff: what a file is, by its first bytes", () => {

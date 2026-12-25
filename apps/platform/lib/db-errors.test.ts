@@ -236,6 +236,7 @@ describe("constraintKind: created, of the right kind, and still there", () => {
       expect(constraintKind([sql], "a_key"), sql).toBe(code);
   });
 
+  // Its own limit: it reads every migration.
   it("a made-up name is not there, in the real schema either; nor is a plain index, a longer name or one only mentioned", () => {
     expect(constraintKind(schemaTexts(), "made_up_currency_fkey")).toBeNull();
     for (const sql of [
@@ -246,7 +247,7 @@ describe("constraintKind: created, of the right kind, and still there", () => {
       `alter table platform.a drop constraint a_key;`,
     ])
       expect(constraintKind([sql], "a_key"), sql).toBeNull();
-  });
+  }, 30_000);
 
   it("dropped or renamed by a later migration, or gone with its table, it is not there; dropped and made again it is", () => {
     for (const later of [

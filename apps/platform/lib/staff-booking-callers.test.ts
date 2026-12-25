@@ -43,6 +43,7 @@ const naming = (name: string) =>
     .map((file) => relative(ROOT, file).split(sep).join("/"));
 
 describe("bookAsStaff()'s callers outside the tests", () => {
+  // Its own limit: it reads every source file of the repo.
   it("placeOrder() alone (app/[tenant]/new-order/actions.ts), beside its definition and the reviewed demo seed", () => {
     expect(naming("bookAsStaff")).toEqual([
       "apps/platform/app/[tenant]/new-order/actions.ts",
@@ -53,11 +54,12 @@ describe("bookAsStaff()'s callers outside the tests", () => {
       // price there, so there is nothing to compare; not a staff screen.
       "apps/platform/scripts/seed.mts",
     ]);
-  });
+  }, 60_000);
 });
 
 describe("reserveAsStaff()'s callers outside the tests", () => {
+  // Its own limit: it reads every source file of the repo.
   it("none: only its definition names it", () => {
     expect(naming("reserveAsStaff")).toEqual(["apps/platform/lib/staff-booking.ts"]);
-  });
+  }, 60_000);
 });

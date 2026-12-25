@@ -468,6 +468,7 @@ describe("letters the font hasn't", () => {
 describe("the page's end", () => {
   const terms = (n: number, end: string) =>
     Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") + end;
+  // Its own limit: it draws many papers, one after the other.
   it("a heading never stands alone at a page's foot, a list's first point under it", async () => {
     // The second page's end, met at several heights: longer addresses move it.
     for (const more of [0, 1, 2]) {
@@ -496,7 +497,8 @@ describe("the page's end", () => {
       }
       expect([...seen]).toEqual([1, 2]);
     }
-  });
+  }, 30_000);
+  // Its own limit: it draws many papers, one after the other.
   it("nor does a part's name: the terms begin under theirs", async () => {
     const on = new Set<number>();
     for (let more = 0; more < 12; more++) {
@@ -512,7 +514,8 @@ describe("the page's end", () => {
       on.add(at);
     }
     expect([...on]).toEqual([0, 1]);
-  });
+  }, 30_000);
+  // Its own limit: it draws many papers, one after the other.
   it("the signature stays with its name, its date and its total", async () => {
     for (let n = 20; n < 60; n += 3) {
       const pages = await read(change((a) => (a.texts.terms = terms(n, ""))));
@@ -520,7 +523,7 @@ describe("the page's end", () => {
       for (const part of ["Anna Berg", "1,000.00 THB", words.en.signature])
         has(pageText(page), part);
     }
-  });
+  }, 30_000);
   it("lists in lists stand further in, their words under each other", async () => {
     const pages = await read(shortAgreement);
     const runs = pages.flatMap((p) => p.runs);

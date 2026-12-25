@@ -174,6 +174,7 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
     );
   });
 
+  // Its own limit: it reads every source file of the repo.
   it('every TypeScript source that sets a line kind to "manual" is reviewed', () => {
     const found = tsSources()
       // `kind: "manual"`, `kind = "manual"`, `kind: x ? "manual" : …`; not a comparison (`===`).
@@ -183,7 +184,7 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
       .map((s) => s.file)
       .sort();
     expect(found).toEqual(Object.keys(REVIEWED_TS).sort());
-  });
+  }, 60_000);
 
   it("editCharges() still sends manual only for a kept line below 0", () => {
     const src = readFileSync(
@@ -197,6 +198,7 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
     expect(src).toMatch(/amount: \(-big\(line\.amount\)\)\.toString\(\),/);
   });
 
+  // Its own limit: it reads every source file of the repo.
   it("no TypeScript source writes order_lines directly", () => {
     const direct = tsSources()
       .filter((s) =>
@@ -206,5 +208,5 @@ describe("pin: writers of a manual line above 0 on a difference charge (issue 13
       )
       .map((s) => s.file);
     expect(direct).toEqual([]);
-  });
+  }, 60_000);
 });

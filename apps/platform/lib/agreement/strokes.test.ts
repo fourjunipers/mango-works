@@ -35,6 +35,7 @@ describe("drawing", () => {
     const one = startStroke([], 10, 10);
     expect(addPoint(one, 10.4, 10.2)).toBe(one);
   });
+  // Its own limit: it draws the longest signature, point by point.
   it("never more strokes or points than the database takes", () => {
     let strokes: number[][] = [];
     for (let i = 0; i < strokeLimits.strokes + 5; i++) strokes = startStroke(strokes, i, 5);
@@ -44,7 +45,7 @@ describe("drawing", () => {
     for (let i = 1; i < strokeLimits.points + 50; i++) strokes = addPoint(strokes, i % 2 ? 900 : 0, i % 400);
     expect(strokes.flat()).toHaveLength(strokeLimits.points * 2);
     expect(JSON.stringify(strokes).length).toBeLessThan(100 * 1024);
-  });
+  }, 30_000);
   it("as a line, a dot too, and the box around it", () => {
     expect(strokePath([1, 2, 3, 4])).toBe("M1 2L3 4");
     expect(strokePath([1, 2])).toBe("M1 2L1 2");

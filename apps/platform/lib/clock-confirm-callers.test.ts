@@ -35,6 +35,7 @@ const SENDS =
   /\b(?:orderCall|send|rpc|call)\s*\(\s*(?:[\w.]+\s*,\s*)?["'](?:return_rental|return_early|swap_rental_unit)["']/;
 
 describe("who sends return_rental, return_early and swap_rental_unit outside the tests", () => {
+  // Its own limit: it reads every source file of the repo.
   it("lib/order-edit-confirm.ts alone, which sends priced_at = P on every now-priced call (R-B, Q4)", () => {
     const senders = ["apps", "packages"]
       .flatMap((top) => sources(join(ROOT, top)))
@@ -47,5 +48,5 @@ describe("who sends return_rental, return_early and swap_rental_unit outside the
       // time. Not a staff screen; it never sends a price.
       "apps/platform/scripts/seed.mts",
     ]);
-  });
+  }, 60_000);
 });

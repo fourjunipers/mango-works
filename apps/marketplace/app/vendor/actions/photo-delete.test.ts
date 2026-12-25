@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeStorage, type FakeStorage } from "@mango/db/testing/fake-storage";
 import { fakeDb, type FakeDb } from "@/tests/fake-db";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const SUPABASE_URL = "http://127.0.0.1:59999";
 const ANON_KEY = "test-anon-key";
 /** A service-role key in Supabase's JWT form (issue #284 B), unsigned. */

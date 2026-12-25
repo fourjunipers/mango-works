@@ -9,6 +9,9 @@ import { fakeStorage, type FakeStorage } from "@mango/db/testing/fake-storage";
 import { fakeDb, type FakeDb } from "@/tests/fake-db";
 import { requireAdmin } from "@/lib/auth/session";
 
+// Its own limit: the first test here loads the module and all it imports.
+vi.setConfig({ testTimeout: 30_000 });
+
 const SUPABASE_URL = "http://127.0.0.1:59999";
 /** A service-role key in Supabase's JWT form (issue #284 B), unsigned. */
 const SERVICE_KEY = [

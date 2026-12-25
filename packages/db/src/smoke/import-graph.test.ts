@@ -84,6 +84,7 @@ describe("the Neon-branch checks are unreachable from the live page", () => {
     expect(seen.has(asPath(BRANCH_ONLY))).toBe(false);
   });
 
+  // Its own limit: it reads every source file of the repo.
   it("only the runner and the stack test name branch-only", () => {
     const allowed = [
       "packages/db/smoke/runner.neon.test.mts",
@@ -98,5 +99,5 @@ describe("the Neon-branch checks are unreachable from the live page", () => {
       .map((f) => relative(REPO, f).replace(/\\/g, "/"))
       .sort();
     expect(naming).toEqual(allowed.sort());
-  });
+  }, 60_000);
 });
