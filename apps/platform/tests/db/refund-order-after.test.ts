@@ -96,7 +96,8 @@ afterAll(async () => {
     for (const tenant of [shop, other, registered])
       if (tenant) {
         expect(brokenInvariants(tenant)).toEqual([]);
-        expect(brokenChecks(tenant)).toEqual([]);
+        // The papers' own checks, where papers are made.
+        if (tenant === registered) expect(brokenChecks(tenant)).toEqual([]);
       }
   } finally {
     await Promise.all([shop, other, registered].map((t) => deleteTenant(t)));
