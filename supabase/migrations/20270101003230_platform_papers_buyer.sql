@@ -29,10 +29,11 @@
 -- deposit's slip is no tax paper, and every return slip names every deposit
 -- slip of its order: that one is left as it is.
 --
--- THE BUYER'S DETAILS ARE ONE CUSTOMER'S. When the order gets another
--- customer, or its first, they are cleared at the end of that transaction; a
--- merge is no other customer and leaves them. When the customer is deleted
--- they are erased. "Withholds tax" is a fact about the order's money, not
+-- THE BUYER'S DETAILS ARE ONE CUSTOMER'S. When the order goes from one
+-- customer to another, or to none, they are cleared at the end of that
+-- transaction; a merge is no other customer and leaves them. Details saved
+-- before the order had a customer become its first customer's. When the
+-- customer is deleted they are erased. "Withholds tax" is a fact about the order's money, not
 -- about a person: once money was taken it stays through both, because without
 -- it the order's payments would be listed as missing a paper, and a wrong tax
 -- invoice would be one press away.
@@ -40,8 +41,9 @@
 -- Locks (root CLAUDE.md, the Papers line), always in this order:
 --   save_order_buyer()   the order's row, the customer's FOR KEY SHARE, the
 --                        buyer's row (its insert, update or delete).
---   reissue_document()   the order's row, the customer's FOR KEY SHARE, the
---                        shop's and the payments' FOR KEY SHARE, the papers'
+--   reissue_document()   the order's row, the customers' FOR KEY SHARE in id
+--                        order (the order's; with a typed reason also the old
+--                        paper's), the shop's and the payments' FOR KEY SHARE, the papers'
 --                        rows in id order, the counters in the order of their
 --                        letters, then the new papers.
 --   mark_printed()       the one paper's row (its UPDATE).
@@ -417,9 +419,10 @@ begin
         'name', v_row.name, 'address', v_row.address, 'tax_id', v_row.tax_id,
         'branch', v_row.branch) end,
     'withholds_tax', coalesce(v_row.withholds_tax, false),
-    'may_withhold', not exists (
-      select 1 from platform.documents d
-      where d.tenant_id = p_tenant_id and d.order_id = p_order_id),
+    'may_withhold', not platform_private.order_took_money(p_tenant_id, p_order_id)
+      and not exists (
+        select 1 from platform.documents d
+        where d.tenant_id = p_tenant_id and d.order_id = p_order_id),
     'may_stop_withholding', not platform_private.order_took_money(p_tenant_id, p_order_id),
     'paper_to', platform_private.paper_buyer(p_tenant_id, p_order_id));
 end;
@@ -454,7 +457,8 @@ grant execute on function platform.order_buyer(uuid, uuid) to authenticated, ser
 --   tax_id_unfit          not the form of a tax ID
 --   branch_unfit          not 'head_office' and not five digits
 --   has_papers            "withholds tax" set on an order that has a paper
---   money_taken           "withholds tax" taken away after money was taken
+--   money_taken           "withholds tax" set or taken away after money was
+--                         taken, whether the order has a paper or not
 -- A refusal keeps nothing of the call.
 --
 -- Locks: the order's row (FOR NO KEY UPDATE), which every payment holds too;
@@ -578,7 +582,7 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', 'has_papers');
   end if;
-  if v_old.withholds_tax and not v_new.withholds_tax
+  if v_new.withholds_tax <> coalesce(v_old.withholds_tax, false)
     and platform_private.order_took_money(p_tenant_id, p_order_id)
   then
     return jsonb_build_object('ok', false, 'reason', 'money_taken');
@@ -610,8 +614,11 @@ revoke all on function platform.save_order_buyer(uuid, uuid, jsonb)
 grant execute on function platform.save_order_buyer(uuid, uuid, jsonb) to authenticated;
 
 -- 6. Another customer on the order --------------------------------------------------------------
--- The order got another customer, or its first: the buyer's details were not
--- theirs, and are cleared. Whichever function wrote the order's row.
+-- The order went from one customer to another, or to none: the buyer's details
+-- were not theirs, and are cleared. Whichever function wrote the order's row.
+-- Details saved while the order had no customer were typed for this order:
+-- its first customer keeps them and they take that customer's id, so that the
+-- next change clears them and a delete of that customer erases them.
 --
 -- At the end of the transaction, because only then can a merge be told from
 -- another customer: merge_customers() moves the orders first and writes who
@@ -635,8 +642,15 @@ begin
   end if;
   select b.customer_id into v_saved_for from platform.order_buyers b
   where b.tenant_id = new.tenant_id and b.order_id = new.id;
-  if found and not platform_private.customer_became(new.tenant_id, v_saved_for, v_customer_id)
-  then
+  if not found then
+    return null;
+  end if;
+  if v_saved_for is null then
+    update platform.order_buyers b
+    set customer_id = v_customer_id, updated_at = clock_timestamp()
+    where b.tenant_id = new.tenant_id and b.order_id = new.id
+      and v_customer_id is not null;
+  elsif not platform_private.customer_became(new.tenant_id, v_saved_for, v_customer_id) then
     perform platform_private.clear_order_buyer(new.tenant_id, new.id, v_customer_id);
   end if;
   return null;
@@ -663,7 +677,9 @@ execute function platform_private.orders_clear_buyer();
 --              answers it ("name", "address", "tax_id", "branch"; its
 --              "source" may be there and is not read)
 --   "reason"   text, up to 500 letters, or null: stands on the canceled
---              paper's row, never on a paper
+--              paper's row, never on a paper. It goes when the customer that
+--              paper was made for is deleted; were they deleted already, it is
+--              not kept
 -- Any other key or shape raises invalid_request (22023).
 --
 -- Answers { ok: true, document_id, code, documents: [{ document_id, code,
@@ -679,6 +695,7 @@ execute function platform_private.orders_clear_buyer();
 --   customer_anonymised   the customer was deleted: the paper is all there is
 --   buyer_missing         nobody to make it out to
 --   buyer_changed         `paper_to`: the buyer is not the one the dialog showed
+--   too_long              the buyer's name is longer than a paper holds
 --   unprintable           the buyer's name in letters a paper can't print
 --   same_buyer            it, and each note on it, has this buyer already
 -- Nothing is kept of a call that is refused.
@@ -704,10 +721,12 @@ declare
   v_order_id uuid;
   v_customer_id uuid;
   v_deleted timestamptz;
+  v_papers_customer_id uuid;
   v_old platform.documents%rowtype;
   v_other record;
   v_zone text;
   v_paper_to jsonb;
+  v_problem text;
   v_buyer jsonb;
   v_ids uuid[];
   v_todo jsonb;
@@ -796,13 +815,34 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'month_over');
   end if;
 
-  -- The customer: a delete comes wholly before this or after it.
+  -- The customers: a delete comes wholly before this or after it. The order's;
+  -- and, for a typed reason, whoever the old paper's customer is today (after
+  -- any merge): the reason stands on that paper and goes with that customer.
   select o.customer_id into v_customer_id from platform.orders o
   where o.tenant_id = p_tenant_id and o.id = v_order_id;
+  if v_reason is not null and v_old.customer_id is not null then
+    with recursive chain (id, next_id) as (
+      select c.id, c.merged_into_id from platform.customers c
+      where c.tenant_id = p_tenant_id and c.id = v_old.customer_id
+      union
+      select c.id, c.merged_into_id from chain k
+      join platform.customers c on c.tenant_id = p_tenant_id and c.id = k.next_id
+    )
+    select k.id into v_papers_customer_id from chain k where k.next_id is null;
+  end if;
+  perform 1 from platform.customers c
+  where c.tenant_id = p_tenant_id and c.id in (v_customer_id, v_papers_customer_id)
+  order by c.id
+  for key share;
+  -- Read again, in new statements: a delete or a merge may have been waited for.
+  if v_reason is not null and v_old.customer_id is not null and not exists (
+    select 1 from platform.customers c
+    where c.tenant_id = p_tenant_id and c.id = v_papers_customer_id
+      and c.anonymised_at is null and c.merged_into_id is null)
+  then
+    v_reason := null;
+  end if;
   if v_customer_id is not null then
-    perform 1 from platform.customers c
-    where c.tenant_id = p_tenant_id and c.id = v_customer_id
-    for key share;
     select c.anonymised_at into v_deleted from platform.customers c
     where c.tenant_id = p_tenant_id and c.id = v_customer_id;
     if v_deleted is not null then
@@ -817,9 +857,12 @@ begin
     if v_paper_to ->> v_key is distinct from p_request -> 'buyer' ->> v_key then
       return jsonb_build_object('ok', false, 'reason', 'buyer_changed', 'paper_to', v_paper_to);
     end if;
-    if platform_private.paper_text_problem(v_paper_to ->> v_key, 600)
-      in ('unprintable', 'marks', 'too_long')
-    then
+    -- The lengths are those of the paper's texts below.
+    v_problem := platform_private.paper_text_problem(v_paper_to ->> v_key,
+      case v_key when 'name' then 300 when 'address' then 600 else 60 end);
+    if v_problem = 'too_long' then
+      return jsonb_build_object('ok', false, 'reason', 'too_long');
+    elsif v_problem in ('unprintable', 'marks') then
       return jsonb_build_object('ok', false, 'reason', 'unprintable');
     end if;
   end loop;
@@ -1104,10 +1147,12 @@ execute function platform_private.customers_erase_papers();
 --     printed: a plate that is there is never the only one of several.
 --   * Vehicles alone. A helmet's own label is no plate.
 
--- What a reservation's units were when its last blocks were deleted: written
+-- What a reservation's vehicles were when its last blocks were deleted: written
 -- by the trigger below, read by charge_plates(). The ids are plain: nothing
 -- here holds up a delete of a unit, and a row waits for nobody but another
 -- delete of the same reservation's blocks, which its locks keep out already.
+-- Vehicles only (nothing else has a plate), and nothing of a hold on an order
+-- that never took money: no paper can come of it.
 create table platform_private.reservation_units (
   tenant_id uuid not null references platform.tenants (id) on delete cascade,
   reservation_id uuid not null primary key,
@@ -1118,7 +1163,7 @@ create table platform_private.reservation_units (
 create index reservation_units_tenant_idx on platform_private.reservation_units (tenant_id);
 
 comment on table platform_private.reservation_units is
-  'The units a reservation had when its last blocks were deleted (a cancel, a hold that ran out, a change of dates). Read by platform_private.charge_plates() alone.';
+  'The vehicles a reservation had when its last blocks were deleted (a cancel, a paid hold that ran out, a change of dates). Read by platform_private.charge_plates() alone.';
 
 alter table platform_private.reservation_units enable row level security;
 revoke all on table platform_private.reservation_units
@@ -1134,8 +1179,11 @@ begin
   insert into platform_private.reservation_units as m (tenant_id, reservation_id, unit_ids)
   select b.tenant_id, b.reservation_id, array_agg(b.unit_id order by b.unit_id)
   from gone b
-  -- The whole shop is being deleted: nothing to remember.
-  where b.reservation_id is not null
+  join platform.units u on u.tenant_id = b.tenant_id and u.id = b.unit_id
+    and u.product_type = 'vehicle'
+  join platform.reservations r on r.tenant_id = b.tenant_id and r.id = b.reservation_id
+  where (b.kind <> 'hold' or platform_private.order_took_money(b.tenant_id, r.booking_id))
+    -- The whole shop is being deleted: nothing to remember.
     and exists (select 1 from platform.tenants t where t.id = b.tenant_id)
   group by b.tenant_id, b.reservation_id
   order by b.reservation_id

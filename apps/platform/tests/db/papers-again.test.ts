@@ -23,6 +23,7 @@ import {
   makeMissing,
   markPrinted,
   nextNumber,
+  orderBuyer,
   orderDocuments,
   type Paper,
   paperOf,
@@ -339,15 +340,27 @@ describe("refused, with nothing changed", () => {
   it("a name too long for a paper: 301, 600 and 601 letters are answered, never an error; 300 are printed", async () => {
     const order = await rental(100000);
     const paper = await paperOf(await pay(order, 100000));
-    const named = (letters: number) =>
-      sqlValue(`update platform.customers set full_name = repeat('x', ${letters}) where id = '${paper.customer_id}';`);
-    for (const letters of [301, 600, 601]) {
-      named(letters);
-      expect([letters, await again(paper)]).toEqual([letters, { ok: false, reason: "too_long" }]);
-    }
+    const read = (await orderBuyer(shop.members.owner.db, shop, order)).data!.paper_to;
+    // A customer's name ends at 200 letters today, so the tables' own limit is
+    // lifted, in a transaction that is rolled back: the function answers for
+    // itself, whatever a later change stores.
+    const named = (letters: number) => {
+      const request = JSON.stringify({ buyer: { ...(read as object), name: "x".repeat(letters) } });
+      const claims = JSON.stringify({ sub: shop.members.owner.id, role: "authenticated" });
+      const lines = sqlValue(`
+        begin;
+        alter table platform.customers drop constraint customers_full_name_check;
+        update platform.customers set full_name = repeat('x', ${letters}) where id = '${paper.customer_id}';
+        select set_config('request.jwt.claims', '${claims}', true);
+        set local role authenticated;
+        select 'answer ' || platform.reissue_document('${shop.id}', '${paper.id}', '${request}'::jsonb)::text;
+        rollback;`);
+      return JSON.parse(lines.split("\n").find((l) => l.startsWith("answer "))!.slice(7));
+    };
+    for (const letters of [301, 600, 601])
+      expect([letters, named(letters)]).toEqual([letters, { ok: false, reason: "too_long" }]);
+    expect(named(300)).toMatchObject({ ok: true });
     expect((await papers(order)).map((p) => p.status)).toEqual(["issued"]);
-    named(300);
-    expect((await again(paper)).ok).toBe(true);
   });
 
   it("a note follows its invoice, and a deposit's slip is never made again", async () => {

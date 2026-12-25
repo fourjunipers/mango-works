@@ -196,7 +196,7 @@ const REVIEWED: Record<string, string> = {
   "platform.save_order_buyer":
     "The order's row `for no key update`, first; then its customer's `for key share` (read again: a delete may have been waited for); then the order's one order_buyers row (root CLAUDE.md, the Papers line).",
   "platform.reissue_document":
-    "The order's row `for no key update`, first; its customer's `for key share`; the shop's and the payments' `for key share`; the papers' rows `for no key update` in id order; then every counter through papers_take_numbers(); then the new papers (root CLAUDE.md, lock order 3.11).",
+    "The order's row `for no key update`, first; its customer's `for key share` (with a typed reason also the old paper's customer's: both in one statement, in id order, as merge_customers() takes them); the shop's and the payments' `for key share`; the papers' rows `for no key update` in id order; then every counter through papers_take_numbers(); then the new papers (root CLAUDE.md, lock order 3.11).",
   "platform_private.customers_erase_papers":
     "The trigger of the customer's delete, which holds the customer's row `for update`: the buyers' rows in order-id order, then the papers' rows in id order. Never an order's row, and nothing that holds a buyer's or a paper's row waits for a customer's (root CLAUDE.md, the Papers line).",
   "platform.save_document_settings":
