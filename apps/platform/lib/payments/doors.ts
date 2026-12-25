@@ -99,6 +99,8 @@ export type AccountToAsk = PaymentAccount & {
   since: string;
   /** Since when its changes can't be heard to the end; null while all is well. */
   stuck_since: string | null;
+  /** The day after which changes are lost, said once for each gap of more than 29 days. */
+  gap_from: string | null;
 };
 
 /**

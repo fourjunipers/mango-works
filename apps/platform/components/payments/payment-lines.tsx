@@ -16,6 +16,8 @@ const TONES: Record<Stands, Tone> = {
   waiting: "info",
   checking: "highlight",
   paid: "ok",
+  refunded: "neutral",
+  charged_back: "highlight",
   held: "ok",
   taken: "ok",
   ended: "neutral",
@@ -28,12 +30,15 @@ export function PaymentLines({
   timeZone,
   pages,
   redLines,
+  askManager = false,
 }: {
   slug: string;
   orderId: string;
   timeZone: string;
   pages: ShownPage[] | null;
   redLines: RedLine[];
+  /** Something needs a manager, and this member isn't one. */
+  askManager?: boolean;
 }) {
   const t = useTranslations("OnlinePayments");
   const locale = useLocale();
@@ -48,7 +53,10 @@ export function PaymentLines({
                 return (
                   <li key={page.id} data-stands={page.stands} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium">{t(`kind.${page.kind}`)}</span>
-                    <span className="tabular-nums">{f.money(page.amount)}</span>
+                    {/* What was asked for. How much arrived the order's own figures say. */}
+                    {(page.stands === "waiting" || page.stands === "checking") && (
+                      <span className="tabular-nums">{f.money(page.amount)}</span>
+                    )}
                     <Chip tone={TONES[page.stands]}>{t(`stands.${page.stands}`)}</Chip>
                     {page.stands === "waiting" && (
                       <span className="text-muted-foreground">{t("until", { time: f.time(page.closesAt) })}</span>
@@ -64,6 +72,7 @@ export function PaymentLines({
           <CheckNow slug={slug} orderId={orderId} />
         </div>
       )}
+      {askManager && <p className="font-medium text-destructive">{t("askManager")}</p>}
       {redLines.length > 0 && (
         <ul className="flex flex-col gap-3" data-testid="payment-red-lines">
           {redLines.map((line) => (
