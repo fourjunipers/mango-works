@@ -14,9 +14,21 @@ import { isTryAgain } from "./try-again";
  * as 0 (filledIn in lib/booking-rules.ts fills in 24).
  */
 
+/** What the customer pays when booking, and whether this shop can take payments at all. */
+export type PayRead = { pay_now: string; pay_share_bp: number | null; can_pay: boolean };
+const PAYS = ["nothing", "share", "all"] as const;
+export type PayNow = (typeof PAYS)[number];
+const payOf = (text: string): PayNow => PAYS.find((pay) => pay === text) ?? "nothing";
+
+/** Where the form starts. Without payments only "Nothing" can be chosen. */
+export function payChoice({ pay_now, pay_share_bp, can_pay }: PayRead): { choice: PayNow; percent: string } {
+  return { choice: can_pay ? payOf(pay_now) : "nothing", percent: String((pay_share_bp ?? 1000) / 100) };
+}
+
 export type OnlineBookingRead = {
   enabled: boolean;
   cancel_text: string | null;
+  pay: PayRead;
   time_between_minutes: number | null;
   locations: { id: string; name: string; min_notice_hours: number | null }[];
 };
@@ -24,7 +36,9 @@ export type OnlineBookingRead = {
 export type OnlineBookingPayload = {
   /** Left out where the pages aren't open: what is stored stays. */
   enabled?: boolean;
-  pay_now: "nothing";
+  pay_now: PayNow;
+  /** With "share" only: hundredths of a percent. */
+  pay_share_bp?: number;
   cancel_text: string | null;
   time_between_minutes: number;
   notices: { id: string; hours: number }[];
@@ -53,12 +67,16 @@ export function readOnlineBookingForm(
   // The browser sends a line's end as two characters; the database counts one.
   const cancelText = get("cancel_text").replace(/\r\n/g, "\n").trim();
   if (cancelText.length > CANCEL_TEXT_MOST) errors.cancel_text = "onlineBookingTextLong";
+  const pay = payOf(get("pay_now"));
+  const percent = parseWholeInRange(get("pay_percent"), 1, 99);
+  if (pay === "share" && (percent === "invalid" || percent === null)) errors.pay_percent = "onlineBookingPercent";
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
     payload: {
       ...(open ? { enabled } : {}),
-      pay_now: "nothing",
+      pay_now: pay,
+      ...(pay === "share" ? { pay_share_bp: Number(percent) * 100 } : {}),
       cancel_text: cancelText || null,
       time_between_minutes: Number(between),
       notices,
@@ -73,6 +91,7 @@ export const ONLINE_BOOKING_REASONS = {
   invalid_rules: ["22023"],
   location_not_found: ["P0001"],
   time_between_and_notice_needed: ["P0001"],
+  no_payment_account: ["P0001"],
 } as const;
 
 export function onlineBookingErrorKey(error: { code?: string; message?: string }): string {
@@ -87,6 +106,8 @@ export function onlineBookingErrorKey(error: { code?: string; message?: string }
       return "location_not_found";
     case "time_between_and_notice_needed":
       return "onlineBookingBothNeeded";
+    case "no_payment_account":
+      return "onlineBookingNoPayments";
     default:
       return "saveFailed";
   }

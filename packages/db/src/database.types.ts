@@ -953,14 +953,14 @@ isOneToOne: false
                   ]
                 },"online_booking_settings": {
                   Row: {
-                    "cancel_text": string | null,"created_at": string,"enabled": boolean,"pay_now": string,"tenant_id": string,"updated_at": string
+                    "cancel_text": string | null,"created_at": string,"enabled": boolean,"pay_now": string,"pay_share_bp": number | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"tenant_id": string,"updated_at"?: string
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"pay_share_bp"?: number | null,"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"tenant_id"?: string,"updated_at"?: string
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"pay_share_bp"?: number | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2154,6 +2154,9 @@ isOneToOne: false
 "bookings_at_risk":
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
                            },
+"can_take_payments":
+{ Args: { "p_tenant_id": string }; Returns: boolean
+                           },
 "cancel_order":
 { Args: { "p_cancel_note"?: string,"p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -3220,6 +3223,9 @@ isOneToOne: true
 "book_from_page":
 { Args: { "p_booking": Json,"p_secret": string,"p_shop": string }; Returns: Json
                            },
+"booking_page_standing":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
 "can_use_catalog":
 { Args: { "p_catalog_id": string,"p_shop_id": string }; Returns: boolean
                            },
@@ -3366,6 +3372,9 @@ isOneToOne: true
 { Args: { "p_include_inactive"?: boolean }; Returns: {
               "active": boolean,"id": string,"lat": number,"lines": (string)[],"lng": number,"name_en": string,"name_th": string
             }[]
+                           },
+"stop_booking_page_payment":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
                            },
 "submit_shop":
 { Args: { "p_accept_terms": boolean,"p_shop_id": string }; Returns: (string)[]

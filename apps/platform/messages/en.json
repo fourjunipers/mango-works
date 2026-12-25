@@ -706,8 +706,15 @@
         "copy": "Copy",
         "copied": "Copied.",
         "copyFailed": "Couldn't copy. The address is selected: copy it yourself.",
-        "payNow": "Paid when booking",
-        "payNothing": "Nothing. The customer pays at pickup."
+        "payNow": "When booking, the customer pays",
+        "payNothing": "Nothing",
+        "payNothingHelp": "The customer pays at pickup.",
+        "payShare": "A percentage",
+        "payShareHelp": "Of everything on the order, without the deposit. The rest at pickup.",
+        "payAll": "Everything",
+        "payAllHelp": "Everything on the order, without the deposit.",
+        "payPercent": "Percent (1 to 99)",
+        "payNotSetUp": "Card payments are not set up."
       },
       "when": {
         "title": "Time",
@@ -1133,7 +1140,9 @@
     "bookingRulesTryAgain": "Someone is saving a booking right now, so nothing was saved. Please save again.",
     "onlineBookingNotOpen": "Booking pages aren't open here yet.",
     "onlineBookingTextLong": "Keep it under 1,000 characters.",
-    "onlineBookingBothNeeded": "Fill in the time between and the notice first. 0 is allowed."
+    "onlineBookingBothNeeded": "Fill in the time between and the notice first. 0 is allowed.",
+    "onlineBookingPercent": "Type a whole number from 1 to 99.",
+    "onlineBookingNoPayments": "Card payments are not set up."
   },
   "Fleet": {
     "title": "Fleet",
