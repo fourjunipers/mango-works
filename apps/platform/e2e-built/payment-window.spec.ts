@@ -458,16 +458,15 @@ for (const width of [375, 1280])
       expect(await books(order)).toEqual(["payment 750 cash"]);
     });
 
-    test("a canceled order takes no payment, by the button, the deposit's line or the menu", async ({ page }) => {
+    test("a canceled order takes no payment, by the button, the deposit's line or a menu", async ({ page }) => {
       const order = await reserve(page, "tomorrow");
       await rows("update platform.orders set status = 'canceled' where id = $1", [order]);
       await page.reload();
       await expect(page.getByTestId("order-status")).toHaveText("Canceled");
       for (const name of ["Take payment", "Take deposit"])
         await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-      await page.getByRole("button", { name: "More actions", exact: true }).click();
-      await expect(page.getByRole("menuitem").first()).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: "Take payment" })).toHaveCount(0);
+      // Nothing is left to do with it: the menu is gone, "Take payment" with it.
+      await expect(page.getByRole("button", { name: "More actions", exact: true })).toHaveCount(0);
     });
 
     test("in Thai: the window and the pickup", async ({ page }) => {
