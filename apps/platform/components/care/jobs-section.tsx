@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { Panel } from "@/components/action-form";
 import { getServiceTasks } from "@/lib/care-data";
-import { canCare, mayJobCost } from "@/lib/care-permissions";
+import { canCare, mayJobCost, mayRenewalCost } from "@/lib/care-permissions";
 import { dayWords, taskName } from "@/lib/care-words";
 import { formatDistance } from "@/lib/distance";
 import { hasLeftFleet, type UnitStatus } from "@/lib/fleet";
@@ -70,7 +70,15 @@ export async function loadJobs({
     mayVoid: canCare(role, "void"),
     stepMinutes,
   };
-  return { shop, jobs, named, members, role, tenant };
+  return {
+    shop,
+    jobs,
+    named,
+    members,
+    role,
+    tenant,
+    renewalCost: mayRenewalCost(role, settings),
+  };
 }
 export type LoadedJobs = Awaited<ReturnType<typeof loadJobs>>;
 

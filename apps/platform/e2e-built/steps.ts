@@ -78,12 +78,12 @@ export const lineSub = (what: string) =>
 /**
  * Gives the browser its own client address for one test. Better Auth's
  * rate limit (3 sign-ins per path in 10 s per client, in a production
- * build) counts by x-forwarded-for; these tests sign in faster than that
- * from one machine.
+ * build) and our own (packages/db, tries.ts) count by the header Netlify
+ * sets; these tests sign in faster than that from one machine.
  */
 export async function ownClientAddress(context: BrowserContext) {
   const n = () => 1 + Math.floor(Math.random() * 250);
-  await context.setExtraHTTPHeaders({ "x-forwarded-for": `10.${n()}.${n()}.${n()}` });
+  await context.setExtraHTTPHeaders({ "x-nf-client-connection-ip": `10.${n()}.${n()}.${n()}` });
 }
 
 /**

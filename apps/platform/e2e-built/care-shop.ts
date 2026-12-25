@@ -123,7 +123,12 @@ export function careShop(kind: string) {
       await c.query("update platform.memberships set role = $2 where tenant_id = $1", [SHOP.id, to]);
       await c.query("commit");
     });
-  return { SHOP, BIKE, UNIT, open, close, role };
+  /** The shop's switch for costs, which no screen has: off in a new shop. */
+  const trackCosts = (on: boolean) =>
+    withLocalStackDb(async (c) => {
+      await c.query("update platform.tenants set track_maintenance_costs = $2 where id = $1", [SHOP.id, on]);
+    });
+  return { SHOP, BIKE, UNIT, open, close, role, trackCosts };
 }
 
 /** Nothing is wider than the phone: the page, nor an open sheet, which scrolls by itself. */

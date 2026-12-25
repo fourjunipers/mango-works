@@ -28,6 +28,10 @@ import { migrate, restAdminUrl, restUrl, stackUrl, withClient } from "./helpers.
 const jar = new Map<string, string>();
 const BASE = "http://platform.test";
 
+/** Every request from an address of its own: the limits on tries count by it (tries.ts). */
+const byte = () => Math.floor(Math.random() * 256);
+const anAddress = () => `10.${byte()}.${byte()}.${byte()}`;
+
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   headers: async () =>
@@ -161,6 +165,7 @@ beforeAll(async () => {
     if (!url.startsWith("/")) return realFetch(input, init);
     const headers = new Headers(init?.headers);
     headers.set("origin", BASE);
+    headers.set("x-nf-client-connection-ip", anAddress());
     headers.set("cookie", [...jar].map(([n, v]) => `${n}=${v}`).join("; "));
     const response = await auth.handler(
       new Request(BASE + url, { ...init, headers }),
@@ -492,6 +497,32 @@ describe("the fresh session (K6, §8b.5)", () => {
     expect(await helper.getSessionUser()).toEqual({ id: a.id, email: a.email });
     expect(await helper.getFreshSessionUser()).toBeNull();
     await expect(helper.requireFreshSession()).rejects.toThrow(helper.FreshSessionRequired);
+  });
+
+  it("a recent sign-in: the session's beginning in the database, which a renewal does not move; signing in again begins a new one", async () => {
+    const a = await passwordUser("recent");
+    const signIn = () => browser.signInWithPassword({ email: a.email, password: PASSWORD });
+    const begun = (ago: string) =>
+      owner(`update better_auth."session" set "createdAt" = now() - $2::interval where "userId" = $1`, [a.id, ago]);
+    expect(await signIn()).toEqual({ ok: true });
+    expect(await helper.requireRecentSignIn(10)).toEqual({ id: a.id, email: a.email });
+    await begun("9 minutes");
+    expect(await helper.requireRecentSignIn(10)).toEqual({ id: a.id, email: a.email });
+    // Begun two days ago and due for its daily renewal: renewed, and still not recent.
+    await begun("2 days");
+    await owner(
+      `update better_auth."session" set "updatedAt" = now() - interval '2 days', "expiresAt" = now() + interval '5 days' where "userId" = $1`,
+      [a.id],
+    );
+    await expect(helper.requireRecentSignIn(10)).rejects.toThrow(helper.RecentSignInRequired);
+    const [renewed] = await owner<{ yes: boolean }>(
+      `select "updatedAt" > now() - interval '1 minute' as yes from better_auth."session" where "userId" = $1`,
+      [a.id],
+    );
+    expect(renewed.yes).toBe(true);
+    await expect(helper.requireRecentSignIn(10)).rejects.toThrow(helper.RecentSignInRequired);
+    expect(await signIn()).toEqual({ ok: true });
+    expect(await helper.requireRecentSignIn(10)).toEqual({ id: a.id, email: a.email });
   });
 });
 

@@ -1,6 +1,8 @@
 import { isCustomerLocale } from "@/i18n/config";
 import { getShopById } from "@/lib/data";
-import { overLimit, rateLimited } from "@/lib/places-server";
+import { rateLimited } from "@/lib/places-server";
+import { publicTry } from "@/lib/public-tries";
+import { clientAddressKey } from "@mango/core/client-address";
 
 /**
  * Google rating and reviews for a live shop that linked its Google Business
@@ -10,10 +12,21 @@ import { overLimit, rateLimited } from "@/lib/places-server";
  * Atmosphere SKU, so the page calls this only when the block scrolls into
  * view. Needs GOOGLE_PLACES_SERVER_KEY (server-only, restricted to Places API).
  *
- * Each call is a billed request, so a caller gets the same per-minute budget
- * as place search (lib/places-server.ts), checked before anything is asked
- * of Google or the database.
+ * Each call is a billed request, so they are counted over all servers
+ * (lib/public-tries.ts): per address, and for all visitors together. Over a
+ * limit the page shows no block, as when Google says no. Place search keeps
+ * its own count in memory (lib/places-server.ts).
  */
+
+const MINUTE = 60;
+const DAY = 86_400;
+const PER_ADDRESS_A_MINUTE = 10;
+const PER_ADDRESS_A_DAY = 40;
+const ALL_A_DAY = 300;
+
+/** An address the page may link to or load: https and nothing else. */
+const https = (uri: string | undefined) =>
+  uri?.startsWith("https://") ? uri : null;
 
 const FIELDS = "rating,userRatingCount,reviews,googleMapsUri";
 
@@ -32,13 +45,22 @@ export async function GET(
 ) {
   const key = process.env.GOOGLE_PLACES_SERVER_KEY;
   if (!key) return new Response(null, { status: 404 });
-  if (overLimit(request)) return rateLimited();
   const { shopId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(shopId))
     return new Response(null, { status: 404 });
 
+  const address = `google reviews ${clientAddressKey(request.headers)}`;
+  if (
+    !(await publicTry(`${address} minute`, PER_ADDRESS_A_MINUTE, MINUTE)) ||
+    !(await publicTry(`${address} day`, PER_ADDRESS_A_DAY, DAY))
+  )
+    return rateLimited();
+
   const shop = await getShopById(shopId);
   if (!shop?.googlePlaceId) return new Response(null, { status: 404 });
+  // The day's own number last: only a call that Google is asked for takes one.
+  if (!(await publicTry("google reviews all day", ALL_A_DAY, DAY)))
+    return rateLimited();
 
   const lang = new URL(request.url).searchParams.get("lang");
   const languageCode = isCustomerLocale(lang) ? lang : "en";
@@ -61,7 +83,7 @@ export async function GET(
     {
       rating: place.rating ?? null,
       count: place.userRatingCount ?? 0,
-      mapsUri: place.googleMapsUri ?? null,
+      mapsUri: https(place.googleMapsUri),
       reviews: (place.reviews ?? []).slice(0, 5).map((r) => ({
         rating: r.rating ?? null,
         when: r.relativePublishTimeDescription ?? "",
@@ -70,9 +92,9 @@ export async function GET(
           !!r.originalText?.languageCode &&
           r.originalText.languageCode !== r.text?.languageCode,
         author: r.authorAttribution?.displayName ?? "",
-        authorUri: r.authorAttribution?.uri ?? null,
-        photo: r.authorAttribution?.photoUri ?? null,
-        uri: r.googleMapsUri ?? null,
+        authorUri: https(r.authorAttribution?.uri),
+        photo: https(r.authorAttribution?.photoUri),
+        uri: https(r.googleMapsUri),
       })),
     },
     { headers: { "Cache-Control": "no-store" } },

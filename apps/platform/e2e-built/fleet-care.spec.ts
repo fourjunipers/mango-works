@@ -13,7 +13,7 @@ import { careShop, day, expect, fitsThePhone as fits } from "./care-shop";
 
 test.describe.configure({ mode: "serial" });
 
-const { SHOP, BIKE, UNIT, open, close, role } = careShop("care");
+const { SHOP, BIKE, UNIT, open, close, role, trackCosts } = careShop("care");
 
 let page: Page;
 
@@ -106,6 +106,8 @@ test("the vehicle's own schedule, and back to the product's", async () => {
 });
 
 test("a renewal is corrected; an answer that never comes says it may have been saved and keeps what was typed", async () => {
+  await trackCosts(true);
+  await openVehicle();
   const renewals = page.getByRole("region", { name: "Tax and insurance", exact: true });
   await renewals.getByText("1 record").click();
   await expect(renewals).toContainText("Wrong office");

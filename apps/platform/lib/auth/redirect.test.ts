@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeNextPath } from "./redirect";
+import { returnPath, safeNextPath } from "./redirect";
 
 describe("safeNextPath", () => {
   it("keeps same-site paths, with their query and fragment", () => {
@@ -83,5 +83,16 @@ describe("safeNextPath", () => {
   ])("refuses %s", (_what, next) => {
     expect(safeNextPath(next)).toBe("/");
     expect(safeNextPath(next, "/home")).toBe("/home");
+  });
+});
+
+describe("returnPath", () => {
+  it("says where to go on to, and again=1 only when signing in again", () => {
+    expect(returnPath("/auth/callback", "/bsr/team", false)).toBe(
+      "/auth/callback?next=%2Fbsr%2Fteam",
+    );
+    expect(returnPath("/auth/confirm", "/bsr/team?a=1", true)).toBe(
+      "/auth/confirm?next=%2Fbsr%2Fteam%3Fa%3D1&again=1",
+    );
   });
 });

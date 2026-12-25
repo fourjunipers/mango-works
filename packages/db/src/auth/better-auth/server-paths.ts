@@ -78,6 +78,22 @@ export const getSessionUser = () => readSession(false);
 /** The session read from the database, whatever the cache says. */
 export const getFreshSessionUser = () => readSession(true);
 
+/**
+ * When this request's session began, in ms, read from the database, or null
+ * when it is not `userId`'s or says no time. A renewal leaves createdAt as
+ * it is; every sign-in makes a new session.
+ */
+export async function sessionBegan(userId: string): Promise<number | null> {
+  const found = await betterAuthInstance().api.getSession({
+    headers: await headers(),
+    query: { disableCookieCache: true, disableRefresh: true },
+    returnHeaders: true,
+  });
+  if (found.response?.user?.id !== userId) return null;
+  const at = new Date(found.response.session?.createdAt ?? NaN).getTime();
+  return Number.isNaN(at) ? null : at;
+}
+
 const failed: SignInOutcome = { ok: false, user: null };
 
 function signedIn(user: BaUser): SignInOutcome {

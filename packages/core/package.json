@@ -10,6 +10,7 @@
     "./booked-price": "./src/booked-price.ts",
     "./charge-difference": "./src/charge-difference.ts",
     "./booking-rules": "./src/booking-rules.ts",
+    "./client-address": "./src/client-address.ts",
     "./closures": "./src/closures.ts",
     "./clock-change-days.cases": "./src/clock-change-days.cases.ts",
     "./coupon-code.cases": "./src/coupon-code.cases.ts",

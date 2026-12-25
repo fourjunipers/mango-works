@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { signInProvider } from "@mango/db/auth/switch";
-import { securityHeaders } from "./lib/security-headers";
+import { EMAIL_LINK_HEADERS, securityHeaders } from "./lib/security-headers";
 
 // The sign-in switch, checked as the config loads: a wrong value of
 // NEXT_PUBLIC_MW_SIGN_IN fails the build, not the first request (Neon step
@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
           development: process.env.NODE_ENV === "development",
         }),
       },
+      // After the rule for every page: the later value holds.
+      { source: "/auth/confirm", headers: EMAIL_LINK_HEADERS },
     ];
   },
   turbopack: {

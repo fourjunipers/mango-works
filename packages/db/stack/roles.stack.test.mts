@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkedSession } from "../src/auth/checked.ts";
 import { createSigner } from "../src/signer/core.ts";
+import { forgeToken } from "../testing/forge.mts";
 import {
   readStackKeys,
   SCHEMA_FINGERPRINT_SQL,
@@ -75,12 +76,12 @@ afterAll(async () => {
   await reloaded();
 }, 120_000);
 
-async function whoami(token: string, schema: "public" | "platform" = "public") {
+async function whoami(token: string | null, schema: "public" | "platform" = "public") {
   const r = await fetch(`${restUrl()}/rpc/${FN}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${token}`,
+      ...(token && { authorization: `Bearer ${token}` }),
       "content-profile": schema,
       "accept-profile": schema,
     },
@@ -142,5 +143,39 @@ describe.each([
       status: 200,
       body: { role: "anon", sub: null },
     });
+  });
+});
+
+// The function above is granted to authenticated, so an answer would say so:
+// a request is authenticated only by a token that says it.
+describe("a request without claims never runs as authenticated", () => {
+  it("no token, and a good signature over no role: refused, and the function never runs", async () => {
+    const at = Math.floor(Date.now() / 1000);
+    const noRole = forgeToken(
+      { sub: USER, iat: at, exp: at + 60 },
+      { header: { alg: "ES256", kid: keys.signing.kid }, key: keys.signing.privateKey },
+    );
+    for (const token of [null, noRole]) {
+      const r = await whoami(token);
+      expect([401, 403]).toContain(r.status);
+      expect(r.body.role).toBeUndefined();
+    }
+  });
+
+  it("the role itself, with no claims in the database, is nobody: no shop, no profile, no booking", async () => {
+    const seen = await withClient(stackUrl(), async (c) => {
+      await c.query("begin");
+      try {
+        await c.query("set local role authenticated");
+        return (
+          await c.query<{ n: string }>(`
+            select (select count(*) from platform.tenants) + (select count(*) from platform.memberships)
+              + (select count(*) from public.profiles) + (select count(*) from public.bookings) as n`)
+        ).rows[0].n;
+      } finally {
+        await c.query("rollback");
+      }
+    });
+    expect(Number(seen)).toBe(0);
   });
 });

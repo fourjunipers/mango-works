@@ -232,6 +232,8 @@ const REVIEWED: Record<string, string> = {
     "The shop's row, then the invitation's, both `for no key update`; then the membership's insert (the user's row, the profile's, `for key share`).",
   "platform_private.clear_team_invitation_notes":
     "Invitation rows alone, `for no key update skip locked`: it waits for nothing.",
+  "platform_private.clear_old_tries":
+    "Tries (20270101003670): up to 20 old rows of platform_private.tries `for update skip locked`, waiting for none, and last in its transaction: whoever holds one never waits for a key afterwards. Before it, take_try() took the row of the address's key and then of the email's, by its inserts; nothing else reads or writes that table, and its callers hold no other lock.",
 
   // ---- Stage 8 (20261205000100), reviewed with this stage.
   "platform_private.queue_due_messages":
@@ -255,7 +257,9 @@ const REVIEWED: Record<string, string> = {
   "platform_private.link_user":
     "Neon step 4.2, the link (root CLAUDE.md, lock order: the `platform.users` line): the user's row (inserted, or `for no key update`), then the profile's row (the upsert). No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's.",
   "platform_private.disable_user":
-    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row. The profile's role is set under the row it already holds (security fixes 1).",
+    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; 20270101003670): the user's row `for no key update`, then the profile's row `for update` (its role is set under it), then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks), platform_admins and shop_members rows, and last the memberships, each in a block of its own: its row `for update nowait` and, by the last-owner rule, the shop's row, also without waiting. No advisory lock, no unit, product, listing, coupon or order row.",
+  "platform_private.enable_user":
+    "Rights and sign-in (20270101003670), the way back: the shops' rows of the person's unsettled invitations `for no key update` in id order, those invitations `for no key update` in id order (the team functions' order), then the user's row and the profile's `for no key update` (link_user()'s). disable_user() holds the user's row and asks for a shop's without waiting, so the two only take turns. No advisory lock, no unit, product, listing, coupon or order row.",
   "platform_private.wipe_user":
     "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
 

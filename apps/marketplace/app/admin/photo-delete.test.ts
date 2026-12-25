@@ -39,7 +39,7 @@ vi.mock("next/navigation", () => ({
     throw new Error(`NEXT_REDIRECT ${to}`);
   }),
 }));
-vi.mock("@/lib/auth/session", () => ({ requireAdmin: vi.fn(async () => {}) }));
+vi.mock("@/lib/auth/session", () => ({ requireAdmin: vi.fn(async () => ({ id: "a0000000-0000-4000-8000-000000000001" })) }));
 vi.mock("@mango/db/admin", () => ({ createAdminClient: () => state.db }));
 
 let storage: FakeStorage;
@@ -215,7 +215,7 @@ describe("deleteShop", () => {
     );
     setUp(tables("draft"));
     const { deleteShop } = await import("./actions");
-    await expect(deleteShop(form())).rejects.toThrow(
+    await expect(deleteShop({ status: "idle" }, form())).rejects.toThrow(
       "NEXT_REDIRECT /admin/shops",
     );
     expect([...storage.files].sort()).toEqual([
@@ -233,7 +233,10 @@ describe("deleteShop", () => {
     storage.refuseRemove = true;
     setUp(tables("draft"));
     const { deleteShop } = await import("./actions");
-    await expect(deleteShop(form())).rejects.toThrow(/photos/);
+    expect(await deleteShop({ status: "idle" }, form())).toEqual({
+      status: "error",
+      notice: "photoDeleteFailed",
+    });
     expect(storage.has("shop-photos", `${SHOP}/${F1}`)).toBe(true);
     expect(db.tables.shops).toHaveLength(1);
     expect(db.log).not.toContain("delete shops");
@@ -243,7 +246,8 @@ describe("deleteShop", () => {
     storage.add("shop-photos", `${SHOP}/${F1}`);
     setUp(tables("live"));
     const { deleteShop } = await import("./actions");
-    await deleteShop(form());
+    expect(await deleteShop({ status: "idle" }, form())).toMatchObject({ status: "error" });
+    expect(db.log).toEqual([]);
     expect(storage.requests).toHaveLength(0);
     expect(db.tables.shops).toHaveLength(1);
   });
@@ -253,7 +257,7 @@ describe("deleteShop", () => {
     setUp(tables("draft"));
     vi.mocked(requireAdmin).mockRejectedValueOnce(new Error("NEXT_NOT_FOUND"));
     const { deleteShop } = await import("./actions");
-    await expect(deleteShop(form())).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(deleteShop({ status: "idle" }, form())).rejects.toThrow("NEXT_NOT_FOUND");
     expect(storage.requests).toHaveLength(0);
     expect(db.log).toEqual([]);
     expect(db.tables.shops).toHaveLength(1);

@@ -27,7 +27,7 @@ If the reading doesn't fit, you are asked first: see [the question about the odo
 ## Edit a job
 
 1. On the job, press **Edit**.
-2. Change what you need: tasks, **Note**, who did it, costs and, on an open job, the block.
+2. Change what you need: tasks, **Note**, who did it and, on an open job, the block.
 3. Press **Save changes**.
 
 On a finished job the day and the odometer can't be changed. Void it and log it again. A task you take off counts from the job before it again.
