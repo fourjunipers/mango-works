@@ -53,6 +53,8 @@ App code and `@mango/core` only: no migration, no change to a database function.
 - **Left out, a change of another function each:**
   - A booking paid in time but heard of after its hold ended is not made again: `reserve_core()` takes only a draft or an order that is still `new`. The payment is credit, with a red line of its own (`heard_too_late`).
   - Paid twice and the *first* payment refunded at the provider: `record_refund()` refuses it (`refund_credit_first`), for a provider's refund too. A red line with the whole amount.
+- After the review: paid twice over two pages of one order is a red line; a hold, capture, release, chargeback or reversal that the ledger refuses is a red line and no longer blocks later answers; no page for a held order whose hold ends less than ten minutes after the page closes (`hold_too_short`).
+- **Open (part 6b):** a payment by link doesn't confirm a hold that staff made: the routine confirms online orders only.
 - **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
 - `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
 

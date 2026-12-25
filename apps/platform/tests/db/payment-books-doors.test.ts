@@ -20,6 +20,7 @@ import { runOut } from "./order-status";
 import {
   at,
   booked,
+  holdFor,
   level,
   linesOf,
   onlineHold,
@@ -233,6 +234,24 @@ describe("a payment page's row", () => {
     } finally {
       await deleteTenant(poor);
     }
+  });
+
+  it("not when the hold on the bike ends less than ten minutes after the page closes", async () => {
+    const { orderId } = await onlineHold(shop);
+    const start = async (closes_at: string, kind = "payment") =>
+      (await server("start_payment_page", {
+        p_tenant_id: shop.id,
+        p_page: pageInput(orderId, { closes_at, kind }),
+      })).data as { ok: boolean; reason?: string };
+    const ends = new Date(sqlValue(`select to_json(hold_expires_at) #>> '{}' from platform.orders where id = '${orderId}';`)).getTime();
+    const before = (seconds: number) => new Date(ends - seconds * 1000).toISOString();
+    for (const kind of ["payment", "hold"])
+      expect(await start(before(599), kind)).toEqual({ ok: false, reason: "hold_too_short" });
+    expect(sqlValue(`select count(*) from platform_private.payment_pages where order_id = '${orderId}';`)).toBe("0");
+    expect((await start(before(601))).ok).toBe(true);
+    // A hold that has ended already, and is not settled yet.
+    holdFor(orderId, -1);
+    expect(await start(at(31))).toEqual({ ok: false, reason: "hold_too_short" });
   });
 
   it("remembers when the hold on the bike ends, as it stood then", async () => {

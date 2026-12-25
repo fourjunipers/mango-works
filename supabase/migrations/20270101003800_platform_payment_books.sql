@@ -128,7 +128,9 @@ create table platform_private.payment_pages (
   closes_at timestamptz not null,
   -- When the hold on the vehicle ended, as it stood when the page was opened.
   held_until timestamptz,
-  created_at timestamptz not null default now(),
+  -- By the clock, under the order's row, as paid_heard_at: so the two say
+  -- whether a page was opened before we knew that another one was paid.
+  created_at timestamptz not null default clock_timestamp(),
   -- The page's number at the provider, its state, and when that state was
   -- asked for. Null until the first answer.
   provider_ref text constraint payment_pages_provider_ref_check check (
@@ -137,6 +139,11 @@ create table platform_private.payment_pages (
     state in ('awaiting_customer', 'processing', 'paid', 'failed', 'canceled', 'expired',
       'held', 'taken', 'let_go', 'ran_out')),
   asked_at timestamptz,
+  -- The provider's number of the first money this page brought, and when we
+  -- wrote it.
+  paid_ref text,
+  paid_heard_at timestamptz,
+  constraint payment_pages_paid_check check ((paid_ref is null) = (paid_heard_at is null)),
   constraint payment_pages_tenant_id_order_id_id_key unique (tenant_id, order_id, id),
   constraint payment_pages_account_fkey foreign key (tenant_id, account_id)
     references platform_private.payment_accounts (tenant_id, id),
@@ -171,7 +178,9 @@ create table platform.payment_red_lines (
     'wrong_amount', 'second_page', 'paid_twice', 'paid_too_late', 'heard_too_late',
     'order_canceled', 'heard_after_a_day', 'refund_failed', 'chargeback', 'chargeback_lost',
     -- Did not fit into the ledger, all or a part: the amount is what is missing.
-    'refund_not_written', 'chargeback_not_written', 'return_not_written', 'hold_not_written')),
+    'refund_not_written', 'chargeback_not_written', 'return_not_written', 'hold_not_written',
+    -- A hold that is not in the ledger at all. No money has moved yet.
+    'hold_missing')),
   -- The provider's number of what it is about; '' for the page itself.
   ref text not null default '' constraint payment_red_lines_ref_check check (length(ref) <= 200),
   -- What it is about; for the page itself (ref ''), what our page asked for.
@@ -563,6 +572,12 @@ revoke all on function platform_private.payment_heard_late(
   from public, anon, authenticated, service_role;
 
 -- Every arrival of money, oldest first, but the one taken from a hold.
+--
+-- PAID TWICE is a second arrival on one page, or on two pages of one order
+-- that were both waiting for money: each was opened before we knew that the
+-- other was paid. The line is about the later payment by the provider's time,
+-- whichever is heard first. A page opened after the first one's money was
+-- written asks for something else (the rest, a later day) and is no line.
 create function platform_private.level_arrivals(
   p_page platform_private.payment_pages,
   p_provider text,
@@ -579,6 +594,8 @@ declare
   v_in record;
   v_answer jsonb;
   v_order record;
+  v_heard timestamptz := clock_timestamp();
+  v_twice record;
 begin
   select o.status, o.cancel_reason into v_order
   from platform.orders o where o.id = (p_page).order_id;
@@ -615,6 +632,35 @@ begin
     end if;
     perform platform_private.payment_heard_late(
       p_page, v_in.ref, v_in.amount, v_in.paid_at::timestamptz);
+    if v_in.n = 1 then
+      update platform_private.payment_pages g
+      set paid_ref = v_in.ref, paid_heard_at = v_heard
+      where g.id = (p_page).id and g.paid_ref is null;
+    end if;
+  end loop;
+
+  -- The order's row is held, so no page of it is opened or paid meanwhile.
+  for v_twice in
+    select case when mine.later then g else o end as page,
+      case when mine.later then p.provider_ref else q.provider_ref end as ref,
+      case when mine.later then p.amount else q.amount end as amount
+    from platform_private.payment_pages g
+    join platform_private.payment_pages o
+      on o.tenant_id = g.tenant_id and o.order_id = g.order_id and o.id <> g.id
+        and o.created_at < g.paid_heard_at and g.created_at < o.paid_heard_at
+    join platform_private.payment_accounts a on a.id = o.account_id
+    join platform.payments p on p.tenant_id = g.tenant_id and p.kind = 'payment'
+      and p.provider = p_provider and p.provider_ref = g.paid_ref
+    join platform.payments q on q.tenant_id = o.tenant_id and q.kind = 'payment'
+      and q.provider = a.provider and q.provider_ref = o.paid_ref
+    cross join lateral (
+      select (p.received_at, p.provider_ref collate "C")
+        > (q.received_at, q.provider_ref collate "C") as later) mine
+    where g.id = (p_page).id
+    order by o.id
+  loop
+    perform platform_private.payment_red_line(
+      v_twice.page, 'paid_twice', v_twice.ref, v_twice.amount);
   end loop;
 end;
 $function$;
@@ -631,8 +677,10 @@ revoke all on function platform_private.level_arrivals(
 --
 -- Answers { ok, page_id, provider, account, live, kind, amount, currency,
 -- closes_at, asked_at } or { ok: false, reason }: bad_input, no_account,
--- not_found, order_closed (canceled or archived). asked_at is this moment by
--- the database's clock: what the first answer was asked at.
+-- not_found, order_closed (canceled or archived), hold_too_short (the order is
+-- held, and the hold ends less than ten minutes after the page closes: money
+-- could arrive for a vehicle that is no longer held). asked_at is this moment
+-- by the database's clock: what the first answer was asked at.
 create function public.start_payment_page(p_secret text, p_tenant_id uuid, p_page jsonb)
 returns jsonb
 language plpgsql
@@ -686,6 +734,9 @@ begin
   end if;
   if p_page ->> 'currency' is distinct from v_order.currency then
     return jsonb_build_object('ok', false, 'reason', 'bad_input');
+  end if;
+  if v_order.status = 'new' and v_order.hold_expires_at < v_closes + interval '10 minutes' then
+    return jsonb_build_object('ok', false, 'reason', 'hold_too_short');
   end if;
   select * into v_account from platform_private.payment_accounts a
   where a.tenant_id = p_tenant_id and a.ended_at is null;
@@ -850,6 +901,9 @@ revoke all on function platform_private.level_refund(
   platform_private.payment_pages, text, uuid, text, jsonb)
   from public, anon, authenticated, service_role;
 
+-- Money that is back with us, by undoing the row it left by. If the ledger
+-- refuses it: a red line, and never tried again behind a person's back. (A
+-- line over less than the row is about a part that came back before.)
 create function platform_private.level_reversal(
   p_page platform_private.payment_pages,
   p_provider text,
@@ -865,14 +919,28 @@ set search_path = ''
 set lock_timeout = '6s'
 as $function$
 declare
+  v_amount bigint;
   v_answer jsonb;
 begin
-  v_answer := platform_private.record_reversal((p_page).tenant_id, jsonb_build_object(
-    'order_id', (p_page).order_id, 'reverses_payment_id', p_row, 'source', 'provider',
-    'provider', p_provider, 'provider_ref', p_ref,
-    'received_at', to_char(p_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+  select p.amount into v_amount from platform.payments p where p.id = p_row;
+  if exists (
+    select 1 from platform.payment_red_lines l
+    where l.page_id = (p_page).id and l.what = 'return_not_written' and l.ref = p_ref
+      and l.amount >= v_amount)
+  then
+    return;
+  end if;
+  begin
+    v_answer := platform_private.record_reversal((p_page).tenant_id, jsonb_build_object(
+      'order_id', (p_page).order_id, 'reverses_payment_id', p_row, 'source', 'provider',
+      'provider', p_provider, 'provider_ref', p_ref,
+      'received_at', to_char(p_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+  exception
+    when raise_exception or invalid_parameter_value then
+      v_answer := '{"ok": false}'::jsonb;
+  end;
   if not platform_private.ledger_took(v_answer) then
-    raise exception 'reversal_not_written: %', v_answer ->> 'reason' using errcode = 'P0001';
+    perform platform_private.payment_red_line(p_page, 'return_not_written', p_ref, v_amount);
   end if;
 end;
 $function$;
@@ -922,10 +990,15 @@ begin
     from platform_private.payment_money((p_page).tenant_id, (p_page).order_id) m
     where m.payment_id = p_payment_id;
     if v_ours and v_try >= 1 then
-      v_answer := platform_private.record_chargeback((p_page).tenant_id, jsonb_build_object(
-        'order_id', (p_page).order_id, 'payment_id', p_payment_id, 'amount', v_try,
-        'source', 'provider', 'provider', p_provider, 'provider_ref', v_ref,
-        'received_at', p_dispute #>> '{withdrawn,at}'));
+      begin
+        v_answer := platform_private.record_chargeback((p_page).tenant_id, jsonb_build_object(
+          'order_id', (p_page).order_id, 'payment_id', p_payment_id, 'amount', v_try,
+          'source', 'provider', 'provider', p_provider, 'provider_ref', v_ref,
+          'received_at', p_dispute #>> '{withdrawn,at}'));
+      exception
+        when raise_exception or invalid_parameter_value then
+          v_answer := '{"ok": false}'::jsonb;
+      end;
       if platform_private.ledger_took(v_answer) then
         v_row := (v_answer ->> 'payment_id')::uuid;
         v_written := v_try;
@@ -947,8 +1020,11 @@ begin
         perform platform_private.level_reversal(p_page, p_provider, v_row, v_ref,
           (p_dispute #>> '{returned,at}')::timestamptz);
       end if;
-      v_back := v_back - v_written;
-      v_out := coalesce(v_out, 0) - v_written;
+      -- (Refused: it has its red line, and nothing of it came in.)
+      if platform_private.is_reversed(v_row) then
+        v_back := v_back - v_written;
+        v_out := coalesce(v_out, 0) - v_written;
+      end if;
     end if;
     -- What didn't fit on the way out needs nothing on the way back.
     if v_back is distinct from coalesce(v_out, 0) then
@@ -964,7 +1040,9 @@ revoke all on function platform_private.level_dispute(
 
 -- A hold: placed, taken once (all or a part, the rest let go), let go, or run
 -- out. No money moves but what is taken: that is a deposit_capture with its
--- payment. Capture, payment and release are written together or not at all.
+-- payment. Capture, payment and release are written together or not at all: a
+-- refusal of one is a red line for all of them, and the rest of the answer is
+-- still written.
 create function platform_private.level_hold(
   p_page platform_private.payment_pages,
   p_provider text,
@@ -984,6 +1062,7 @@ declare
   v_row uuid := platform_private.provider_row(
     (p_page).tenant_id, p_provider, p_hold ->> 'ref', 'deposit_hold');
   v_left bigint;
+  v_missing bigint;
   v_status text;
   v_from jsonb;
   v_answer jsonb;
@@ -991,65 +1070,89 @@ begin
   select o.status into v_status from platform.orders o where o.id = (p_page).order_id;
   v_from := jsonb_build_object('order_id', (p_page).order_id, 'provider', p_provider,
     'provider_ref', v_ref);
-  if v_row is null then
-    v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
-      'kind', 'deposit_hold', 'method', 'card', 'amount', (p_hold ->> 'amount')::bigint,
-      'source', 'provider', 'received_at', p_hold ->> 'placedAt'), false);
-    if not platform_private.ledger_took(v_answer) then
-      raise exception 'hold_not_written: %', v_answer ->> 'reason' using errcode = 'P0001';
+  if v_row is null
+    and not platform_private.has_payment_red_line((p_page).id, 'hold_missing', v_ref)
+  then
+    begin
+      v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
+        'kind', 'deposit_hold', 'method', 'card', 'amount', (p_hold ->> 'amount')::bigint,
+        'source', 'provider', 'received_at', p_hold ->> 'placedAt'), false);
+    exception
+      when raise_exception or invalid_parameter_value then
+        v_answer := '{"ok": false}'::jsonb;
+    end;
+    if platform_private.ledger_took(v_answer) then
+      v_row := (v_answer ->> 'payment_id')::uuid;
+    else
+      perform platform_private.payment_red_line(
+        p_page, 'hold_missing', v_ref, (p_hold ->> 'amount')::bigint);
     end if;
-    v_row := (v_answer ->> 'payment_id')::uuid;
     if v_status = 'canceled' then
       perform platform_private.payment_red_line(
         p_page, 'order_canceled', v_ref, (p_hold ->> 'amount')::bigint);
     end if;
+  end if;
+  if v_row is null then
+    -- Nothing in the ledger to take it from: money that moved is a matter of
+    -- its own.
+    if v_taken is not null then
+      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_taken);
+    end if;
+    return;
   end if;
   if platform_private.has_payment_red_line((p_page).id, 'hold_not_written', v_ref) then
     return;
   end if;
   v_from := v_from || jsonb_build_object('deposit_source_id', v_row);
 
-  if v_taken is not null and platform_private.provider_row(
-    (p_page).tenant_id, p_provider, v_ref, 'deposit_capture') is null
-  then
-    -- Somebody drew on this hold by hand: which of the two is right is a
-    -- person's to say. None of the rows.
-    if v_taken + coalesce(v_go, 0) > platform_private.deposit_left(v_row) then
-      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_taken);
-      return;
-    end if;
-    v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
-      'kind', 'deposit_capture', 'amount', v_taken, 'source', 'provider',
-      'received_at', p_hold #>> '{taken,at}'), false);
-    if not platform_private.ledger_took(v_answer) then
-      raise exception 'capture_not_written: %', v_answer ->> 'reason' using errcode = 'P0001';
-    end if;
-    if v_status = 'canceled' then
-      perform platform_private.payment_red_line(p_page, 'order_canceled', v_ref, v_taken);
-    end if;
-    perform platform_private.payment_heard_late(
-      p_page, v_ref, v_taken, (p_hold #>> '{taken,at}')::timestamptz);
-  end if;
-
-  if v_go > 0 and platform_private.provider_row(
-    (p_page).tenant_id, p_provider, v_ref, 'deposit_release') is null
-  then
-    v_left := least(v_go, platform_private.deposit_left(v_row));
-    if v_left > 0 then
+  begin
+    if v_taken is not null and platform_private.provider_row(
+      (p_page).tenant_id, p_provider, v_ref, 'deposit_capture') is null
+    then
+      v_missing := v_taken;
+      -- Somebody drew on this hold by hand: which of the two is right is a
+      -- person's to say. None of the rows.
+      if v_taken + coalesce(v_go, 0) > platform_private.deposit_left(v_row) then
+        raise exception 'hold_not_written' using errcode = 'P0001';
+      end if;
       v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
-        'kind', 'deposit_release', 'amount', v_left,
-        -- The order page calls a release from the system "expired"
-        -- (order_deposits()).
-        'source', case p_hold #>> '{letGo,why}' when 'ran_out' then 'system' else 'provider' end,
-        'received_at', p_hold #>> '{letGo,at}'), false);
+        'kind', 'deposit_capture', 'amount', v_taken, 'source', 'provider',
+        'received_at', p_hold #>> '{taken,at}'), false);
       if not platform_private.ledger_took(v_answer) then
-        raise exception 'release_not_written: %', v_answer ->> 'reason' using errcode = 'P0001';
+        raise exception 'hold_not_written' using errcode = 'P0001';
+      end if;
+      if v_status = 'canceled' then
+        perform platform_private.payment_red_line(p_page, 'order_canceled', v_ref, v_taken);
+      end if;
+      perform platform_private.payment_heard_late(
+        p_page, v_ref, v_taken, (p_hold #>> '{taken,at}')::timestamptz);
+    end if;
+
+    if v_go > 0 and platform_private.provider_row(
+      (p_page).tenant_id, p_provider, v_ref, 'deposit_release') is null
+    then
+      v_missing := coalesce(v_missing, v_go);
+      v_left := least(v_go, platform_private.deposit_left(v_row));
+      if v_left > 0 then
+        v_answer := platform_private.record_deposit((p_page).tenant_id, v_from || jsonb_build_object(
+          'kind', 'deposit_release', 'amount', v_left,
+          -- The order page calls a release from the system "expired"
+          -- (order_deposits()).
+          'source', case p_hold #>> '{letGo,why}' when 'ran_out' then 'system' else 'provider' end,
+          'received_at', p_hold #>> '{letGo,at}'), false);
+        if not platform_private.ledger_took(v_answer) then
+          raise exception 'hold_not_written' using errcode = 'P0001';
+        end if;
+      end if;
+      if v_left < v_go then
+        perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_go - v_left);
       end if;
     end if;
-    if v_left < v_go then
-      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_go - v_left);
-    end if;
-  end if;
+  exception
+    -- Capture, payment and release are undone together. try_again passes.
+    when raise_exception or invalid_parameter_value then
+      perform platform_private.payment_red_line(p_page, 'hold_not_written', v_ref, v_missing);
+  end;
 end;
 $function$;
 

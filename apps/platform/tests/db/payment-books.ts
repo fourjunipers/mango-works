@@ -324,7 +324,30 @@ export async function onlineHold(
   if (error) throw new Error(error.message);
   const made = data as unknown as { ok: boolean; order_id: string };
   if (!made.ok) throw new Error(JSON.stringify(made));
+  holdFor(made.order_id, 45);
   return { orderId: made.order_id, bikeId: product.id };
+}
+
+/** The order's hold ends in `m` minutes: a page is open for 31, and ten more must be left. */
+export const holdFor = (orderId: string, m: number) =>
+  sqlValue(`
+    update platform.orders set hold_expires_at = now() + interval '${m} minutes' where id = '${orderId}';
+    update platform.reservations set hold_expires_at = now() + interval '${m} minutes'
+      where booking_id = '${orderId}' and state = 'held';`);
+
+/** While `run` goes, the ledger refuses this order's rows of `kind`, as it refuses with an error. */
+export async function refusing(orderId: string, kind: string, run: () => Promise<void>) {
+  sqlValue(`create function platform_private.test_refuse_kind() returns trigger language plpgsql as
+    $$ begin if new.order_id = '${orderId}' and new.kind = '${kind}' then raise exception 'test_refused'; end if; return new; end $$;
+    create trigger test_refuse_kind before insert on platform.payments
+    for each row execute function platform_private.test_refuse_kind();`);
+  try {
+    await run();
+  } finally {
+    sqlValue(
+      `drop trigger test_refuse_kind on platform.payments; drop function platform_private.test_refuse_kind();`,
+    );
+  }
 }
 
 /** The order's hold ended `ago` minutes ago, on the page's row too. */

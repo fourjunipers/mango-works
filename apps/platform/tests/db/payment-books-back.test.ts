@@ -23,6 +23,7 @@ import {
   picture,
   pretend,
   redLines,
+  refusing,
   rowsOf,
   standing,
   startPage,
@@ -246,6 +247,28 @@ describe("a refund made at the provider", () => {
     expect(linesOf(page.order_id)).toMatchObject([{ what: "refund_failed", ref: refund.ref, amount: AMOUNT }]);
   });
 
+  it("fails after it was written, and the ledger refuses the reversal: a red line, the rest is written", async () => {
+    const page = await pageFor();
+    const payment = paid(AMOUNT, { paidAt: at(-9) });
+    const refund = givenBack(40000);
+    await say(page, payment, { refunds: [refund] });
+    const failed = { ...refund, state: "failed" as const, doneAt: null };
+    const other = givenBack(30000);
+    const lines = [
+      { what: "refund_failed", ref: refund.ref, amount: 40000, settled: false },
+      { what: "return_not_written", ref: refund.ref, amount: 40000, settled: false },
+    ];
+    await refusing(page.order_id, "reversal", async () => {
+      for (let i = 0; i < 2; i++)
+        expect((await say(page, payment, { refunds: [failed, other] })).ok).toBe(true);
+    });
+    expect(linesOf(page.order_id)).toEqual(lines);
+    await say(page, payment, { refunds: [failed, other] });
+    expect(rowsOf(page.order_id).filter(([kind]) => kind === "reversal")).toEqual([]);
+    expect(rowsOf(page.order_id)).toContainEqual(["refund", 30000, other.ref, "card", "provider"]);
+    expect(linesOf(page.order_id)).toEqual(lines);
+  });
+
   it("fails without ever having been done: no row, a red line; stopped: neither", async () => {
     const page = await pageFor();
     await say(page, paid(AMOUNT), { refunds: [givenBack(AMOUNT, { state: "failed", doneAt: null })] });
@@ -366,6 +389,39 @@ describe("a chargeback", () => {
     expect(redLines(page.order_id)).toEqual(["chargeback", "chargeback_not_written"]);
   });
 
+  it("the ledger refuses the money that goes, or that comes back: a red line, later answers get through", async () => {
+    const d = dispute(AMOUNT, { answerBy: null });
+    const won = { ...d, state: "won" as const, returned: { amount: AMOUNT, at: at(0) } };
+    const page = await pageFor();
+    const [payment, payment2] = [paid(AMOUNT), paid(AMOUNT)];
+    await refusing(page.order_id, "chargeback", async () => {
+      expect((await say(page, payment, { disputes: [d] })).ok).toBe(true);
+    });
+    expect(linesOf(page.order_id)).toMatchObject([
+      { what: "chargeback" },
+      { what: "chargeback_not_written", amount: AMOUNT },
+    ]);
+    const other = await pageFor();
+    await refusing(other.order_id, "reversal", async () => {
+      for (let i = 0; i < 2; i++) expect((await say(other, payment2, { disputes: [won] })).ok).toBe(true);
+    });
+    await say(other, payment2, { disputes: [won] });
+    expect(sumsOf(other.order_id)).toEqual([["chargeback", AMOUNT], ["payment", AMOUNT]]);
+    expect(linesOf(other.order_id)).toMatchObject([
+      { what: "chargeback" },
+      { what: "return_not_written", ref: d.ref, amount: AMOUNT },
+    ]);
+  });
+
+  it("a part comes back, and then all of it: undone after all", async () => {
+    const page = await pageFor();
+    const payment = paid(AMOUNT);
+    const d = dispute(AMOUNT, { state: "won", returned: { amount: 50000, at: at(0) } });
+    await say(page, payment, { disputes: [d] });
+    await say(page, payment, { disputes: [{ ...d, returned: { amount: AMOUNT, at: at(0) } }] });
+    expect(sumsOf(page.order_id)).toContainEqual(["reversal", AMOUNT]);
+  });
+
   it("only a part comes back: the ledger can't say that, a red line", async () => {
     const page = await pageFor();
     const d = dispute(AMOUNT, { state: "won", returned: { amount: 50000, at: at(0) } });
@@ -447,22 +503,58 @@ describe("a hold on the card", () => {
     expect(JSON.stringify(data)).toContain(why === "ran_out" ? "expired" : "released");
   });
 
-  it("a release that can't be written: capture and payment aren't either", async () => {
-    const page = await holdPage(290000);
+  it.each(["deposit_capture", "deposit_release"])(
+    "the ledger refuses the %s: none of the rows, 2,900.00 is a red line, and later answers get through",
+    async (kind) => {
+      const page = await holdPage(290000);
+      const hold = held(HELD);
+      const [after, [payment]] = take(hold, 290000);
+      const back = givenBack(100000);
+      await sayHold(page, hold);
+      const lines = [
+        { what: "hold_not_written", ref: hold.ref, amount: 290000, settled: false },
+        { what: "refund_not_written", ref: back.ref, amount: 100000, settled: false },
+      ];
+      await refusing(page.order_id, kind, async () => {
+        for (let i = 0; i < 2; i++)
+          expect(await sayHold(page, after, [{ ...payment, refunds: [back] }])).toMatchObject({ ok: true, state: "taken" });
+      });
+      expect(sumsOf(page.order_id)).toEqual([["deposit_hold", HELD]]);
+      expect(linesOf(page.order_id)).toEqual(lines);
+      // A person's now: not written behind their back.
+      expect((await sayHold(page, after, [{ ...payment, refunds: [back] }])).ok).toBe(true);
+      expect(sumsOf(page.order_id)).toEqual([["deposit_hold", HELD]]);
+      expect(linesOf(page.order_id)).toEqual(lines);
+    },
+  );
+
+  it("the ledger refuses to let go: 5,000.00 is a red line", async () => {
+    const page = await holdPage();
     const hold = held(HELD);
     await sayHold(page, hold);
-    sqlValue(`create function platform_private.test_refuse_release() returns trigger language plpgsql as
-      $$ begin if new.order_id = '${page.order_id}' and new.kind = 'deposit_release' then raise exception 'test_refused'; end if; return new; end $$;
-      create trigger test_refuse_release before insert on platform.payments
-      for each row execute function platform_private.test_refuse_release();`);
-    try {
-      await expect(sayHold(page, ...take(hold, 290000))).rejects.toThrow("test_refused");
-      expect(sumsOf(page.order_id)).toEqual([["deposit_hold", HELD]]);
-    } finally {
-      sqlValue(`drop trigger test_refuse_release on platform.payments; drop function platform_private.test_refuse_release();`);
-    }
-    await sayHold(page, ...take(hold, 290000));
-    expect(sumsOf(page.order_id)).toHaveLength(4);
+    await refusing(page.order_id, "deposit_release", async () => {
+      const gone = { ...hold, letGo: { amount: HELD, at: at(-1), why: "released" as const } };
+      expect(await sayHold(page, gone)).toMatchObject({ ok: true, state: "let_go" });
+    });
+    expect(linesOf(page.order_id)).toEqual([
+      { what: "hold_not_written", ref: hold.ref, amount: HELD, settled: false },
+    ]);
+  });
+
+  it("the ledger refuses the hold itself: a red line; money taken from it later is one of its own", async () => {
+    const page = await holdPage(290000);
+    const hold = held(HELD);
+    await refusing(page.order_id, "deposit_hold", async () => {
+      for (let i = 0; i < 2; i++) expect(await sayHold(page, hold)).toMatchObject({ ok: true, state: "held" });
+    });
+    const missing = { what: "hold_missing", ref: hold.ref, amount: HELD, settled: false };
+    expect(linesOf(page.order_id)).toEqual([missing]);
+    for (let i = 0; i < 2; i++) expect((await sayHold(page, ...take(hold, 290000))).ok).toBe(true);
+    expect(rowsOf(page.order_id)).toEqual([]);
+    expect(linesOf(page.order_id)).toEqual([
+      missing,
+      { what: "hold_not_written", ref: hold.ref, amount: 290000, settled: false },
+    ]);
   });
 
   it("somebody noted 2,900.00 from it by hand as well: none of the rows, a red line", async () => {

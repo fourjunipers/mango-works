@@ -26,6 +26,7 @@ import {
   holdEnded,
   level,
   levelSql,
+  linesOf,
   onlineHold,
   openAccount,
   paid,
@@ -117,12 +118,16 @@ describe("two routines on one order", () => {
   it("two pages of one held order, both paid", async () => {
     const { orderId } = await onlineHold(shop);
     const [one, two] = [await startPage(shop, orderId), await startPage(shop, orderId)];
+    const [first, second] = [paid(AMOUNT, { paidAt: at(-9) }), paid(AMOUNT, { paidAt: at(-2) })];
     await oneThenTheOther(
-      levelSql(one, standing(one, { payments: [paid(AMOUNT)] })),
-      levelSql(two, standing(two, { payments: [paid(AMOUNT)] })),
+      levelSql(one, standing(one, { payments: [first] })),
+      levelSql(two, standing(two, { payments: [second] })),
     );
     expect(statusOf(orderId)).toBe("booked");
     expect(sumsOf(orderId)).toEqual([["payment", AMOUNT], ["payment", AMOUNT]]);
+    expect(linesOf(orderId)).toEqual([
+      { what: "paid_twice", ref: second.ref, amount: AMOUNT, settled: false },
+    ]);
   });
 
   it("the same refund twice", async () => {

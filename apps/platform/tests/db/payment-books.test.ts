@@ -155,6 +155,70 @@ describe("paid", () => {
   }, 120_000);
 });
 
+describe("paid twice over two pages of one order", () => {
+  /** Two pages, the second opened before anything was paid. */
+  const twoPages = async (total = 105000) => {
+    const one = await pageFor(total);
+    await level(one, standing(one, { state: "expired" }));
+    return [one, await startPage(shop, one.order_id)];
+  };
+
+  it("the first expires, 1,050.00 on the second, and the first is paid after all: credit, a red line", async () => {
+    const [one, two] = await twoPages();
+    const [late, early] = [paid(105000, { paidAt: at(-2) }), paid(105000, { paidAt: at(-9) })];
+    await level(two, standing(two, { payments: [early] }));
+    expect(redLines(one.order_id)).toEqual([]);
+    for (let i = 0; i < 3; i++) await level(one, standing(one, { payments: [late] }));
+    expect(sumsOf(one.order_id)).toEqual([["payment", 105000], ["payment", 105000]]);
+    expect(linesOf(one.order_id)).toEqual([
+      { what: "paid_twice", ref: late.ref, amount: 105000, settled: false },
+    ]);
+    expect(await money(shop, one.order_id)).toMatchObject({ open: 0, credit: 105000, balance: -105000 });
+  });
+
+  it("whichever page is heard first, the line is about the later payment", async () => {
+    for (const firstHeard of [0, 1]) {
+      const pages = await twoPages();
+      const payments = [paid(105000, { paidAt: at(-2) }), paid(105000, { paidAt: at(-9) })];
+      for (const i of [firstHeard, 1 - firstHeard, firstHeard])
+        await level(pages[i], standing(pages[i], { payments: [payments[i]] }));
+      expect(linesOf(pages[0].order_id)).toEqual([
+        { what: "paid_twice", ref: payments[0].ref, amount: 105000, settled: false },
+      ]);
+    }
+  });
+
+  it("three pages, all paid: two lines", async () => {
+    const [one, two] = await twoPages();
+    const three = await startPage(shop, one.order_id);
+    const said = [one, two, three].map((page, i) => ({ page, payment: paid(105000, { paidAt: at(-9 + i) }) }));
+    for (const { page, payment } of said) await level(page, standing(page, { payments: [payment] }));
+    expect(linesOf(one.order_id).map((l) => [l.what, l.ref])).toEqual(
+      [said[1].payment.ref, said[2].payment.ref].sort().map((ref) => ["paid_twice", ref]),
+    );
+  });
+
+  it("the booking money, then a page for the rest: no red line, on any later answer", async () => {
+    const one = await pageFor(1_050_000);
+    const first = standing(one, { payments: [paid(105000, { paidAt: at(-9) })] });
+    await level(one, first);
+    const two = await startPage(shop, one.order_id, { amount: 945000 });
+    await level(two, standing(two, { payments: [paid(945000)] }));
+    await level(one, first);
+    expect(await money(shop, one.order_id)).toMatchObject({ balance: 0, credit: 0 });
+    expect(redLines(one.order_id)).toEqual([]);
+  });
+
+  it("paid before the second page was opened, but heard only after: a red line", async () => {
+    const one = await pageFor(105000);
+    const payment = paid(105000, { paidAt: at(-9) });
+    const two = await startPage(shop, one.order_id);
+    await level(one, standing(one, { payments: [payment] }));
+    await level(two, standing(two, { payments: [paid(105000)] }));
+    expect(redLines(one.order_id)).toEqual(["paid_twice"]);
+  });
+});
+
 describe("another amount", () => {
   it("the page asked 130, the order changed meanwhile, 130 arrives: no red line", async () => {
     const page = await pageFor(130000, 13000);
@@ -273,6 +337,15 @@ describe("a held online order: confirming and paying are one step", () => {
     await level(page, standing(page, { payments: [payment] }));
     expect(statusOf(orderId)).toBe("booked");
     expect(sumsOf(orderId)).toEqual([["payment", 105000]]);
+  });
+
+  it("100 arrives where the page asked 130: written, confirmed all the same, red line", async () => {
+    const { orderId } = await onlineHold(shop);
+    const page = await startPage(shop, orderId, { amount: 13000 });
+    await level(page, standing(page, { payments: [paid(10000)] }));
+    expect(statusOf(orderId)).toBe("booked");
+    expect(sumsOf(orderId)).toEqual([["payment", 10000]]);
+    expect(redLines(orderId)).toEqual(["wrong_amount"]);
   });
 
   it("not paid: the order stays held", async () => {
