@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { askCardHold, askHoldStep, closeCardHold, readCardHold } from "@/lib/payments/card-hold";
 import { doHoldStep } from "@/lib/payments/hold";
 import type { StepWish } from "@/lib/payments/hold-shown";
+import { closeOrderPage } from "@/lib/payments/open";
 import { askedAgo, askStep, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
 import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, brokenInvariants, makeOrder, money } from "./ledger";
@@ -303,6 +304,8 @@ describe("the card window", () => {
   it("the hold stands already: cash instead is refused, and nothing is sent", async () => {
     const hold = await held();
     expect(await closeCardHold(engine, db(), shop.id, hold.orderId, hold.pageId)).toEqual({ ok: false, reason: "already_paid" });
+    // The order may have been read a moment too early: the closing looks for itself.
+    expect(await closeOrderPage(engine, hold.pageId)).toEqual({ ok: false, reason: "already_paid" });
     expect(stateOf(hold)).toBe("held");
   });
 
