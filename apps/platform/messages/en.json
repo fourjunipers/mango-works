@@ -4063,6 +4063,7 @@
       "connect": "Connect Google Drive",
       "connectAgain": "Connect Google Drive again",
       "connecting": "Going to Google…",
+      "tickBox": "On Google's page, tick the box for Google Drive.",
       "ownerOnly": "Only the owner can connect or disconnect Google Drive.",
       "yours": "These files are yours. If you delete them in Google Drive, we can't bring them back.",
       "logged": "Every opening through this site is logged. Opening a file in Google Drive itself is not.",

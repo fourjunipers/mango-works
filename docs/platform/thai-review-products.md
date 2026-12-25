@@ -3419,3 +3419,11 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## Settings › File storage: the box to tick at Google (25 Dec 2026)
+
+Branch `platform/file-storage`. One line under the Connect button. Google's own page shows the Google Drive box not ticked.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |
