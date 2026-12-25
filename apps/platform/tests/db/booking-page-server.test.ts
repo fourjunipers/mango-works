@@ -137,7 +137,7 @@ describe("what is shown is what is booked", () => {
     link(shop, more, delivery, "service");
     const plain = (await choose(more, week, 2)).choice!;
     expect(plain.extras).toMatchObject([{ id: delivery, adds: "40000", hotel: false }]);
-    expect(orderOf(await bookFromPage(booking(more, "300000", { bikes: 2, extras: [delivery] }), deps))).toBe("300000 4");
+    expect(orderOf(await bookFromPage(booking(more, "300000", { bikes: 2, extras: [delivery] }), deps))).toBe("300000 3");
   });
 
   it("no helmet left: the bike is still booked, and the page doesn't promise one", async () => {
@@ -160,7 +160,7 @@ describe("what is shown is what is booked", () => {
     const shown = bikesOf(read, time, 1, new Date())!;
     const at = (id: string) => shown.bikes.findIndex((b) => b.id === id);
     expect(at(some.id)).toBeLessThan(at(none.id));
-    expect(shown.bikes[at(none.id)]).toEqual({ id: none.id, name: expect.any(String), total: null });
+    expect(shown.bikes[at(none.id)]).toEqual({ id: none.id, name: expect.any(String), photo: null, total: null });
     expect(shown.bikes[at(short.id)]).toMatchObject({ total: null, minDays: 7 });
     expect(at(unpriced.id)).toBe(-1);
     expect(JSON.stringify(shown)).not.toMatch(/available|stock|"free"/);

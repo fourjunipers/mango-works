@@ -37,8 +37,10 @@ const versionOf = (small: Buffer, large: Buffer) =>
 const history = (id: string) =>
   sqlValue(`select coalesce(string_agg(action, ',' order by id), '') from platform.audit_events
     where entity = 'products' and entity_id = '${id}' and action like 'photo%';`);
-const photo = async (slug: string, version: string, size = "small") =>
-  server("booking_page_photo", { p_shop: slug, p_version: version, p_size: size });
+const photo = async (slug: string, version: string, size = "small") => {
+  const { data, error } = await server("booking_page_photo", { p_shop: slug, p_version: version, p_size: size });
+  return { data, error };
+};
 
 describe("saving a model's photo", () => {
   it("owner and manager add, change and take it away; the history says so and never holds the picture", async () => {
