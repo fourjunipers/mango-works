@@ -243,11 +243,22 @@ for (const width of [375, 1280])
         browser,
       }) => {
         const order = kind === "payment" ? await owing(1000) : (await shop.paid(1000)).order;
-        if (kind === "deposit")
-          await rows("select platform_private.record_deposit($1, $2, false)", [
-            shop.id,
-            { order_id: order, kind: "deposit_in", amount: thb(900), method: "cash", source: "system", received_at: new Date().toISOString() },
-          ]);
+        // The deposit's first press is made here: once a part is given back, its
+        // card has a button again only after more is taken.
+        const saved = randomUUID();
+        if (kind === "deposit") {
+          const deposit = async (more: object, ago: number) =>
+            (
+              await rows<{ answer: { ok: boolean; payment_id: string } }>(
+                "select platform_private.record_deposit($1, $2, false) answer",
+                [shop.id, { order_id: order, method: "cash", source: "system", received_at: new Date(Date.now() - ago * 60_000).toISOString(), ...more }],
+              )
+            )[0].answer;
+          const taken = await deposit({ kind: "deposit_in", amount: thb(900) }, 3);
+          const back = { kind: "deposit_out", amount: thb(100), deposit_source_id: taken.payment_id, idempotency_key: saved };
+          expect(await deposit(back, 2)).toMatchObject({ ok: true });
+          await deposit({ kind: "deposit_in", amount: thb(500) }, 1);
+        }
         const { page } = await shop.open(browser, "manager", width);
         await openOrder(page, order);
         const [opens, record] = {
@@ -264,14 +275,15 @@ for (const width of [375, 1280])
         };
         // The second press arrives under the first one's key.
         const KEY = /("idempotencyKey":")([0-9a-f-]{36})/;
-        let first = "";
+        let first: string = saved;
+        const firstPress = async (route: Route) => {
+          first = KEY.exec(route.request().postData()!)![2];
+          await route.continue();
+        };
         const sent = await onMoney(
           page,
-          async (route) => {
-            first = KEY.exec(route.request().postData()!)![2];
-            await route.continue();
-          },
-          async (route) => {
+          ...(kind === "deposit" ? [] : [firstPress]),
+          async (route: Route) => {
             // Meanwhile something else is added to the order.
             await rows(
               `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, snapshot)
@@ -281,7 +293,7 @@ for (const width of [375, 1280])
             await route.continue({ postData: route.request().postData()!.replace(KEY, `$1${first}`) });
           },
         );
-        await send("100");
+        if (kind !== "deposit") await send("100");
         await expect.poll(async () => (await booked(order)).length).toBe(1);
         const before = await booked(order);
         await send("200");
@@ -291,7 +303,7 @@ for (const width of [375, 1280])
         await expect(page.getByTestId("lost-notice")).toHaveCount(0);
         await expect(page.getByText(/77\.00/).first()).toBeVisible();
         await page.waitForTimeout(1_000);
-        expect(sent).toHaveLength(2);
+        expect(sent).toHaveLength(kind === "deposit" ? 1 : 2);
         expect(await booked(order)).toEqual(before);
       });
 
