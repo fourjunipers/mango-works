@@ -92,7 +92,8 @@ export type AgreementView = {
   content: {
     order: OfferOrder;
     ticks: unknown;
-    cover: { answer: "yes" | "no" | "not_asked" | "on_order"; question: LanguageTexts["question"]; chosen: string | null };
+    /** The question and the chosen answer, word for word. */
+    cover: { answer: "yes" | "no" | "not_asked" | "on_order"; question: string | null; chosen: string | null };
   };
   answer: "yes" | "no" | "not_asked" | "on_order";
   texts: LanguageTexts;

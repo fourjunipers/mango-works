@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useOrderFormat } from "@/components/order/format";
 import {
@@ -30,6 +30,7 @@ export function PickUpForm({
   now,
   pending,
   checks,
+  agreement,
   onClose,
   onConfirm,
 }: {
@@ -41,6 +42,8 @@ export function PickUpForm({
   pending: boolean;
   /** Each vehicle's odometer and fuel; Confirm waits for them. */
   checks: HandoverChecks;
+  /** Whether an agreement is signed, first of all: a warning, never a block. */
+  agreement?: ReactNode;
   onClose: () => void;
   onConfirm: (
     rentalIds: string[] | null,
@@ -103,6 +106,7 @@ export function PickUpForm({
         );
       }}
     >
+      {agreement}
       <ul className="flex flex-col gap-1 text-sm">
         {rentals.map((r) => (
           <li key={r.id}>

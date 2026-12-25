@@ -4518,7 +4518,6 @@
     "open": "Open",
     "older": "Signed before",
     "give": "Give to customer",
-    "giveAgain": "Give again",
     "noCustomer": "An agreement needs a customer.",
     "addCustomer": "Add customer",
     "cantAdd": "This order has no customer, and one can't be added after pickup.",
@@ -4563,8 +4562,6 @@
         "try_again": "This customer is busy. Nothing was saved. Please try again.",
         "not_allowed": "Your role can't save this.",
         "gone": "This customer was merged or deleted. Nothing was saved. Go back to the order.",
-        "phone": "The record doesn't take this phone number. Untick it, or correct it on the customer's page.",
-        "email": "The record doesn't take this email address. Untick it, or correct it on the customer's page.",
         "not_checked": "The customer was saved, but the agreement still says To check. Please press Done again.",
         "no_answer": "No answer came back. It may have been saved. Please press Done again.",
         "other": "Nothing was saved. Please try again."

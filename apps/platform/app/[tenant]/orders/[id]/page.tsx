@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
 import { requireTab } from "@/lib/access";
+import { readOrderAgreements } from "@/lib/agreement/order-data";
 import {
   readOrderHistory,
   readOrderLedger,
@@ -73,7 +74,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, agreements] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -81,6 +82,7 @@ export default async function OrderPage({
     readHandoverLines(tenantId, id, membership.role),
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
+    readOrderAgreements(tenantId, id),
   ]);
   return (
     <OrderPageClient
@@ -89,6 +91,7 @@ export default async function OrderPage({
       order={withStaffCharges(order, extra.rows, history)}
       chargeBikes={read.order.status === "booked" ? extra.bikes : []}
       archiveDays={archiveDays}
+      agreements={agreements}
       customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}

@@ -97,6 +97,7 @@ export function OrderPageView({
   pending = false,
   banner,
   asideEnd,
+  agreement,
   rentalBelow,
 }: {
   order: OrderView;
@@ -116,6 +117,8 @@ export function OrderPageView({
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
   asideEnd?: ReactNode;
+  /** Under the customer: the Agreement card. */
+  agreement?: ReactNode;
   /** Under each rental's lines: the Check-out / Check-in block. */
   rentalBelow?: (rental: RentalView) => ReactNode;
 }) {
@@ -150,6 +153,7 @@ export function OrderPageView({
             profile={customerProfile}
             onAdd={handlers.onAddCustomer}
           />
+          {agreement && <div className="mt-3 empty:hidden">{agreement}</div>}
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
