@@ -47,7 +47,7 @@ export function DeleteScreen({
 }) {
   const t = useTranslations("Customers.delete");
   const router = useRouter();
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<{ list: string; left: number | null } | null>(null);
   const [refusal, setRefusal] = useState<DeleteRefusal | null>(null);
   /** The copy (updated_at) "I understand" was ticked for: another copy is to be looked at first. */
   const [understoodFor, setUnderstoodFor] = useState<string | null>(null);
@@ -91,8 +91,9 @@ export function DeleteScreen({
     return (
       <div role="status" data-testid="delete-done" className="rounded-lg border bg-card p-4 text-sm">
         <p>{t("done")}</p>
+        <FilesLeft slug={slug} count={done.left} />
         <Link
-          href={done}
+          href={done.list}
           className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
         >
           {t("toList")}
@@ -135,7 +136,9 @@ export function DeleteScreen({
       const answer = said.ok ? said : afterLostDelete(said, lost);
       if (answer.ok) {
         const list = `/${slug}/customers?deleted=${customer.id}`;
-        setDone(list);
+        // Done by an earlier press whose answer was lost: what is left isn't known.
+        const unknown = !said.ok && !!customer.photos;
+        setDone({ list, left: unknown ? null : answer.filesLeft === undefined ? 0 : answer.filesLeft });
         // Not push: Back must not lead to a delete that is done.
         router.replace(list);
         return;
@@ -190,6 +193,8 @@ export function DeleteScreen({
       <OrderCard title={t("erased.title")}>
         <Lines>
           <li>{t("erased.details")}</li>
+          {customer.photos !== undefined && <li>{t("erased.number")}</li>}
+          {!!customer.photos && <li>{t("erased.photos", { count: customer.photos })}</li>}
           <li>{t("erased.account")}</li>
           <li>{t("erased.flag")}</li>
           <li>{t("erased.history")}</li>
@@ -277,6 +282,23 @@ export function DeleteScreen({
         {t(deleting ? "deleting" : "button")}
       </Button>
     </form>
+  );
+}
+
+/** After a delete: photos still on their way out of the shop's Google Drive (null: not known), and the list of them. */
+export function FilesLeft({ slug, count }: { slug: string; count: number | null }) {
+  const t = useTranslations("Customers.delete");
+  if (count === 0) return null;
+  return (
+    <div data-testid="files-left">
+      <p>{count === null ? t("filesLeftUnknown") : t("filesLeft", { count })}</p>
+      <a
+        href={`/${slug}/settings/files`}
+        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+      >
+        {t("filesLeftLink")}
+      </a>
+    </div>
   );
 }
 

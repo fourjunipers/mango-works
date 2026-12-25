@@ -24,7 +24,7 @@ export async function signInByEmail(page: Page, email: string, next: string) {
       .filter({ hasText: "Check your email" });
     const refused = page
       .getByRole("alert")
-      .filter({ hasText: "Couldn't send" });
+      .filter({ hasText: /Couldn't send|Too many tries/ });
     for (let attempt = 1; ; attempt++) {
       await page
         .getByRole("button", { name: "Email me a sign-in link" })
@@ -37,6 +37,8 @@ export async function signInByEmail(page: Page, email: string, next: string) {
 
     const link = await waitForSignInLink(email);
     await page.goto(link);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).not.toHaveURL(/\/auth\/confirm/);
   });
   // Pages like the fleet table are interactive only once hydrated; under
   // parallel load that can take a while, and a click before it does nothing.

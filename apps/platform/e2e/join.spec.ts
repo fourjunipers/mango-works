@@ -70,6 +70,7 @@ test("someone new: an emailed sign-in link comes back to the invitation, and Joi
   await expect(page.getByText("Check your email for a sign-in link")).toBeVisible();
 
   await page.goto(await mailedLink(email));
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/join$/);
   await expect(page.getByRole("heading", { name: role === "driver" ? /^Join .+ as Driver$/ : /^Join .+ as Mechanic$/ })).toBeVisible();
   await expect(page.getByText(`You're signed in as ${email}.`)).toBeVisible();
@@ -126,12 +127,14 @@ test("an emailed link that failed, its error after the #: by /login to the invit
   const failed = `/auth/confirm?next=%2Fjoin&${CANCELLED}#${CANCELLED}&sb=`;
 
   await page.goto(failed);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/login\?error=link&next=%2Fjoin/);
   await withPassword(page);
   await expect(page.getByText("You're already in this shop.")).toBeVisible();
 
   // Signed in, /login goes straight on.
   await page.goto(failed);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("You're already in this shop.")).toBeVisible();
   await expect(page).toHaveURL(/\/join$/);
   expect(await tokenKept(page), "the invitation's cookie").toBe(true);

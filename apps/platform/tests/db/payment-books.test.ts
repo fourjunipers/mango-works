@@ -1,5 +1,5 @@
 /**
- * Payment books, the routine for payments (migration 20270101003800;
+ * Payment books, the routine for payments (migration 20270101003760;
  * card-payments.md §7, payments-states.md §3 and §4): whatever the provider
  * says, however often and in whatever order, the ledger ends the same.
  * Amounts in satang: 105000 is 1,050.00 baht.

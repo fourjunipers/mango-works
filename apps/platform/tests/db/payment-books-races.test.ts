@@ -1,5 +1,5 @@
 /**
- * Payment books: two at the same moment (migration 20270101003800; root
+ * Payment books: two at the same moment (migration 20270101003760; root
  * CLAUDE.md, Lock order). Never on a clock: one session does its work and
  * waits at a gate, locks and all; the other is seen waiting for a lock; the
  * gate opens. Each pair both ways round, and no deadlock.

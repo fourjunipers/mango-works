@@ -1,5 +1,5 @@
 /**
- * Payment books, money that goes back and holds (migration 20270101003800;
+ * Payment books, money that goes back and holds (migration 20270101003760;
  * card-payments.md §4 and §7, payments-states.md §3). Amounts in satang.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

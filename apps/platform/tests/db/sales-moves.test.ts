@@ -675,6 +675,7 @@ describe("what is not in the rule raises an error, never a 0", () => {
           kind === "deposit_hold"
             ? { method: "cash" }
             : {}),
+          ...(kind === "deposit_in" || kind === "deposit_hold" ? { deposit_covers: "100" } : {}),
           ...(kind === "deposit_release" ? { deposit_source_id: B } : {}),
         }) + row(B, "reversal", { reverses_payment_id: A }),
       ),

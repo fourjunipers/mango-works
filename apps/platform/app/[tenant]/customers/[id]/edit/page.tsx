@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page";
 import { countryChoices, languageChoices } from "@/lib/customer-choices";
 import { customerForPage } from "@/lib/customer-page";
 import { valuesOf } from "@/lib/customers";
+import { customerNumber } from "@/lib/files/customer-number";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Customers.form");
@@ -18,7 +19,7 @@ export default async function EditCustomerPage({
   params,
 }: PageProps<"/[tenant]/customers/[id]/edit">) {
   const { tenant: slug, id } = await params;
-  const { read } = await customerForPage(slug, id);
+  const { membership, read } = await customerForPage(slug, id);
   const [t, locale] = await Promise.all([getTranslations("Customers"), getLocale()]);
   if (!read.ok)
     return (
@@ -28,6 +29,10 @@ export default async function EditCustomerPage({
       </>
     );
   const { customer } = read;
+  // Read after the customer: a number saved in between makes this form stale,
+  // and never one that would put an older number back.
+  const number = await customerNumber(membership, customer.id);
+  const known = number !== null && number !== "failed";
   return (
     <>
       <BackLink href={`/${slug}/customers/${customer.id}`} label={customer.full_name} />
@@ -35,7 +40,12 @@ export default async function EditCustomerPage({
       <CustomerForm
         slug={slug}
         customer={{ id: customer.id, updatedAt: customer.updated_at }}
-        initial={valuesOf(customer)}
+        initial={{
+          ...valuesOf(customer),
+          ...(known ? { passport_number: number.number ?? "" } : {}),
+        }}
+        numberUnreadable={known && number.unreadable}
+        numberFailed={number === "failed"}
         countries={countryChoices(locale, customer.nationality ?? "")}
         languages={languageChoices(locale, customer.language ?? "")}
       />

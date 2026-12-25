@@ -7,7 +7,7 @@ npm run seed -w @mango/platform            # local Supabase
 npm run seed:staging -w @mango/platform    # mango-works-staging
 ```
 
-Every demo user's password is `DEMO_PASSWORD` from `apps/platform/.env.local` (never committed). CI runs the seed before the browser tests.
+Every demo user's password is `DEMO_PASSWORD` from `apps/platform/.env.local` (never committed). The platform admin (`admin@mangoworks.demo.test`) has a password of its own, `DEMO_ADMIN_PASSWORD` in the same file: 16 characters or more, and not the shared one. Each run sets it on the account; without it the demo has no platform admin, and an account from before is one no longer. CI runs the seed before the browser tests.
 
 ## What it makes
 

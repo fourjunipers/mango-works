@@ -21,7 +21,7 @@ import {
   mergeDetails,
   mergePlan,
   tellApart,
-  type MergeDetail,
+  type MergeField,
   type MergeRead,
   type MergeRefusal,
   type MergeSide,
@@ -67,7 +67,13 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
   const [ticked, setTicked] = useState<string | null>(null);
   const [unticked, setUnticked] = useState(false);
   /** Details the database named, and for which two copies. */
-  const [named, setNamed] = useState<{ pair: string; fields: MergeDetail[] } | null>(null);
+  const [named, setNamed] = useState<{ pair: string; fields: MergeField[] } | null>(null);
+  /** Whose passport number stays, chosen for these two copies. Nothing is chosen for them. */
+  const [chosen, setChosen] = useState<{ copies: string; id: string } | null>(null);
+  const [unchosen, setUnchosen] = useState(false);
+  const numbers = useRef<HTMLInputElement>(null);
+  /** Whose number was replaced and not put back. It stays on the page, after Reload too. */
+  const [changed, setChanged] = useState<{ id: string; name: string } | null>(null);
   /** A press for these two got no answer: they may be one already. */
   const [lost, setLost] = useState(false);
   const [merging, startMerging] = useTransition();
@@ -112,7 +118,10 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         {t("merging")}
       </p>
     ) : (
-      <MergeRefusalMessage refusal={read} slug={slug} onReload={reload} busy={busy} />
+      <div className="space-y-4">
+        {changed && <NumberChanged slug={slug} {...changed} />}
+        <MergeRefusalMessage refusal={read} slug={slug} onReload={reload} busy={busy} />
+      </div>
     );
 
   const [first, second] = read.sides;
@@ -122,12 +131,18 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
   const plan = mergePlan(keep, merge, named?.pair === pair ? named.fields : []);
   const list = JSON.stringify([pair, plan.lost]);
   const accepted = plan.lost.length === 0 || ticked === list;
+  // The same choice whichever customer stays.
+  const copies = [first, second].map((side) => `${side.id} ${side.updatedAt}`).join(" ");
+  const numberOf = chosen?.copies === copies ? chosen.id : undefined;
+  const numberKnown = !plan.askNumber || numberOf !== undefined;
 
   const send = () => {
     setUnticked(!accepted);
-    if (!accepted) {
+    setUnchosen(!numberKnown);
+    if (!accepted || !numberKnown) {
       keepWarning();
-      tick.current?.focus();
+      // The first on the page of what is still missing.
+      (numberKnown ? tick : numbers).current?.focus();
       return;
     }
     setRefusal(null);
@@ -140,6 +155,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
             keepUpdatedAt: keep.updatedAt,
             mergeUpdatedAt: merge.updatedAt,
             accepted: plan.lost.map((l) => l.field),
+            ...(plan.askNumber ? { numberOf } : {}),
           }),
         lostAnswer,
       );
@@ -151,6 +167,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         return;
       }
       if (answer.reason === "no_answer") setLost(true);
+      if (answer.numberChanged) setChanged({ id: keep.id, name: nameOf(keep) });
       setRefusal(afterLostAnswer(answer, lost));
       if (answer.reason === "details_lost") {
         // More would be lost than was shown: both are read and asked about again.
@@ -208,6 +225,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
               </span>
             </p>
           )}
+          {plan.photos > 0 && <p data-testid="merge-photos">{t("photos", { count: plan.photos })}</p>}
           {plan.filled.length > 0 && (
             <p>
               {t("filled", { fields: plan.filled.map((field) => tC(`field.${field}`)).join(", ") })}
@@ -217,13 +235,51 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
           {plan.tags && <p>{t("tags")}</p>}
           {plan.comesBack && <p>{t("comesBack")}</p>}
           {plan.account && <p>{t("account")}</p>}
+          {plan.askNumber && (
+            <fieldset
+              disabled={busy}
+              data-testid="merge-number"
+              aria-describedby={cn(`${ids}-other`, unchosen && `${ids}-unchosen`)}
+              className="min-w-0 rounded-lg border border-highlight-border bg-highlight p-3 text-highlight-foreground"
+            >
+              <legend className="float-left w-full font-semibold">{t("whichNumber")}</legend>
+              <div className="clear-left">
+                {[first, second].map((side) => (
+                  <label key={side.id} className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+                    <input
+                      ref={side === first ? numbers : undefined}
+                      type="radio"
+                      name={`${ids}-number`}
+                      checked={numberOf === side.id}
+                      className="size-5 shrink-0 accent-primary"
+                      onChange={() => {
+                        setChosen({ copies, id: side.id });
+                        setUnchosen(false);
+                      }}
+                    />
+                    <span className="min-w-0 break-words">
+                      {side.number?.state === "read"
+                        ? t("numberOf", { number: side.number.number, name: nameOf(side) })
+                        : t("numberUnreadable", { name: nameOf(side) })}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p id={`${ids}-other`}>{t("numberOther")}</p>
+              {unchosen && (
+                <p id={`${ids}-unchosen`} role="alert" className="mt-1 text-destructive">
+                  {t("numberNeeded")}
+                </p>
+              )}
+            </fieldset>
+          )}
           {plan.lost.length > 0 && (
             <div className="rounded-lg border border-highlight-border bg-highlight p-3 text-highlight-foreground">
               <div data-testid="merge-lost" id={`${ids}-lost`}>
                 <ul>
                   {plan.lost.map(({ field, value }) => (
                     <li key={field} className="break-words whitespace-pre-line">
-                      {t("lost", { field: tC(`field.${field}`), value: value || t("empty") })}
+                      {t("lost", { field: tC(`field.${field}`), value: value === null ? t("notShown") : value || t("empty") })}
                     </li>
                   ))}
                 </ul>{" "}
@@ -255,6 +311,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
         </div>
       </OrderCard>
 
+      {changed && <NumberChanged slug={slug} {...changed} />}
       {refusal && (
         <MergeRefusalMessage
           refusal={refusal}
@@ -326,6 +383,14 @@ function SideChoice({
                 </span>
               ),
           )}
+          {side.number && side.number.state !== "none" && (
+            <span className="block break-words">
+              {t("detail", {
+                field: tC("field.passport_number"),
+                value: side.number.state === "read" ? side.number.number : tC("number.unreadable"),
+              })}
+            </span>
+          )}
           <span className="block">{t("has", { count: side.orders })}</span>
           {(side.doNotRent || side.archived) && (
             <span className="flex flex-wrap gap-1.5 pt-1">
@@ -336,6 +401,32 @@ function SideChoice({
         </span>
       </span>
     </label>
+  );
+}
+
+/** A merge that failed half way left the other number on this customer. */
+function NumberChanged({ slug, id, name }: { slug: string; id: string; name: string }) {
+  const t = useTranslations("Customers.merge");
+  const tC = useTranslations("Customers");
+  return (
+    <div
+      role="alert"
+      data-testid="number-changed"
+      className="max-w-2xl rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+    >
+      <p className="break-words">{t("numberChanged", { name })}</p>
+      <Link
+        href={`/${slug}/customers/${id}`}
+        target="_blank"
+        rel="noopener"
+        className="flex min-h-11 items-center font-medium underline underline-offset-4"
+      >
+        <span className="min-w-0 break-words">
+          {t("openProfile", { name })}
+          <span className="sr-only"> ({tC("duplicates.newTab")})</span>
+        </span>
+      </Link>
+    </div>
   );
 }
 

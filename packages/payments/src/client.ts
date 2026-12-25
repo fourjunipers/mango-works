@@ -112,13 +112,16 @@ export function clientFor(
     }
   }
 
-  /** The facts are read inside `ask()`: a hole in them is no answer too. */
+  /** Facts with a hole: the provider answered, and it can't be read. */
   const askStanding = (call: () => Promise<FactsAnswer>): Promise<Answer> =>
     ask(async () => {
       const answer = await call();
-      return answer.ok
-        ? { ok: true as const, standing: standingOf(answer.facts) }
-        : answer;
+      if (!answer.ok) return answer;
+      try {
+        return { ok: true as const, standing: standingOf(answer.facts) };
+      } catch {
+        return refused("not_understood");
+      }
     });
 
   return Object.freeze<Payments>({

@@ -20,7 +20,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { changeContext, swapUnitsFor, type ChangeContext } from "@/lib/order-changes";
-import { assignOptionsFor } from "@/lib/order-assign";
+import { readOrderBikes } from "@/lib/bike-list-read";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { countUpcomingBookings, getProductHistory } from "@/lib/fleet-data";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
@@ -213,17 +213,14 @@ describe.each([
     expect(ids).not.toContain(f.busy);
   });
 
-  it(`the assign list is every free vehicle: ${size - 2}, without the one in repair`, async () => {
+  it(`the bike list is every vehicle, ${size}, all free but the one in repair`, async () => {
     const f = of();
     const ctx = await ctxOf(f, f.ahead.orderId);
-    const options = await assignOptionsFor(ctx, f.ahead.rentalId);
-    if (!options.ok) throw new Error(JSON.stringify(options));
-    expect(options.current?.unitId).toBe(f.ahead.unitId);
-    const ids = options.units.map((u) => u.unitId).sort();
-    expect(ids).toHaveLength(size - 2);
-    expect(ids).toEqual(
-      f.unitIds.filter((id) => id !== f.ahead.unitId && id !== f.busy).sort(),
-    );
+    const list = await readOrderBikes(ctx.db, f.shop.id, { id: f.ahead.rentalId });
+    if (!list.ok) throw new Error(JSON.stringify(list));
+    expect(list.bikes.filter((b) => b.current).map((b) => b.unitId)).toEqual([f.ahead.unitId]);
+    expect(list.bikes.map((b) => b.unitId).sort()).toEqual([...f.unitIds].sort());
+    expect(list.bikes.filter((b) => !b.free).map((b) => b.unitId)).toEqual([f.busy]);
   });
 
   it("the Moto Mangos tab counts the product's two bookings ahead, not the other product's", async () => {
@@ -276,7 +273,7 @@ describe("the addresses stay the same length (issue 134)", () => {
   }
   const lists = (f: Fixture) => async () => {
     await swapUnitsFor(await ctxOf(f, f.out.orderId), f.out.rentalId, new Date());
-    await assignOptionsFor(await ctxOf(f, f.ahead.orderId), f.ahead.rentalId);
+    await readOrderBikes((await ctxOf(f, f.ahead.orderId)).db, f.shop.id, { id: f.ahead.rentalId });
     state.client = f.shop.members.owner.db;
     await countUpcomingBookings(f.shop.id, f.productId);
   };

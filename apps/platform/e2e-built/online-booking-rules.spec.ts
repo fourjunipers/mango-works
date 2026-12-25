@@ -371,7 +371,7 @@ test("a booking from the shop's own page that is still held: staff can cancel it
     "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
   );
   await expect(page.getByTestId("add-customer")).toHaveCount(0);
-  for (const name of ["Change dates", "Change bike", "Cancel rental", "Add products", "Take payment", "Change coupon"])
+  for (const name of ["Change dates", "change bike", "Assign a bike", "Cancel rental", "Add products", "Take payment", "Change coupon"])
     await expect(page.getByRole("button", { name })).toHaveCount(0);
   await look(page, "7-held-online-booking");
   await inThai(page, "7-held-online-booking");
@@ -379,8 +379,6 @@ test("a booking from the shop's own page that is still held: staff can cancel it
   await page.getByRole("menuitem", { name: "Cancel order" }).or(page.getByRole("button", { name: "Cancel order" })).first().click();
   const cancel = page.getByRole("dialog");
   await look(page, "8-held-online-booking-cancel", false);
-  await cancel.locator('[data-reason] input').first().check();
-  await cancel.locator('[data-by] input').first().check();
   await cancel.getByRole("button", { name: "Cancel order", exact: true }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Canceled");
   expect(await status(held)).toBe("canceled");

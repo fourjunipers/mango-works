@@ -257,7 +257,8 @@ The platform app (`mango-works-platform` on Netlify, and every deploy preview of
 ### Demo users and their password
 
 - The demo shops and users on staging come from `apps/platform/scripts/seed.mts`, run as `npm run seed:staging -w @mango/platform`.
-- **The seed sets every demo user's password to `DEMO_PASSWORD` from `apps/platform/.env.local`** of the checkout it is run from, each time it runs. The value is never committed and is not written in this repo: the file is git-ignored, and `.env.example` only names the variable.
+- **The demo's platform admin has its own password, `DEMO_ADMIN_PASSWORD`** (16 characters or more, same file): without it the seed takes the account off the platform admins.
+- **The seed sets every other demo user's password to `DEMO_PASSWORD` from `apps/platform/.env.local`** of the checkout it is run from, each time it runs. The value is never committed and is not written in this repo: the file is git-ignored, and `.env.example` only names the variable.
 - **On 15 Nov 2026 the ten demo users on staging were reset to that value through the auth admin API, without a full re-seed.** Staging had been refusing the `DEMO_PASSWORD` that every checkout on the owner's machine holds, and the password it did have was recorded nowhere. Only the passwords were changed: no shop, membership or other row.
 - So staging's demo password is the `DEMO_PASSWORD` in the main checkout's `apps/platform/.env.local`. A worktree that makes its own `.env.local` with another value can't sign in to staging with it: pass the main checkout's value in the environment for that run.
 - Running `seed:staging` from a checkout with a different `DEMO_PASSWORD` changes staging's password to that one. Run it only from a checkout that has the right value, or the browser tests against staging stop signing in.

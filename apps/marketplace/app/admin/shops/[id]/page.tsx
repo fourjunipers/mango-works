@@ -6,6 +6,7 @@ import {
   deleteShop,
   returnShop,
 } from "@/app/admin/actions";
+import { AdminActionForm } from "@/components/admin-action-form";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Button } from "@/components/ui/button";
 import { textareaClass } from "@/components/form-kit";
@@ -102,7 +103,7 @@ export default async function AdminShopPage({
 
       {shop.status === "pending" && (
         <section className="grid gap-4 rounded-xl border bg-card p-4 shadow-sm md:grid-cols-2">
-          <form action={approveShop} className="space-y-2">
+          <AdminActionForm action={approveShop} className="space-y-2">
             <input type="hidden" name="id" value={shop.id} />
             {readiness && readiness.length > 0 ? (
               <p>
@@ -120,8 +121,8 @@ export default async function AdminShopPage({
             >
               Approve and go live
             </Button>
-          </form>
-          <form action={returnShop} className="space-y-2">
+          </AdminActionForm>
+          <AdminActionForm action={returnShop} className="space-y-2">
             <input type="hidden" name="id" value={shop.id} />
             <label htmlFor="notes" className="text-sm font-medium">
               Return with notes (the vendor sees these)
@@ -136,14 +137,14 @@ export default async function AdminShopPage({
             <Button type="submit" variant="outline" className="h-11">
               Return to vendor
             </Button>
-          </form>
+          </AdminActionForm>
         </section>
       )}
 
       {shop.status === "live" &&
         (shop.flagged_for_review ||
           (models ?? []).some((m) => m.flagged_for_review)) && (
-          <form
+          <AdminActionForm
             action={clearFlags}
             className="flex flex-wrap items-center gap-3 rounded-xl border bg-card p-4 shadow-sm"
           >
@@ -154,11 +155,11 @@ export default async function AdminShopPage({
             <Button type="submit" variant="outline" className="h-11">
               Mark reviewed
             </Button>
-          </form>
+          </AdminActionForm>
         )}
 
       {shop.status !== "live" && (
-        <form
+        <AdminActionForm
           action={deleteShop}
           className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/40 bg-card p-4 shadow-sm"
         >
@@ -173,7 +174,7 @@ export default async function AdminShopPage({
           >
             Delete shop
           </ConfirmButton>
-        </form>
+        </AdminActionForm>
       )}
 
       <section className="grid gap-6 lg:grid-cols-2">

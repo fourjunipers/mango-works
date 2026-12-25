@@ -3,6 +3,7 @@ import type { Answer } from "./order-calls";
 import type { LeftoverChoice } from "@mango/core/rental-period";
 import { QuoteError } from "@mango/core/quote";
 import { sameFigures, type ShownCancel } from "./cancel-figures";
+import { sameSeen, seenAfter, type ReserveSeen } from "./reserve-seen";
 import { cancelFor } from "./cancel-rental";
 import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
@@ -204,6 +205,8 @@ export async function confirmCancel(
   rentalId: string,
   shown: ShownCancel,
   send: ConfirmSend,
+  /** Sent by the X with no window: refused when there is something to say by now. */
+  unasked = false,
 ): Promise<Confirmed> {
   const built = await cancelFor(ctx, rentalId);
   if (!built.ok) {
@@ -216,6 +219,7 @@ export async function confirmCancel(
   }
   if (built.shown.pricedAs !== shown.pricedAs) return notSent("status_changed");
   if (!sameFigures(shown, built.shown)) return notSent("total_changed");
+  if (unasked && !built.atOnce) return notSent("total_changed");
   const { replace, charges, couponAmount, pricedAs } = built.repriced;
   const answer = await send("cancel_rental", {
     p_tenant_id: ctx.tenantId,
@@ -234,15 +238,19 @@ export async function confirmCancel(
 // ------------------------------------------------------------ issue 119
 
 /** What the Reserve (or Hold) dialog showed: as the dates', whether the coupon comes off. */
-export type ShownReserve = ShownTotals & { couponOff: boolean };
+export type ShownReserve = ShownTotals & {
+  couponOff: boolean;
+  /** The deposit and each line shown (lib/reserve-seen.ts); the page's action always sends them. */
+  seen?: ReserveSeen;
+};
 
 /**
  * Reserve or Hold of a draft (issue 119; Mark, 16-17 Dec 2026): the draft
  * priced again now (repriceBooking() with `reserve`), its discounts decided
  * again, checked against what the dialog showed: status_changed when it is
  * no longer priced as a draft (reserved, held or cancelled meanwhile), then
- * total_changed when the total, what the charges it replaces came to, or
- * whether the coupon comes off differ. Then hold_order() or reserve_order()
+ * total_changed when the total, what the charges it replaces came to,
+ * whether the coupon comes off, the deposit or a line differ. Then hold_order() or reserve_order()
  * with the charges, the charges they replace, "priced_as": "draft", and the
  * order's coupon with what it takes now or "coupon_off" (on every Reserve
  * and Hold, Q5: the database checks the status and the charges again under
@@ -265,6 +273,8 @@ export async function confirmReserve(
   const { replace, charges, coupon, couponOff, pricedAs, total, was } = built.repriced;
   if (pricedAs !== "draft" || shown.pricedAs !== "draft") return notSent("status_changed");
   if (total !== shown.total || was !== shown.was || Boolean(couponOff) !== shown.couponOff)
+    return notSent("total_changed");
+  if (shown.seen && !sameSeen(shown.seen, seenAfter(ctx.read, replace, charges, ctx.rentals)))
     return notSent("total_changed");
   const answer = await send(how === "hold" ? "hold_order" : "reserve_order", {
     p_tenant_id: ctx.tenantId,
@@ -452,6 +462,13 @@ export type ShownSwap = {
   total: number;
   laterMonths: number;
   laterTotal: number;
+  /**
+   * The deposit's extra the window showed (the deposit rule): what is sent
+   * as "deposit_more". Null: the window showed none (a database from before
+   * the rule). Absent: a window from before the rule, which showed no such
+   * number: then none is sent, as before.
+   */
+  depositMore?: number | null;
 };
 
 /** How the order's prices were worked out: as a draft, or booked. */
@@ -599,15 +616,21 @@ export async function confirmSwap(
     p.unusedCredit !== shown.unusedCredit ||
     p.total !== shown.total ||
     p.laterMonths !== shown.laterMonths ||
-    p.laterTotal !== shown.laterTotal
+    p.laterTotal !== shown.laterTotal ||
+    // What is shown is what is stored, for the deposit too.
+    (shown.depositMore !== undefined &&
+      (p.deposit?.more ?? null) !== shown.depositMore)
   )
     return notSent("total_changed");
+  const request: Record<string, unknown> = { ...built.request };
+  // Not shown, not stored.
+  if (shown.depositMore === undefined) delete request.deposit_more;
   const answer = await send("swap_rental_unit", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
     p_request: {
-      ...built.request,
+      ...request,
       priced_at: pricedAt.toISOString(),
       ...(checks.in ? { check_in: checks.in } : null),
       ...(checks.out ? { check_out: checks.out } : null),

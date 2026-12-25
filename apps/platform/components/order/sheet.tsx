@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * A modal dialog: a sheet rising from the bottom edge on a phone, a centred
@@ -18,12 +19,19 @@ export function OrderSheet({
   onClose,
   title,
   locked = false,
+  tall = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   locked?: boolean;
+  /**
+   * For a list with a search on top: the window's top edge stands still
+   * while the list gets shorter, so the search neither jumps nor lands
+   * behind a phone's keyboard.
+   */
+  tall?: boolean;
   children: ReactNode;
 }) {
   const t = useTranslations("Common");
@@ -40,6 +48,13 @@ export function OrderSheet({
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  // A press in a list sets something and takes the whole window away: closed
+  // first, so that the browser gives the focus back to what opened it.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!tall || !dialog) return;
+    return () => dialog.close();
+  }, [tall]);
   return (
     <dialog
       ref={ref}
@@ -65,7 +80,10 @@ export function OrderSheet({
       onClick={(event) => {
         if (event.target === ref.current && !locked) onClose();
       }}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-full overflow-y-auto rounded-t-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/50 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg sm:rounded-xl"
+      className={cn(
+        "fixed inset-x-0 top-auto bottom-0 m-0 max-h-[92dvh] w-full max-w-full overflow-y-auto rounded-t-2xl border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/50 sm:inset-0 sm:m-auto sm:h-fit sm:max-w-lg sm:rounded-xl",
+        tall && "max-sm:h-[92dvh] sm:mt-[8vh] sm:max-h-[84vh]",
+      )}
     >
       {open && (
         <div className="p-4 pb-6 sm:p-6">

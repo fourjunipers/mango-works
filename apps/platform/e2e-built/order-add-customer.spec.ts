@@ -141,7 +141,7 @@ async function without(page: Page, how: "hold" | "draft") {
   }
   await expect(page.getByTestId("new-total")).toContainText("600", { timeout: 20_000 });
   await page
-    .getByRole("button", { name: how === "hold" ? /^Hold for / : "Save as draft" })
+    .getByRole("button", { name: how === "hold" ? /^Hold until / : "Save as draft" })
     .click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
   await expect(page.getByTestId("order-status")).toHaveText(how === "hold" ? "Held" : "Draft");
@@ -263,7 +263,6 @@ test("a draft: a known customer is found and added, then Reserve and pickup", as
   await expect(page.locator("#order-customer")).toContainText(ANNA);
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
   await page.getByTestId("main-action").click();
-  await page.getByRole("button", { name: "Reserve at this price" }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
   await pickUp(page);
 });

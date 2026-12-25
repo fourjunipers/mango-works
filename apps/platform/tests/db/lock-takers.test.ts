@@ -70,8 +70,16 @@ const REVIEWED: Record<string, string> = {
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
+  // ---- Signed agreements (20270101003720).
+  "platform_private.sign_agreement_core":
+    "The order's row `for no key update` first, with nothing in hand (class 3.1), then its customer's row `for key share` (3.6), read again; then the agreement's insert, after all of today's classes, whose keys take the shop's, the order's, the version's and the user's rows for key share. No advisory lock. platform.sign_agreement() takes none itself and answers try_again (root CLAUDE.md, Signed agreements).",
+
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
+
+  // ---- The deposit's pencil (the deposit rule, 20270101003740).
+  "platform.set_order_deposit":
+    "The order's row `for no key update` first, with nothing in hand; then the order's own update and its rentals (3.7). No advisory lock: no block and no money moves.",
 
   // ---- The ledger: the order's row only (stage 3).
   "platform_private.record_payment":
@@ -82,6 +90,8 @@ const REVIEWED: Record<string, string> = {
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_chargeback":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform.take_order_money":
+    "The rental and its deposit in one call (20270101003690): the order's row `for no key update`, first, with nothing in hand and outside the block that undoes a refused call; then record_payment() and record_deposit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
   "platform_private.record_reversal":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.write_off_credit":
@@ -185,7 +195,7 @@ const REVIEWED: Record<string, string> = {
     "Never waits. On a first try to another customer than the message names, that customer's row `for key share skip locked` (as the message's own key takes it next), then the one outbox row `for update skip locked`; read again under them. Busy: left for the next run. Customers before outbox rows, as merge_customers() (root CLAUDE.md, the outbox's sender).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
-    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, the history rows of the customer and of those merged into them, and their signed agreements, each once (20270101003720). No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
   // ---- File storage part 4 (20270101003620): the fourth guard
   "platform_private.files_customer_guard":
     "The file's customer `for key share`, then read in a new statement, before a new file's row or a file given to another customer. A send's start (start_upload()) holds that lock already when its insert gets here; the merge holds both customers when it moves a file. A finish, a delete by hand and the sweep change neither the record nor its kind, so they stop before the lock: nothing that holds only a file's row asks for a customer's.",
@@ -249,6 +259,8 @@ const REVIEWED: Record<string, string> = {
     "The shop's row, then the invitation's, both `for no key update`; then the membership's insert (the user's row, the profile's, `for key share`).",
   "platform_private.clear_team_invitation_notes":
     "Invitation rows alone, `for no key update skip locked`: it waits for nothing.",
+  "platform_private.clear_old_tries":
+    "Tries (20270101003670): up to 20 old rows of platform_private.tries `for update skip locked`, waiting for none, and last in its transaction: whoever holds one never waits for a key afterwards. Before it, take_try() took the row of the address's key and then of the email's, by its inserts; nothing else reads or writes that table, and its callers hold no other lock.",
 
   // ---- Stage 8 (20261205000100), reviewed with this stage.
   "platform_private.queue_due_messages":
@@ -272,7 +284,9 @@ const REVIEWED: Record<string, string> = {
   "platform_private.link_user":
     "Neon step 4.2, the link (root CLAUDE.md, lock order: the `platform.users` line): the user's row (inserted, or `for no key update`), then the profile's row (the upsert). No advisory lock, no unit, product, listing, coupon or order row, nothing of Better Auth's.",
   "platform_private.disable_user":
-    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path, without the wipe): the user's row `for no key update`, then the profile's row `for update`, then the user's memberships, platform_admins and shop_members rows, then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks). No advisory lock, no unit, product, listing, coupon or order row. The profile's role is set under the row it already holds (security fixes 1).",
+    "Neon step 4.2, the disable (root CLAUDE.md, lock order: the `platform.users` line; 20270101003670): the user's row `for no key update`, then the profile's row `for update` (its role is set under it), then the user's own Better Auth sessions (better_auth.session, which nothing else in the database locks), platform_admins and shop_members rows, and last the memberships, each in a block of its own: its row `for update nowait` and, by the last-owner rule, the shop's row, also without waiting. No advisory lock, no unit, product, listing, coupon or order row.",
+  "platform_private.enable_user":
+    "Rights and sign-in (20270101003670), the way back: the shops' rows of the person's unsettled invitations `for no key update` in id order, those invitations `for no key update` in id order (the team functions' order), then the user's row and the profile's `for no key update` (link_user()'s). disable_user() holds the user's row and asks for a shop's without waiting, so the two only take turns. No advisory lock, no unit, product, listing, coupon or order row.",
   "platform_private.wipe_user":
     "Neon step 4.2, the wipe (root CLAUDE.md, lock order: the `platform.users` line; the delete feeder's wipe path): the user's row `for no key update`, then the profile's row `for update`, then memberships, platform_admins and shop_members rows, then their finished Moto Mangos bookings, then the user's own Better Auth rows (verification, then user, whose delete takes its account and session rows by cascade). No advisory lock, no unit, product, listing, coupon or order row.",
 
@@ -302,7 +316,7 @@ const REVIEWED: Record<string, string> = {
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
 
-  // ---- Payment books (20270101003800).
+  // ---- Payment books (20270101003760).
   "platform_private.level_payment":
     "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
 };
@@ -334,9 +348,21 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   "public.rekey_passport_numbers":
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 
-  // ---- Payment books (20270101003800).
+  // ---- Payment books (20270101003760).
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
+
+  // ---- The payment engine (20270101003950). No provider is asked under a lock.
+  "public.open_payment_page":
+    "The order's row for no key update, then start_payment_page() (above), which takes it again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
+  "public.payment_pages_to_look_at":
+    "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
+  "public.payment_accounts_to_ask":
+    "Account rows only, for no key update skip locked, with nothing else in hand: it never waits, and one timer of two gets an account. payment-engine-timer.test.ts.",
+  "public.payment_not_understood":
+    "The order's row for key share (what the red line's key takes anyway), then the one page's row for no key update, then the line: the order before the page, as level_payment() takes them. No advisory lock. payment-engine-timer.test.ts.",
+  "public.payment_changes_heard":
+    "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
 };
 
 const LOCKS =

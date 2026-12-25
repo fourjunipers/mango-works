@@ -39,6 +39,7 @@ const bench = (abilities: Partial<Abilities>) => async (): Promise<Bench> => {
           call,
           when === "before" ? "line_cut_before" : "line_cut_after",
         ),
+      answerIsUnreadable: async (call) => world.faults.next(call, "unreadable"),
       otherSoftwareIsPaid: async () =>
         world.otherSoftware.isPaid(mine.account, {
           amount: 99900,

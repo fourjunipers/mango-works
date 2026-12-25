@@ -16,9 +16,10 @@ import { buildOutputNaming } from "./fake-providers-names.mts";
 export class Jar {
   private cookies = new Map<string, string>();
   /**
-   * This browser's client address (x-forwarded-for): Better Auth's rate
-   * limit (3 sign-ins per path in 10 s per client, in a production build)
-   * counts by it, and these tests sign in faster than that from one machine.
+   * This browser's client address, in the header Netlify sets
+   * (x-nf-client-connection-ip): Better Auth's rate limit (3 sign-ins per
+   * path in 10 s per client, in a production build) and our own (tries.ts)
+   * count by it, and these tests sign in faster than that from one machine.
    */
   readonly address = clientAddress();
   take(answer: Response): Response {
@@ -58,7 +59,7 @@ export function steps(app: () => RunningApp) {
       headers: {
         "content-type": "application/json",
         origin: origin(),
-        "x-forwarded-for": jar ? jar.address : clientAddress(),
+        "x-nf-client-connection-ip": jar ? jar.address : clientAddress(),
         ...(jar ? { cookie: jar.header() } : {}),
       },
       body: JSON.stringify(body),
@@ -71,7 +72,7 @@ export function steps(app: () => RunningApp) {
     const answer = await fetch(url, {
       redirect: "manual",
       headers: {
-        "x-forwarded-for": jar ? jar.address : clientAddress(),
+        "x-nf-client-connection-ip": jar ? jar.address : clientAddress(),
         ...(jar ? { cookie: jar.header() } : {}),
       },
     });
@@ -80,8 +81,36 @@ export function steps(app: () => RunningApp) {
       status: answer.status,
       location: answer.headers.get("location"),
       setCookies: answer.headers.getSetCookie(),
+      headers: answer.headers,
       html: await answer.text(),
     };
+  }
+
+  /**
+   * An emailed sign-in link as a browser with scripts off uses it: the page
+   * (which signs nobody in), then its form, sent as it stands.
+   */
+  async function pressButton(url: string, jar: Jar) {
+    const before = jar.header();
+    const page = await get(url, jar);
+    if (page.status !== 200) throw new Error(`the link's page: ${page.status} ${page.location}`);
+    if (jar.header() !== before) throw new Error("opening the link set a cookie");
+    const text = (s: string) => s.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&");
+    const action = /<form[^>]* action="([^"]+)"[^>]* method="post"/.exec(page.html)?.[1];
+    if (!action) throw new Error("the link's page has no ordinary form");
+    const form = new URLSearchParams();
+    for (const [input] of page.html.matchAll(/<input[^>]*type="hidden"[^>]*>/g)) {
+      const attribute = (name: string) => text(new RegExp(` ${name}="([^"]*)"`).exec(input)?.[1] ?? "");
+      form.append(attribute("name"), attribute("value"));
+    }
+    const answer = await fetch(new URL(action, url), {
+      method: "POST",
+      redirect: "manual",
+      headers: { origin: origin(), "x-nf-client-connection-ip": jar.address, cookie: jar.header() },
+      body: form,
+    });
+    jar.take(answer);
+    return { status: answer.status, location: answer.headers.get("location"), page };
   }
 
   /** The last mail the app kept for `to`. */
@@ -127,7 +156,7 @@ export function steps(app: () => RunningApp) {
     return { authorize, ...callback, to: new URL(callback.location ?? "/", origin()) };
   }
 
-  return { post, get, lastMail, providerSignIn };
+  return { post, get, pressButton, lastMail, providerSignIn };
 }
 
 /** The code the fake token endpoint reads its claims from. */

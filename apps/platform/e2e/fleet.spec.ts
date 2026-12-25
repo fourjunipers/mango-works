@@ -240,8 +240,6 @@ test("purchase and sale sit in one section, for owners and managers only", async
     await expect(
       other.getByRole("heading", { name: "QR sticker" }),
     ).toBeVisible();
-    // The renewal's cost is money too.
-    await expect(other.getByText("645")).toHaveCount(0);
     await context.close();
   }
 });
@@ -504,14 +502,15 @@ test("CSV import by make and model; then tax and insurance on the bike and the d
   await renewals.getByLabel("Kind").selectOption("compulsory_insurance");
   await renewals.getByLabel("Provider").fill("E2E insurer");
   await renewals.getByLabel("Policy or receipt number").fill("E2E-1");
-  await renewals.getByLabel("Cost (THB)").fill("645");
+  // The shop doesn't track costs.
+  await expect(renewals.getByLabel("Cost (THB)")).toHaveCount(0);
   await renewals.getByLabel("Expiry date").fill(in30);
   await renewals.getByRole("button", { name: "Add record" }).click();
   // The runner's clock and the shop's can be a day apart.
   await expect(renewals.getByText(/Expires in (29|30|31) days/)).toBeVisible();
   await expect(renewals.getByText("No record")).toHaveCount(1);
   await renewals.getByText(/1 record/).click();
-  await expect(renewals.getByText(/E2E insurer · E2E-1 · .*645/)).toBeVisible();
+  await expect(renewals.getByText("E2E insurer · E2E-1")).toBeVisible();
 
   // It is on the dashboard, under Upcoming, and opens the bike.
   await page.goto("/bsr/dashboard?view=upcoming");

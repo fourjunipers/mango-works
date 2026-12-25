@@ -49,3 +49,18 @@ describe("security headers on every response", () => {
     expect(headers.get("Content-Security-Policy")).not.toContain("script-src");
   });
 });
+
+describe("the page an emailed sign-in link opens", () => {
+  it("the link in its address goes to no other site and no search engine, and the page is never stored", async () => {
+    const rules = (await config.headers?.()) ?? [];
+    // Next.js: of two rules for one path, the later one's value holds.
+    const at = rules.findIndex((rule) => rule.source === "/auth/confirm");
+    expect(at).toBeGreaterThan(rules.findIndex((rule) => rule.source === "/:path*"));
+    expect(rules[at].headers).toEqual([
+      // Not no-referrer: the button's request would then name no origin, and be refused.
+      { key: "Referrer-Policy", value: "same-origin" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      { key: "Cache-Control", value: "private, no-store" },
+    ]);
+  });
+});

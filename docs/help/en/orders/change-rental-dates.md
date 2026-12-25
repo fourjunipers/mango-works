@@ -42,7 +42,7 @@ With the same number of days or more, the price carries on without asking.
 
 ## What it does to money
 
-Charges with nothing paid on them are cancelled and issued again at the new price. A charge with money on it stays, and the difference is stored beside it: more to pay if the new total is higher, credit if it is lower. See [Take a payment on an order](take-a-payment.md) and [Refund or write off an order's credit](refund-or-write-off-credit.md).
+Charges with nothing paid on them are cancelled and issued again at the new price. A charge with money on it stays, and the difference is stored beside it: more to pay if the new total is higher, credit if it is lower. See [Take a payment on an order](take-a-payment.md) and [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 
 ## Common problems
 

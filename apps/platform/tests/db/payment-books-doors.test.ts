@@ -1,5 +1,5 @@
 /**
- * Payment books, the tables and the doors (migration 20270101003800): the
+ * Payment books, the tables and the doors (migration 20270101003760): the
  * server's secret, the shop's account, a payment page's own row, and what
  * must never get in.
  */

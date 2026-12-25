@@ -20,6 +20,7 @@ import {
   type SentLines,
 } from "@mango/booking/order-lines";
 import type { BookingInputs } from "./booking-inputs";
+import { lineUnitOf, totalFor, typedChange, type LineUnit, type PricePer } from "@mango/core/line-price";
 import { pricedDraftOf, samePricedDraft, type PricedDraft } from "./new-order-draft";
 import {
   codeGiven,
@@ -303,10 +304,12 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
    * Staff price changes (§9.2 answer 8; migration 20261208000100): a line
    * (its index in `lines`) brought to `amount` (minor units: what the line
    * comes to, as the screen shows it), with why when staff said (optional:
-   * blank is none). The caller checks who may (staff_can_change_price);
-   * the database checks again.
+   * blank is none). New order sends the price per day (or month) the line
+   * shows (`each`, `per`), and the total is worked out here (typedTotals()).
+   * The caller checks who may (staff_can_change_price); the database checks
+   * again.
    */
-  priceChanges?: readonly PriceChange[];
+  priceChanges?: readonly (PriceChange | TypedPrice)[];
   /** The moment the booking is made. */
   now?: Date;
   /**
@@ -319,6 +322,8 @@ export type StaffBooking = Omit<StaffOrder, "coupon" | "charges"> & {
 };
 
 export type PriceChange = { line: number; amount: bigint; reason: string };
+/** A line's price as typed at the pencil: for one day, hour, week or month. */
+export type TypedPrice = { line: number; each: bigint; per: PricePer; reason: string };
 
 /** The id of the staff discount that brings line `line` to its changed price. */
 export const priceChangeId = (line: number) => `price_change_${line}`;
@@ -422,6 +427,12 @@ export type StaffPlan = {
   taxInclusive: boolean;
 };
 
+/** A plan with what each line's price is for (the pencil, lib/line-price.ts). */
+export type StaffPlanned = StaffPlan & {
+  /** One per line of the booking, before any staff price change; null: nothing to change. */
+  units: (LineUnit | null)[];
+};
+
 /**
  * A staff booking priced, with the charges create_order() takes, and
  * nothing sent (New order's live total and bookAsStaff() both ask it, so
@@ -435,26 +446,82 @@ export async function planStaffBooking(
   tenantId: string,
   booking: StaffBooking,
 ): Promise<
-  | StaffPlan
+  | StaffPlanned
   | (Refused & {
       coupon?: CouponRefusal;
+      /** With a price typed refused: what each line's price is for, so that it can be typed again. */
+      units?: (LineUnit | null)[];
     })
 > {
-  const changes = booking.priceChanges ?? [];
+  const typed = booking.priceChanges ?? [];
   // Read once, at one moment, for every way priced below.
   const asked: StaffBooking = { ...booking, priceChanges: [], now: booking.now ?? new Date() };
   const read = await readPlanInputs(db, tenantId, asked);
   const first = planOnce(read, asked);
   const plain = first.plan;
-  if (!plain.ok || changes.length === 0) return plain;
-  for (const change of changes)
+  if (!plain.ok) return plain;
+  const units = booking.lines.map((_, index) => {
+    const line = plain.quote.lines.find((l) => l.id === String(index));
+    return line ? lineUnitOf(line, lineAmount(plain, index)) : null;
+  });
+  if (typed.length === 0) return { ...plain, units };
+  for (const change of typed)
     if (
       !Number.isInteger(change.line) ||
       change.line < 0 ||
       change.line >= booking.lines.length ||
-      change.amount < BigInt(0)
+      ("each" in change ? change.each : change.amount) < BigInt(0)
     )
       return { ok: false, reason: "invalid_request" };
+  const changes = typedTotals(typed, units);
+  if (!Array.isArray(changes)) return { ...changes, units };
+  const changed = planWithChanges(read, asked, first, plain, changes);
+  return { ...changed, units };
+}
+
+/**
+ * The prices typed per day (or month) as what their lines come to. The
+ * price a line has already is no change, however it was rounded to be
+ * shown. A line priced another way by now (3 days became 2 months) is
+ * refused, price_unit_changed: staff type its price again, nothing is
+ * guessed.
+ */
+function typedTotals(
+  typed: readonly (PriceChange | TypedPrice)[],
+  units: readonly (LineUnit | null)[],
+): PriceChange[] | Refused {
+  const out: PriceChange[] = [];
+  for (const change of typed) {
+    if (!("each" in change)) {
+      out.push(change);
+      continue;
+    }
+    const { line, each, per, reason } = change;
+    const unit = units[line];
+    if (!unit || unit.per !== per) return { ok: false, reason: "price_unit_changed", line };
+    const what = typedChange(Number(each), unit);
+    if (what === "higher") return { ok: false, reason: "price_too_high", line };
+    out.push({
+      line,
+      reason,
+      amount: BigInt(what === "same" ? unit.before : totalFor(Number(each), unit)),
+    });
+  }
+  return out;
+}
+
+/** The booking with its staff price changes, from the plan without them. */
+function planWithChanges(
+  read: PlanInputs,
+  asked: StaffBooking,
+  first: ReturnType<typeof planOnce>,
+  plain: StaffPlan,
+  changes: readonly PriceChange[],
+):
+  | StaffPlan
+  | (Refused & {
+      coupon?: CouponRefusal;
+    }) {
   if (!first.ways) return withPriceChanges(read, asked, plain, changes);
   // Issue 278 (Mark, 16 Dec 2026): a coupon that can't be combined with the
   // returning-customer discount, and that discount, compared on the prices

@@ -19,6 +19,7 @@ export type ReportFunction =
   | "sales_rows"
   | "sales_cash_check"
   | "money_owed"
+  | "canceled_orders_holding"
   | "cash_out_by_kind";
 
 /** A signed-in member's client on the platform schema. */
@@ -239,6 +240,24 @@ const owedAnswer = z.object({
 export type MoneyOwed = z.infer<typeof owedAnswer>;
 export type OwedRow = MoneyOwed["rows"][number];
 
+const holdingAnswer = z.object({
+  ok,
+  currency: z.string().length(3),
+  count: whole,
+  totals: z.object({ credit: whole, deposits_held: whole }),
+  rows: z.array(
+    z.object({
+      order_id: z.string(),
+      order_number: whole,
+      customer_name: z.string().nullable(),
+      credit: whole,
+      deposits_held: whole,
+    }),
+  ),
+});
+/** The canceled orders that still hold money: all counted, the newest 20 listed. */
+export type CanceledHolding = z.infer<typeof holdingAnswer>;
+
 const cashOutAnswer = z.object({
   ok,
   currency: z.string().length(3),
@@ -353,6 +372,9 @@ export const moneyOwed = (
     { p_tenant_id: tenantId, p_filters: filters },
     owedAnswer,
   );
+
+export const canceledOrdersHolding = (db: ReportDb, tenantId: string) =>
+  read(db, "canceled_orders_holding", { p_tenant_id: tenantId }, holdingAnswer);
 
 export const cashOutByKind = (
   db: ReportDb,

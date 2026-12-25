@@ -39,6 +39,16 @@ describe("GET /auth/callback", () => {
     expect(await back({ ...query, next: "/join" })).toBe("https://site.test/join?error=signin#");
   });
 
+  it("signing in again (again=1), a failed try: the login page, which shows the form while signed in", async () => {
+    completeProviderSignIn.mockResolvedValue({ ok: false, user: null });
+    expect(await back({ error: "access_denied", again: "1", next: "/bsr/team" })).toBe(
+      "https://site.test/login?error=signin&next=%2Fbsr%2Fteam&again=1",
+    );
+    expect(await back({ again: "yes", next: "/bsr/team" })).toBe(
+      "https://site.test/login?error=signin&next=%2Fbsr%2Fteam",
+    );
+  });
+
   it.each([
     ["/bsr/orders", "%2Fbsr%2Forders"],
     ["/joiner", "%2Fjoiner"],

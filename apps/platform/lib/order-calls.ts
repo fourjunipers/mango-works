@@ -56,6 +56,7 @@ export type OrderFunction =
   | "unit_charge_target"
   | "extend_rental"
   | "swap_rental_unit"
+  | "set_order_deposit"
   | "return_early"
   | "edit_return_time"
   | "change_late_charge"
@@ -76,7 +77,7 @@ export async function orderCall(
 ): Promise<Answer> {
   if (isPriceWriter(fn)) return priceWriterCall(fn, args);
   const { data, error } = await db.rpc(fn as never, args as never);
-  if (error) return calledError(error);
+  if (error) return calledError(error, fn);
   return data as unknown as Answer;
 }
 
@@ -99,7 +100,7 @@ async function priceWriterCall(
     return { ok: false, reason: "server_error" };
   }
   const { data, error } = await writer.rpc(fn, args);
-  if (error) return calledError(error);
+  if (error) return calledError(error, fn);
   return data as unknown as Answer;
 }
 
@@ -108,8 +109,11 @@ async function priceWriterCall(
  * the connection dropped, and it may have been saved (as lib/cash-save.ts).
  * Its message is not logged: it is the network's.
  */
-function calledError(error: { code?: string; message: string }): RefusalAnswer {
-  if (error.code) return refusalOfError(error);
+function calledError(
+  error: { code?: string; message: string },
+  fn: OrderFunction,
+): RefusalAnswer {
+  if (error.code) return refusalOfError(error, fn);
   console.error("order function gave no answer");
   return { ok: false, reason: "no_answer" };
 }
@@ -135,13 +139,14 @@ const REASON_BY_CODE: Readonly<Record<string, string>> = {
  * draft). A lock not had in time is try_again; an error the functions
  * raised themselves (by its code, as the root rules ask, then its reason:
  * invalid_request, invalid_charge, customer_not_found, …) is that reason;
- * anything else is server_error, logged here with its code, whatever its
- * message says (re-check of PR 106).
+ * anything else is server_error, whatever its message says (re-check of PR
+ * 106), logged here by its code and `what` was called, never by its text: a
+ * database error's text can hold a row, with a customer's name and phone.
  */
-export function refusalOfError(error: {
-  code?: string;
-  message: string;
-}): RefusalAnswer {
+export function refusalOfError(
+  error: { code?: string; message: string },
+  what = "unnamed call",
+): RefusalAnswer {
   if (isOrderTryAgain(error)) return { ok: false, reason: "try_again" };
   const byCode = error.code !== undefined ? REASON_BY_CODE[error.code] : undefined;
   if (byCode) return { ok: false, reason: byCode };
@@ -151,7 +156,7 @@ export function refusalOfError(error: {
     isKnownRefusal(error.message)
   )
     return { ok: false, reason: error.message };
-  console.error("order function error", error.code, error.message);
+  console.error("order function error", what, error.code);
   return { ok: false, reason: "server_error" };
 }
 

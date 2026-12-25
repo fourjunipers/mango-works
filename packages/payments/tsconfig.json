@@ -1,4 +1,9 @@
 {
   "extends": "@mango/config/tsconfig.package.json",
-  "include": ["src/**/*.ts", "tests/**/*.ts", "vitest.config.mts"]
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "vitest.config.mts",
+    "vitest.stripe.config.mts"
+  ]
 }

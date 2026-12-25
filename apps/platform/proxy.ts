@@ -16,6 +16,10 @@ import "./lib/auth/sign-in";
  * own shared secret, and does nothing while sending is off.
  * /api/storage/work is file storage's hourly work: it checks its own password
  * (derived from FILES_DB_SECRET), and is a 404 while file storage is off.
+ * /api/payments/work is the payment timer's work (its password is derived from
+ * PAYMENTS_DB_SECRET), and /api/payments/messages the address for a provider's
+ * messages, which checks that each is genuine; both are a 404 while payments
+ * are off.
  * /api/storage/google/callback is the return from Google when a shop
  * connects its Drive: its address carries Google's one-time code and our
  * state, so it is never redirected, neither to /login?next= nor through
@@ -26,7 +30,7 @@ import "./lib/auth/sign-in";
  * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static
@@ -60,6 +64,8 @@ export async function proxy(request: NextRequest) {
     NextResponse.next({ request }),
   );
   const { pathname, search } = request.nextUrl;
+  // The customer's Sign: its route answers a signed-out browser itself, in JSON, so what was typed stays.
+  if (pathname === "/api/agreement/sign") return response;
 
   if (refresh && !publicPaths.test(pathname)) return refresh;
   if (!signedIn && !publicPaths.test(pathname)) {

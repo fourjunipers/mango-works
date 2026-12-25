@@ -115,6 +115,36 @@ describe("/login?error=signout", () => {
   );
 });
 
+/**
+ * ?again=1 (a new role needs a sign-in of the last 10 minutes): the form
+ * while signed in, with the message of a try that failed. Nothing else in
+ * the address does that.
+ */
+describe("/login?again=1", () => {
+  beforeEach(() => {
+    session.user = { id: "u1", email: "a@b.test" };
+  });
+
+  it("signed in: the form, with no message", async () => {
+    const html = await page({ again: "1", next: "/bsr/team" });
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it.each([
+    ["link", en.Login.errorLink],
+    ["signin", en.Login.errorSignin],
+  ])("a failed try (%s): the form and why", async (error, message) => {
+    const html = await page({ again: "1", error, next: "/bsr/team" });
+    expect(html).toContain('type="password"');
+    expect(html.replaceAll("&#x27;", "'")).toContain(message);
+  });
+
+  it.each(["", "0", "true"])("again=%j is not it: goes on to next", async (again) => {
+    await expect(page({ again, next: "/bsr" })).rejects.toThrow("REDIRECT /bsr");
+  });
+});
+
 describe("as before", () => {
   it.each<Record<string, string>>([
     {},

@@ -1062,7 +1062,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     "order_lines",
   ];
 
-  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate", () => {
+  it("members read five of them (the policy decides who) and write none; the order counter is granted to nobody signed in; signed-out visitors get nothing; the service role is granted on purpose, without truncate, and without deleting a charge (20270101003660)", () => {
     const migrations = migrationsText();
     for (const table of [...readable, "order_counters"]) {
       const rows = lines(`
@@ -1077,7 +1077,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
         table === "order_counters"
           ? "authenticated none"
           : "authenticated select",
-        "service_role delete,insert,references,select,trigger,update",
+        table === "order_charges"
+          ? "service_role insert,references,select,trigger,update"
+          : "service_role delete,insert,references,select,trigger,update",
       ]);
       expect(migrations, table).toMatch(
         new RegExp(
@@ -1429,7 +1431,7 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
     ]);
   });
 
-  it("link_user(), disable_user(), wipe_user(), user_disabled() and sync_admin_role() are granted to nobody here (Better Auth's login role gets them in the Neon-only steps), and the trigger function link_session() to nobody at all; each runs as its owner with the search path pinned (the writers with the 6-second lock timeout)", () => {
+  it("link_user(), disable_user(), enable_user(), wipe_user(), user_disabled() and sync_admin_role() are granted to nobody here (on the new stack Better Auth's login role holds link_user(), user_disabled() and sync_admin_role(), from the Neon-only steps), and the trigger function link_session() to nobody at all; each runs as its owner with the search path pinned (the writers with the 6-second lock timeout)", () => {
     const rows = lines(`
       select n.nspname || '.' || p.proname || ' '
         || has_function_privilege('anon', p.oid, 'execute') || ' '
@@ -1439,12 +1441,13 @@ describe("Neon step 4.2: Better Auth's tables and the three user functions (2026
         || ' | ' || p.prosecdef || ' ' || coalesce(array_to_string(p.proconfig, ','), 'none')
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'platform_private'
-        and p.proname in ('link_user', 'disable_user', 'wipe_user', 'user_disabled', 'link_session', 'sync_admin_role')
+        and p.proname in ('link_user', 'disable_user', 'enable_user', 'wipe_user', 'user_disabled', 'link_session', 'sync_admin_role')
       order by p.proname collate "C";
     `);
     expect(rows).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, config
       'platform_private.disable_user false false false false | true search_path="",lock_timeout=6s',
+      'platform_private.enable_user false false false false | true search_path="",lock_timeout=6s',
       'platform_private.link_session false false false false | true search_path="",lock_timeout=6s',
       'platform_private.link_user false false false false | true search_path="",lock_timeout=6s',
       'platform_private.sync_admin_role false false false false | true search_path="",lock_timeout=6s',
@@ -2304,7 +2307,7 @@ describe("extra charges typed by staff (20270101002950)", () => {
 });
 
 describe("sales reports 1: the roles, the rows and the summary (20270101003000), the list and the cash check (…3010), money owed and cash paid out (…3020)", () => {
-  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed() and cash_out_by_kind() are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
+  it("sales_summary(), sales_rows(), sales_cash_check(), money_owed(), cash_out_by_kind() and canceled_orders_holding() (…3300) are members' only (each checks the role itself); report_roles(), sales_moves() and sales_unknown() are granted to nobody, the server included; each is stable, takes no setting but an empty search path and runs as its owner", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2317,11 +2320,12 @@ describe("sales reports 1: the roles, the rows and the summary (20270101003000),
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('platform', 'platform_private')
           and (p.proname like 'sales%'
-            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind'))
+            or p.proname in ('report_roles', 'money_owed', 'cash_out_by_kind', 'canceled_orders_holding'))
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.canceled_orders_holding false true false false | true s search_path=""',
       'platform.cash_out_by_kind false true false false | true s search_path=""',
       'platform.money_owed false true false false | true s search_path=""',
       'platform.sales_cash_check false true false false | true s search_path=""',
@@ -2358,7 +2362,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("save_agreement_terms() is a signed-in person's alone (it checks the role itself); the rule and the guard are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2369,14 +2373,101 @@ describe("the rental agreement's texts (20270101003400)", () => {
           || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
           || coalesce(array_to_string(p.proconfig, ','), 'none')
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname in ('platform', 'platform_private') and p.proname like '%agreement%'
+        where n.nspname in ('platform', 'platform_private') and (p.proname like '%agreement%' or p.proname = 'order_has_cover')
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
+      'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
+      'platform.mark_agreement_checked false true false false | true v search_path="",lock_timeout=6s',
+      'platform.order_agreements false true false false | true s search_path="",lock_timeout=6s',
       'platform.save_agreement_terms false true false false | true v search_path="",lock_timeout=6s',
+      'platform.sign_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreement_details false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_details_differ false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_hash false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_offer_core false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_strokes_problem false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_texts_problem false false false false | false i search_path=""',
       'platform_private.agreement_versions_guard false false false false | true v search_path=""',
+      'platform_private.agreement_view_core false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreements_audit false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.order_has_cover false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.sign_agreement_core false false false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+
+  it("agreements (20270101003720): nobody is granted anything on it, the server neither; row level security is on, with one policy that shows nothing", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.agreements', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity
+        from pg_class c where c.oid = 'platform.agreements'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.agreements'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated none",
+      "service_role none",
+      "PUBLIC false | true",
+      "Nobody reads signed agreements directly | r | false",
+    ]);
+  });
+});
+
+describe("the rental and its deposit in one call (20270101003690)", () => {
+  it("take_order_money() is granted to whom record_payment() and record_deposit() are, a member and the server, and has their settings; the two cores stay nobody's", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || (select string_agg(c, ',' order by c) from unnest(p.proconfig) c)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where p.proname in ('take_order_money', 'record_payment', 'record_deposit')
+      order by 1;
+    `);
+    // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+    const own = 'true v lock_timeout=6s,search_path=""';
+    expect(rows).toEqual([
+      `platform.record_deposit false true true false | ${own}`,
+      `platform.record_payment false true true false | ${own}`,
+      `platform.take_order_money false true true false | ${own}`,
+      `platform_private.record_deposit false false false false | ${own}`,
+      `platform_private.record_payment false false false false | ${own}`,
+    ]);
+  });
+});
+
+describe("the bike list (20270101003710)", () => {
+  it("unit_choices() is signed-in members' only (it checks the role itself), never the server's, a visitor's or PUBLIC's; it is stable, runs as its owner and takes no setting but an empty search path", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname like 'unit_choices%'
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.unit_choices false true false false | true s search_path=""',
     ]);
   });
 });

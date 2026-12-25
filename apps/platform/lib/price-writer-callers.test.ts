@@ -125,6 +125,7 @@ const ORDER_FUNCTIONS = Object.keys({
   unit_charge_target: 1,
   extend_rental: 1,
   swap_rental_unit: 1,
+  set_order_deposit: 1,
   return_early: 1,
   edit_return_time: 1,
   change_late_charge: 1,

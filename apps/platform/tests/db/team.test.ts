@@ -4,6 +4,7 @@ import {
   createTenant,
   deleteTenant,
   serviceClient,
+  sqlValue,
   type TestTenant,
 } from "./helpers";
 import { atMostOne } from "@mango/db/rows";
@@ -42,15 +43,79 @@ async function roleOf(membershipId: string) {
 }
 
 describe("team list", () => {
-  it("shows every member's role, name and email to any member", async () => {
-    const { data, error } = await t.members.driver.db.rpc("tenant_members", {
+  const list = async (role: keyof TestTenant["members"]) => {
+    const { data, error } = await t.members[role].db.rpc("tenant_members", {
       p_tenant_id: t.id,
     });
     expect(error).toBeNull();
     expect(data).toHaveLength(5);
-    const owner = data!.find((m) => m.role === "owner")!;
-    expect(owner.email).toBe(t.members.owner.email);
-    expect(owner.name).toBe("Test team-owner");
+    return data!;
+  };
+
+  it.each(["owner", "manager", "staff"] as const)(
+    "shows every member's role, name and email to %s",
+    async (role) => {
+      const team = await list(role);
+      expect(team.map((m) => m.role)).toEqual([
+        "owner",
+        "manager",
+        "staff",
+        "mechanic",
+        "driver",
+      ]);
+      for (const m of team) {
+        expect(m.email).toBe(t.members[m.role].email);
+        expect(m.name).toBe(`Test team-${m.role}`);
+      }
+    },
+  );
+
+  it.each(["mechanic", "driver"] as const)(
+    "shows every member's role and name, and nobody's email, to %s",
+    async (role) => {
+      const team = await list(role);
+      for (const m of team) {
+        expect(m.email).toBeNull();
+        expect(m.name).toBe(`Test team-${m.role}`);
+        expect(m.user_id).toBe(t.members[m.role].id);
+      }
+    },
+  );
+
+  it("people with no name come in an order that says nothing of their address", async () => {
+    // Two with one role and no name, the later address on the lower id.
+    const [low, high] = [t.members.mechanic, t.members.driver].sort((a, b) =>
+      a.membershipId < b.membershipId ? -1 : 1,
+    );
+    const service = serviceClient();
+    const set = (profiles: { id: string; name: string | null; email: string }[]) =>
+      sqlValue(
+        profiles
+          .map(
+            (p) =>
+              `update public.profiles set name = ${p.name ? `'${p.name}'` : "null"}, email = '${p.email}' where id = '${p.id}' returning id;`,
+          )
+          .join("\n"),
+      );
+    await service
+      .from("memberships")
+      .update({ role: "mechanic" })
+      .in("id", [low.membershipId, high.membershipId]);
+    set([
+      { id: low.id, name: null, email: `z-${low.email}` },
+      { id: high.id, name: null, email: `a-${high.email}` },
+    ]);
+    try {
+      const last = async (role: "mechanic" | "staff") =>
+        (await list(role)).slice(-2).map((m) => m.membership_id);
+      expect(await last("mechanic")).toEqual([low.membershipId, high.membershipId]);
+      expect(await last("staff")).toEqual([high.membershipId, low.membershipId]);
+    } finally {
+      set([
+        { id: t.members.mechanic.id, name: "Test team-mechanic", email: t.members.mechanic.email },
+        { id: t.members.driver.id, name: "Test team-driver", email: t.members.driver.email },
+      ]);
+    }
   });
 });
 

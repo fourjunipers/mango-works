@@ -1850,7 +1850,7 @@ exception
 end;
 $function$;
 revoke all on function platform.cancel_rental(uuid, uuid, uuid, jsonb)
-  from public, anon, authenticated;
+  from public, anon;
 
 create or replace function platform_private.order_caller(p_tenant_id uuid, p_order_id uuid, p_action text, p_rule text)
  RETURNS text

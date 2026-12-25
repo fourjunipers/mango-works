@@ -1,5 +1,5 @@
 /**
- * Shared by the payment-books tests (migration 20270101003800): the server's
+ * Shared by the payment-books tests (migration 20270101003760): the server's
  * secret, a shop's account at a provider, a payment page, an answer to "how
  * does this payment stand?", and what the books look like afterwards.
  *

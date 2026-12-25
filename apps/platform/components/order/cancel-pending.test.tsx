@@ -24,7 +24,9 @@ const confirm = (pending: boolean) =>
         extras={[]}
         refused={null}
         said={null}
-        releasesHold={false}
+        holdOpen={false}
+        staffCharge={null}
+        depositBack={0}
         busy={false}
         pending={pending}
         onPriceAgain={vi.fn()}

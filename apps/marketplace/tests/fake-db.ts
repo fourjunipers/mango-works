@@ -1,7 +1,7 @@
 /**
  * A small in-memory stand-in for the database client, for unit tests of
  * Server Actions (issue #157's photo deletes). It answers `.from(table)`
- * with select, update and delete filtered by `.eq()`, and `.rpc()` with a
+ * with select, insert, update and delete filtered by `.eq()`, and `.rpc()` with a
  * fixed answer, and records every write in `log` beside the fake Storage's
  * requests, so a test can see what happened first.
  */
@@ -13,6 +13,8 @@ export type FakeDb = {
   log: string[];
   /** A table whose reads answer this error. */
   readError: Record<string, { code: string; message: string }>;
+  /** A table whose inserts answer this error. */
+  insertError: Record<string, { code: string; message: string }>;
   /** A table whose updates answer this error. */
   updateError: Record<string, { code: string; message: string }>;
   /** A table whose deletes answer this error. */
@@ -42,6 +44,7 @@ export function fakeDb(
     tables,
     log: [],
     readError: {},
+    insertError: {},
     updateError: {},
     deleteError: {},
     client: null,
@@ -51,8 +54,9 @@ export function fakeDb(
     onWrite?.(entry);
   };
 
+  let made = 0;
   function query(table: string) {
-    let op: "select" | "update" | "delete" = "select";
+    let op: "select" | "insert" | "update" | "delete" = "select";
     let values: Row = {};
     let limit = Infinity;
     let returning = false;
@@ -72,6 +76,11 @@ export function fakeDb(
       },
       limit: (n: number) => {
         limit = n;
+        return builder;
+      },
+      insert: (v: Row) => {
+        op = "insert";
+        values = v;
         return builder;
       },
       update: (v: Row) => {
@@ -105,6 +114,14 @@ export function fakeDb(
           error: null,
         };
       }
+      if (op === "insert") {
+        const error = db.insertError[table];
+        write(`insert ${table}`);
+        if (error) return { data: null, error };
+        const row = { id: `new-${++made}`, ...structuredClone(values) };
+        (db.tables[table] ??= []).push(row);
+        return { data: returning ? [{ ...row }] : null, error: null };
+      }
       if (op === "update") {
         const error = db.updateError[table];
         write(`update ${table}`);
@@ -120,8 +137,9 @@ export function fakeDb(
       write(`delete ${table}`);
       if (error) return { data: null, error };
       const gone = new Set(rows());
+      const deleted = [...gone].map((r) => ({ ...r }));
       db.tables[table] = (db.tables[table] ?? []).filter((r) => !gone.has(r));
-      return { data: null, error: null };
+      return { data: returning ? deleted : null, error: null };
     }
     return builder;
   }

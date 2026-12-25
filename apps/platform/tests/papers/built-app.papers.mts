@@ -28,6 +28,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { agreementSamples } from "../../lib/agreement/pdf-samples";
 import { samples } from "../../lib/papers/samples";
 
 const APP = join(import.meta.dirname, "../..");
@@ -35,11 +36,12 @@ const REPO = join(APP, "../..");
 const NEXT = join(REPO, "node_modules/next/dist/bin/next");
 /**
  * The pages and routes that draw a paper: the samples, and the route that
- * sends a real one (part 2.1).
+ * sends a real one (part 2.1), and the one that sends a rental agreement.
  */
 const DRAWS = [
   "app/api/papers/sample/route.js",
   "app/[tenant]/papers/[id]/pdf/route.js",
+  "app/[tenant]/orders/[id]/agreement/[agreement]/pdf/route.js",
 ];
 const SERVER = join(APP, ".next/server");
 const ROUTE = join(SERVER, DRAWS[0]!);
@@ -108,7 +110,7 @@ afterAll(() => {
 describe("papers in the built app", () => {
   it("draws every sample, signed out, in under a second once warm", async () => {
     const times: string[] = [];
-    for (const [i, { name }] of samples.entries()) {
+    for (const [i, { name }] of [...samples, ...agreementSamples].entries()) {
       const started = performance.now();
       const answer = await fetch(`${base}?name=${name}`, {
         redirect: "manual",
@@ -122,6 +124,24 @@ describe("papers in the built app", () => {
       times.push(`${name}: ${ms} ms, ${Math.round(body.byteLength / 1024)} KB`);
     }
     console.log(times.join("\n"));
+  });
+  it("the agreement's own route: nothing for a signed-out person, for HEAD or for a prefetch", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    for (const which of [id, "to-sign"]) {
+      const address = `${new URL(base).origin}/some-shop/orders/${id}/agreement/${which}/pdf`;
+      const ask = async (init: RequestInit) => {
+        const answer = await fetch(address, { redirect: "manual", ...init });
+        expect(await answer.text()).not.toContain("%PDF");
+        return answer;
+      };
+      // Our own page's guard answers first and sends them to sign in.
+      const out = await ask({});
+      expect([out.status, out.headers.get("location")]).toEqual([307, expect.stringContaining("/login")]);
+      for (const init of [{ method: "HEAD" }, { headers: { "sec-purpose": "prefetch" } }]) {
+        const answer = await ask(init);
+        expect(answer.status).not.toBe(200);
+      }
+    }
   });
   it("is not there with either setting missing, as on a deployed site", async () => {
     const closed = await Promise.all([

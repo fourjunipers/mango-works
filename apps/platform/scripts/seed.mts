@@ -19,8 +19,9 @@
  * Safe to run again: it updates what's there and skips bikes already imported.
  * The plates and frame numbers are clearly fake (DEMO-…); the real fleet
  * arrives later through CSV import. Every demo user gets the password in
- * DEMO_PASSWORD (apps/platform/.env.local, never committed). Never runs
- * against any other project.
+ * DEMO_PASSWORD (apps/platform/.env.local, never committed), but the platform
+ * admin the one in DEMO_ADMIN_PASSWORD; without that there is no admin
+ * (demo/admin.ts). Never runs against any other project.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -37,6 +38,7 @@ import { checkSeedTarget } from "../lib/seed-target.ts";
 import { bookAsStaff, type StaffDb } from "../lib/staff-booking.ts";
 import { changeContext, repriceBooking } from "../lib/order-changes.ts";
 import type { Db as OrderDb } from "../lib/order-calls.ts";
+import { ADMIN_EMAIL, adminPassword, seedPlatformAdmin } from "./demo/admin.ts";
 
 const staging = process.argv.includes("--staging");
 /**
@@ -80,6 +82,10 @@ if (!publishableKey)
   );
 if (!password || password.length < 8)
   fail("set DEMO_PASSWORD (8+ characters) in apps/platform/.env.local");
+
+const admin = adminPassword(process.env.DEMO_ADMIN_PASSWORD, password);
+/** The platform admin's own password; null: the demo gets no admin. */
+const adminOwn = "problem" in admin ? fail(admin.problem) : admin.password;
 
 const target = checkSeedTarget(url, staging);
 if (!target.ok) fail(target.message);
@@ -165,10 +171,7 @@ const users: { email: string; name: string; roles: Record<string, Role> }[] = [
     name: "Dana (owner)",
     roles: { "big-fleet": "owner" },
   },
-  // Mango Works staff: approves catalog requests at /admin/catalog.
-  { email: "admin@mangoworks.demo.test", name: "Mango (admin)", roles: {} },
 ];
-const platformAdmin = "admin@mangoworks.demo.test";
 
 /** Catalog entries the demo fleet uses, added only where the project lacks them. */
 const catalog: {
@@ -1470,18 +1473,41 @@ export async function main(using: SeedSignIn = supabaseSignIn) {
         );
       if (error) throw error;
     }
-    if (user.email === platformAdmin) {
+    const where = Object.entries(user.roles)
+      .map(([slug, role]) => `${role} at /${slug}`)
+      .join(", ");
+    console.log(`  user  ${user.email.padEnd(28)} ${where}`);
+  }
+
+  // Mango Works staff: approves catalog requests at /admin/catalog.
+  const hasAdmin = await seedPlatformAdmin(adminOwn, {
+    existing: known.get(ADMIN_EMAIL),
+    async putUser(own, existing) {
+      const name = "Mango (admin)";
+      const id = await signIn.putUser(
+        { email: ADMIN_EMAIL, name, password: own },
+        existing,
+      );
+      await pub.from("profiles").update({ name }).eq("id", id);
+      return id;
+    },
+    async allow(id) {
       const { error } = await db
         .from("platform_admins")
         .upsert({ user_id: id, note: "Demo platform admin" });
       if (error) throw error;
-    }
-    const where =
-      Object.entries(user.roles)
-        .map(([slug, role]) => `${role} at /${slug}`)
-        .join(", ") || "platform admin (/admin/catalog)";
-    console.log(`  user  ${user.email.padEnd(28)} ${where}`);
-  }
+    },
+    async remove(id) {
+      const { error } = await db
+        .from("platform_admins")
+        .delete()
+        .eq("user_id", id);
+      if (error) throw error;
+    },
+  });
+  console.log(
+    `  user  ${ADMIN_EMAIL.padEnd(28)} ${hasAdmin ? "platform admin (/admin/catalog)" : "no admin: DEMO_ADMIN_PASSWORD is not set"}`,
+  );
 
   const bsr = tenantIds.get("bsr")!;
   const locationId = await seedBsrLocation(bsr);
@@ -1492,7 +1518,9 @@ export async function main(using: SeedSignIn = supabaseSignIn) {
   await seedBsrOrderStatuses(bsr, locationId);
   await seedBigFleet(tenantIds.get("big-fleet")!, approved);
 
-  console.log("Done. Every demo user's password is DEMO_PASSWORD.");
+  console.log(
+    "Done. Every demo user's password is DEMO_PASSWORD, the platform admin's DEMO_ADMIN_PASSWORD.",
+  );
 }
 
 /** The dry run's reads: the demo shops and users already there. Writes nothing. */

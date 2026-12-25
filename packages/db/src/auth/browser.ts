@@ -31,6 +31,9 @@ const supabaseProvider = {
   apple: "apple",
 } as const satisfies Record<OAuthProvider, string>;
 
+const result = (ok: boolean, status: number | undefined): SignInResult =>
+  ok ? { ok } : status === 429 ? { ok, reason: "too_many" } : { ok };
+
 /** Email and password. Not ok for a wrong password or an unknown email. */
 export async function signInWithPassword(input: {
   email: string;
@@ -41,13 +44,13 @@ export async function signInWithPassword(input: {
       email: input.email,
       password: input.password,
     });
-    return { ok: response.ok };
+    return result(response.ok, response.status);
   }
   const { error } = await createClient().auth.signInWithPassword({
     email: input.email,
     password: input.password,
   });
-  return { ok: !error };
+  return result(!error, error?.status);
 }
 
 /**
@@ -65,13 +68,13 @@ export async function sendSignInLink(input: {
       // A new address lands on the same route (C4 item 4).
       newUserCallbackURL: input.redirectTo,
     });
-    return { ok: response.ok };
+    return result(response.ok, response.status);
   }
   const { error } = await createClient().auth.signInWithOtp({
     email: input.email,
     options: { emailRedirectTo: input.redirectTo },
   });
-  return { ok: !error };
+  return result(!error, error?.status);
 }
 
 /**

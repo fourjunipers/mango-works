@@ -7,6 +7,7 @@
  * so that it can be read before Merge is pressed; a detail the database
  * names and the page did not is shown too, and asked about again.
  */
+import { evenedNumber } from "./files/passport-shape";
 import { pageReadReason, unsureAfterLost, writeReasonOfError } from "./customer-write";
 
 /** The details of which the kept customer has one, in the database's order. */
@@ -22,6 +23,21 @@ export const mergeDetails = [
 export type MergeDetail = (typeof mergeDetails)[number];
 export const isMergeDetail = (field: unknown): field is MergeDetail =>
   (mergeDetails as readonly unknown[]).includes(field);
+
+/**
+ * The passport number is the eighth detail, and the only one the page asks
+ * about: which of two stays. It is kept apart from the others because it is
+ * stored locked, and may be one that can't be read.
+ */
+export type MergeField = MergeDetail | "passport_number";
+export const isMergeField = (field: unknown): field is MergeField =>
+  field === "passport_number" || isMergeDetail(field);
+
+export type MergeNumber = { state: "none" | "unreadable" } | { state: "read"; number: string };
+
+/** The same number, in whatever spelling. One that can't be read is never "the same". */
+export const sameNumber = (a: MergeNumber, b: MergeNumber) =>
+  a.state === "read" && b.state === "read" && evenedNumber(a.number) === evenedNumber(b.number);
 
 /** One of the two, as the page shows them. */
 export type MergeSide = {
@@ -41,6 +57,10 @@ export type MergeSide = {
   hasAccount: boolean;
   /** Every order that names them, drafts and archived ones too. */
   orders: number;
+  /** Missing while file storage is off for the site: nothing of it shows. */
+  number?: MergeNumber;
+  /** Document photos that are in Drive (inDriveCount()). */
+  photos?: number;
 };
 
 /** Why two customers were not merged, each with its words (Customers.merge.refusal). */
@@ -74,7 +94,11 @@ export type MergeRefusal = {
   /** With `merged` and `merged_here`: the customer to open. */
   mergedInto?: string;
   /** With `details_lost`: every detail that would be lost. */
-  fields?: MergeDetail[];
+  fields?: MergeField[];
+  /** With `details_lost`: which passport number stays has to be chosen. */
+  askNumber?: true;
+  /** The kept customer's own passport number was replaced and couldn't be put back: it must be checked. */
+  numberChanged?: true;
   /** An earlier press got no answer, and this one doesn't settle it (afterLostAnswer()). */
   unsure?: true;
 };
@@ -138,9 +162,17 @@ export type MergePlan = {
   /** How many orders move. */
   orders: number;
   /** Details both have that differ, with the value that is given up. */
-  lost: { field: MergeDetail; value: string }[];
+  lost: {
+    field: MergeField;
+    /** Null: a passport number this page can't show (file storage is off). */
+    value: string | null;
+  }[];
   /** Empty on the kept customer, filled from the other. */
-  filled: MergeDetail[];
+  filled: MergeField[];
+  /** Both have a passport number, and not the same one: which stays? */
+  askNumber: boolean;
+  /** How many document photos move. */
+  photos: number;
   /** The other has some: they are joined to the kept customer's. */
   notes: boolean;
   tags: boolean;
@@ -164,22 +196,33 @@ const compared = (field: MergeDetail, value: string) =>
 export function mergePlan(
   keep: MergeSide,
   merge: MergeSide,
-  named: readonly MergeDetail[] = [],
+  named: readonly MergeField[] = [],
 ): MergePlan {
-  const lost = mergeDetails.flatMap((field) => {
+  const lost: MergePlan["lost"] = mergeDetails.flatMap((field) => {
     const kept = keep.details[field];
     const other = merge.details[field];
     const differs =
       kept !== null && other !== null && compared(field, kept) !== compared(field, other);
     return differs || named.includes(field) ? [{ field, value: merge.shown[field] ?? "" }] : [];
   });
+  const [kept, other] = [keep.number, merge.number];
+  if (!kept && named.includes("passport_number"))
+    lost.push({ field: "passport_number", value: null });
   const reasons = [keep, merge].flatMap((side) => (side.reason === null ? [] : [side.reason]));
   return {
     orders: merge.orders,
     lost,
-    filled: mergeDetails.filter(
-      (field) => keep.details[field] === null && merge.details[field] !== null,
-    ),
+    filled: [
+      ...mergeDetails.filter(
+        (field) => keep.details[field] === null && merge.details[field] !== null,
+      ),
+      ...(kept?.state === "none" && other && other.state !== "none"
+        ? (["passport_number"] as const)
+        : []),
+    ],
+    askNumber:
+      !!kept && !!other && kept.state !== "none" && other.state !== "none" && !sameNumber(kept, other),
+    photos: merge.photos ?? 0,
     notes: merge.hasNotes,
     tags: merge.hasTags,
     comesBack: keep.archived !== merge.archived,

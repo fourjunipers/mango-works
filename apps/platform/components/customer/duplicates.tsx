@@ -86,6 +86,7 @@ export function ExistingCustomers({
   slug,
   place,
   typed,
+  photos = 0,
   display = (_, value) => value,
   pending = false,
   settling = false,
@@ -97,6 +98,8 @@ export function ExistingCustomers({
   slug: string;
   place: "order" | "customers";
   typed: Partial<CustomerValues>;
+  /** Photos chosen here, which would go to them too. */
+  photos?: number;
   /** How a value is shown: a country by its name, not its code. */
   display?: (field: DetailField, value: string) => string;
   pending?: boolean;
@@ -108,6 +111,7 @@ export function ExistingCustomers({
 }) {
   const t = useTranslations("Customers");
   const tN = useTranslations("NewOrderForm.customer");
+  const tP = useTranslations("Files.photos");
   const choice = rows.some(sameContact);
   const button = "h-auto min-h-11 max-w-full py-2 text-left break-words whitespace-normal";
   return (
@@ -180,7 +184,7 @@ export function ExistingCustomers({
                   {t("duplicates.use", { name: row.name })}
                 </Button>
               )}
-              {added.length > 0 && (
+              {(added.length > 0 || (photos > 0 && usable && sameContact(row))) && (
                 <div className="space-y-1.5 border-t pt-2">
                   <div data-testid="will-be-added">
                     <p>{t("duplicates.willAdd", { name: row.name })}</p>{" "}
@@ -193,6 +197,12 @@ export function ExistingCustomers({
                           </dd>{" "}
                         </div>
                       ))}
+                      {photos > 0 && (
+                        <div className="flex gap-2">
+                          <dt className="shrink-0 text-muted-foreground">{tP("title")}</dt>{" "}
+                          <dd className="min-w-0 font-medium">{tP("count", { count: photos })}</dd>
+                        </div>
+                      )}
                     </dl>
                   </div>
                   <Button
