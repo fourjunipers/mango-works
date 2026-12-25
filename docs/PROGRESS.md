@@ -93,6 +93,20 @@ App code and `@mango/core` only: no migration, no change to a database function.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
   - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
 
+## 25 Dec 2026: papers 1.3, the buyer, a paper made again, original and copy (branch `platform/papers-buyer`, not merged)
+
+Migration `20270101003230`. Database only: no screen calls it yet, and papers are still switched off for every shop.
+
+- `order_buyer()` and `save_order_buyer()` (owner, manager, staff): who an order's papers are made out to, and "withholds tax". A tax ID is checked for its form only (13 digits in Thailand), never looked up.
+- `reissue_document()` (owner, manager): a tax invoice or receipt made again for the right buyer, its credit notes and refund receipts with it. The old papers keep their numbers and are canceled. Refused once the paper's month is over.
+- `mark_printed()`: the first print is the original, every later one a copy; "Print the original again" for owner and manager, in the history.
+- Another customer on the order clears the buyer; a merge doesn't, and an order's first customer keeps it. "Withholds tax" can't be changed once money was taken. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
+- **Fixed: the wrong plate.** After one of two bikes was canceled, the credit note and a late invoice named only the bike that stays. A paper now names every vehicle its charge was for, after a cancel, a swap or an early return, made at once or late. An invoice for two bikes names both plates (before: none).
+- **Known limit:** a bike canceled before this migration is not remembered: a paper for it made later has no plate.
+- **Standard check** after `20270101003230`: **496 functions, aggregate `a8ab0d57cbabd9871b3d86c2bf12f4ad`**, the same on a local new stack and a local Supabase stack (before: 483, `d5dd6cdb6412eb66c105d92e4cbbfdd4`). 13 new; `paper_charge()`, `paper_roles()` and `papers_make()` re-created.
+- **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
+- **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
+
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
 - An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).
