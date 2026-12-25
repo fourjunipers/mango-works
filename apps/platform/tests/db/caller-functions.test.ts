@@ -911,7 +911,7 @@ const DENIED_WITHOUT_SECRET = [
   "function start_payment_page(text,uuid,jsonb) [nulls] => 42501 payments_not_allowed",
   "function start_payment_page(text,uuid,jsonb) [random] => 42501 payments_not_allowed",
   "function start_payment_page(text,uuid,jsonb) [shop] => 42501 payments_not_allowed",
-  // The payment engine's six (20270101003950), the same way.
+  // The payment engine's seven (20270101003950), the same way.
   "function open_payment_page(text,uuid,uuid,jsonb) [model] => 42501 payments_not_allowed",
   "function open_payment_page(text,uuid,uuid,jsonb) [nulls] => 42501 payments_not_allowed",
   "function open_payment_page(text,uuid,uuid,jsonb) [random] => 42501 payments_not_allowed",

@@ -204,6 +204,10 @@ const REVIEWED: Record<string, string> = {
   // The payment engine (20270101003950): what a payment page asks for.
   "public.open_payment_page":
     "One order's open amount, paid money and deposit, from order_money_core(). It writes no ledger row.",
+  "platform_private.payment_counter_paid_too":
+    "Asks payment_money() what one page's payment has over and what the counter took on that order since the page was opened, for the red line paid_twice.",
+  "platform_private.payment_page_shown":
+    "Whether one page's payment was charged back, or given back in full: adds up that payment's own refunds that stand, for a word on the order page. No figure of it is shown.",
 
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
