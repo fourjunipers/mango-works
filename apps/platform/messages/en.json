@@ -4041,6 +4041,23 @@
     "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
     "cannotJoin": "This account can't join a shop."
   },
+  "AgreementPdf": {
+    "show": "Show PDF",
+    "toSign": "Print, to sign by hand",
+    "toSignIn": "Print, to sign by hand ({language})",
+    "en": "English",
+    "th": "Thai",
+    "newTab": "opens in a new tab",
+    "notFound": "This agreement isn't in your shop, or your role can't open it.",
+    "failed": "This agreement can't be shown right now. Try again in a moment.",
+    "refused": {
+      "order_canceled": "This order is canceled, so there is nothing to sign.",
+      "hold_expired": "The hold on this order ran out, so there is nothing to sign.",
+      "no_customer": "Add the customer to the order first.",
+      "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
+      "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."
+    }
+  },
   "Files": {
     "title": "File storage",
     "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
@@ -4449,22 +4466,5 @@
     "noAnswer": "No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice.",
     "couponUsedUp": "This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order.",
     "holdExpired": "The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer."
-  },
-  "AgreementPdf": {
-    "show": "Show PDF",
-    "toSign": "Print, to sign by hand",
-    "toSignIn": "Print, to sign by hand ({language})",
-    "en": "English",
-    "th": "Thai",
-    "newTab": "opens in a new tab",
-    "notFound": "This agreement isn't in your shop, or your role can't open it.",
-    "failed": "This agreement can't be shown right now. Try again in a moment.",
-    "refused": {
-      "order_canceled": "This order is canceled, so there is nothing to sign.",
-      "hold_expired": "The hold on this order ran out, so there is nothing to sign.",
-      "no_customer": "Add the customer to the order first.",
-      "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
-      "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."
-    }
   }
 }
