@@ -62,6 +62,7 @@ function SignInAgain() {
 /** "Please give the device back." No detail of the customer stands here. */
 export function Ending({ end, to }: { end: End["kind"]; to: string }) {
   const t = useTranslations("AgreementPage.end");
+  const changed = end === "order_changed" || end === "hold_expired";
   // The filled page's own data still stands in the document's scripts (they
   // have run): it goes too. No page is loaded for it, so the thanks also
   // come when the connection drops after Sign.
@@ -72,9 +73,10 @@ export function Ending({ end, to }: { end: End["kind"]; to: string }) {
     <div data-testid="agreement-end" data-end={end} className="flex min-h-[80svh] flex-col items-center justify-center gap-6 text-center">
       <div role="status">
         <h1 className="text-2xl font-semibold text-balance">
-          {t(end === "signed" ? "signed" : end === "order_changed" ? "orderChanged" : "keyUsed")}
+          {t(end === "signed" ? "signed" : changed ? "orderChanged" : "keyUsed")}
         </h1>
-        {end === "order_changed" && <p className="mt-3 text-lg">{t("nothing")}</p>}
+        {changed && <p className="mt-3 text-lg">{t("nothing")}</p>}
+        {end === "hold_expired" && <p className="mt-3">{t("holdExpired")}</p>}
       </div>
       <Button
         type="button"

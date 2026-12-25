@@ -137,6 +137,9 @@ export function answerOf({ data, error }: DbAnswer): Answer {
     case "terms_changed":
       // Without the shop's record of the customer: the page keeps what was typed.
       return refusal(200, said.reason, { offer: offerOf(said.offer) });
+    case "order_changed":
+      // No offer: the order's hold ran out, and there is nothing to show.
+      return refusal(200, said.offer == null ? "hold_expired" : said.reason);
     case "invalid":
       return refusal(200, said.reason, { field: said.field, ...(said.why === undefined ? {} : { why: said.why }) });
     default:

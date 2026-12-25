@@ -511,6 +511,24 @@ test("something on the booking changed while the customer read: nothing signed, 
   await expect(card()).toContainText("Not signed yet");
 });
 
+test("the shop's own hold ran out: at Sign nothing is signed and the staff hear why; the order says to reserve again, with no Give", async () => {
+  test.setTimeout(90_000);
+  const id = await newOrder(await person());
+  await give(id);
+  await answerAll();
+  await draw();
+  await rows("update platform.orders set hold_expires_at = now() - interval '1 minute' where id = $1", [id]);
+  await signButton().click();
+  await expect(end()).toContainText("Nothing was signed.");
+  await expect(end()).toContainText("Staff: the hold on this order has run out. Reserve the order again");
+  expect(await signedOn(id)).toBe(0);
+  await page.getByTestId("staff-continue").click();
+  await expect(card()).toContainText("The hold on this order has run out, so nothing can be signed now. Reserve the order again");
+  await expect(card().getByTestId("give-agreement")).toHaveCount(0);
+  await page.goto(`${orderAddress(id)}/agreement`);
+  await expect(page.getByTestId("agreement-refused")).toContainText("Reserve the order again");
+});
+
 test("letters the papers can't print are named at their field; a hyphen from a web page and signs that turn the writing are put right", async () => {
   test.setTimeout(90_000);
   const anna = await person();

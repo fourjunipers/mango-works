@@ -143,6 +143,8 @@ describe("the database's answers", () => {
     const offer = { ok: true, ...offerFixture(), customer: annaDetails };
     expect(await answered({ ok: false, reason: "terms_changed", offer })).toEqual([200, { ok: false, reason: "terms_changed", offer: offerFixture() }]);
     expect(await answered({ ok: false, reason: "order_changed", offer })).toEqual([200, { ok: false, reason: "order_changed" }]);
+    // Without an offer it means one thing: the order's hold ran out.
+    expect(await answered({ ok: false, reason: "order_changed" })).toEqual([200, { ok: false, reason: "hold_expired" }]);
     expect(await answered({ ok: false, reason: "invalid", field: "email", why: "form" })).toEqual([200, { ok: false, reason: "invalid", field: "email", why: "form" }]);
     for (const reason of ["key_used", "order_canceled", "try_again"]) expect(await answered({ ok: false, reason })).toEqual([200, { ok: false, reason }]);
   });

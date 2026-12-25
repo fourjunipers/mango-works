@@ -19,6 +19,8 @@ export type SignAnswer =
   | { kind: "signed_out" | "not_allowed" | "wrong_address" | "bad" | "try_again" }
   /** The database looked: this page has signed nothing. */
   | { kind: "order_changed" }
+  /** Nor can it: the order's hold ran out while the customer read. */
+  | { kind: "hold_expired" }
   | { kind: "terms_changed"; offer: Offer }
   | ({ kind: "invalid" } & Need)
   /** This page has signed already, with other words: look at the order. */
@@ -76,6 +78,7 @@ export async function understood(response: Response): Promise<SignAnswer> {
   if (body.ok !== false || typeof body.reason !== "string") return unknown;
   if (orderChanged.includes(body.reason)) return { kind: "order_changed" };
   switch (body.reason) {
+    case "hold_expired":
     case "key_used":
     case "try_again":
       return { kind: body.reason };

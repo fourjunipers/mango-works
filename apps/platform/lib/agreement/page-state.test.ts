@@ -111,7 +111,7 @@ describe("the answers", () => {
     expect(JSON.stringify(done)).not.toContain("Anna");
   });
   it("the booking changed, or this page signed something else: over, everything dropped", () => {
-    for (const kind of ["order_changed", "key_used"] as const) {
+    for (const kind of ["order_changed", "hold_expired", "key_used"] as const) {
       const over = after(sent(), { do: "answer", answer: { kind } });
       expect(over).toMatchObject({ phase: "done", end: { kind }, touched: false });
       expect(JSON.stringify(over)).not.toContain("Anna");

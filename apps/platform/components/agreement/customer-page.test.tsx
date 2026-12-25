@@ -98,6 +98,7 @@ it("the end holds no detail and no link", () => {
   for (const [end, text] of [
     ["signed", "Thank you. Please give the device back."],
     ["order_changed", "Something on this booking was changed. Please give the device back."],
+    ["hold_expired", "Staff: the hold on this order has run out. Reserve the order again, then give the agreement again."],
     ["key_used", "Something was signed already. Please give the device to the staff."],
   ] as const) {
     const html = renderToStaticMarkup(

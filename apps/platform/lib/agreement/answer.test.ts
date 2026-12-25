@@ -20,6 +20,7 @@ describe("understood()", () => {
   it("the database's refusals", async () => {
     for (const reason of ["order_changed", "order_canceled", "no_customer", "customer_deleted", "no_terms", "not_found"])
       expect(await understood(json(200, { ok: false, reason })), reason).toEqual({ kind: "order_changed" });
+    expect(await understood(json(200, { ok: false, reason: "hold_expired" }))).toEqual({ kind: "hold_expired" });
     expect(await understood(json(200, { ok: false, reason: "key_used" }))).toEqual({ kind: "key_used" });
     expect(await understood(json(200, { ok: false, reason: "try_again" }))).toEqual({ kind: "try_again" });
     const offer = offerFixture();

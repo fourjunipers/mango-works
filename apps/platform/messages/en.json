@@ -4499,6 +4499,7 @@
       "signed": "Thank you. Please give the device back.",
       "orderChanged": "Something on this booking was changed. Please give the device back.",
       "nothing": "Nothing was signed.",
+      "holdExpired": "Staff: the hold on this order has run out. Reserve the order again, then give the agreement again.",
       "keyUsed": "Something was signed already. Please give the device to the staff.",
       "continue": "Staff: continue"
     }
@@ -4528,7 +4529,7 @@
     "refused": {
       "order_canceled": "This order is canceled, so no agreement can be given.",
       "customer_deleted": "This order's customer was deleted, so no agreement can be given.",
-      "hold_expired": "The hold on this order has run out, so no agreement can be given.",
+      "hold_expired": "The hold on this order has run out, so nothing can be signed now. Reserve the order again, then give the agreement.",
       "other": "No agreement can be given for this order now."
     },
     "unread": "The agreements couldn't be read. Load the page again.",

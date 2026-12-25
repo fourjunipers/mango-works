@@ -3493,7 +3493,8 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. `AgreementPage` 
 | `Agreements.noneCantAdd` | This order has no customer, so no agreement can be given. | ออเดอร์นี้ไม่มีลูกค้า จึงทำสัญญาไม่ได้ |
 | `Agreements.refused.order_canceled` | This order is canceled, so no agreement can be given. | ออเดอร์นี้ถูกยกเลิกแล้ว จึงทำสัญญาไม่ได้ |
 | `Agreements.refused.customer_deleted` | This order's customer was deleted, so no agreement can be given. | ลูกค้าของออเดอร์นี้ถูกลบแล้ว จึงทำสัญญาไม่ได้ |
-| `Agreements.refused.hold_expired` | The hold on this order has run out, so no agreement can be given. | การจองชั่วคราวของออเดอร์นี้หมดเวลาแล้ว จึงทำสัญญาไม่ได้ |
+| `Agreements.refused.hold_expired` | The hold on this order has run out, so nothing can be signed now. Reserve the order again, then give the agreement. | การกันรถของออเดอร์นี้หมดเวลาแล้ว จึงยังเซ็นสัญญาไม่ได้ โปรดจองออเดอร์อีกครั้ง แล้วส่งสัญญาให้ลูกค้า |
+| `AgreementPage.end.holdExpired` | Staff: the hold on this order has run out. Reserve the order again, then give the agreement again. | พนักงาน: การกันรถของออเดอร์นี้หมดเวลาแล้ว โปรดจองออเดอร์อีกครั้ง แล้วให้ลูกค้าเซ็นสัญญาใหม่ |
 | `Agreements.refused.other` | No agreement can be given for this order now. | ตอนนี้ทำสัญญาสำหรับออเดอร์นี้ไม่ได้ |
 | `Agreements.unread` | The agreements couldn't be read. Load the page again. | อ่านข้อมูลสัญญาไม่ได้ โปรดโหลดหน้านี้ใหม่ |
 | `Agreements.noPlate` | No plate chosen for {names}. Give it anyway? | ยังไม่ได้เลือกทะเบียนสำหรับ {names} ต้องการให้เซ็นเลยไหม |

@@ -12,7 +12,7 @@ import type { Language, LanguageTexts } from "./form";
 import type { Offer } from "./offer";
 import { strokesProblem, type Strokes } from "./strokes";
 
-type End = Extract<SignAnswer, { kind: "signed" | "order_changed" | "key_used" }>;
+type End = Extract<SignAnswer, { kind: "signed" | "order_changed" | "hold_expired" | "key_used" }>;
 export type Said = Exclude<SignAnswer["kind"], End["kind"]>;
 
 export type PageState = {
@@ -108,6 +108,7 @@ function answered(state: PageState, answer: SignAnswer): PageState {
   switch (answer.kind) {
     case "signed":
     case "order_changed":
+    case "hold_expired":
     case "key_used":
       return { ...openPage(state.offer, {}), language: state.language, phase: "done", end: answer };
     case "terms_changed":

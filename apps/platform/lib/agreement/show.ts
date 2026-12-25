@@ -59,6 +59,20 @@ export function lineName(line: Pick<OfferLine, "kind" | "name" | "quantity">, la
   return line.kind === "marketplace_fee" ? w.fee : w.extra;
 }
 
+/**
+ * The lines as they are shown: the months of a long rental can come in any
+ * order, so each thing's months stand by date, in the places they had. What
+ * goes back to the database is only the offer's hash.
+ */
+export function inDateOrder(lines: readonly OfferLine[]): OfferLine[] {
+  const same = (line: OfferLine) => JSON.stringify([line.rental_id, line.kind, line.name]);
+  const waiting = new Map<string, OfferLine[]>();
+  const dated = (line: OfferLine) => line.from !== null && line.rental_id !== null;
+  for (const line of lines.filter(dated)) waiting.set(same(line), [...(waiting.get(same(line)) ?? []), line]);
+  for (const months of waiting.values()) months.sort((a, b) => Date.parse(a.from!) - Date.parse(b.from!));
+  return lines.map((line) => (dated(line) ? waiting.get(same(line))!.shift()! : line));
+}
+
 /** How many vehicles one cover answer counts for: never a helmet, and one with no unit chosen yet is one. */
 export const vehicles = (order: Pick<OfferOrder, "bikes">): number =>
   order.bikes.reduce((sum, bike) => sum + Math.max(1, bike.units.length), 0);

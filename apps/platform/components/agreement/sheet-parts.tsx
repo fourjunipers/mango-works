@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Language } from "@/lib/agreement/form";
 import type { OfferBike, OfferOrder, OfferOther } from "@/lib/agreement/offer";
-import { amount, lineName, moment } from "@/lib/agreement/show";
+import { amount, inDateOrder, lineName, moment } from "@/lib/agreement/show";
 import { fill, words } from "@/lib/agreement/words/v2";
 
 /**
@@ -114,7 +114,7 @@ export function RentalPart({
       <section aria-label={w.price} data-testid="agreement-price" className="mt-5">
         <h3 className="font-semibold">{w.price}</h3>
         <ul className="mt-2 divide-y">
-          {order.lines.map((line, i) => (
+          {inDateOrder(order.lines).map((line, i) => (
             <li key={i} className="flex justify-between gap-4 py-2">
               <span className="min-w-0">
                 <span className="block wrap-anywhere">{lineName(line, language)}</span>

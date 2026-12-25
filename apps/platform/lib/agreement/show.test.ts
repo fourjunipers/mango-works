@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { offerFixture, SHOP_NOW } from "./fixtures";
 import type { OfferLine } from "./offer";
-import { amount, day, lineName, moment, vehicles } from "./show";
+import { amount, day, inDateOrder, lineName, moment, vehicles } from "./show";
 
 describe("the signed page's figures", () => {
   it("the shop's day, not the device's: 17:30 UTC is tomorrow in Bangkok", () => {
@@ -24,6 +24,16 @@ describe("the signed page's figures", () => {
     expect(lineName(line({ kind: "credit", name: null }), "th")).toBe("เครดิต");
     for (const kind of ["fee", "manual", "extra"]) expect(lineName(line({ kind, name: null }), "en")).toBe("Extra charge");
     expect(lineName(line({ kind: "marketplace_fee", name: null }), "en")).toBe("Booking fee");
+  });
+  it("a long rental's months by their date, each bike's in its own place; the rest stays, and the offer is untouched", () => {
+    const line = offerFixture().order.lines[0]!;
+    const month = (rental_id: string, from: string) => ({ ...line, kind: "period", rental_id, from });
+    const fee = { ...line, kind: "fee", rental_id: null, name: null, from: null, to: null };
+    const [a1, a2, a3] = ["2026-12-25", "2027-01-25", "2027-02-25"].map((day) => month("a", `${day}T03:00:00.000Z`));
+    const b1 = month("b", "2026-12-01T03:00:00.000Z");
+    const lines = [a3!, a1!, fee, b1, a2!];
+    expect(inDateOrder(lines)).toEqual([a1, a2, fee, b1, a3]);
+    expect(lines[0]).toBe(a3);
   });
   it("a helmet is no vehicle; two of one bike are two", () => {
     const { order } = offerFixture();
