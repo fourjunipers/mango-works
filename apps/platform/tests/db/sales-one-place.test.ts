@@ -211,6 +211,12 @@ const REVIEWED: Record<string, string> = {
   "platform_private.payment_page_shown":
     "Whether one page's payment was charged back, or given back in full: adds up that payment's own refunds that stand, for a word on the order page. No figure of it is shown.",
 
+  // The card hold (20270101003960): a wish and its key, never money.
+  "platform.ask_hold_step":
+    "What one hold has left (deposit_left()) and what one order still owes, to refuse more. It writes no ledger row.",
+  "platform.record_deposit":
+    "Looks whether the deposit staff want to keep is a card hold, to refuse it. No sum.",
+
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
   "platform.return_early": "One order's figures, answered.",

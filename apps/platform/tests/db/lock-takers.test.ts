@@ -325,6 +325,10 @@ const REVIEWED: Record<string, string> = {
   // ---- Payment books (20270101003760).
   "platform_private.level_payment":
     "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
+
+  // ---- The card hold (20270101003960). No provider is asked under a lock.
+  "platform.ask_hold_step":
+    "The order's row for no key update, then the page's row for no key update, as level_payment() takes them; then the order's credit (apply_order_credit(), under that row) and the insert of the one step. No advisory lock. settle_hold_step() updates the step's row last, inside level_payment(), under both rows. hold_step() and hold_step_done() take the one step's row by their update, with nothing else in hand. card-hold-races.test.ts.",
 };
 
 /**

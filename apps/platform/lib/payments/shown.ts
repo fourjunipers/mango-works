@@ -12,6 +12,12 @@ export type OrderPage = {
   amount: number;
   currency: string;
   closes_at: string;
+  /** When the hold on the card ends, as the provider said it last. Not `closes_at`, the page's own end. */
+  hold_ends_at?: string | null;
+  /** On a hold that stands: what was asked of it and is not answered yet. */
+  step?: { what: "keep" | "let_go"; amount: number } | null;
+  /** On a hold: what was taken from it, and whether the ledger has it. */
+  taken?: { amount: number; in_books: boolean } | null;
 };
 
 export type RedLine = {
@@ -24,6 +30,7 @@ export type RedLine = {
 };
 
 export type OrderPayments = {
+  order_status?: string;
   pages: OrderPage[];
   red_lines: RedLine[];
   /** There is a red line, and this member doesn't see it. */

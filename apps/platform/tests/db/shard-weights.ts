@@ -277,4 +277,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/payment-engine-look.test.ts": 41,
   "tests/db/payment-engine-open.test.ts": 11,
   "tests/db/payment-engine-timer.test.ts": 24,
+  // Card hold: timed locally beside payment-books (24, 14, engine-hold 21 s : 68 s), scaled to its 26.
+  "tests/db/card-hold-races.test.ts": 5,
+  "tests/db/card-hold.test.ts": 9,
+  // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
+  "tests/db/payment-engine-hold.test.ts": 8,
 };

@@ -3,7 +3,7 @@ import type { OpenPage, PaymentAccount, Standing } from "@mango/payments";
 import { isOrderTryAgain } from "../try-again";
 
 /**
- * The database's doors for the payment engine (20270101003760 and 3950), one
+ * The database's doors for the payment engine (20270101003760, 3950 and 3960), one
  * function each, called as our server: the anon token and the secret. What a
  * door answers is read here and nowhere else. A door that breaks is a
  * `DoorError` with a code only, never the database's text.
@@ -74,7 +74,9 @@ export type OpenRefusal =
   | "order_closed"
   | "no_account"
   | "hold_too_short"
-  | "nothing_to_pay";
+  | "nothing_to_pay"
+  /** A payment page, while a "Keep" from a card hold has no answer: it may have taken the same money. */
+  | "keep_open";
 
 export type OpenStep =
   | { ok: true; step: "new" | "use" | "close"; page: PageRow }
@@ -92,6 +94,36 @@ export type Levelled =
       written?: boolean;
     }
   | { ok: false; reason: "not_found" | "try_again" };
+
+/** How a step of a hold ended: done, given up (it never got there), or the provider's refusal. */
+export type StepEnd =
+  | "done"
+  | "given_up"
+  | "nothing_held"
+  | "already_taken"
+  | "already_let_go"
+  | "hold_ended"
+  | "too_much"
+  | "not_supported"
+  | "invalid_request"
+  | "not_allowed"
+  | "not_found"
+  | "not_ours"
+  | "key_reused"
+  | "dispute_open";
+
+export type HoldStep = {
+  step_id: string;
+  what: "keep" | "let_go";
+  amount: number;
+  /** Null while nobody knows. */
+  outcome: StepEnd | null;
+  /** It may be sent now, and that moment is noted. Never after a day: the provider has forgotten its key. */
+  send: boolean;
+  /** What was taken from the hold, and whether the ledger has it. */
+  taken: { amount: number; in_books: boolean } | null;
+  page: PageRow;
+};
 
 export type AccountToAsk = PaymentAccount & {
   id: string;
@@ -147,6 +179,18 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_page_id: pageId,
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
+      }),
+    /** `send`: right before it is sent. Else it is only read. */
+    holdStep: (stepId: string, send: boolean) =>
+      call<({ ok: true } & HoldStep) | { ok: false; reason: "not_found" }>("hold_step", {
+        p_step_id: stepId,
+        p_send: send,
+      }),
+    /** The provider's refusal. Done or given up, the books read from the hold themselves. */
+    holdStepDone: (stepId: string, refusal: Exclude<StepEnd, "done" | "given_up">) =>
+      call<{ ok: true; outcome: StepEnd } | { ok: false; reason: "not_found" }>("hold_step_done", {
+        p_step_id: stepId,
+        p_code: refusal,
       }),
     nextPage: async (): Promise<string | null> => {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });
