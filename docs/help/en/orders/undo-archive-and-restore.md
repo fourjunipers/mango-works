@@ -2,9 +2,9 @@
 title: Back to draft, undo, restore and archive
 summary: Take an order back a step (Back to draft, Undo the last step, Restore as draft), close or reopen it (Archive, Unarchive), add products to it, and read its History.
 roles: [owner, manager, staff]
-keywords: [back to draft, unreserve, undo the last step, undo pickup, undo return, restore as draft, restore canceled order, archive, unarchive, add products, add to order, history, order history, ย้อนขั้นตอน, กลับเป็นฉบับร่าง, กู้คืนเป็นฉบับร่าง, เก็บเข้าคลัง, ยกเลิกการเก็บถาวร, เพิ่มสินค้า, ประวัติ]
+keywords: [back to draft, unreserve, undo the last step, undo pickup, undo return, restore as draft, restore canceled order, restore online booking, archive, unarchive, add products, add to order, history, order history, ย้อนขั้นตอน, กลับเป็นฉบับร่าง, กู้คืนเป็นฉบับร่าง, เก็บเข้าคลัง, ยกเลิกการเก็บถาวร, เพิ่มสินค้า, ประวัติ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Back to draft, undo, restore and archive
@@ -27,9 +27,15 @@ Under **More actions**, only on an order with a rental that is out or returned. 
 2. Choose **Undo the pickup of {name}** (a rental that is out goes back to reserved) or **Undo the return of {name}** (a returned rental goes back to out).
 3. Press **Undo**. The History shows **Pickup undone** or **Return undone**.
 
-## Restore as draft
+## Restore a canceled order
 
-A cancelled order has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
+**A booking from your booking page** has **Restore** as its main button. The dialog says **"The bikes are reserved again, at the same price. The customer gets no email."** Press **Restore**. The booking is **Reserved** again at once, with the price, the payments and the deposit as they stand. It gets the same vehicle if that one is still free, else another of the same model. If you gave the money back after the cancel, it is owed again. The History shows **Restored and reserved**. Tell the customer yourself.
+
+If a vehicle is no longer free, nothing is changed and it says which: **"{name} isn't free for these dates any more. Nothing was changed."** Make a new order with another vehicle or other dates.
+
+A booking that ran out because it was never paid has no **Restore**: make a new order.
+
+**Any other cancelled order** has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
 
 ## Archive and unarchive
 
@@ -56,7 +62,8 @@ On a booked order the products are reserved at once, with their own charge named
 
 ## Common problems
 
-- **"This order can't be restored."** It can't come back as a draft.
+- **"This order can't be restored."** It ran out unpaid, or it has nothing left to bring back. Make a new order.
+- **"This booking was never paid or confirmed, so it can't be restored. Make a new order."** It was cancelled while the customer was still paying.
 - **"The order isn't canceled."** / **"The order isn't archived."** Reload the order.
 - **"This rental hasn't been returned."** Only a returned order can be archived.
 - **"Money has been paid on that charge, so this step can't be undone."** A return with money paid on its charge can't be undone.

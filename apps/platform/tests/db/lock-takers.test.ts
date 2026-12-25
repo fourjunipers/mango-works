@@ -49,7 +49,7 @@ const REVIEWED: Record<string, string> = {
   "platform.restore_order": `${ROOT}: the order edits (stage 5).`,
   "platform.swap_order_coupon": `${ROOT}: both coupon rows in id order (stage 5).`,
   "platform.pick_up": `${ROOT}: the six status functions (stage 4); the row of a unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
-  "platform.revert_pickup": `${ROOT}: the six status functions (stage 4).`,
+  "platform.revert_pickup": `${ROOT}: the six status functions (stage 4); the units' locks after the product locks, for the block an early pickup opened (20270101003800).`,
   "platform.return_rental": `${ROOT}: the six status functions (stage 4); the row of the unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
   "platform.revert_return": `${ROOT}: the six status functions (stage 4).`,
   "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,

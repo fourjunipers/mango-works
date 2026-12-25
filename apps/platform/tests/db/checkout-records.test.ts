@@ -740,7 +740,12 @@ describe("the refusals, each alone and in order, with nothing written", () => {
           checks: [{ rental_id: early.rentalIds[0], ...km(1) }],
         }),
       ),
-    ).toEqual({ ok: false, reason: "before_pickup_time" });
+    ).toEqual({
+      ok: false,
+      reason: "before_pickup_time",
+      rental_id: early.rentalIds[0],
+      starts_at: expect.any(String),
+    });
   });
 
   it("pick_up(): blocked is said before a lower reading", async () => {

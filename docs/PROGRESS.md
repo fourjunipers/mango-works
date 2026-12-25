@@ -45,6 +45,24 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: Restore an online booking, and a pickup before the start (branch `platform/restore-early`, not merged; stands on `platform/third-join`)
+
+Migration `20270101003800` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
+
+What happened before:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| Staff cancel an online booking and want it back | "Restore as draft" was shown, the press was refused `not_allowed`; only the server could, and got a draft | **Restore**: reserved again at once, or it names the bike that isn't free |
+| Pick up 20 minutes before | `before_pickup_time`, "It's too early to pick this up." | goes |
+| 2 hours, a day before | the same refusal | asked once: "The rental starts at 14:00. Pick up now?" |
+| The bike is still out with the customer before | `blocked` | the same |
+
+- **Restore** (`booking_page` only): the bike it had, else another of the model; never overbooked; prices, charges, payments and deposit as they stand; the coupon's use counted again, not judged again; no message. Refused: `unavailable` (names the rental and the bike), `not_restorable` (ran out unpaid), `never_confirmed` (canceled before it was paid or confirmed), `not_canceled`.
+- **Early pickup**: the bike's block starts now; the booked dates, the price and the reservation's `block_period` stay; undoing the pickup puts the block back. Another booking or a repair before the start: `busy_before_start`, with or without the yes. `pick_up()` takes `"early": true` as the yes.
+- **Decided for now (the smaller way):** marketplace and api orders are still the server's to restore; walk-in and phone orders still come back as a draft.
+- **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.

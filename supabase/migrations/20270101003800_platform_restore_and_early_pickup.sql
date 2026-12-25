@@ -2266,8 +2266,8 @@ exception
     return jsonb_build_object('ok', false, 'reason', 'try_again');
 end;
 $function$;
-revoke all on function platform.revert_pickup(uuid, uuid, uuid[]) from public, anon;
-grant execute on function platform.revert_pickup(uuid, uuid, uuid[]) to authenticated, service_role;
+revoke all on function platform.revert_pickup(uuid, uuid, uuid[]) from public, anon, service_role;
+grant execute on function platform.revert_pickup(uuid, uuid, uuid[]) to authenticated;
 
 -- 5. The end check -------------------------------------------------------------------------------
 do $check$
@@ -2276,21 +2276,21 @@ declare
 begin
   for v in select * from (values
     ('platform_private.reserve_core(uuid,jsonb,jsonb,jsonb)',
-      'e10f1622a4dc85bc0bad13b9604420f4', false),
+      'e10f1622a4dc85bc0bad13b9604420f4', false, false),
     ('platform.restore_order(uuid,uuid)',
-      '4c8d53a0e81ca3dcfb89ba2c39dc7b4d', true),
+      '4c8d53a0e81ca3dcfb89ba2c39dc7b4d', true, true),
     ('platform.pick_up(uuid,uuid,jsonb)',
-      '8acc1e4eddfffbdf3c8c00e172c22da6', true),
+      '8acc1e4eddfffbdf3c8c00e172c22da6', true, true),
     ('platform.revert_pickup(uuid,uuid,uuid[])',
-      'aad3b3dc9978a83bba22e1fe55a09f11', true)) f(name, body, open)
+      'aad3b3dc9978a83bba22e1fe55a09f11', true, false)) f(name, body, member, server)
   loop
     if not exists (
       select 1 from pg_proc p
       where p.oid = to_regprocedure(v.name) and md5(p.prosrc) = v.body and p.prosecdef
         and 'search_path=""' = any (p.proconfig) and 'lock_timeout=6s' = any (p.proconfig)
         and not has_function_privilege('anon', p.oid, 'execute')
-        and has_function_privilege('authenticated', p.oid, 'execute') = v.open
-        and has_function_privilege('service_role', p.oid, 'execute') = v.open
+        and has_function_privilege('authenticated', p.oid, 'execute') = v.member
+        and has_function_privilege('service_role', p.oid, 'execute') = v.server
     ) then
       raise exception 'restore-early: % is not as wanted', v.name;
     end if;

@@ -161,7 +161,12 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.restore_order": {
     how: "takes",
     reason:
-      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body.",
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101003800: a booking of the shop's own page goes to reserve_core() instead, with no lock held.",
+  },
+  "platform_private.reserve_core": {
+    how: "takes",
+    reason:
+      "Restore of a booking of the shop's own page (20270101003800): opens the charges its cancel voided again, in one statement, under the order's row, which the attempt takes `for no key update` after its unit locks. Every other charge it writes goes through store_charges() and replace_charges() (above).",
   },
 };
 
