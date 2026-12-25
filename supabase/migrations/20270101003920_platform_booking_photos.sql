@@ -40,7 +40,7 @@ do $check$
 begin
   if (select md5(prosrc) from pg_proc
       where oid = to_regprocedure('platform_private.booking_page_read(uuid,uuid,text,jsonb)'))
-    is distinct from '4f6c2fe54af966f9fb947101b8bead6a'
+    is distinct from 'b172dc10df14d6cc17246924470efb43'
   then
     raise exception 'booking-photos: platform_private.booking_page_read(uuid,uuid,text,jsonb) is not the text this migration was written against';
   end if;
@@ -220,7 +220,6 @@ begin
           from unnest(v_vehicles || v_extras) i(id))) end;
     end if;
   end if;
-  perform platform_private.forget_booking_page_requests();
 
   return jsonb_build_object(
     'ok', true,
@@ -310,7 +309,7 @@ begin
   end if;
   if (select md5(prosrc) from pg_proc
       where oid = to_regprocedure('platform_private.booking_page_read(uuid,uuid,text,jsonb)'))
-    is distinct from '4e22d1f341c280b37af072b4f378092e'
+    is distinct from '64cea16b64e4c5743bed20969ba3a775'
   then
     raise exception 'booking-photos: platform_private.booking_page_read(uuid,uuid,text,jsonb) is not what this migration wrote';
   end if;
