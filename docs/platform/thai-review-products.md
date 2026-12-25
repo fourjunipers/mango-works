@@ -4219,7 +4219,7 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Settings.onlineBooking.page.copy` | Copy | คัดลอก |
 | `Settings.onlineBooking.page.copied` | Copied. | คัดลอกแล้ว |
 | `Settings.onlineBooking.page.copyFailed` | Couldn't copy. The address is selected: copy it yourself. | คัดลอกไม่ได้ เลือกลิงก์ไว้ให้แล้ว กรุณาคัดลอกเอง |
-| `Orders.bookingPageFull` | The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}} | หน้าจองเต็มแล้ว: มีการจองที่ยังไม่จ่าย {count} รายการ |
+| `Orders.bookingPageFull` | The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}} | หน้าจองเต็มแล้ว: {count, plural, other {มีการจองที่ยังไม่จ่าย # รายการ}} |
 | `Settings.onlineBooking.page.payEnded` | Nobody can book on your page now: it asks for a payment, but card payments are not set up any more. Save "Nothing" to take bookings again. | ตอนนี้ลูกค้าจองผ่านหน้าจองไม่ได้ เพราะหน้านี้ให้จ่ายเงินตอนจอง แต่ร้านไม่มีการรับชำระด้วยบัตรแล้ว บันทึก "ไม่ต้องจ่าย" เพื่อเปิดรับจองอีกครั้ง |
 | `Settings.onlineBooking.page.payNow` | When booking, the customer pays | ตอนจอง ลูกค้าจ่าย |
 | `Settings.onlineBooking.page.payNothing` | Nothing | ไม่ต้องจ่าย |
