@@ -78,8 +78,9 @@ const paySql = (order: string, amount: number) =>
   `platform.record_payment('${shop.id}', ${json({ order_id: order, amount, method: "cash", idempotency_key: randomUUID() })})`;
 const refundSql = (order: string, amount: number) =>
   `platform.record_refund('${shop.id}', ${json({ order_id: order, amount, method: "cash", idempotency_key: randomUUID() })})`;
+/** A deposit as the server reports it: staff record none on an archived order. */
 const depositSql = (order: string) =>
-  `platform.record_deposit('${shop.id}', ${json({ order_id: order, kind: "deposit_in", amount: 300000, method: "cash", idempotency_key: randomUUID() })})`;
+  `platform_private.record_deposit('${shop.id}', ${json({ order_id: order, kind: "deposit_in", amount: 300000, method: "cash", source: "provider", received_at: new Date().toISOString(), idempotency_key: randomUUID() })}, false)`;
 const deleting = async (id: string) => deleteSql(shop, await deleteRequest(id));
 
 describe("a paper made again", () => {
@@ -332,7 +333,7 @@ describe("the buyer against a delete, a payment and another customer", () => {
     // there for the delete, for 2 seconds at most: after that it is missing,
     // and is made by hand below. Either way it reads the buyer after the delete.
     const marker = `slip-${order}`;
-    const second = inSession(staff, depositSql(order), `deposit-${order}`, `set constraints all immediate /* ${marker} */;`);
+    const second = inSession(null, depositSql(order), `deposit-${order}`, `set constraints all immediate /* ${marker} */;`);
     await seenWaitingForLock(marker);
     expect(answered(await first.finish()).ok).toBe(true);
     const deposit = answered(await second).payment_id as string;

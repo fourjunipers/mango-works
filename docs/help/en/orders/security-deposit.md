@@ -43,7 +43,12 @@ If more is held than the order asks for now (a rental was cancelled after its de
 
 ## When a swap changes the deposit
 
-Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). The box doesn't show a top-up today.
+Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). If the new vehicle's deposit is higher, **To pay** shows the difference that is still to take.
+
+## Good to know
+
+- **After an undo or a restore:** a card hold that was let go before it does not come back. If you still want a deposit, take it again yourself.
+- **Several vehicles on one order:** a deposit that was kept, or a card hold that was let go, can count for another vehicle on the same order. The books don't say which vehicle a deposit was for, so look at the box before you hand over the next vehicle.
 
 ## Common problems
 
