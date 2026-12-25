@@ -2,6 +2,7 @@ import "server-only";
 import { PaymentsSetupError } from "@mango/payments";
 import { DoorError, type AccountToAsk } from "./doors";
 import type { Engine } from "./engine";
+import { closeStalePages } from "./link";
 import { accountOf, lookAtPage } from "./look";
 import { lookByRef } from "./message";
 
@@ -141,7 +142,10 @@ export async function runPaymentWork(
     const { total, due } = await engine.doors.accounts();
     report.accounts = total;
     if (total === 0) return;
-    await Promise.all([lookAround(), ...due.map((account) => guarded(() => changes(account)))]);
+    // What no writer of an order closed by itself: a link's page over money
+    // that isn't owed any more.
+    const stale = guarded(async () => void (await closeStalePages(engine, null, mayStart)));
+    await Promise.all([lookAround(), stale, ...due.map((account) => guarded(() => changes(account)))]);
     // What the changes called for.
     await lookAround();
   });

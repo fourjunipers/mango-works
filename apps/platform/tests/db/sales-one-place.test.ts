@@ -209,6 +209,14 @@ const REVIEWED: Record<string, string> = {
   "platform_private.payment_page_shown":
     "Whether one page's payment was charged back, or given back in full: adds up that payment's own refunds that stand, for a word on the order page. No figure of it is shown.",
 
+  // The payment link (20270101003980): what a link asks for.
+  "platform_private.payment_link_amount":
+    "One order's open amount and paid money, from order_money_core(): what its link asks for now. In no figure.",
+  "platform.payment_link":
+    "One order's open amount, total and paid money, for the window that makes a link.",
+  "platform.make_payment_link":
+    "One order's open amount and paid money, to say how much a new link may ask for. It writes no ledger row.",
+
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
   "platform.return_early": "One order's figures, answered.",

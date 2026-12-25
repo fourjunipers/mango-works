@@ -23,6 +23,7 @@ import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
 import { readSavedCounts } from "@/lib/saved-counts-data";
+import { OrderPaymentLink } from "@/components/payments/order-payment-link";
 import { OrderPayments } from "@/components/payments/order-payments";
 import { OrderPageClient } from "./order-page-client";
 
@@ -119,6 +120,7 @@ export default async function OrderPage({
       bookedMailFailed={bookedMailFailed}
       payments={refundablePayments(rows)}
       onlinePayments={<OrderPayments slug={slug} tenant={membership.tenant} orderId={id} />}
+      paymentLink={<OrderPaymentLink slug={slug} tenant={membership.tenant} orderId={id} />}
     />
   );
 }

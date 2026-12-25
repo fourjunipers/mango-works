@@ -2320,6 +2320,9 @@ isOneToOne: false
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"make_payment_link":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "mark_agreement_checked":
 { Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2385,6 +2388,9 @@ isOneToOne: false
                            },
 "papers_list":
 { Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"payment_link":
+{ Args: { "p_link_id"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "pick_up":
 { Args: { "p_order_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
@@ -2679,6 +2685,9 @@ isOneToOne: false
                            },
 "void_staff_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_payment_link":
+{ Args: { "p_link_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json
@@ -3328,6 +3337,12 @@ isOneToOne: true
                            },
 "payment_changes_heard":
 { Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_then"?: string,"p_until"?: string }; Returns: Json
+                           },
+"payment_link_look":
+{ Args: { "p_link_secret": string,"p_secret": string }; Returns: Json
+                           },
+"payment_links_stale":
+{ Args: { "p_limit"?: number,"p_order_id"?: string,"p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
 "payment_look":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json

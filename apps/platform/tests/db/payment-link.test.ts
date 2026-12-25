@@ -9,7 +9,7 @@ import { backFromLink, closeStalePages, readLink } from "@/lib/payments/link";
 import { lookAtPage } from "@/lib/payments/look";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, makeOrder, money, serverPays } from "./ledger";
-import { archiveOrder, cancel, minutes, order, vehicle } from "./order-status";
+import { archiveOrder, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
 import { booked, openAccount, redLines, server, sumsOf, withPaymentsSecret } from "./payment-books";
 import { all, engineOn, newWorld, opened, pagesOf, refOf, standingOf, type TestEngine, type World } from "./payment-engine";
 import { daysPass, endsOf, link, makes, payable, press, seen, withdraws } from "./payment-link";
@@ -156,8 +156,12 @@ describe("how long it lives", () => {
   });
 
   it("the order archived: the link ends with it", async () => {
-    const orderId = await booked(shop, 0);
-    await addCharge(shop, orderId, { total: 300_000 });
+    const bike = await vehicle(shop);
+    const o = await order(shop, [{ product: bike.id, from: minutes(-60), to: minutes(DAY) }], { charge: 300_000 });
+    const { orderId } = o;
+    const staff = shop.members.staff.db;
+    expect((await pickUp(staff, shop, orderId)).data).toMatchObject({ ok: true });
+    expect((await returnRental(staff, shop, orderId, o.rentalIds[0])).data).toMatchObject({ ok: true });
     const { secret } = await link(shop, orderId);
     await serverPays(shop, orderId, 300_000);
     const { data } = await archiveOrder(shop.members.owner.db, shop, orderId);

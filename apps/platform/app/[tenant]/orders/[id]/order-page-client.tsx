@@ -196,6 +196,7 @@ export function OrderPageClient({
   canceledMail,
   bookedMailFailed,
   onlinePayments,
+  paymentLink,
 }: {
   slug: string;
   read: OrderViewRead;
@@ -227,6 +228,8 @@ export function OrderPageClient({
   bookedMailFailed: boolean;
   /** <OrderPayments>: drawn by the server, right under the header. */
   onlinePayments: ReactNode;
+  /** <OrderPaymentLink>: drawn by the server, under "Take payment". */
+  paymentLink: ReactNode;
 }) {
   const t = useTranslations("OrderActions");
   const readAgain = useReadAgain();
@@ -493,6 +496,7 @@ export function OrderPageClient({
         orderHref={(id) => `/${slug}/orders/${id}`}
         customerProfile={customerProfile}
         paperUnder={paperUnder(slug, papers)}
+        paymentLink={paymentLink}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
         mailNotice={
           bookedMailFailed ? (

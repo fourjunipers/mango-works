@@ -84,7 +84,7 @@ describe("the link against the counter", () => {
     const gate = await closedGate();
     const counter = sqlBackground(`begin;
       select platform_private.record_payment('${shop.id}', jsonb_build_object('order_id', '${orderId}',
-        'amount', 100000, 'method', 'cash', 'source', 'system', 'received_at', now()));
+        'amount', 100000, 'method', 'transfer', 'source', 'provider', 'received_at', now()), false);
       ${gate.wait("link-counter")}
       commit;`);
     await holding("link-counter", counter);

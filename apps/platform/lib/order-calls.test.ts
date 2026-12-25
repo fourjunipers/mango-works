@@ -6,7 +6,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ rpc: vi.fn(), writer: vi.fn() }));
+const state = vi.hoisted(() => ({ rpc: vi.fn(), writer: vi.fn(), stale: vi.fn() }));
+vi.mock("./payments/link", () => ({ closeStaleSoon: state.stale }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
 vi.mock("@mango/db/price-writer", () => ({ createPriceWriter: state.writer }));
 
@@ -17,6 +18,7 @@ const both = ["record_payment", "add_staff_charge"] as const;
 
 beforeEach(() => {
   state.rpc.mockReset();
+  state.stale.mockReset();
   state.writer.mockReset().mockResolvedValue({ rpc: state.rpc });
 });
 
@@ -65,5 +67,24 @@ describe("orderCall(): no answer came back", () => {
     expect(await orderCall(db, "add_staff_charge", {})).toEqual({ ok: false, reason: "server_error" });
     expect(state.rpc).not.toHaveBeenCalled();
     log.mockRestore();
+  });
+});
+
+describe("orderCall(): what was done may change what the order's payment link asks for", () => {
+  it.each([
+    ["named by itself", { p_order_id: "o1" }, {}],
+    ["named in the request", { p_request: { order_id: "o1" } }, {}],
+    ["named in the answer", { p_rental_id: "r1" }, { order_id: "o1" }],
+  ])("the order %s: its pages are looked at", async (_, args, answer) => {
+    state.rpc.mockResolvedValue({ data: { ok: true, ...answer }, error: null });
+    await orderCall(db, "record_payment", { p_tenant_id: "t1", ...args });
+    expect(state.stale.mock.calls).toEqual([["t1", "o1"]]);
+  });
+  it("refused, or no order known: nothing (the timer looks at all of them)", async () => {
+    state.rpc.mockResolvedValue({ data: { ok: false, reason: "not_found" }, error: null });
+    await orderCall(db, "record_payment", { p_tenant_id: "t1", p_order_id: "o1" });
+    state.rpc.mockResolvedValue({ data: { ok: true }, error: null });
+    await orderCall(db, "record_payment", { p_tenant_id: "t1" });
+    expect(state.stale).not.toHaveBeenCalled();
   });
 });

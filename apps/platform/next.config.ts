@@ -69,6 +69,8 @@ const nextConfig: NextConfig = {
       },
       // After the rule for every page: the later value holds.
       { source: "/auth/confirm", headers: EMAIL_LINK_HEADERS },
+      // A payment link: its address is what opens it.
+      { source: "/pay/link/:path*", headers: EMAIL_LINK_HEADERS },
     ];
   },
   turbopack: {

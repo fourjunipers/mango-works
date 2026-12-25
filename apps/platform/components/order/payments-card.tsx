@@ -34,6 +34,7 @@ export function PaymentsCard({
   timeZone,
   onTakePayment,
   onRefund,
+  paymentLink,
   paperUnder,
   onKeep,
   tooMuchAbove = false,
@@ -44,6 +45,8 @@ export function PaymentsCard({
   timeZone: string;
   onTakePayment?: () => void;
   onRefund?: () => void;
+  /** <OrderPaymentLink>: "Payment link", drawn by the server. */
+  paymentLink?: ReactNode;
   /** One line under a payment: its paper (components/papers). */
   paperUnder?: (paymentId: string) => ReactNode;
   /** Keep the money that was paid too much. */
@@ -100,6 +103,7 @@ export function PaymentsCard({
           {t("take")}
         </Button>
       )}
+      {paymentLink}
       {payments.entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (
