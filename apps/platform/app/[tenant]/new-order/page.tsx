@@ -1,13 +1,7 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { requireTab } from "@/lib/access";
-import {
-  getPriceCheckLocations,
-  getPriceCheckProducts,
-} from "@/lib/new-order-data";
-import { mayChangePrice } from "@/lib/new-order-draft";
-import { readShopOrderSettings } from "@/lib/order-data";
-import { NewOrderForm, type NewOrderProduct } from "./new-order-form";
+import { NewOrderForm } from "./new-order-form";
+import { readNewOrder } from "./read-new-order";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("NewOrderForm");
@@ -28,25 +22,5 @@ export default async function NewOrderPage({
   params,
 }: PageProps<"/[tenant]/new-order">) {
   const { tenant: slug } = await params;
-  const { membership } = await requireTab(slug, "new-order");
-  const { tenant } = membership;
-  const [locations, products, settings] = await Promise.all([
-    getPriceCheckLocations(tenant.id),
-    getPriceCheckProducts(tenant.id),
-    readShopOrderSettings(tenant.id),
-  ]);
-  return (
-    <NewOrderForm
-      slug={slug}
-      currency={tenant.currency}
-      locations={locations}
-      products={products.map(
-        (p): NewOrderProduct => ({ id: p.id, name: p.name, type: p.type }),
-      )}
-      timeStepMinutes={settings.timeStepMinutes}
-      holdMinutes={settings.holdMinutes}
-      nowIso={new Date().toISOString()}
-      mayChangePrice={mayChangePrice(membership.role, settings.staffCanChangePrice)}
-    />
-  );
+  return <NewOrderForm {...await readNewOrder(slug)} />;
 }

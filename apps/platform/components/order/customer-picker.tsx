@@ -33,12 +33,15 @@ export function CustomerPicker({
   customer,
   onChange,
   help,
+  focusFields = false,
 }: {
   slug: string;
   customer: CustomerHit | null;
   onChange: (c: CustomerHit | null) => void;
   /** Why a customer is asked for; New order's own words when left out. */
   help?: string;
+  /** "Add a new customer" puts the cursor in the first empty field: one click less. */
+  focusFields?: boolean;
 }) {
   const t = useTranslations("NewOrderForm.customer");
   const tP = useTranslations("OrderPage.customer");
@@ -236,6 +239,8 @@ export function CustomerPicker({
                 type={type}
                 className={field}
                 value={value}
+                // The name is there already when it was typed in the search.
+                autoFocus={focusFields && id === (name ? "customer-phone" : "customer-name")}
                 required={id === "customer-name"}
                 onChange={(e) => set(e.target.value)}
               />

@@ -7,7 +7,7 @@ import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { DraftLine } from "@/lib/new-order-draft";
 import { eachNow, listEach, typedChange, type LineUnit } from "@mango/core/line-price";
-import { formatMoney, moneyInputValue, parseMoney } from "@/lib/money";
+import { formatMoney, formatMoneyShort, moneyInputValue, parseMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 type Price = NonNullable<DraftLine["price"]>;
@@ -26,6 +26,8 @@ export type LinePriceProps = {
   onUnread: (index: number, unread: boolean) => void;
   /** For the tests: the field open from the start. */
   startOpen?: boolean;
+  /** Amounts as on the order page's sheet: "฿250". */
+  short?: boolean;
 };
 
 /** What was typed in the field, read against the line's price now. */
@@ -106,10 +108,11 @@ export function LinePrice({
   onChange,
   onUnread,
   startOpen = false,
+  short = false,
 }: LinePriceProps) {
   const t = useTranslations("NewOrderForm.price");
   const locale = useLocale();
-  const money = (minor: number) => formatMoney(minor, currency, locale);
+  const money = (minor: number) => (short ? formatMoneyShort : formatMoney)(minor, currency, locale);
   const [text, setText] = useState<string | null>(
     startOpen && unit ? moneyInputValue(eachNow(unit), currency) : null,
   );

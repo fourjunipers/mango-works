@@ -100,7 +100,12 @@ function order(over: Partial<Omit<OrderView, "payments">> & { payments?: Partial
     },
     ...rest,
     charges,
-    payments: { paid: 0, dueNow: 0, dueLater: 0, credit: 0, entries: [], ...payments },
+    payments: {
+      paid: 0, dueNow: 0, dueLater: 0, credit: 0, entries: [], dues: [],
+      // What is open, or below 0 what was paid too much.
+      balance: (payments?.dueNow ?? 0) + (payments?.dueLater ?? 0) - (payments?.credit ?? 0),
+      ...payments,
+    },
   };
 }
 

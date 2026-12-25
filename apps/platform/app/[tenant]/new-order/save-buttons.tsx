@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import type { OrderFormat } from "@/components/order/format";
 import { Button } from "@/components/ui/button";
 
 export type SaveButtonsProps = {
@@ -16,6 +17,10 @@ export type SaveButtonsProps = {
   plateChosen: boolean;
   onPlace: (how: "hold" | "draft" | "reserve") => void;
 };
+
+/** When a hold made now ends; past midnight the time alone would say the wrong day. */
+export const holdEndsText = (f: OrderFormat, holdEnds: string, now: Date): string =>
+  f.date(holdEnds) === f.date(now.toISOString()) ? f.time(holdEnds) : f.when(holdEnds);
 
 /**
  * Reserve, Hold and Save as draft. Too few free: Reserve and Hold are off

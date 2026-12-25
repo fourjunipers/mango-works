@@ -260,7 +260,7 @@ function DepositRow({
   );
 }
 
-function SumRow({
+export function SumRow({
   id, testId, label, after, state, amount, open, children,
 }: {
   id?: string;
@@ -288,7 +288,7 @@ function SumRow({
   );
 }
 
-function Small({ className, children, ...rest }: { className?: string; children: ReactNode; "data-testid"?: string }) {
+export function Small({ className, children, ...rest }: { className?: string; children: ReactNode; "data-testid"?: string }) {
   return (
     <span className={cn("block text-xs text-muted-foreground empty:hidden", className)} {...rest}>
       {children}
