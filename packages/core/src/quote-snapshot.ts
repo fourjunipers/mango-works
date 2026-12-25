@@ -397,7 +397,8 @@ const discountFields = {
   couponCode: nullable(text),
   kind: oneOf("percent", "fixed"),
   percentBp: nullable(int),
-  fixedAmount: nullable(money),
+  // Below 0 for a price staff typed above the list (as the amounts below).
+  fixedAmount: nullable(signed),
 };
 
 const lineShape = record({
@@ -433,8 +434,8 @@ const lineShape = record({
   ),
   seasonTotal: signed,
   seasonPrice: money,
-  discounts: list(record({ ...discountFields, amount: money })),
-  discountTotal: money,
+  discounts: list(record({ ...discountFields, amount: signed })),
+  discountTotal: signed,
   amount: money,
   taxable: bool,
   taxRateBp: nullable(rateBp),
@@ -481,13 +482,13 @@ const snapshotShape = record({
       ...discountFields,
       allLines: bool,
       lineIds: list(text),
-      total: money,
+      total: signed,
     }),
   ),
   totals: record({
     listPrice: money,
     seasons: signed,
-    discount: money,
+    discount: signed,
     credit: money,
     net: money,
     vat: money,

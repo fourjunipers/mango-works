@@ -11,6 +11,7 @@
  * after it too.
  */
 import { divideHalfUp } from "./price-list";
+import { MOST_ADDED } from "./price-change";
 import type { QuotedLine } from "./quote";
 
 export const PRICE_PERS = ["hour", "day", "week", "month", "rental"] as const;
@@ -90,8 +91,20 @@ export const eachOf = (total: number, u: LineUnit) => scaled(total, u.den, u.num
 export const eachNow = (u: LineUnit) => eachOf(u.before, u);
 export const listEach = (u: LineUnit) => eachOf(u.list, u);
 
-/** A typed price beside the one the line has now. Only lower is a change. */
-export function typedChange(each: number, u: LineUnit): "lower" | "same" | "higher" {
+/** The most a line may come to: eleven times what it comes to now. */
+const mostFor = (u: LineUnit) => u.before * (Number(MOST_ADDED) + 1);
+/** The same as a price for one day (hour, week, month), as the refusal says it. */
+export const eachAtMost = (u: LineUnit) => {
+  const each = eachOf(mostFor(u), u);
+  return totalFor(each, u) > mostFor(u) ? each - 1 : each;
+};
+
+/**
+ * A typed price beside the one the line has now. Lower and higher are a
+ * change; more than eleven times the price is a slip of the finger.
+ */
+export function typedChange(each: number, u: LineUnit): "lower" | "same" | "higher" | "tooMuch" {
   const now = eachNow(u);
+  if (totalFor(each, u) > mostFor(u)) return "tooMuch";
   return each < now ? "lower" : each > now ? "higher" : "same";
 }

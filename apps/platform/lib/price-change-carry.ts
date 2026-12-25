@@ -10,6 +10,8 @@
  * rounded half up to a whole minor unit as quote() rounds, and is sent as
  * carried ("price_change_carried", "price_change_off"). The database checks
  * the ratio against the rental's own change and keeps who made it and why.
+ * A price typed above the list is a change with a minus (one-order-page plan,
+ * 14.5): ฿250 to ฿300 is −50 / 250, carried as the same percentage over.
  */
 import { partOfPrice, priceBeforeChange, priceChangeOff } from "@mango/core/price-change";
 import { quote, type QuoteInput } from "@mango/core/quote";
@@ -132,7 +134,7 @@ export function carryOnto(
     if (!ratio) continue;
     const off = priceChangeOff(line.amount, ratio);
     offs.set(line.id, off);
-    if (off > ZERO)
+    if (off !== ZERO)
       extra.push({
         id: `price_change_kept_${line.id}`,
         source: "staff",

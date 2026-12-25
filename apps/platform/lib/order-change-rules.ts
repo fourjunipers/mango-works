@@ -447,9 +447,9 @@ export function laterDayOff(
   return day.seasonPrice - target;
 }
 
-/** num ÷ den in basis points, rounded half up (as the early return's percentBp). */
-export const basisPoints = (num: bigint, den: bigint) =>
-  Number((num * BigInt(10_000) + den / BigInt(2)) / den);
+/** num ÷ den in basis points, rounded half up (as the early return's percentBp); below 0 for a price above the list. */
+export const basisPoints = (num: bigint, den: bigint): number =>
+  num < ZERO ? -basisPoints(-num, den) : Number((num * BigInt(10_000) + den / BigInt(2)) / den);
 
 /**
  * The percent the Return dialog's words say the late charge includes

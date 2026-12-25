@@ -1,7 +1,7 @@
 import type { CouponOutcome, CouponRefusal } from "@mango/core/discounts";
 import { quote, type Discount, type Quote } from "@mango/core/quote";
 import { planBookedCharges } from "@mango/core/booked-charges";
-import { spreadPriceChange } from "@mango/core/price-change";
+import { MOST_ADDED, spreadPriceChange } from "@mango/core/price-change";
 import { snapshotQuote } from "@mango/core/quote-snapshot";
 import {
   bookingChargeOf,
@@ -500,7 +500,7 @@ function typedTotals(
     const unit = units[line];
     if (!unit || unit.per !== per) return { ok: false, reason: "price_unit_changed", line };
     const what = typedChange(Number(each), unit);
-    if (what === "higher") return { ok: false, reason: "price_too_high", line };
+    if (what === "tooMuch") return { ok: false, reason: "price_over_limit", line };
     out.push({
       line,
       reason,
@@ -531,15 +531,16 @@ function planWithChanges(
   // ฿1,260) or worse (on A itself it takes nothing in the end). Both ways
   // are priced with the changes; the one that leaves less to pay is
   // booked. The same: the returning discount, as at any booking (decision
-  // 1), so the coupon is not used. A way where a price typed is above what
-  // the line comes to there is not on offer (decision 2); both, as the
-  // list-price decision would have answered it.
+  // 1), so the coupon is not used. A price typed may be above what the line
+  // comes to (Mark, 25 Dec 2026, in place of decision 2); a way where it is
+  // more than eleven times that is not on offer; both, as the list-price
+  // decision would have answered it.
   //
   // A price typed equal to what the line comes to is no change (the
   // coordinator's read of PR 286 at d75ca9a). What a line comes to is its
   // price after that way's coupon or returning discount, so the price can
   // be the line's in one way and not the other: the ways are compared when
-  // a change survives (below that way's price) in either. Otherwise the
+  // a change survives (another price than that way's) in either. Otherwise the
   // booking is as with no price typed, as on main.
   const couponWay = planOnce(read, asked, undefined, "coupon").plan;
   const returningWay = planOnce(read, asked, undefined, { lost: first.ways }).plan;
@@ -550,7 +551,7 @@ function planWithChanges(
     ? withPriceChanges(read, asked, returningWay, changes, { lost: first.ways })
     : returningWay;
   for (const way of [byCoupon, byReturning])
-    if (!way.ok && way.reason !== "price_too_high") return way;
+    if (!way.ok && way.reason !== "price_over_limit") return way;
   if (byCoupon.ok && byReturning.ok)
     return planTotalOf(byCoupon) < planTotalOf(byReturning) ? byCoupon : byReturning;
   if (byCoupon.ok) return byCoupon;
@@ -570,9 +571,9 @@ function lineBases(plan: StaffPlan, line: number): bigint[] {
   );
 }
 
-/** Whether a change takes something off its line in `plan` (a price below the line's). */
+/** Whether a change changes its line in `plan` (a price other than the line's). */
 function survives(plan: StaffPlan, changes: readonly PriceChange[]): boolean {
-  return changes.some((change) => change.amount < lineBases(plan, change.line).reduce((sum, b) => sum + b, BigInt(0)));
+  return changes.some((change) => change.amount !== lineBases(plan, change.line).reduce((sum, b) => sum + b, BigInt(0)));
 }
 
 /**
@@ -597,22 +598,23 @@ function withPriceChanges(
   // rounding leaves so the months add up to exactly the price typed (no
   // month made free: @mango/core's spreadPriceChange()). Each month's part
   // is a staff discount on that charge, after every other discount (the
-  // coupon was decided on the price before it, as on New order). quote()
-  // takes no surcharge, so a price above what the line comes to now is
-  // refused (price_too_high); the same price is no change.
+  // coupon was decided on the price before it, as on New order). A price
+  // above what the line comes to now is the same with a minus (one-order-page
+  // plan, 14.5), up to eleven times it (price_over_limit); the same price is
+  // no change.
   const extra = new Map<number, Discount[]>();
   /** Each change's ratio: what it takes off the line's price before it. */
   const ratios = new Map<string, { num: bigint; den: bigint }>();
   for (const change of changes) {
     const bases = lineBases(base, change.line);
     const now = bases.reduce((sum, b) => sum + b, BigInt(0));
-    if (change.amount > now)
-      return { ok: false, reason: "price_too_high", line: change.line };
+    if (change.amount > now * (MOST_ADDED + BigInt(1)))
+      return { ok: false, reason: "price_over_limit", line: change.line };
     if (change.amount === now) continue;
     ratios.set(priceChangeId(change.line), { num: now - change.amount, den: now });
     const offs = spreadPriceChange(bases, now - change.amount);
     offs.forEach((off, index) => {
-      if (off <= BigInt(0)) return;
+      if (off === BigInt(0)) return;
       extra.set(index, [
         ...(extra.get(index) ?? []),
         { id: priceChangeId(change.line), source: "staff", lines: [String(change.line)], amount: off },
@@ -626,7 +628,7 @@ function withPriceChanges(
   for (const change of changes)
     if (ratios.has(priceChangeId(change.line)) && lineAmount(changed, change.line) !== change.amount)
       return { ok: false, reason: "invalid_request", line: change.line };
-  // Each stored line the staff discount took something from is marked as
+  // Each stored line the staff discount changed is marked as
   // changed, with the change's ratio and the reason when staff gave one
   // (optional, Mark, 4 Dec 2026): store_charges() keeps the caller as
   // override_by and the reason as override_reason. A line of N bikes is N
@@ -643,7 +645,7 @@ function withPriceChanges(
         (d) =>
           d.discount_id !== undefined &&
           ratios.has(d.discount_id) &&
-          BigInt(d.amount ?? "0") > BigInt(0),
+          BigInt(d.amount ?? "0") !== BigInt(0),
       );
       if (!taken) continue;
       line.price_changed = true;

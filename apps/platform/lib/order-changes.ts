@@ -28,7 +28,7 @@ import {
 import { planBookedCharges } from "@mango/core/booked-charges";
 import { rentalDays, type FullChargeRules } from "@mango/core/rental-days";
 import { rulesFromStored, storedRules, type StoredChargeRules } from "@mango/booking/charge-rules";
-import { spreadPriceChange } from "@mango/core/price-change";
+import { MOST_ADDED, spreadPriceChange } from "@mango/core/price-change";
 import {
   couponChannelFor,
   couponDiscountId,
@@ -112,6 +112,7 @@ import {
   lastBookedFirst,
   lateDiscountBp,
   laterDayOff,
+  basisPoints,
   laterDayRatioOf,
   laterDayRecord,
   laterProductOf,
@@ -745,6 +746,7 @@ async function priceLate(
     if (asked > ceiling) return { ok: false, reason: "price_too_high" };
     // One ratio off the late lines' price before any carry, spread so the
     // lines add up to exactly the amount typed (as New order spreads one).
+    // Below 0 between the list and a carried price above it.
     const bases = plain.lines.map((l) => l.amount);
     const base = bases.reduce((sum, b) => sum + b, ZERO);
     if (asked === base) {
@@ -762,7 +764,7 @@ async function priceLate(
     const changed: QuoteInput = {
       ...bare,
       discounts: plain.lines.flatMap((l, i) =>
-        offs[i] > ZERO
+        offs[i] !== ZERO
           ? [{ id: `price_change_${l.id}`, source: "staff" as const, lines: [l.id], amount: offs[i] }]
           : [],
       ),
@@ -1407,8 +1409,8 @@ export async function earlyReturnFor(
   rentalId: string,
   at: Date,
   leftover: LeftoverChoice,
-  /** For a rental with a staff price change (decision 2); recalculate by default. */
-  choice: PriceChoice = "recalculate",
+  /** For a rental with a staff price change (decision 2); none: defaultChoice(). */
+  asked?: PriceChoice,
 ): Promise<
   | Built<{
       preview: Omit<EarlyPreview, "options">;
@@ -1510,7 +1512,8 @@ export async function earlyReturnFor(
   // A special price (a staff price change) is conditional on the rental
   // staying long (Mark, 4 Dec 2026, decision 2). Returned early, staff
   // choose for the days used: "keep" the same percentage off (the credit
-  // above, as before), "recalculate" at the standard price (the default),
+  // above, as before), "recalculate" at the standard price (the default; for
+  // a price above the list "keep" is, one-order-page plan, 14.3 row 20),
   // or a new price. The last two are one difference charge: what was
   // charged for the days used taken back (credits) and the days used billed
   // again, at list (marked dropped) or at the new price (a new change).
@@ -1520,6 +1523,7 @@ export async function earlyReturnFor(
   );
   const ratio = carry.get("0");
   if (!ratio) return { ok: true, preview, request };
+  const choice = asked ?? defaultChoice(ratio);
   const billed = (await billedLines(ctx, [main.id])).filter((l) => l.kind === "period" && l.amount > 0);
   const charged = billed.reduce((sum, l) => sum + BigInt(l.amount), ZERO);
   const usedCharged =
@@ -1531,7 +1535,7 @@ export async function earlyReturnFor(
       timeZone: ctx.timeZone,
       rules: ctx.rules,
     }),
-    percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
+    percentBp: basisPoints(ratio.num, ratio.den),
   };
   if (choice === "keep") {
     request.price_change = "keep";
@@ -1557,8 +1561,9 @@ export async function earlyReturnFor(
   let ratioNew: { num: bigint; den: bigint } | null = null;
   if (choice !== "recalculate") {
     const asked = BigInt(choice.amount);
-    if (asked < ZERO || asked > list) return { ok: false, reason: "price_too_high" };
-    if (asked < list) {
+    if (asked < ZERO) return { ok: false, reason: "invalid_request" };
+    if (asked > list * (MOST_ADDED + BigInt(1))) return { ok: false, reason: "price_over_limit" };
+    if (asked !== list) {
       ratioNew = { num: list - asked, den: list };
       usedInput = {
         ...usedInput,
@@ -2405,7 +2410,11 @@ export async function swapFor(
       ? ((before) => ({
           ...period,
           charged: before,
-          priceBeforeDiscount: period.priceBeforeDiscount > before ? period.priceBeforeDiscount : before,
+          // Not `period`'s: that is never below what was charged, and a
+          // price typed above the list is just what must not be read here.
+          priceBeforeDiscount: ((list) => (list > before ? list : before))(
+            current.list_price === null ? before : BigInt(current.list_price) + BigInt(current.season_total ?? 0),
+          ),
         }))(chargedBeforeTyped({ ...current, snapshot: currentSnapshot }))
       : period;
   // "Keep the discount" on a new remainder from `from` to the period's end:
@@ -3217,8 +3226,15 @@ export type SpecialPrice = {
  */
 export type PriceChoice = "recalculate" | "keep" | { amount: number; reason: string };
 
+/**
+ * What happens to a shorter rental's own price while staff have chosen
+ * nothing: a lower one was for the longer rental, so the standard price; one
+ * above the list is kept (one-order-page plan, 14.3, rows 18 and 20).
+ */
+const defaultChoice = (ratio: { num: bigint }): PriceChoice => (ratio.num < ZERO ? "keep" : "recalculate");
+
 type Change = {
-  /** For a rental with a staff price change made shorter: the choice (default recalculate). */
+  /** For a rental with a staff price change made shorter: the choice (none: defaultChoice()). */
   priceChoice?: ReadonlyMap<string, PriceChoice>;
   /** New dates by rental (change_rental_dates). */
   dates?: ReadonlyMap<string, { start: Date; end: Date }>;
@@ -3745,8 +3761,8 @@ async function repricePart(
   // A staff price change on a rental these charges hold (Mark, 4 Dec 2026;
   // S1, decision 2). Same length or longer: carried, the same percentage
   // off each new line, without asking. Shorter (fewer days): as staff
-  // choose, the standard price by default ("recalculate", the change
-  // dropped), the same percentage off ("keep"), or a new price spread over
+  // choose (none chosen: defaultChoice()), the standard price ("recalculate",
+  // the change dropped), the same percentage ("keep"), or a new price spread over
   // the months as New order spreads one (decision 1).
   const carry = changesToCarry(
     await changedLines(ctx),
@@ -3775,9 +3791,9 @@ async function repricePart(
       rentalId: r.id,
       amount: lines.reduce((sum, l) => sum + Number(l.amount), 0),
       days: wasDays,
-      percentBp: Number((ratio.num * BigInt(10_000) + ratio.den / BigInt(2)) / ratio.den),
+      percentBp: basisPoints(ratio.num, ratio.den),
     });
-    const choice = change.priceChoice?.get(r.id) ?? "recalculate";
+    const choice = change.priceChoice?.get(r.id) ?? defaultChoice(ratio);
     if (choice === "keep") continue;
     carry.delete(id);
     if (choice === "recalculate") dropped.add(id);
@@ -3787,8 +3803,8 @@ async function repricePart(
   /**
    * The charges a decided plan would be stored as: the staff price changes
    * on them (carried, kept, or a new price), each line's snapshot, and
-   * their total. price_too_high: a new price above what the line comes to
-   * under this plan.
+   * their total. price_over_limit: a new price above eleven times what the
+   * line comes to under this plan.
    */
   const storedOf = (plan: Extract<typeof normal, { outcome: "planned" }>) => {
     // Carried forward unchanged: the next re-price and addition read it.
@@ -3822,8 +3838,9 @@ async function repricePart(
         return q.ok ? q.lines.filter((l) => l.id === id).reduce((sum, l) => sum + l.amount, ZERO) : ZERO;
       });
       const now = bases.reduce((sum, b) => sum + b, ZERO);
-      if (asked.amount < ZERO || asked.amount > now)
-        return { ok: false as const, reason: "price_too_high" as const };
+      if (asked.amount < ZERO) return { ok: false as const, reason: "invalid_request" as const };
+      if (asked.amount > now * (MOST_ADDED + BigInt(1)))
+        return { ok: false as const, reason: "price_over_limit" as const };
       if (asked.amount === now) {
         droppedHere.add(id);
         continue;
@@ -3833,7 +3850,7 @@ async function repricePart(
     }
     const planned = plan.charges.map((c, index) => {
       const renewedDiscounts: Discount[] = [...renewedOffs]
-        .filter(([, offs]) => offs[index] > ZERO)
+        .filter(([, offs]) => offs[index] !== ZERO)
         .map(([id, offs]) => ({
           id: `price_change_${id}`,
           source: "staff" as const,
@@ -3892,8 +3909,9 @@ async function repricePart(
   // kept). A new code on a swap ties as at any booking: the returning
   // discount wins and the coupon is not used.
   //
-  // A way where a new price is above what the line comes to there is not
-  // on offer (Mark, 16 Dec 2026, decision 2); both: price_too_high.
+  // A new price may be above what the line comes to there (Mark, 25 Dec
+  // 2026, in place of decision 2 of 16 Dec); a way where it is more than
+  // eleven times that is not on offer; both: price_over_limit.
   //
   // With no staff change surviving, the decision is main's exactly (Fable's
   // review of PR 286, items 1 and 2): a booking billed in more than one
@@ -4226,7 +4244,7 @@ function markChoice(
     if (
       ratio &&
       snapshot?.discounts?.some(
-        (d) => d.discount_id === `price_change_${id}` && BigInt(d.amount ?? "0") > ZERO,
+        (d) => d.discount_id === `price_change_${id}` && BigInt(d.amount ?? "0") !== ZERO,
       )
     ) {
       line.price_changed = true;
