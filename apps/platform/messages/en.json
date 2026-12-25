@@ -4044,6 +4044,23 @@
     "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
     "cannotJoin": "This account can't join a shop."
   },
+  "AgreementPdf": {
+    "show": "Show PDF",
+    "toSign": "Print, to sign by hand",
+    "toSignIn": "Print, to sign by hand ({language})",
+    "en": "English",
+    "th": "Thai",
+    "newTab": "opens in a new tab",
+    "notFound": "This agreement isn't in your shop, or your role can't open it.",
+    "failed": "This agreement can't be shown right now. Try again in a moment.",
+    "refused": {
+      "order_canceled": "This order is canceled, so there is nothing to sign.",
+      "hold_expired": "The hold on this order has run out. Reserve the order again, then print this.",
+      "no_customer": "Add the customer to the order first.",
+      "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
+      "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."
+    }
+  },
   "Files": {
     "title": "File storage",
     "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",

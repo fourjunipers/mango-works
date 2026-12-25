@@ -14,6 +14,8 @@ import PDFDocument from "pdfkit";
 import type { Language } from "./format";
 import { PaperContentError } from "./errors";
 import { fontData, type Weight } from "./fonts";
+import type { Words } from "../agreement/terms";
+import { wrapWords } from "./rich";
 import { clean, wrapText } from "./thai";
 
 export const MARGIN = 40;
@@ -256,6 +258,129 @@ export class Sheet {
   /** One text over the whole width, or from `x`. */
   text(text: string, style: Style & { x?: number; width?: number } = {}) {
     this.row([{ text, x: MARGIN, width: WIDTH, ...style }]);
+  }
+
+  // For the signed agreement (agreement/v2.ts). Papers use none of these. ---------------
+
+  /** How wide a short text is on one line. */
+  wide(text: string, style: Style = {}): number {
+    this.use(style);
+    return this.doc.widthOfString(clean(text));
+  }
+
+  /**
+   * Lines with bold in the middle, and before the first of them a list's
+   * mark. Together on one page if a page can hold them, as a row().
+   */
+  rich(
+    lines: Words[],
+    at: {
+      x: number;
+      width: number;
+      size?: number;
+      mark?: { text: string; x: number };
+    },
+  ) {
+    const { x, width, size = 10, mark } = at;
+    const measure = (text: string, bold: boolean) => {
+      this.use({ size, bold });
+      return this.doc.widthOfString(text);
+    };
+    const rows = lines.flatMap((words) =>
+      wrapWords(
+        words.map((w) => ({ ...w, text: clean(w.text) })),
+        width,
+        measure,
+      ),
+    );
+    const step = size * LEADING;
+    if (rows.length * step <= this.holds) this.need(rows.length * step);
+    for (const [i, row] of rows.entries()) {
+      this.need(step);
+      if (i === 0 && mark)
+        this.put(mark.text, { ...mark, width, size }, this.y);
+      let from = x;
+      for (const { text, bold } of row) {
+        this.put(text, { text, x: from, width, size, bold }, this.y);
+        from += measure(text, bold);
+      }
+      this.y += step;
+    }
+  }
+
+  /** A box to tick at the height of a line of `size`; the text comes after it. */
+  tickBox(x: number, size: number, ticked: boolean) {
+    if (this.trying) return;
+    const side = size * 0.85;
+    const top = this.y + size * 0.3;
+    this.path(
+      [[x, top, x + side, top, x + side, top + side, x, top + side, x, top]],
+      0.8,
+    );
+    if (ticked)
+      this.path(
+        [
+          [
+            x + side * 0.2,
+            top + side * 0.5,
+            x + side * 0.42,
+            top + side * 0.75,
+            x + side * 0.82,
+            top + side * 0.22,
+          ],
+        ],
+        1.4,
+      );
+  }
+
+  /** Strokes of a pen, in their proportions, as large as the field allows. */
+  strokes(
+    strokes: number[][],
+    field: { x: number; width: number; height: number },
+  ) {
+    const all = strokes.flat();
+    let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let i = 0; i < all.length; i += 2) {
+      left = Math.min(left, all[i]!);
+      right = Math.max(right, all[i]!);
+      top = Math.min(top, all[i + 1]!);
+      bottom = Math.max(bottom, all[i + 1]!);
+    }
+    const scale = Math.min(
+      field.width / Math.max(right - left, 1),
+      field.height / Math.max(bottom - top, 1),
+    );
+    if (!this.trying) {
+      const down = this.y + (field.height - (bottom - top) * scale) / 2;
+      this.path(
+        strokes.map((stroke) =>
+          stroke.map((n, i) =>
+            i % 2 ? down + (n - top) * scale : field.x + (n - left) * scale,
+          ),
+        ),
+        1.3,
+      );
+    }
+    this.y += field.height;
+  }
+
+  /** Lines through points, "x, y, x, y, …" each; one point alone is a dot. */
+  private path(lines: number[][], width: number) {
+    const round = (n: number) => Math.round(n * 100) / 100;
+    this.doc
+      .save()
+      .lineWidth(width)
+      .lineCap("round")
+      .lineJoin("round")
+      .strokeColor(INK);
+    for (const line of lines) {
+      this.doc.moveTo(round(line[0]!), round(line[1]!));
+      if (line.length === 2) this.doc.lineTo(round(line[0]!), round(line[1]!));
+      for (let i = 2; i < line.length; i += 2)
+        this.doc.lineTo(round(line[i]!), round(line[i + 1]!));
+      this.doc.stroke();
+    }
+    this.doc.restore();
   }
 
   /** The foot, page numbers and marks, once every page is there; the file. */
