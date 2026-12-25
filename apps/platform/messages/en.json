@@ -373,7 +373,8 @@
       "orders": "Orders",
       "fleetCare": "Fleet care",
       "files": "File storage",
-      "agreement": "Agreement"
+      "agreement": "Agreement",
+      "papers": "Papers"
     },
     "pricing": {
       "title": "Pricing and tax",
@@ -843,6 +844,77 @@
         "failed": "Could not save. Nothing was changed: try again.",
         "signed_out": "Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save.",
         "no_answer": "No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save."
+      }
+    },
+    "papers": {
+      "title": "Papers",
+      "intro": "Your shop's details on tax invoices, receipts and deposit slips.",
+      "unread": "The settings can't be read right now. Try again in a moment.",
+      "on": "Papers are on since {date}. Every payment gets its paper.",
+      "toList": "See all papers",
+      "details": {
+        "title": "The shop on the paper",
+        "intro": "A change counts for new papers. Papers already made stay as they are.",
+        "legalName": "Legal name",
+        "legalNameHelp": "As it is registered, with “Co., Ltd.” if it has that.",
+        "address": "Address",
+        "vat": "The shop is registered for VAT",
+        "vatHelp": "Then payments with VAT get a tax invoice. Without it they get a receipt.",
+        "taxId": "Tax ID",
+        "branch": "Head office or branch",
+        "branchNone": "Not set",
+        "headOffice": "Head office",
+        "branchNumbered": "Branch",
+        "branchNumber": "Branch number",
+        "branchNumberHelp": "The five digits it is registered with, like 00001."
+      },
+      "numbers": {
+        "title": "First numbers",
+        "intro": "Only if you go on from your own paper book. Empty: it starts at 1.",
+        "started": "Papers were made already, so this stays."
+      },
+      "save": "Save details",
+      "switch": {
+        "title": "Switch papers on",
+        "once": "This can't be undone. From then on every payment, refund and deposit gets a paper with its own number, and no number may be left out.",
+        "first": "Save the legal name and the address first.",
+        "firstTaxId": "Save the tax ID first.",
+        "look": "1. Look at a sample with the details you saved.",
+        "sample": "Show the sample",
+        "drawing": "Making the sample…",
+        "notDrawn": "The sample could not be made, so papers can't be switched on yet. Try again in a moment.",
+        "then": "2. If everything on it is right, switch papers on.",
+        "button": "Switch papers on",
+        "askTitle": "Switch papers on for good?",
+        "ask": "Is every detail on the sample right? You can't switch papers off again.",
+        "yes": "Yes, switch on",
+        "no": "Not now",
+        "working": "Switching on…",
+        "refused": {
+          "papers_not_open": "Papers can't be switched on yet. Mango Works opens them for your shop first. Your details are saved.",
+          "detail_missing": "A detail is missing. A shop registered for VAT also needs the tax ID, and head office or branch. Save it above, then look at the sample again.",
+          "tax_profile_unfit": "The shop isn't registered for VAT, but a tax rate above 0% is still in Settings › Pricing and tax. Archive it there, or tick that the shop is registered.",
+          "deposit_vat_unsettled": "Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet.",
+          "changed": "The details changed after you opened this page. Look at the sample again first.",
+          "not_allowed": "Only the shop's owner can switch papers on.",
+          "try_again": "Someone else was saving these settings. Nothing was switched on: try again.",
+          "failed": "Papers were not switched on. Try again in a moment.",
+          "no_answer": "No answer came back. Papers may be on: reload this page and look."
+        }
+      },
+      "errors": {
+        "ownerOnly": "Only the shop's owner can change this.",
+        "saveFailed": "This could not be saved. Try again.",
+        "tryAgain": "Someone else was saving these settings. Try again.",
+        "changed": "Someone changed this. Reload the page.",
+        "tooLong": "This is too long.",
+        "unprintable": "This has letters that can't be printed. Use Thai or English letters.",
+        "branch": "Type the five digits, like 00001.",
+        "firstNumber": "Type a whole number from 1 to 999999999.",
+        "started": "Papers of this kind were made already, so the first number stays.",
+        "needed": "A paper needs this. It can't be empty while papers are on.",
+        "taxProfile": "A tax rate above 0% is still in Settings › Pricing and tax. Archive it there first.",
+        "depositVat": "Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet."
       }
     }
   },
@@ -3723,6 +3795,12 @@
         "server_error": "The shop's system couldn't do this. Nothing was deleted. Try again.",
         "no_answer": "No answer came back. The customer may have been deleted: look at the customer before you try again.",
         "read_failed": "This customer couldn't be read. Try again."
+      },
+      "papers": {
+        "missing": "{count, plural, one {# tax paper is still missing. Make it first.} other {# tax papers are still missing. Make them first.}}",
+        "unread": "Whether a tax paper is still missing can't be read right now. Look at Papers first.",
+        "open": "Open Papers",
+        "stay": "Tax papers already issued keep the name, address and tax ID, because the law asks for it."
       }
     }
   },
@@ -4457,5 +4535,168 @@
   },
   "NextPickup": {
     "line": "Next pickup of this bike: {when}."
+  },
+  "Papers": {
+    "title": "Papers",
+    "intro": "Tax invoices, receipts, credit notes and deposit slips of your shop.",
+    "off": "Papers are not switched on. Payments get no paper number yet.",
+    "offOwner": "The shop's owner switches them on in Settings › Papers.",
+    "toSettings": "Open Settings › Papers",
+    "kind": {
+      "TI": "Tax invoice / Receipt",
+      "RC": "Receipt",
+      "CN": "Credit note",
+      "RF": "Refund receipt",
+      "DP": "Deposit slip",
+      "DR": "Deposit return slip",
+      "INV": "Invoice"
+    },
+    "show": "Show",
+    "print": "Print",
+    "showOf": "Show {code}",
+    "printOf": "Print {code}",
+    "newTab": "opens in a new tab",
+    "missing": "Paper missing",
+    "beforeSwitch": "Taken before papers were switched on",
+    "unread": "The papers of this order can't be shown right now. The payments shown below are right.",
+    "make": {
+      "button": "Make paper",
+      "working": "Making…",
+      "done": "Paper made: {code}",
+      "refused": {
+        "name_unprintable": "The customer's name, address or tax ID has letters that can't be printed. Write it in Thai or English letters, then make the paper again.",
+        "shop_unprintable": "The shop's own details have letters that can't be printed. The owner corrects them in Settings › Papers.",
+        "too_long": "A name or a text on this order is too long for a paper. Make it shorter, then try again.",
+        "invoice_missing": "The paper of the payment that was given back is missing too. Make that one first.",
+        "try_again": "Someone else was working on this order. No paper was made: try again.",
+        "not_allowed": "Your role can't make papers in this shop, or can't any more.",
+        "not_found": "This payment isn't in this shop.",
+        "not_missing": "This paper isn't missing any more. Someone may have just made it.",
+        "failed": "The paper could not be made. The payment is safe. Try again; if it fails again, tell Mango Works.",
+        "no_answer": "No answer came back. The paper may have been made: look here again before you press once more."
+      }
+    },
+    "missingList": {
+      "title": "{count, plural, one {# paper is missing} other {# papers are missing}}",
+      "help": "The money is recorded. Only the paper wasn't made."
+    },
+    "lookList": {
+      "title": "{count, plural, one {Look at # refund} other {Look at # refunds}}",
+      "help": "The VAT on the paper follows the invoice, not what was given back, so someone should check that it is right."
+    },
+    "list": {
+      "title": "All papers",
+      "none": "No papers here.",
+      "walkIn": "Walk-in customer",
+      "order": "Order #{number}",
+      "corrects": "for {code}",
+      "canceled": "Canceled",
+      "older": "Older papers",
+      "newest": "Back to the newest"
+    },
+    "filter": {
+      "kind": "Kind",
+      "all": "All kinds",
+      "from": "From",
+      "to": "To",
+      "apply": "Show these",
+      "clear": "Clear"
+    },
+    "problem": {
+      "failed": "The papers can't be read right now. Try again in a moment.",
+      "not_allowed": "Only owners and managers see this page.",
+      "not_found": "Only owners and managers see this page."
+    },
+    "csv": {
+      "date": "Date",
+      "number": "Paper number",
+      "kind": "Kind",
+      "customer": "Customer",
+      "order": "Order number",
+      "sales": "Sales",
+      "beforeVat": "Before VAT",
+      "vat": "VAT",
+      "deposits": "Deposits",
+      "currency": "Currency",
+      "corrects": "Corrects paper",
+      "status": "Status",
+      "issued": "Issued"
+    },
+    "to": {
+      "title": "Paper to",
+      "intro": "Who the papers of order #{number} are made out to.",
+      "back": "Order #{number}",
+      "notThere": "This isn't open yet. It comes with the next system update.",
+      "failed": "This can't be read right now. Try again in a moment.",
+      "next": "The next paper is made out to:",
+      "walkIn": "Walk-in customer",
+      "form": {
+        "title": "Name and tax details",
+        "intro": "Only for a customer who wants a company's name or a tax ID on the paper.",
+        "name": "Name",
+        "nameHelp": "In Thai or English letters.",
+        "address": "Address",
+        "taxId": "Tax ID",
+        "taxIdHelp": "A foreign number with its country first, like US 12-3456789.",
+        "withholds": "This customer withholds tax",
+        "withholdsHelp": "Then this order gets no papers. It can only be set before the first paper.",
+        "save": "Save"
+      },
+      "errors": {
+        "notAllowed": "This order isn't in your shop, or your role can't change this.",
+        "customerChanged": "The order has another customer now. Nothing was saved: reload this page.",
+        "customerDeleted": "This customer was deleted, so no new details can be saved.",
+        "unprintable": "This has letters that can't be printed. Use Thai or English letters.",
+        "nameMissing": "An address, tax ID or branch needs a name too.",
+        "taxId": "This doesn't look like a tax ID. A Thai one has 13 digits.",
+        "branch": "Type the five digits, like 00001.",
+        "hasPapers": "This order has a paper already, so this can't be set any more.",
+        "moneyTaken": "Money was taken already, so this can't be taken away any more.",
+        "tooLong": "This is too long.",
+        "tryAgain": "Someone else was working on this order. Nothing was saved: try again.",
+        "notThere": "This isn't open yet. Nothing was saved.",
+        "failed": "This could not be saved. Try again.",
+        "noAnswer": "No answer came back. It may have been saved: reload this page and look."
+      }
+    },
+    "again": {
+      "title": "Papers already made",
+      "help": "They don't change by themselves. A paper made again gets the next number, and the old one is canceled.",
+      "button": "Make the paper again",
+      "askTitle": "Make {code} again?",
+      "ask": "The new paper will be made out to:",
+      "amounts": "Its date and amounts stay the same. {code} keeps its number and is canceled.",
+      "reason": "Why (only for your shop, never on the paper)",
+      "yes": "Yes, make it again",
+      "no": "Not now",
+      "working": "Making…",
+      "done": "Made: {code}, in place of {replaces}",
+      "original": "Print the original again",
+      "refused": {
+        "not_allowed": "Only owners and managers can make a paper again.",
+        "not_found": "This paper isn't in this shop.",
+        "replaced": "Someone made it again already: the new one is {code}.",
+        "canceled": "This paper is canceled.",
+        "follows_paper": "Make {code} again instead. This paper follows it.",
+        "wrong_kind": "This kind of paper is never made again.",
+        "month_over": "The month of this paper is over. Ask your accountant.",
+        "customer_anonymised": "The customer was deleted, so the paper stays as it is.",
+        "buyer_missing": "There is no name to make it out to. Save one above first.",
+        "buyer_changed": "The details changed in the meantime. Nothing was made: look at them again.",
+        "same_buyer": "It is made out to exactly this already.",
+        "unprintable": "The name has letters that can't be printed. Save it in Thai or English letters above.",
+        "try_again": "Someone else was working on this order. No paper was made: try again.",
+        "not_there": "This isn't open yet. No paper was made.",
+        "failed": "The paper could not be made again. The old one still counts. Try again.",
+        "no_answer": "No answer came back. The paper may have been made: reload this page and look."
+      }
+    },
+    "pdf": {
+      "notFound": "This paper isn't in your shop, or your role can't open it.",
+      "failed": "This paper can't be shown right now. Try again in a moment.",
+      "detailsMissing": "Save the shop's legal name and address first, in Settings › Papers.",
+      "taxIdMissing": "Save the tax ID first.",
+      "changed": "The shop's details changed. Reload the settings page and open the sample again."
+    }
   }
 }

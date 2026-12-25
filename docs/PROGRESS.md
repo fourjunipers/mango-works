@@ -32,6 +32,21 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: papers' screens (branch `platform/papers-screens`, not merged)
+
+Part 2.1 of the papers plan, on papers 1.2. No migration. The switch stays "not open yet" (`papers_not_open`).
+
+- **PDF** `/[tenant]/papers/[id]/pdf`: read as the signed-in member, drawn, sent, nothing stored or cached. `?print=1` carries the PDF's own "print me" action, because the security policy allows no hidden frame. `sample` is the owner's sample with the shop's saved details, always TEST.
+- **Papers page** (owner, manager): missing ones first with "Make paper", filters, the bookkeeper's CSV. **Settings › Papers** (owner): details, first numbers, the switch. **Customer's delete page**: a missing tax paper is a warning, never a stop.
+- **Order page**: `components/papers/payment-paper.tsx` is one payment's paper in one line, made to be taken over by the new order page. "Taken before papers were switched on" exists behind its `opened`, and today's page never sets it.
+- **Papers against sales**: `e2e-built/papers.spec.ts` ("one day: ...") and `tests/db/papers-screens.test.ts` hold one day's papers to the Sales page.
+- **Prepared for papers 1.3, NOT YET TRIED ON THE DATABASE**: COPY (`lib/papers-print.ts`), "Paper to" and "Make the paper again" (`lib/papers-buyer.ts`, `/[tenant]/papers/to/[order]`). No page links to it. **When 1.3 is merged:** try them against the database, add the link on the order page, and turn the "not there" answer of `markPrinted()` into a failure. Until then a second print looks like an original.
+- **Show always says COPY** (the owner's sample doesn't, it says TEST). **An original is used up only by a press of Print**: the browser must say that one of our own pages opens a tab. HEAD, a prefetch, a link from elsewhere, a typed address and the save button of Chrome's viewer (it asks a second time) are never counted. A reload of a printed paper's tab is counted as a second print.
+- **After the review:** an old settings page never overwrites newer details; a kept deposit leaves the CSV's deposits; refunds "for a look" on the Papers page; the switch opens only after the sample came back drawn.
+- **Known limit:** between looking up the saved version and saving Settings › Papers a moment is left in which two owners could still overwrite each other. Closing it needs a check inside `save_document_settings()`.
+- **Left:** an order that gets no paper doesn't say why (Moto Mangos, tax withheld): the new order page does it.
+- **Left:** a paper made again while the CSV is being downloaded can be missing in it: a check against a total comes with 1.3.
+
 ## 25 Dec 2026: online booking, parts 1 and 2 (branch `platform/booking-rules`, not merged)
 
 What the booking page needs from prices and calendar, before the page itself (`online-booking.md`, chapters 4, 6 and 7). Migrations `20270101003400` and `3410` (numbers for now).

@@ -121,8 +121,16 @@ export const REPORT_ARTICLES = [
   "reports/cash-paid-out.md",
 ];
 
+/** A shop's papers (documents-and-emails.md part 2.1), drafts for Korn. */
+export const PAPER_ARTICLES = [
+  "orders/papers.md",
+  "orders/see-all-papers.md",
+  "shop-settings/papers.md",
+];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
+  ...PAPER_ARTICLES,
   ...STAGE_12_ARTICLES,
   ...ORDER_SCREEN_ARTICLES,
   ...CUSTOMER_ARTICLES,

@@ -59,6 +59,7 @@ const OWNER_OR_MANAGER = [
   "fleet-care/page.tsx",
   "orders/page.tsx",
   "page.tsx",
+  "papers/page.tsx",
   "price-lists/[id]/page.tsx",
   "price-lists/new/page.tsx",
   "price-lists/page.tsx",
@@ -109,6 +110,13 @@ describe("every Settings page but Extras refuses anyone but an owner or a manage
     );
   });
 
+  it("settings/papers/page.tsx: after that check, the owner alone", () => {
+    const source = code(join(settingsDir, "papers/page.tsx"));
+    expect(source).toMatch(
+      /await requireArea\(slug, "settings"\);\s+if \(!canPapers\(membership\.role, "settings"\)\) notFound\(\);/,
+    );
+  });
+
   it("settings/extras/page.tsx: owners, managers and staff; mechanics and drivers are not found", () => {
     const source = code(join(settingsDir, "extras/page.tsx"));
     expect(source).toContain("if (!canSeeExtrasSettings(role)) notFound();");
@@ -116,13 +124,17 @@ describe("every Settings page but Extras refuses anyone but an owner or a manage
 });
 
 describe("lib/settings-access.ts", () => {
-  it("owners and managers get every section; staff Extras alone; mechanics and drivers nothing", () => {
+  it("owners get every section, managers all but Papers; staff Extras alone; mechanics and drivers nothing", () => {
     for (const role of roles) {
       // File storage is a section only while it is switched on (below).
       const expected =
-        role === "owner" || role === "manager"
+        role === "owner"
           ? settingsSections.filter((section) => section !== "files")
-          : role === "staff"
+          : role === "manager"
+            ? settingsSections.filter(
+                (section) => section !== "files" && section !== "papers",
+              )
+            : role === "staff"
             ? ["extras"]
             : [];
       expect(settingsSectionsFor(role), role).toEqual(expected);

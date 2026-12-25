@@ -41,6 +41,8 @@ export type DrawOptions = {
   test: boolean;
   /** COPY / สำเนา on every page: every print after the first. */
   copy: boolean;
+  /** "Print": the browser that opens the file is asked to print it. */
+  print?: boolean;
   /** Agreement: the number in clear, decrypted by the route. Never stored. */
   passportNumber?: string | null;
   /** false: readable content, for the tests that compare it. */
@@ -103,6 +105,7 @@ export async function drawPaper(
   });
   return sheet.finish({
     test: options.test,
+    print: options.print ?? false,
     across:
       paper.status === "canceled" ? version.canceled(content.language) : null,
   });
