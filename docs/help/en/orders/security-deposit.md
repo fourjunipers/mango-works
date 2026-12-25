@@ -53,6 +53,6 @@ Swapping to a vehicle with a different deposit never moves deposit money (see [S
 - **"That deposit isn't one of this order's."** Reload the order.
 - **"The order is archived: unarchive it first."**
 - **"A deposit is still held: return or keep it first."** Seen when archiving: settle the deposit first.
-- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload and look at the box before pressing again.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**.
 - **"Someone else was changing this order. Nothing was saved: try again."**
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.

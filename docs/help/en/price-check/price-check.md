@@ -4,23 +4,23 @@ summary: Search for a vehicle, gear or service to see how many are free for your
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [price check, new order, availability, what is free, how many free, is it available, quote, price for dates, coupon, booking page, Moto Mangos, walk-in, notice, search, เช็กราคา, ว่างไหม, รถว่าง, ราคา, ออเดอร์ใหม่, คูปอง]
 screens: [/[tenant]/price-check]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Check what is free and what it costs (Price check)
 
-The **Price check** tab answers "is it free, and what does it cost?" on one card. Set the dates, search for a product, and see how many are free and its price, with your seasons, extras, a coupon and the returning-customer discount.
+The **Price check** answers "is it free, and what does it cost?" on one card. Set the dates, search for a product, and see how many are free and its price, with your seasons, extras, a coupon and the returning-customer discount.
 
 It only checks: "Only a check: nothing is booked or held, and no coupon use is counted." To make an order, use **New order** (see [Create an order](../orders/create-an-order.md)).
 
-**Who can do this**
+## Who can do this
 
 - Owners, managers and staff: the free counts and the prices.
 - Mechanics and drivers: the free counts only. They never see a price, a coupon or a discount.
 
 ## Steps
 
-1. Open the **Price check** tab.
+1. Open the **Price check**. Mechanics and drivers have it as a tab. Owners, managers and staff open it with the link **Price check** on **New order**.
 2. At the top of the card, set the **Pickup** and the **Return**. They start as tomorrow at 10:00 to the day after at 10:00, on the location's clock.
 3. If your shop has more than one location, choose the **Location**.
 4. Under **Booked from**, choose one (it starts on **The counter**):
@@ -43,7 +43,7 @@ A scooter has a flat fee of 300 baht per day, your prices include tax, and high 
 ## Why a product can't be booked
 
 - **"Too short: at least N days on this channel."** The rental is shorter than the minimum days: the walk-in minimum for **The counter**, the booked-ahead minimum online. See [Set your booking rules](../booking-rules/set-booking-rules.md).
-- **"Too soon: the earliest pickup on this channel is …"** Your minimum notice (online only; on Moto Mangos, the vehicle's lead time if it is longer). Pick a later pickup, or choose **The counter**.
+- **"Too soon: the earliest pickup on this channel is {when}."** Your minimum notice (online only; on Moto Mangos, the vehicle's lead time if it is longer). Pick a later pickup, or choose **The counter**.
 - **"Closed at the pickup time."** / **"Closed at the return time."** The location is closed then (opening hours or a closure).
 - **"This location has no opening hours, so it takes no online bookings."** Set opening hours on the location. See [Set opening hours](../locations/set-opening-hours.md).
 - **"Not listed on Moto Mangos."** The vehicle is not switched on for Moto Mangos.
@@ -53,7 +53,7 @@ A scooter has a flat fee of 300 baht per day, your prices include tax, and high 
 
 ## Common problems
 
-- **"Nothing matches “…”."** No product at this location has that name, kind or category. Check the spelling, or try a shorter word. A product with nothing at this location isn't listed.
+- **"Nothing matches “{query}”."** No product at this location has that name, kind or category. Check the spelling, or try a shorter word. A product with nothing at this location isn't listed.
 - **"The return must be after the pickup."** Set a later return.
 - **"Nothing to rent at this location yet."** The location has no vehicles, gear or services yet.
 - **"Add a location first."**

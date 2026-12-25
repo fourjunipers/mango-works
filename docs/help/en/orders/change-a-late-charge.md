@@ -32,7 +32,7 @@ The most you can type is what the late time comes to with the booking's own disc
 A bike at ฿300 a day came back one day late, so the late charge is ฿300. You agree with the customer to ฿150.
 
 - **Not paid yet:** the ฿300 late charge is cancelled and a ฿150 one takes its place.
-- **Already paid:** the ฿300 late charge stays and a difference of −฿150 is stored beside it, so ฿150 is left as credit on the order. You can then refund it or keep it as credit (see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md)).
+- **Already paid:** the ฿300 late charge stays and a difference of −฿150 is stored beside it, so the order says **Paid too much** ฿150. Then press **Refund** or **Keep the money** (see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md)).
 
 ## Common problems
 
@@ -44,7 +44,7 @@ A bike at ฿300 a day came back one day late, so the late charge is ฿300. You
 - **"The late time on this return comes to 0: there is no late charge to change."** The late time is inside a day that is already paid, so there is nothing to change.
 - **"This rental hasn't been returned."** Record the return first. If the return was undone, return it again.
 - **"This was an early return: undo it and return it again to change the time."** An early return has no late charge.
-- **"The order isn't booked any more (its hold may have run out)."** The order was cancelled or archived.
+- **"The order isn't booked (its hold may have run out), so this wasn't done."** The order was cancelled or archived.
 - **"Someone else was changing this order. Nothing was saved: try again."** Reload and press **Change late charge** again.
 - **"Money was paid on the old charge: a difference is needed. Reload and try again."** A payment landed while you were typing. Reload and try again.
 

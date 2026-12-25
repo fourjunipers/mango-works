@@ -73,6 +73,7 @@ After saving, the order page opens. See [Take a payment on an order](take-a-paym
 - **"The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings."**
 - **"Too many lines on one order (200 at most)."**
 - **"That customer no longer exists."**
+- **"This customer was merged into {name}. Use {name}?"** Press **Use {name}**.
 - **"Check the phone and email."** or **"The customer couldn't be saved. Try again."** when adding a customer.
 - **"Someone else was changing this order. Nothing was saved: try again."**
 - **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Look in the Orders list before pressing the button again.

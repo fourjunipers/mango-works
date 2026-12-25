@@ -65,6 +65,8 @@ export const CUSTOMER_ARTICLES = [
   "customers/archive-a-customer.md",
   "customers/merge-two-customers.md",
   "customers/delete-a-customer.md",
+  "customers/passport-and-documents.md",
+  "shop-settings/file-storage.md",
 ];
 
 /**
@@ -141,7 +143,10 @@ const ALL_ARTICLES = [
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */
-export const FABLE_CHECKED = ["orders/take-a-payment.md", "orders/refund-or-write-off-credit.md"];
+export const FABLE_CHECKED = [
+  "orders/take-a-payment.md",
+  "orders/refund-or-write-off-credit.md",
+];
 
 /** Articles still waiting for Fable's check: each marked so in the README's index, and no other. */
 export const FABLE_WAITING: string[] = [];
@@ -150,7 +155,8 @@ const MARKER = "(waiting for Fable's check)";
 
 function strings(tree: unknown): string[] {
   if (typeof tree === "string") return [tree];
-  if (tree && typeof tree === "object") return Object.values(tree).flatMap(strings);
+  if (tree && typeof tree === "object")
+    return Object.values(tree).flatMap(strings);
   return [];
 }
 
@@ -174,39 +180,64 @@ const quotes = (body: string) =>
   [...body.matchAll(/\*\*"([^"*]+)"\*\*/g)].map((m) => plain(m[1]));
 
 describe("Stage 12 accept: help articles for stages 11 and 12, in English and Thai", () => {
-  it.each(ALL_ARTICLES)("%s is there in English and Thai, with its front matter", (path) => {
-    for (const lang of ["en", "th"] as const) {
-      expect(existsSync(new URL(`${lang}/${path}`, help)), `${lang}/${path}`).toBe(true);
-      const { fields, body } = frontMatter(read(`${lang}/${path}`));
-      for (const key of ["title", "summary", "keywords", "screens", "updated"])
-        expect(fields[key], `${lang}/${path}: ${key}`).toBeTruthy();
-      expect(body, `${lang}/${path}: heading`).toContain(`# ${fields.title}`);
-      // Keywords in English and Thai script, for search in either language.
-      expect(fields.keywords).toMatch(/[a-z]/);
-      expect(fields.keywords).toMatch(/[฀-๿]/);
-    }
-    // One set of screens and roles, so the two can't drift apart.
-    const enFields = frontMatter(read(`en/${path}`)).fields;
-    const thFields = frontMatter(read(`th/${path}`)).fields;
-    expect(thFields.screens).toBe(enFields.screens);
-    expect(thFields.roles).toBe(enFields.roles);
-    // The Thai article is found by every English search word too (Fable, PR 125).
-    const words = (list: string) => list.replace(/^\[|\]$/g, "").split(",").map((w) => w.trim());
-    for (const word of words(enFields.keywords))
-      expect(words(thFields.keywords), `th/${path} keyword "${word}"`).toContain(word);
-  });
-
-  it.each(ALL_ARTICLES)("%s quotes the screen's own words, in each language", (path) => {
-    for (const lang of ["en", "th"] as const) {
-      const found = quotes(frontMatter(read(`${lang}/${path}`)).body);
-      expect(found.length, `${lang}/${path} quotes at least one message`).toBeGreaterThan(0);
-      for (const q of found)
+  it.each(ALL_ARTICLES)(
+    "%s is there in English and Thai, with its front matter",
+    (path) => {
+      for (const lang of ["en", "th"] as const) {
         expect(
-          messages[lang].some((m) => m.includes(q)),
-          `${lang}/${path}: "${q}" is not in ${lang}.json`,
+          existsSync(new URL(`${lang}/${path}`, help)),
+          `${lang}/${path}`,
         ).toBe(true);
-    }
-  });
+        const { fields, body } = frontMatter(read(`${lang}/${path}`));
+        for (const key of [
+          "title",
+          "summary",
+          "keywords",
+          "screens",
+          "updated",
+        ])
+          expect(fields[key], `${lang}/${path}: ${key}`).toBeTruthy();
+        expect(body, `${lang}/${path}: heading`).toContain(`# ${fields.title}`);
+        // Keywords in English and Thai script, for search in either language.
+        expect(fields.keywords).toMatch(/[a-z]/);
+        expect(fields.keywords).toMatch(/[฀-๿]/);
+      }
+      // One set of screens and roles, so the two can't drift apart.
+      const enFields = frontMatter(read(`en/${path}`)).fields;
+      const thFields = frontMatter(read(`th/${path}`)).fields;
+      expect(thFields.screens).toBe(enFields.screens);
+      expect(thFields.roles).toBe(enFields.roles);
+      // The Thai article is found by every English search word too (Fable, PR 125).
+      const words = (list: string) =>
+        list
+          .replace(/^\[|\]$/g, "")
+          .split(",")
+          .map((w) => w.trim());
+      for (const word of words(enFields.keywords))
+        expect(
+          words(thFields.keywords),
+          `th/${path} keyword "${word}"`,
+        ).toContain(word);
+    },
+  );
+
+  it.each(ALL_ARTICLES)(
+    "%s quotes the screen's own words, in each language",
+    (path) => {
+      for (const lang of ["en", "th"] as const) {
+        const found = quotes(frontMatter(read(`${lang}/${path}`)).body);
+        expect(
+          found.length,
+          `${lang}/${path} quotes at least one message`,
+        ).toBeGreaterThan(0);
+        for (const q of found)
+          expect(
+            messages[lang].some((m) => m.includes(q)),
+            `${lang}/${path}: "${q}" is not in ${lang}.json`,
+          ).toBe(true);
+      }
+    },
+  );
 
   it("every article is in the README's index, in English and Thai", () => {
     const readme = read("README.md");
@@ -220,7 +251,9 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
     for (const lang of ["en", "th"] as const)
       for (const path of TEAM_ARTICLES) {
         const text = read(`${lang}/${path}`);
-        expect(text, `${lang}/${path}`).not.toMatch(/invit[^.]*later update|later update[^.]*invit|ask Mango Works|asks Mango Works/i);
+        expect(text, `${lang}/${path}`).not.toMatch(
+          /invit[^.]*later update|later update[^.]*invit|ask Mango Works|asks Mango Works/i,
+        );
         if (path !== "team/invite-someone.md")
           expect(text, `${lang}/${path}`).toContain("invite-someone.md");
       }
@@ -238,6 +271,9 @@ describe("Stage 12 accept: help articles for stages 11 and 12, in English and Th
       .map((l) => l.match(/\((?:en|th)\/([^)]+)\)/)?.[1] ?? l);
     expect(marked.sort()).toEqual([...FABLE_WAITING].sort());
     for (const path of FABLE_WAITING)
-      expect(lines.find((l) => l.includes(`(en/${path})`)), `en/${path}`).toContain(MARKER);
+      expect(
+        lines.find((l) => l.includes(`(en/${path})`)),
+        `en/${path}`,
+      ).toContain(MARKER);
   });
 });

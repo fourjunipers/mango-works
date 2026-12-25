@@ -4,7 +4,7 @@ summary: Set a vehicle to Active, Maintenance or Retired, bring a retired one ba
 roles: [owner, manager, staff, mechanic]
 keywords: [status, maintenance, repair, off road, out of service, retire, restore, unavailable, active, สถานะ, ซ่อมบำรุง, ปลดระวาง, งดให้เช่า, ซ่อม]
 screens: [/[tenant]/fleet/units/[id], /[tenant]/fleet]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Take a vehicle off the road (maintenance or retire)
@@ -37,7 +37,7 @@ A sold vehicle has no **Restore** button: an owner or manager chooses **Active**
 
 ## Common problems
 
-- **"This vehicle still has a block that ends in the future. End or remove it first."** Retiring or selling needs its future downtime and bookings cleared first. End or remove the downtime under **Downtime**. Bookings are changed from orders, which come in a later update.
+- **"This vehicle still has a block that ends in the future. End or remove it first."** Retiring or selling needs its future downtime and bookings cleared first. End or remove the downtime under **Downtime**. For a booking, open its order: change the vehicle, or cancel the rental (see [Swap a vehicle or change the bike](../orders/swap-a-vehicle.md)).
 - **"Only an owner or manager can change that."** Staff and mechanics can only switch between Active and Maintenance. For example, setting a sold or retired vehicle back to Active needs an owner or manager.
 - **"This product is retired. Restore it first."** You are bringing back a vehicle whose product is retired. Open the product and press **Restore product** first.
 - **"Couldn't save. Please try again."** Reload the page and try again.

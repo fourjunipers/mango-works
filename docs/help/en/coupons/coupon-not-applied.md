@@ -4,14 +4,14 @@ summary: What each "Not applied" message means when you try a coupon code, and h
 roles: [owner, manager, staff]
 keywords: [coupon not working, code not applied, invalid coupon, coupon expired, coupon used up, discount not working, คูปองใช้ไม่ได้, โค้ดใช้ไม่ได้, คูปองหมดอายุ, ส่วนลดไม่ขึ้น]
 screens: [/[tenant]/products/[id], /[tenant]/new-order, /[tenant]/settings/coupons]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Why a coupon wasn't applied
 
-Who can do this: owners, managers and staff can try a code in **Check a price**, on a product's Pricing tab (as a booking at the counter) or on the **Price check** tab (for the channel chosen there). Only owners and managers can change coupons. Mechanics and drivers see no prices, so no coupons.
+Who can do this: owners, managers and staff can try a code in **Check a price**, on a product's Pricing tab (as a booking at the counter), in the **Price check** (for the channel chosen there) or on **New order**. Only owners and managers can change coupons. Mechanics and drivers see no prices, so no coupons.
 
-When you type a code in **Check a price** and press **Apply**, you see "Coupon {code} applied." or a message saying why not. Trying a code never uses it up. Orders with coupons come in a later update; the same rules will apply there.
+When you type a code in **Check a price** and press **Apply**, you see "Coupon {code} applied." or a message saying why not. Trying a code never uses it up. The same rules apply on **New order** and when you change the coupon on an order. There a use is counted when the order is held or reserved.
 
 ## Messages and what to do
 

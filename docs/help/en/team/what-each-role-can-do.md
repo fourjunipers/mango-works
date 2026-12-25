@@ -4,7 +4,7 @@ summary: A plain list of what owners, managers, staff, mechanics and drivers can
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # What each role can do
@@ -22,12 +22,14 @@ Everyone can read this page. Only owners and managers change roles.
 | | Owner | Manager | Staff | Mechanic | Driver |
 | --- | --- | --- | --- | --- | --- |
 | **Dashboard** | Yes | Yes | Yes | Yes | Yes |
-| **Orders** | Yes | Yes | Yes | No | Yes |
+| **Orders** | Yes | Yes | Yes | No | Yes (read only) |
+| **New order** | Yes | Yes | Yes | No | No |
+| **Calendar** | Yes | Yes | Yes | Yes (read only) | Yes (read only) |
 | **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |
 | **Cash** (the cash drawer) | Yes | Yes | Yes | No | No |
 | **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |
 | **Papers** (see [See all papers](../orders/see-all-papers.md)) | Yes | Yes | No | No | No |
-| **Price check** | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
+| **Price check** (a tab for mechanics and drivers, a link on **New order** for the others) | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
 | **Maintenance** | Yes | Yes | Yes | Yes (opens here) | No |
 | **Products** and **Fleet** | Yes | Yes | Yes | Yes | Yes (read only) |
 | **Locations** | Yes | Yes | No | No | No |
@@ -38,11 +40,25 @@ A mechanic opens the app on **Maintenance**; everyone else opens on **Dashboard*
 
 Staff have **Shop settings** in the menu (the sidebar, or **You and this device** on a phone): it opens **Settings › Extras**, which they can read but not change. The link on a vehicle's **Extras** tab leads there too.
 
+## Orders
+
+| | Owner | Manager | Staff | Mechanic | Driver |
+| --- | --- | --- | --- | --- | --- |
+| Make, change and cancel orders, hand over vehicles and take them back | Yes | Yes | Yes | No | No |
+| Take payments and deposits | Yes | Yes | Yes | No | No |
+| Lower a price, waive a late charge, edit a return time | Yes | Yes | Yes, unless switched off | No | No |
+| Undo a step, refund money, keep money paid too much | Yes | Yes | If switched on | No | No |
+| Correct an odometer reading on an order (**Correct reading**) | Yes | Yes | No | No | No |
+| Archive an order and bring it back | Yes | Yes | No | No | No |
+
+What staff may do is set under **Staff permissions** in Settings: see [Set up how orders run](../shop-settings/order-settings.md).
+
 ## Customers and cash
 
 | | Owner | Manager | Staff | Mechanic | Driver |
 | --- | --- | --- | --- | --- | --- |
 | Find, add, edit and archive customers | Yes | Yes | Yes | No | No |
+| See and type a customer's **Passport number**, add, open or delete [document photos](../customers/passport-and-documents.md) | Yes | Yes | Yes | No | No |
 | Set, change or clear **Do not rent** | Yes | Yes | No | No | No |
 | [Merge two customers](../customers/merge-two-customers.md) | Yes | Yes | No | No | No |
 | [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
@@ -88,6 +104,8 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | Booking rules (**Settings › Booking rules**) | Yes | Yes | No | No | No |
 | A vehicle product's **Service schedule** | Yes | Yes | No | No | No |
 
+Coupons, booking rules and Moto Mangos may not be open for your shop yet. Then nobody sees them.
+
 On a vehicle product, owners and managers see every tab. Staff see **Units**, **Pricing** and **Extras**. Mechanics and drivers see **Units** and **Extras**.
 
 ## Rental gear stock
@@ -109,6 +127,9 @@ Changing the quantity of an item for sale is for owners and managers too.
 | Add, change or delete locations, hours and closures | Yes | Yes | No | No | No |
 | Change a location's time zone | Yes | No | No | No | No |
 | Shop details and tax and insurance reminders | Yes | Yes | No | No | No |
+| How orders run and **Staff permissions** (**Settings › Orders**) | Yes | Yes | No | No | No |
+| The rental agreement's words (**Settings › Agreement**) | Yes | Yes | No | No | No |
+| [File storage](../shop-settings/file-storage.md) (**Settings › File storage**) | Yes | Yes, but not connect or disconnect | No | No | No |
 | [Papers and their switch](../shop-settings/papers.md) (**Settings › Papers**) | Yes | No | No | No | No |
 | Service tasks and warnings (**Settings › Fleet care**) | Yes | Yes | No | No | No |
 | Change roles and remove people | Anyone | Staff, mechanics and drivers only | No | No | No |

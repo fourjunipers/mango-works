@@ -38,9 +38,11 @@ You can't record more than the order owes. Give the change in cash and record wh
 
 - **"That is more than is open on the order ({open}). Give change in cash."** Record no more than the amount shown.
 - **"Type an amount above 0, with no more decimals than the currency has."**
-- **"The order is archived: unarchive it first."**
+- **"The order is archived: unarchive it first."** See [archive and unarchive](undo-archive-and-restore.md#archive-and-unarchive).
+- **"The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it."**
+- **"The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there."**
 - **"Someone else was changing this order. Nothing was saved: try again."**
-- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at the payments list before recording it again, so it isn't recorded twice.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you closed the window, the order page still shows the payment with **Open it again**. Press **Start a new one** only for other money.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 
 See also [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).

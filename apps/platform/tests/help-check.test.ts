@@ -8,7 +8,11 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canCash } from "@/lib/cash-permissions";
-import { canSeeCustomers, deletesCustomers, managesCustomers } from "@/lib/customers";
+import {
+  canSeeCustomers,
+  deletesCustomers,
+  managesCustomers,
+} from "@/lib/customers";
 import { canPapers } from "@/lib/papers-permissions";
 import { canReport } from "@/lib/report-permissions";
 import { canSeeArea, canSeeTab, roles, tabsFor, type Role } from "@/lib/roles";
@@ -24,23 +28,34 @@ const articles = (lang: Lang): string[] =>
   readdirSync(new URL(`${lang}/`, help), { withFileTypes: true })
     .filter((area) => area.isDirectory())
     .flatMap((area) =>
-      readdirSync(new URL(`${lang}/${area.name}/`, help)).map((file) => `${area.name}/${file}`),
+      readdirSync(new URL(`${lang}/${area.name}/`, help)).map(
+        (file) => `${area.name}/${file}`,
+      ),
     )
     .sort();
-const all = langs.flatMap((lang) => articles(lang).map((path) => `${lang}/${path}`));
+const all = langs.flatMap((lang) =>
+  articles(lang).map((path) => `${lang}/${path}`),
+);
 const body = (text: string) => text.split("\n---\n").slice(1).join("\n---\n");
 
 function strings(tree: unknown): string[] {
   if (typeof tree === "string") return [tree];
-  if (tree && typeof tree === "object") return Object.values(tree).flatMap(strings);
+  if (tree && typeof tree === "object")
+    return Object.values(tree).flatMap(strings);
   return [];
 }
-const plain = (s: string) => s.replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s*\n\s*/g, " ");
+const plain = (s: string) =>
+  s
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s*\n\s*/g, " ");
 const messages = { en: strings(en).map(plain), th: strings(th).map(plain) };
 
 /** The bold words of an article, a quoted message without its quotes. */
 const bold = (text: string) =>
-  [...body(text).matchAll(/\*\*([^*]+)\*\*/g)].map((m) => plain(m[1]).replace(/^"|"$/g, ""));
+  [...body(text).matchAll(/\*\*([^*]+)\*\*/g)].map((m) =>
+    plain(m[1]).replace(/^"|"$/g, ""),
+  );
 
 /** On a screen: a message, or a part of one; "Settings › Papers" by its parts. */
 const onScreen = (lang: Lang, words: string) =>
@@ -52,7 +67,9 @@ describe("every help article", () => {
   it.each(all)("%s has no bold word that no screen shows", (path) => {
     const lang = path.slice(0, 2) as Lang;
     const own = NOT_ON_A_SCREEN[path] ?? [];
-    const unknown = bold(read(path)).filter((w) => !onScreen(lang, w) && !own.includes(w));
+    const unknown = bold(read(path)).filter(
+      (w) => !onScreen(lang, w) && !own.includes(w),
+    );
     expect([...new Set(unknown)]).toEqual([]);
   });
 
@@ -62,7 +79,10 @@ describe("every help article", () => {
       const there = bold(read(path));
       for (const w of words) {
         expect(there, `${path}: ${w}`).toContain(w);
-        expect(onScreen(lang, w), `${path}: "${w}" is on a screen after all`).toBe(false);
+        expect(
+          onScreen(lang, w),
+          `${path}: "${w}" is on a screen after all`,
+        ).toBe(false);
       }
     }
   });
@@ -72,7 +92,11 @@ describe("every help article", () => {
     const broken = all.flatMap((path) =>
       [...read(path).matchAll(/\]\(([^)#]+)/g)]
         .map((m) => m[1])
-        .filter((to) => !/^https?:/.test(to) && !existsSync(new URL(to, new URL(path, help))))
+        .filter(
+          (to) =>
+            !/^https?:/.test(to) &&
+            !existsSync(new URL(to, new URL(path, help))),
+        )
         .map((to) => `${path} -> ${to}`),
     );
     expect(broken).toEqual([]);
@@ -81,14 +105,19 @@ describe("every help article", () => {
 
   it("every Thai article has its English one", () => {
     const english = articles("en");
-    expect(articles("th").filter((path) => !english.includes(path))).toEqual([]);
-  });
-
-  it.each(articles("en"))("%s doesn't say that orders are still to come", (path) => {
-    expect(read(`en/${path}`)).not.toMatch(
-      /orders[^.\n]*(come|comes|coming) in a later update|comes with orders, in a later update|orders, which are not built yet|aren't recorded on the platform yet/i,
+    expect(articles("th").filter((path) => !english.includes(path))).toEqual(
+      [],
     );
   });
+
+  it.each(articles("en"))(
+    "%s doesn't say that orders are still to come",
+    (path) => {
+      expect(read(`en/${path}`)).not.toMatch(
+        /orders[^.\n]*(come|comes|coming) in a later update|comes with orders, in a later update|orders, which are not built yet|aren't recorded on the platform yet/i,
+      );
+    },
+  );
 });
 
 describe("what main has and staff must be able to look up", () => {
@@ -96,12 +125,17 @@ describe("what main has and staff must be able to look up", () => {
     "customers/passport-and-documents.md",
     "shop-settings/file-storage.md",
   ])("%s is there in both languages", (path) => {
-    for (const lang of langs) expect(existsSync(new URL(`${lang}/${path}`, help)), lang).toBe(true);
+    for (const lang of langs)
+      expect(existsSync(new URL(`${lang}/${path}`, help)), lang).toBe(true);
   });
 
   it("changing a role says that an older sign-in is refused", () => {
-    expect(read("en/team/change-a-role.md")).toContain(en.Team.errorRecentSignIn);
-    expect(read("th/team/change-a-role.md")).toContain(th.Team.errorRecentSignIn);
+    expect(read("en/team/change-a-role.md")).toContain(
+      en.Team.errorRecentSignIn,
+    );
+    expect(read("th/team/change-a-role.md")).toContain(
+      th.Team.errorRecentSignIn,
+    );
   });
 });
 
@@ -112,25 +146,41 @@ describe("who sees what, as lib/roles.ts has it", () => {
       .split("\n")
       .find((l) => l.startsWith(`| **${words}**`));
     expect(line, `${lang}: a row for ${words}`).toBeDefined();
-    return line!.split("|").slice(2, 7).map((cell) => cell.trim());
+    return line!
+      .split("|")
+      .slice(2, 7)
+      .map((cell) => cell.trim());
   }
   const no = { en: "No", th: "ไม่ได้" };
-  const sees = (lang: Lang, words: string) => row(lang, words).map((cell) => cell !== no[lang]);
+  const sees = (lang: Lang, words: string) =>
+    row(lang, words).map((cell) => cell !== no[lang]);
   const by = (may: (role: Role) => boolean) => roles.map(may);
 
   it.each(langs)("the table of tabs and pages (%s)", (lang) => {
     const m = lang === "en" ? en : th;
-    expect(sees(lang, m.Nav.dashboard)).toEqual(by((r) => canSeeTab(r, "dashboard")));
+    expect(sees(lang, m.Nav.dashboard)).toEqual(
+      by((r) => canSeeTab(r, "dashboard")),
+    );
     expect(sees(lang, m.Nav.orders)).toEqual(by((r) => canSeeTab(r, "orders")));
-    expect(sees(lang, m.Nav["new-order"])).toEqual(by((r) => canSeeTab(r, "new-order")));
-    expect(sees(lang, m.Nav.maintenance)).toEqual(by((r) => canSeeTab(r, "maintenance")));
-    expect(sees(lang, m.Nav["price-check"])).toEqual(by((r) => canSeeTab(r, "price-check")));
-    expect(sees(lang, m.Nav.calendar)).toEqual(by((r) => canSeeTab(r, "calendar")));
+    expect(sees(lang, m.Nav["new-order"])).toEqual(
+      by((r) => canSeeTab(r, "new-order")),
+    );
+    expect(sees(lang, m.Nav.maintenance)).toEqual(
+      by((r) => canSeeTab(r, "maintenance")),
+    );
+    expect(sees(lang, m.Nav["price-check"])).toEqual(
+      by((r) => canSeeTab(r, "price-check")),
+    );
+    expect(sees(lang, m.Nav.calendar)).toEqual(
+      by((r) => canSeeTab(r, "calendar")),
+    );
     expect(sees(lang, m.Nav.customers)).toEqual(by(canSeeCustomers));
     expect(sees(lang, m.Nav.cash)).toEqual(by((r) => canCash(r, "read")));
     expect(sees(lang, m.Reports.menu)).toEqual(by(canReport));
     expect(sees(lang, m.Papers.title)).toEqual(by((r) => canPapers(r, "list")));
-    expect(sees(lang, m.Nav.locations)).toEqual(by((r) => canSeeArea(r, "locations")));
+    expect(sees(lang, m.Nav.locations)).toEqual(
+      by((r) => canSeeArea(r, "locations")),
+    );
     expect(sees(lang, m.Nav.team)).toEqual(by((r) => canSeeArea(r, "team")));
   });
 
@@ -149,11 +199,18 @@ describe("who sees what, as lib/roles.ts has it", () => {
 
   it("the article about the menus names every tab of a role", () => {
     const text = read("en/account/switch-shop-and-device.md");
-    const line = (start: string) => text.split("\n").find((l) => l.startsWith(start)) ?? "";
-    const names = (role: Role) => tabsFor(role).map((tab) => `**${en.Nav[tab]}**`);
-    for (const name of names("staff")) expect(line("- Owners, managers and staff:")).toContain(name);
-    for (const name of names("mechanic")) expect(line("- Mechanics:")).toContain(name);
-    for (const name of names("driver")) expect(line("- Drivers:")).toContain(name);
-    expect(line("- Owners, managers and staff:")).not.toContain(`**${en.Nav["price-check"]}**`);
+    const line = (start: string) =>
+      text.split("\n").find((l) => l.startsWith(start)) ?? "";
+    const names = (role: Role) =>
+      tabsFor(role).map((tab) => `**${en.Nav[tab]}**`);
+    for (const name of names("staff"))
+      expect(line("- Owners, managers and staff:")).toContain(name);
+    for (const name of names("mechanic"))
+      expect(line("- Mechanics:")).toContain(name);
+    for (const name of names("driver"))
+      expect(line("- Drivers:")).toContain(name);
+    expect(line("- Owners, managers and staff:")).not.toContain(
+      `**${en.Nav["price-check"]}**`,
+    );
   });
 });

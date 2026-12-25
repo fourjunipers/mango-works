@@ -4,7 +4,7 @@ summary: Search the customer list, filter it, and open a customer to see contact
 roles: [owner, manager, staff]
 keywords: [customers, find customer, search customer, customer list, phone, email, LINE ID, tag, filter, rental history, owed, ลูกค้า, ค้นหาลูกค้า, เบอร์โทร, อีเมล, แท็ก, ประวัติการเช่า, ค้างชำระ]
 screens: [/[tenant]/customers, /[tenant]/customers/[id]]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Find a customer
@@ -32,6 +32,7 @@ Owners and managers also see **Possible duplicates** and **Changes** on a custom
 - A red **Do not rent** box with the reason, if it is set. See [Mark a customer "Do not rent"](do-not-rent.md).
 - **Contact**: phone, email, LINE ID, nationality, language and local address. Press the phone number to call it.
 - **Totals**: completed rentals, and for each currency **Orders**, **Charged**, **Paid**, **Owed** and **Credit**. Drafts are left out. Deposits are not counted.
+- **Documents**: photos of a passport or licence, if your shop uses them. See [Keep a customer's passport number and document photos](passport-and-documents.md).
 - **Notes**, if there are any.
 - **Rental history**: the customer's orders.
 - **Possible duplicates** (owners and managers): press **Merge** if two records are one person. See [Merge two customers](merge-two-customers.md).

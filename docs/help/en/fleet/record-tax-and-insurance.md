@@ -4,7 +4,7 @@ summary: Add a renewal record to a vehicle so its road tax, insurance or inspect
 roles: [owner, manager, staff, mechanic]
 keywords: [road tax, insurance, compulsory insurance, voluntary insurance, inspection, renewal, expiry, policy number, receipt, tax disc, ภาษีรถ, ภาษีและประกัน, พ.ร.บ., ประกันภาคบังคับ, ประกันภาคสมัครใจ, ตรวจสภาพรถ, ต่อภาษี]
 screens: [/[tenant]/fleet/units/[id], /[tenant]/dashboard]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Record road tax, insurance or an inspection
@@ -26,6 +26,8 @@ A sold or retired vehicle has no **Add or renew** form.
 The system also notes who recorded it.
 
 Each kind now shows its expiry date. When the expiry is within your reminder days, or past, it also says "Expires in N days", "Expires today" or "Expired N days ago". Tap the record count ("1 record", or for example "All 3 records") to see the history, latest expiry first. Each record there shows its provider and its number.
+
+When a vehicle's tax or insurance has expired, or expires during the rental, the **Pick up** dialog says so under **Before handing over**. It is a warning: you can still hand over the vehicle.
 
 The dashboard reminds you before each expiry: see [Set tax and insurance reminders](../shop-settings/tax-and-insurance-reminders.md).
 

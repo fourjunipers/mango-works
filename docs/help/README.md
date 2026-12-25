@@ -25,6 +25,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Archive a customer and bring one back](en/customers/archive-a-customer.md)
 - [Merge two customers](en/customers/merge-two-customers.md) (owners and managers)
 - [Delete a customer](en/customers/delete-a-customer.md) (the owner)
+- [Keep a customer's passport number and document photos](en/customers/passport-and-documents.md)
 
 ### Cash drawer (`en/cash`)
 
@@ -77,6 +78,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
 - [Set up your shop's papers](en/shop-settings/papers.md) (the owner): the switch that can't be undone
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
+- [Connect Google Drive for document photos](en/shop-settings/file-storage.md) (Settings › File storage): what is still to delete
 - [Set the service tasks and when a warning starts (Settings › Fleet care)](en/shop-settings/set-up-fleet-care.md)
 - [Set up how orders run (Settings › Orders)](en/shop-settings/order-settings.md): time step, overdue alerts, archive after days, staff permissions
 
@@ -228,6 +230,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เก็บลูกค้าเข้าคลังและนำกลับมา](th/customers/archive-a-customer.md)
 - [รวมลูกค้าสองราย](th/customers/merge-two-customers.md)
 - [ลบลูกค้า](th/customers/delete-a-customer.md)
+- [เก็บเลขหนังสือเดินทางและรูปเอกสารของลูกค้า](th/customers/passport-and-documents.md)
 - [ยอดในลิ้นชักเงินสดหมายถึงอะไร](th/cash/what-the-drawer-figure-means.md)
 - [บันทึกเงินสดจ่ายออก](th/cash/record-cash-paid-out.md)
 - [เก็บเงินสดออก](th/cash/collect-cash.md)
@@ -236,6 +239,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ดูการปิดยอดที่ผ่านมา](th/cash/past-closes.md)
 - [ตั้งรายการเช็กระยะและเวลาที่เริ่มเตือน](th/shop-settings/set-up-fleet-care.md)
 - [ตั้งค่าเอกสารของร้าน](th/shop-settings/papers.md)
+- [เชื่อมต่อ Google Drive สำหรับรูปเอกสาร](th/shop-settings/file-storage.md)
 - [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
 - [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
 - [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)

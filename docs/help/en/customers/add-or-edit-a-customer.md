@@ -4,7 +4,7 @@ summary: Add a customer or change their details, and choose what to do when the 
 roles: [owner, manager, staff]
 keywords: [add customer, edit customer, new customer, duplicate, same phone, same email, customer details, เพิ่มลูกค้า, แก้ไขลูกค้า, ลูกค้าซ้ำ, เบอร์โทรเดียวกัน, อีเมลเดียวกัน]
 screens: [/[tenant]/customers/new, /[tenant]/customers/[id]/edit]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Add or edit a customer
@@ -22,6 +22,7 @@ Owners, managers and staff.
 1. Open **Customers** and press **Add customer**.
 2. Type the **Name**, as on the passport. A second spelling can go in brackets.
 3. Fill in what you have: **Phone** (with the country code, for example +66 81 234 5678), **Email**, **LINE ID**, **Nationality**, **Language**, **Local address** (hotel and room, or where they stay), **Tags** and **Notes**.
+   If your shop keeps documents, there is also **Passport number** and a place for photos: see [Keep a customer's passport number and document photos](passport-and-documents.md).
 4. For a tag, type it and press Enter or **Add tag**. A customer can have 20 tags of 40 characters.
 5. Press **Save customer**.
 

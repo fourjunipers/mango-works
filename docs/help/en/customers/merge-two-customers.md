@@ -4,7 +4,7 @@ summary: When one person is in the list twice, make the two one customer. Choose
 roles: [owner, manager]
 keywords: [merge customers, merge two customers, duplicate customer, same person, double customer, combine customers, possible duplicates, รวมลูกค้า, ลูกค้าซ้ำ, คนเดียวกัน]
 screens: [/[tenant]/customers/[id]/merge/[other], /[tenant]/customers/[id]]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Merge two customers
@@ -28,8 +28,9 @@ Owners and managers. Staff, mechanics and drivers can't merge.
 2. Find **Possible duplicates**. It lists customers with the same phone, email or name, at most five. Press **Merge** beside the other one.
 3. Under **Which one stays?**, choose one. The customer you came from is chosen first. The card of each says **Stays** or **Is merged away**.
 4. Read **What happens**.
-5. If details will be lost, read the list and tick **I have checked them. They can be lost.**
-6. Press **Merge**.
+5. If you see **Which passport number stays?**, choose one. Nothing is chosen for you. The other number is lost.
+6. If details will be lost, read the list and tick **I have checked them. They can be lost.**
+7. Press **Merge**.
 
 Then you see **"Done. These two are one customer now."** The customer you kept opens.
 
@@ -44,6 +45,8 @@ If the other customer is not under **Possible duplicates**, you can't start a me
 - Details that the kept customer did not have: they are filled in from the other one.
 - **Notes** and **Tags** of both are joined.
 - **Do not rent**, if either had it. If both had a reason, the two reasons are joined.
+- All document photos.
+- The passport number, if only one of the two has one.
 - A Moto Mangos account, if only one of the two has one.
 
 If only one of the two is archived, the customer you keep is active afterwards.
@@ -66,6 +69,8 @@ The two may be merged already. **Look at the customer first.** Press **Open {nam
 
 ## Common problems
 
+- **"Choose which passport number stays."** The two have different numbers. Look in the passport, then choose.
+- **"{name}'s passport number was changed. Check it."** Someone changed it after you opened the page. Read the two numbers again.
 - **"Tick this first: these details can't be brought back."** Tick the box, then press **Merge**.
 - **"Someone changed one of these two after this page was opened. Nothing was merged. Reload to see them as they are now; which one stays is kept."** Press **Reload** and read the screen again.
 - **"More would be lost than this page showed. Nothing was merged. Both customers were read again: check the list and tick it again."**

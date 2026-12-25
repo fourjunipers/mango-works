@@ -4,7 +4,7 @@ summary: Set how many of an item for sale you have at each location, and read th
 roles: [owner, manager]
 keywords: [item for sale, stock, quantity, change quantity, stock history, received, adjusted, sold, returned, stickers, shirts, สินค้าสำหรับขาย, สต็อก, ประวัติสต็อก, จำนวน]
 screens: [/[tenant]/products/[id]]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Change the quantity of an item for sale and read its stock history
@@ -27,7 +27,8 @@ Each line shows the kind of change and the amount, for example "Received +50":
 
 - **Received**: the first quantity recorded for the item at that location.
 - **Adjusted**: a later change, up or down, that you typed.
-- **Sold** and **Returned**: reserved for orders, which are not built yet, so you won't see them today.
+- **Sold**: it left with an order, counted when the order is picked up.
+- **Returned**: it came back into stock because that pickup was undone.
 
 Under each line are the location (only when the shop has more than one), who made the change (owners and managers only) and when. It says "No stock recorded yet." until the first quantity is saved.
 

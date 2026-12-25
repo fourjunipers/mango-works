@@ -4,7 +4,7 @@ summary: Make a discount code with a percentage or fixed amount off, and optiona
 roles: [owner, manager]
 keywords: [coupon, discount code, promo code, voucher, promotion, percentage off, money off, flyer code, คูปอง, โค้ดส่วนลด, รหัสส่วนลด, โปรโมชั่น, ส่วนลด]
 screens: [/[tenant]/settings/coupons, /[tenant]/settings/coupons/new]
-updated: 2026-12-05
+updated: 2026-12-25
 ---
 
 # Create a coupon
@@ -49,7 +49,7 @@ For example, a returning customer with 10% off and SONGKRAN10 on a 900 baht rent
 
 For how to type numbers, see [Typing amounts, percentages and other numbers](../general/typing-numbers.md).
 
-Try it in **Check a price** on a product's Pricing tab, or on the **Price check** tab: see [Check a price](../products/check-a-price.md). Bookings and orders that use coupons come in a later update.
+Try it in **Check a price** on a product's Pricing tab, or in the **Price check**: see [Check a price](../products/check-a-price.md). Then use it on **New order**: type it under **Coupon code** and press **Apply** (see [Create an order](../orders/create-an-order.md)).
 
 ## Common problems
 

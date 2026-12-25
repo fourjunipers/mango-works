@@ -4,7 +4,7 @@ summary: Erase a customer's contact details for good. See what stops a delete, w
 roles: [owner]
 keywords: [delete customer, erase customer, remove customer, remove personal data, privacy, forget customer, ลบลูกค้า, ลบข้อมูลลูกค้า, ข้อมูลส่วนตัว]
 screens: [/[tenant]/customers/[id]/delete, /[tenant]/customers/[id]]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Delete a customer
@@ -46,6 +46,7 @@ Money owed or in credit does not stop a delete. It needs a second tick, **Delete
 ## What is erased
 
 - Phone, email, LINE ID, local address, notes, tags and language.
+- The passport number and all document photos, from Google Drive too.
 - The link to a Moto Mangos account.
 - **Do not rent** and its reason.
 - The same details in the change history, also for customers who were merged into this one.
@@ -62,6 +63,10 @@ A deleted customer is not in the list and can't be picked for an order.
 In a shop with papers: **"Tax papers already issued keep the name, address and tax ID, because the law asks for it."**
 
 If a tax paper is missing, the page says so first: 1 tax paper is still missing. Make it first. You can still delete, but the paper made later would lack the address and tax ID.
+
+## If photos are still being deleted
+
+Google can take a while. Then the page says how many photos are being deleted from Google Drive. Nobody can open them through the site any more. Press **See what is left in Settings** to follow it: see [Connect Google Drive for document photos](../shop-settings/file-storage.md).
 
 ## A customer with Do not rent
 
@@ -88,5 +93,6 @@ The customer may be deleted already. **Look at the customer first.** Press **Ope
 - **"The shop's system couldn't do this. Nothing was deleted. Try again."**
 - **"No answer came back. The customer may have been deleted: look at the customer before you try again."**
 - **"An earlier press got no answer, so the customer may have been deleted: look at the customer before you try again."**
+- **"We couldn't check whether photos are still in Google Drive."** The customer is deleted. Look under **Still to delete** in Settings, **File storage**.
 - **"Only the shop's owner can delete a customer. Your role can't do this, or can't any more."**
 - **"Deleting is not available yet. It opens after the next system update."**

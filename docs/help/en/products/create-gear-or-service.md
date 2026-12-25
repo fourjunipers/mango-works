@@ -4,7 +4,7 @@ summary: Create a general product such as a helmet, phone holder, delivery or in
 roles: [owner, manager]
 keywords: [helmet, rental gear, accessories, phone holder, raincoat, service, delivery, insurance cover, damage cover, item for sale, extra, add-on, อุปกรณ์ให้เช่า, หมวกกันน็อค, บริการ, บริการเสริม, สินค้าสำหรับขาย, ของเสริม]
 screens: [/[tenant]/products/new, /[tenant]/products/[id]]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Add rental gear, a service or an item for sale
@@ -15,7 +15,7 @@ General products are everything that isn't a vehicle:
 - **Item for sale**: sold, not returned, such as stickers, shirts and hats.
 - **Service or extra**: charged for, with no stock, such as cover, delivery and licence help.
 
-Gear and services can then be offered with your vehicles: see [Offer extras with a vehicle](offer-extras-with-a-vehicle.md). Selling items comes with orders, in a later update.
+Gear and services can then be offered with your vehicles: see [Offer extras with a vehicle](offer-extras-with-a-vehicle.md). Items for sale are added to an order: see [Create an order](../orders/create-an-order.md).
 
 Who can do this: owners and managers.
 

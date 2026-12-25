@@ -4,7 +4,7 @@ summary: How to type a price, a percentage, hours, an odometer reading or a coun
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [number, amount, price, decimal, decimal point, comma, thousands separator, space, "12,5", "0,5", invalid amount, enter an amount, enter a percentage, ตัวเลข, จุดทศนิยม, ลูกน้ำ, ใส่จำนวนเงิน]
 screens: [/[tenant]/products, /[tenant]/settings/pricing, /[tenant]/settings/coupons, /[tenant]/fleet]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Typing amounts, percentages and other numbers
@@ -42,7 +42,7 @@ Some examples:
 - **Amounts** (prices, deposits, Cost, coupon amounts): as many decimal places as your currency has. A currency with no cents, such as the Japanese yen, takes none.
 - **Percentages and tax rates**: up to two decimal places, such as 12.5.
 - **Multipliers** on a price list: decimals are fine, such as 1.1666.
-- **Buffer hours** on a vehicle product: decimals are fine, up to a week. Half an hour is 0.5, not 0,5.
+- **Time between online bookings (hours)**, on a vehicle product and in the booking rules: decimals are fine, up to a week. Half an hour is 0.5, not 0,5.
 - **Odometer readings**: one decimal place at most, such as 12,345.5.
 - **Whole numbers** (a quantity, a number of days or uses, a minimum age): no decimal point at all. 5.0 is refused.
 - **Years**: four digits and nothing else, such as 2024. "2,024" and "02024" are refused.
