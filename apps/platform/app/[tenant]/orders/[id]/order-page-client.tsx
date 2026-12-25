@@ -66,6 +66,14 @@ import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { parseMoney } from "@/lib/money";
 import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
+import {
+  choosePayment,
+  chooseWay,
+  mayRefundByCard,
+  refundNeedsPayment,
+  refundStart,
+  type RefundablePayment,
+} from "@/lib/refund-way";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type { ChargeBike } from "@/lib/staff-charges";
@@ -181,7 +189,7 @@ export function OrderPageClient({
   history: HistoryEntry[];
   nowIso: string;
   depositSources: DepositSource[];
-  payments: { id: string; amount: number; receivedAt: string }[];
+  payments: RefundablePayment[];
   papers: OrderPapers;
 }) {
   const t = useTranslations("OrderActions");
@@ -840,7 +848,7 @@ function MoneyDialog({
   lost?: ReactNode;
   order: OrderView;
   suggested: number;
-  payments: { id: string; amount: number; receivedAt: string }[];
+  payments: RefundablePayment[];
   /** The payment a refused refund's credit belongs to (papers 1.R). */
   offered: string | null;
   pending: boolean;
@@ -874,7 +882,7 @@ function MoneyForm({
   kind: MoneyKind;
   order: OrderView;
   suggested: number;
-  payments: { id: string; amount: number; receivedAt: string }[];
+  payments: RefundablePayment[];
   /** The payment a refused refund's credit belongs to (papers 1.R). */
   offered: string | null;
   pending: boolean;
@@ -882,11 +890,22 @@ function MoneyForm({
   onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
 }) {
   const t = useTranslations("OrderActions.money");
+  const tWay = useTranslations("OrderPage.payments.method");
   const f = useOrderFormat(order.currency, order.timeZone);
   const [amount, setAmount] = useSuggestedAmount(suggested, order.currency);
-  const [method, setMethod] = useState<Money["method"]>("cash");
+  // The payment and the way of giving it back follow each other (refund-way.ts).
+  const [{ paymentId, method }, setChoice] = useState(() =>
+    refundStart(kind === "refund" ? payments : [], order.payments.credit),
+  );
+  const setPaymentId = (id: string) => setChoice(choosePayment(id, method, payments));
+  const setMethod = (way: Money["method"]) =>
+    setChoice(
+      kind === "refund"
+        ? chooseWay(way, paymentId, payments)
+        : { paymentId, method: way },
+    );
   const [note, setNote] = useState("");
-  const [paymentId, setPaymentId] = useState("");
+  const needsPayment = kind === "refund" && refundNeedsPayment(method, paymentId);
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
   const invalid = amount !== "" && (minor === null || minor <= 0);
@@ -909,7 +928,7 @@ function MoneyForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!minor || minor <= 0) return;
+        if (!minor || minor <= 0 || needsPayment) return;
         if (step === "warn") {
           setAskedOwed(owed);
           return;
@@ -957,7 +976,19 @@ function MoneyForm({
         currency={order.currency}
         timeZone={order.timeZone}
       />
-      <MethodField value={method} onChange={setMethod} />
+      <MethodField
+        terminal={kind === "payment" || (kind === "refund" && mayRefundByCard(payments))}
+        value={method}
+        onChange={setMethod}
+      />
+      {kind === "refund" && method === "terminal" && (
+        <p
+          data-testid="refund-terminal-first"
+          className="mt-2 rounded-lg border border-highlight-border bg-highlight px-3 py-2.5 text-sm font-medium text-highlight-foreground"
+        >
+          {t("terminalFirst")}
+        </p>
+      )}
       {kind === "refund" && payments.length > 0 && (
         <div className="mt-3">
           <label htmlFor="refund-payment" className="mb-1 block text-sm font-medium">
@@ -969,10 +1000,13 @@ function MoneyForm({
             value={paymentId}
             onChange={(e) => setPaymentId(e.target.value)}
           >
-            <option value="">{t("refundAny")}</option>
+            <option value="">
+              {t(method === "terminal" ? "refundChooseCard" : "refundAny")}
+            </option>
             {payments.map((p) => (
               <option key={p.id} value={p.id}>
                 {f.money(p.amount)} · {f.short(p.receivedAt)}
+                {p.method === "terminal" && ` · ${tWay("terminal")}`}
               </option>
             ))}
           </select>
@@ -1021,7 +1055,7 @@ function MoneyForm({
               : t("record")
         }
         destructive={confirming}
-        disabled={!minor || minor <= 0}
+        disabled={!minor || minor <= 0 || needsPayment}
       />
     </form>
   );

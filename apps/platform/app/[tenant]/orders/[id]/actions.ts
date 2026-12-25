@@ -181,7 +181,8 @@ export async function cancelOrder(
 type Money = {
   /** Minor units, as the member typed them (parsed on the page). */
   amount: number;
-  method: "cash" | "transfer" | "other";
+  /** "terminal" is "Credit card", the bank's terminal: a payment or its refund. */
+  method: "cash" | "transfer" | "terminal" | "other";
   note?: string | null;
   /** Made once per dialog: a double click or a retry is answered with the first. */
   idempotencyKey: string;
@@ -191,7 +192,7 @@ function moneyRequest(orderId: string, money: Money) {
   if (
     !Number.isSafeInteger(money.amount) ||
     money.amount <= 0 ||
-    !["cash", "transfer", "other"].includes(money.method) ||
+    !["cash", "transfer", "terminal", "other"].includes(money.method) ||
     !UUID.test(money.idempotencyKey)
   )
     return null;
@@ -225,7 +226,13 @@ export async function refundCredit(
 ) {
   const request = moneyRequest(base.orderId, money);
   const owedAgain = money.owedAgain ?? 0;
-  if (!request || !Number.isSafeInteger(owedAgain) || owedAgain < 0)
+  if (
+    !request ||
+    !Number.isSafeInteger(owedAgain) ||
+    owedAgain < 0 ||
+    // The terminal gives back a payment it took, and that one is named.
+    (money.method === "terminal" && !(money.paymentId && UUID.test(money.paymentId)))
+  )
     return refused({ ok: false, reason: "invalid_request" });
   return run(base, "record_refund", {
     p_refund: {
@@ -260,7 +267,11 @@ export async function recordDeposit(
 ) {
   const request = moneyRequest(base.orderId, money);
   if (!request) return refused({ ok: false, reason: "invalid_request" });
-  if (!["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind))
+  if (
+    !["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind) ||
+    // The bank's terminal never holds a deposit.
+    money.method === "terminal"
+  )
     return refused({ ok: false, reason: "invalid_request" });
   if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
     return refused({ ok: false, reason: "invalid_deposit" });

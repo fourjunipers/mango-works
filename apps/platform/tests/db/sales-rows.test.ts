@@ -225,7 +225,7 @@ describe("every kind of row, under every filter", () => {
     ["none", () => ({})],
     ["the default location", () => ({ location_id: shop.locationId })],
     ["New York", () => ({ location_id: york })],
-    ...["cash", "transfer", "card", "promptpay", "deposit", "other"].map(
+    ...["cash", "transfer", "card", "promptpay", "terminal", "deposit", "other"].map(
       (method): [string, () => Record<string, unknown>] => [
         method,
         () => ({ method }),

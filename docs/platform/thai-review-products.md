@@ -1505,7 +1505,7 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.payments.kind.credit_write_off` | Credit written off | ตัดเครดิตทิ้ง |
 | `OrderPage.payments.method.cash` | Cash | เงินสด |
 | `OrderPage.payments.method.transfer` | Transfer | โอนเงิน |
-| `OrderPage.payments.method.card` | Card | บัตร |
+| `OrderPage.payments.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `OrderPage.payments.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `OrderPage.payments.method.deposit` | From the deposit | หักจากเงินมัดจำ |
 | `OrderPage.payments.method.other` | Other | อื่น ๆ |
@@ -2926,7 +2926,7 @@ Every new or changed line of the pull request in `en.json` and `th.json`. A line
 | `Cash.past.floatLess` | {amount} less float than the last close had left. | เงินทอนน้อยกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
 | `Cash.past.floatMore` | {amount} more float than the last close had left. | เงินทอนมากกว่าที่เหลือจากการปิดยอดครั้งก่อนอยู่ {amount} |
 | `Cash.method.transfer` | Transfer | โอนเงิน |
-| `Cash.method.card` | Card | บัตร |
+| `Cash.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `Cash.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `Cash.method.deposit` | Kept from deposits | หักจากเงินมัดจำ |
 
@@ -3147,7 +3147,7 @@ Every line of the section `Reports` in `en.json` and `th.json`. A line used unde
 | `Reports.period.week` | This week | สัปดาห์นี้ |
 | `Reports.period.month` | This month | เดือนนี้ |
 | `Reports.period.year` | This year | ปีนี้ |
-| `Reports.period.own` | Own dates | กำหนดเอง |
+| `Reports.period.own` | Select dates | เลือกวันที่ |
 | `Reports.period.range` | {from} to {to} | {from} ถึง {to} |
 | `Reports.period.unfinished.today`, `Reports.compare.note.today` | not finished: today is still running | ยังไม่ครบ: วันนี้ยังไม่จบ |
 | `Reports.period.unfinished.elsewhere`, `Reports.compare.note.elsewhere` | not finished: the last day is still running at one of the locations | ยังไม่ครบ: วันสุดท้ายยังไม่จบในบางสาขา |
@@ -3183,7 +3183,7 @@ Every line of the section `Reports` in `en.json` and `th.json`. A line used unde
 | `Reports.filters.methodNote` | Rows without a method are left out: deposits the shop kept, money taken back or returned by the bank, and credit written off. | ไม่รวมรายการที่ไม่มีวิธีชำระเงิน ได้แก่ เงินมัดจำที่ร้านเก็บไว้ เงินที่ธนาคารดึงกลับหรือส่งคืน และเครดิตที่ตัดทิ้ง |
 | `Reports.method.cash` | Cash | เงินสด |
 | `Reports.method.transfer` | Transfer | โอนเงิน |
-| `Reports.method.card` | Card | บัตร |
+| `Reports.method.card` | Card (online) | บัตร (ออนไลน์) |
 | `Reports.method.promptpay` | PromptPay | พร้อมเพย์ |
 | `Reports.method.deposit` | From a deposit | หักจากเงินมัดจำ |
 | `Reports.method.other`, `Reports.cashOut.kind.other` | Other | อื่น ๆ |
@@ -3675,3 +3675,17 @@ Branch `platform/file-storage`. One line under the Connect button. Google's own 
 | Key | English | Thai |
 | --- | --- | --- |
 | `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |
+
+## Credit card at the counter, and Select dates (25 Dec 2026)
+
+New or changed Thai, a draft for Korn.
+
+| Where | English | Thai |
+| --- | --- | --- |
+| The way of paying: `OrderPage.payments.method.terminal`, `Cash.method.terminal`, `Reports.method.terminal`, and on papers | Credit card | บัตรเครดิต |
+| A payment made online (was Card, บัตร): `….method.card` in the same three; papers keep บัตร / Card | Card (online) | บัตร (ออนไลน์) |
+| `OrderActions.money.terminalFirst` | First on the terminal. This only notes it. | คืนเงินที่เครื่องรูดบัตรก่อน ตรงนี้เป็นเพียงการบันทึก |
+| `OrderActions.money.refundChooseCard` | Choose the card payment | เลือกการชำระด้วยบัตรเครดิต |
+| `Reports.period.own` (was Own dates, กำหนดเอง) | Select dates | เลือกวันที่ |
+
+Help, changed sentences in `docs/help/th`: `orders/take-a-payment.md` (summary, the second paragraph, step 4), `orders/refund-or-write-off-credit.md` (steps 4 and 5), `orders/security-deposit.md` (what staff take a deposit as), `cash/what-the-drawer-figure-means.md` (what is not in the drawer), `reports/read-the-sales-page.md` (steps 2 and 4, the comparisons), `reports/compare-with-the-cash-close.md` (step 1).

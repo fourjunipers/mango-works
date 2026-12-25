@@ -1,0 +1,51 @@
+/**
+ * What the money actions of the order page send for "Credit card", the
+ * bank's terminal, and what they never send. The session and the database
+ * are stand-ins; the rules themselves are in tests/db/credit-card.test.ts.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ call: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/session", () => ({
+  requireMembership: async () => ({
+    membership: { role: "staff", tenant: { id: "t1", slug: "bsr", currency: "THB" } },
+  }),
+}));
+vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/order-data", () => ({}));
+vi.mock("@/lib/order-calls", async (original) => ({
+  ...(await original<typeof import("@/lib/order-calls")>()),
+  orderCall: state.call,
+}));
+
+const { recordDeposit, takePayment, refundCredit } = await import("./actions");
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const base = { slug: "bsr", orderId: id(1) };
+const money = { amount: 50_000, method: "terminal" as const, idempotencyKey: id(2) };
+const invalid = { ok: false, refusal: { ok: false, reason: "invalid_request" } };
+
+beforeEach(() => {
+  state.call.mockReset().mockResolvedValue({ ok: true });
+});
+
+describe("Credit card in the money actions", () => {
+  it("a payment is sent as terminal", async () => {
+    await takePayment(base, money);
+    expect(state.call.mock.calls[0][1]).toBe("record_payment");
+    expect(JSON.stringify(state.call.mock.calls[0][2])).toContain('"method":"terminal"');
+  });
+  it("a refund is sent with its payment; without one nothing is sent", async () => {
+    expect(await refundCredit(base, money)).toEqual(invalid);
+    expect(await refundCredit(base, { ...money, paymentId: "x" })).toEqual(invalid);
+    expect(state.call).not.toHaveBeenCalled();
+    await refundCredit(base, { ...money, paymentId: id(3) });
+    expect(JSON.stringify(state.call.mock.calls[0][2])).toContain(`"payment_id":"${id(3)}"`);
+  });
+  it("a deposit is never sent, taken, given back or kept", async () => {
+    for (const kind of ["deposit_in", "deposit_out", "deposit_capture"] as const)
+      expect(await recordDeposit(base, { ...money, kind, sourceId: id(4) } as never)).toEqual(invalid);
+    expect(state.call).not.toHaveBeenCalled();
+  });
+});

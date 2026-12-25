@@ -18,6 +18,7 @@ import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
+import { refundablePayments } from "@/lib/refund-way";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -100,9 +101,7 @@ export default async function OrderPage({
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
       papers={papers}
-      payments={rows
-        .filter((r) => r.kind === "payment")
-        .map((r) => ({ id: r.id, amount: r.amount, receivedAt: r.received_at }))}
+      payments={refundablePayments(rows)}
     />
   );
 }

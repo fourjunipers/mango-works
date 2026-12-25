@@ -4,7 +4,7 @@ summary: Why the cash in the sales report and the cash in that day's close can d
 roles: [owner, manager]
 keywords: [cash close, compare, difference, drawer, sales, not counted, daily close, ปิดยอดเงินสด, เทียบ, ส่วนต่าง, ลิ้นชัก, ยอดขาย, ยังไม่ได้นับ]
 screens: [/[tenant]/reports/sales]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Compare a day's sales with the cash close
@@ -17,7 +17,7 @@ Owners and managers.
 
 ## Steps
 
-1. Open **Reports** and choose one day: **Today**, a line of **Day by day**, or **Own dates** with the same first and last day.
+1. Open **Reports** and choose one day: **Today**, a line of **Day by day**, or **Select dates** with the same first and last day.
 2. Go to **Compare with the cash close**. If you have several locations, choose one there.
 3. Read **This report**, **The cash close** and **Difference**. Cash from sales and cash deposits are compared apart.
 4. Read the sentences below. Press the line below a sentence to see its payments, and the order each belongs to.

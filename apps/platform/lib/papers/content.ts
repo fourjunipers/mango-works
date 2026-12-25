@@ -295,7 +295,9 @@ export type RateGroup = {
 };
 
 export type PaymentDetails = {
-  method: "cash" | "transfer" | "card" | "promptpay" | "deposit" | "other";
+  /** "card": confirmed by a provider. "terminal": the bank's terminal on the counter. */
+  method:
+    "cash" | "transfer" | "card" | "promptpay" | "terminal" | "deposit" | "other";
   /** When it was received or given back. */
   at: LocalTime;
 };

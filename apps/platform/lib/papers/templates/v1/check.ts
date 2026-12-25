@@ -128,6 +128,7 @@ const paperShape = z.strictObject({
           "transfer",
           "card",
           "promptpay",
+          "terminal",
           "deposit",
           "other",
         ]),

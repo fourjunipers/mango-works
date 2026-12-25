@@ -448,12 +448,12 @@ const rentalView = (id: string, stage: RentalView["stage"]): RentalView => ({
 describe("the order page's dialogs", () => {
   it("draws a deposit return or keep on what is left of each deposit taken", () => {
     const rows = [
-      { id: "in1", kind: "deposit_in", amount: 5000, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
-      { id: "out1", kind: "deposit_out", amount: 2000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "cap1", kind: "deposit_capture", amount: 1000, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "in2", kind: "deposit_in", amount: 3000, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
-      { id: "out2", kind: "deposit_out", amount: 3000, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
-      { id: "pay", kind: "payment", amount: 9999, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "in1", kind: "deposit_in", amount: 5000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "out1", kind: "deposit_out", amount: 2000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "cap1", kind: "deposit_capture", amount: 1000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "in2", kind: "deposit_in", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
+      { id: "out2", kind: "deposit_out", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
+      { id: "pay", kind: "payment", amount: 9999, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
     ];
     expect(depositSourcesOf(rows)).toEqual([
       { id: "in1", amount: 5000, left: 2000, at: "2026-12-01T00:00:00Z" },

@@ -296,7 +296,7 @@ export type PaymentKind =
   | "credit_write_off";
 
 export type PaymentMethod =
-  "cash" | "transfer" | "card" | "promptpay" | "deposit" | "other";
+  "cash" | "transfer" | "card" | "promptpay" | "terminal" | "deposit" | "other";
 
 export type PaymentEntry = {
   id: string;
