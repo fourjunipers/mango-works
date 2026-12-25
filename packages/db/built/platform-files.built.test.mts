@@ -211,16 +211,28 @@ const notThere = (page: { status: number; html: string }) =>
 const seenNotFound = (path: string) =>
   withPage(SIZES["375"], "en", async (page) => {
     await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+    // A streamed page: the browser may still show "Loading…" by then.
+    await page.getByText("Page not found").first().waitFor({ timeout: 30_000 }).catch(() => {});
     const text = await page.evaluate(() => document.body.innerText);
     return text.includes("Page not found") && !text.includes("Google Drive");
   });
+/**
+ * Settings, File storage, once it shows its own words. The page is streamed:
+ * a quiet network does not mean that "Loading…" has made way for it yet
+ * (seen in 1 of 4 runs, 25 Dec 2026).
+ */
+async function openSettings(page: Page) {
+  const answer = await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { level: 1, name: /^(File storage|ที่เก็บไฟล์)$/ }).waitFor({ timeout: 30_000 });
+  return answer;
+}
 const SIZES = { "375": { width: 375, height: 812 }, "1280": { width: 1280, height: 900 } } as const;
-async function look(name: string, path: string, more?: (page: Page, locale: string) => Promise<void>) {
+async function look(name: string, more?: (page: Page, locale: string) => Promise<void>) {
   const texts: Record<string, string> = {};
   for (const locale of ["en", "th"])
     for (const [width, size] of Object.entries(SIZES))
       await withPage(size, locale, async (page) => {
-        const answer = await page.goto(`${app.origin}${path}`, { waitUntil: "networkidle" });
+        const answer = await openSettings(page);
         expect(answer?.status(), `${name} ${locale} ${width}`).toBe(200);
         if (more) await more(page, locale);
         texts[`${locale}-${width}`] = await holds(page, `${name} ${locale} ${width}`);
@@ -398,7 +410,7 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(words).toContain(`/${A.slug}/settings/files`);
     // Not for another shop's page.
     expect(notThere(await get(`/${B.slug}/settings/files`, jar))).toBe(true);
-    await look("settings-not-connected", `/${A.slug}/settings/files`);
+    await look("settings-not-connected");
   }, 240_000);
 
   it("Connect is refused from another site, signed out, and for a shop the person does not own", async () => {
@@ -753,7 +765,7 @@ describe("with all five settings, against the pretend Drive", () => {
 
     it("a customer's document, from a page of ours in the browser: a photo a canvas made is sent, opened in a new tab and deleted", async () => {
       await withPage(SIZES["375"], "en", async (page) => {
-        await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
+        await openSettings(page);
         const bytes = await realPhoto(page, "#0a6");
         // The browser itself sends it: its own Origin and its own form.
         const sent = await page.evaluate(
@@ -830,13 +842,13 @@ describe("with all five settings, against the pretend Drive", () => {
         )
       ).rows[0].id;
 
-      const texts = await look("settings-connected", `/${A.slug}/settings/files`);
+      const texts = await look("settings-connected");
       for (const words of ["Still to delete", "Driving licence", "I deleted it in Drive myself", "We can't see this file any more, so we can't delete it:", "What to do: open Google Drive"])
         expect(texts["en-375"], words).toContain(words);
       expect(texts["en-375"]).not.toMatch(/receipt|vehicle/i);
 
       await withPage(SIZES["375"], "en", async (page) => {
-        await page.goto(`${app.origin}/${A.slug}/settings/files`, { waitUntil: "networkidle" });
+        await openSettings(page);
         await page.getByRole("button", { name: "Check now" }).click();
         await page.getByText(/^Checked\. /).waitFor({ timeout: 30_000 });
         expect(await fileState(unseen)).toBe("to_delete");
@@ -870,7 +882,7 @@ describe("with all five settings, against the pretend Drive", () => {
   });
 
   it("Settings, File storage, after Disconnect: says who disconnected and that only the same account connects again", async () => {
-    const texts = await look("settings-disconnected", `/${A.slug}/settings/files`);
+    const texts = await look("settings-disconnected");
     expect(texts["en-1280"]).toContain("Disconnected by the owner on");
     expect(texts["en-1280"]).toContain(`Your files are in ${WHO.email}. Sign in with that account.`);
     expect(texts["en-1280"]).toContain("Connect Google Drive again");
