@@ -332,6 +332,10 @@ function changed(lines: string[]): string[] {
 const CHECKS: Record<string, string> = {
   payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
+  // The deposit rule (20270101003730): how much of what was asked a deposit
+  // entry covered, only on a deposit entry's row. No money that moved: a
+  // report's plus and minus are the row's amount, as before.
+  payments_deposit_covers_check: "369af99c67d6e5932a3aec7c4a6a3b71",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
   // Papers 1.R: what a refund's invoice had left, only on a refund's row; a

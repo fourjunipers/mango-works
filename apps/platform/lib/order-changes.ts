@@ -2300,7 +2300,9 @@ export async function swapFor(
         at: at.toISOString(),
         repair: choice.repair,
         same_price: true,
-        ...(depositNow ? { deposit_more: depositNow.more } : null),
+        // Sent only when it changes what the rental asks: 0 more is nothing
+        // to store, and a database from before the rule knows no such key.
+        ...(depositNow && depositNow.more !== 0 ? { deposit_more: depositNow.more } : null),
       },
     };
   }
@@ -2808,7 +2810,8 @@ export async function swapFor(
     out.reservation.product_id,
     unit.product_id,
   );
-  if (depositNow) request.deposit_more = depositNow.more;
+  // As above: only a difference is sent.
+  if (depositNow && depositNow.more !== 0) request.deposit_more = depositNow.more;
   if (reissued.replace.length > 0) request.replace = reissued.replace;
   if (reissued.charges.length > 0) request.charges = reissued.charges;
   // How many of them swap_rental_unit() stores before the swap charge (the

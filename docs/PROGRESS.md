@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: The deposit rule (branch `platform/deposit-rule`, not merged)
+
+Part D of `one-order-page.md` (section 13). Migration `20270101003730` for now: its last number comes at the join. `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
+
+- **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
+- New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
+- The pencil, `platform.set_order_deposit()`: each bike's own deposit, an own amount (shared over the bikes on the order now), or no deposit. For those who may change a price. History says who and how much.
+- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent.
+- On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
+- **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
+
 ## 25 Dec 2026: Money rules (branch `platform/money-fixes`, not merged)
 
 Migration `20270101003300`; `docs/platform/money-fixes-functions.md` lists each function's change.
