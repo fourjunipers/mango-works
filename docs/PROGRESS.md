@@ -201,6 +201,18 @@ The figures are staging's after each push.
 
 - **Deleting a customer** (Mark, 23 Dec 2026): the customer leaves the customer list and search. Contact details, address, notes, tags, language, the Moto Mangos link and "Do not rent" are erased. The name and nationality stay on past orders. It no longer waits for an accountant's answer.
 
+## 25 Dec 2026: rental agreement C1, the signed agreement as a PDF (branch `platform/agreement-pdf`)
+
+Not merged; on top of A2. Migration `20270101003720_platform_agreements_to_clean.sql` (it gets its last number at the join).
+
+- **What it is:** `/[tenant]/orders/[id]/agreement/[which]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on no page yet: the card on the order puts them there.
+- **Drawing 2** (`agreements.drawing`) is `lib/papers/agreement/`, beside the numbered papers' version 1, which `tests/papers/expected-agreements.test.ts` holds letter for letter. Our own words and the countries' names are pinned with it (`lib/agreement/words/`, held by a hash). **Once a real agreement is signed, another look or other words are drawing 3.**
+- **It is drawn from what was signed, alone.** Who gave it and who checked it are left out: their names are read from today's profiles and would change the paper later.
+- **A letter our fonts have no shape for is printed as ◊**, and each page's foot says what that means. A nationality without a name in our list prints as its two letters.
+- **To sign by hand leaves nothing behind:** no row, nothing filled in of the customer, "not signed" on every page. What is signed on paper isn't in the system.
+- **Known:** Thai line breaks and local times are worked out while drawing, from Node's own word list and time zone tables. Another Node version could end a line one word earlier; it never changes a letter.
+- **The cleaning after 24 months only says what it would do** (`platform_private.agreements_to_clean()`): which agreements, since when, what would be emptied, or why it waits (order not finished, money open, deposit held). Nothing erases, nothing calls it, nobody may. **Open: the lawyer's answer on the 24 months, then Mark's word.** The erasing part then also needs a change of `agreements_guard()` and of the columns that may not be empty, and has to look at damage and fine cases once they exist (Phase 4).
+
 ## 25 Dec 2026: rental agreement A2, the signed agreement in the database (branch `platform/signed-agreement`)
 
 Not merged; on top of file storage's customers part. Migration `20270101003700_platform_signed_agreements.sql` (it gets its last number at the join). No screen, and nothing calls it yet: the customer's page is part B1.
