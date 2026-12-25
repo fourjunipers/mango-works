@@ -133,7 +133,7 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
       }),
-    nextPage: async () => {
+    nextPage: async (): Promise<string | null> => {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });
       return pages[0] ?? null;
     },

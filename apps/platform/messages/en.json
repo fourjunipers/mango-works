@@ -4699,5 +4699,72 @@
       "taxIdMissing": "Save the tax ID first.",
       "changed": "The shop's details changed. Reload the settings page and open the sample again."
     }
+  },
+  "OnlinePayments": {
+    "title": "Online payment",
+    "kind": {
+      "payment": "Online payment",
+      "hold": "Hold on the card"
+    },
+    "stands": {
+      "waiting": "Waiting for the customer",
+      "checking": "Still checking",
+      "paid": "Paid",
+      "held": "Held",
+      "taken": "Taken from the hold",
+      "ended": "Ended"
+    },
+    "until": "open until {time}",
+    "notAgain": "Please don't take it again.",
+    "unread": "The online payments can't be shown right now.",
+    "check": {
+      "button": "Check now",
+      "working": "Checking…",
+      "done": "Checked",
+      "refused": {
+        "not_allowed": "You can't check this payment.",
+        "no_answer": "No answer yet. Please don't take the money again. Check again in a few minutes.",
+        "try_again": "Someone else was working on this order. Check again.",
+        "not_written": "Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again.",
+        "failed": "This couldn't be checked. Mango Works has been told."
+      }
+    },
+    "answerBy": "Answer by {time}.",
+    "settle": {
+      "button": "Settled",
+      "note": "Note: what was done",
+      "save": "Save",
+      "working": "Saving…",
+      "cancel": "Cancel",
+      "refused": {
+        "not_allowed": "Only owners and managers can do this.",
+        "try_again": "Someone else was working on this. Nothing was saved: try again.",
+        "failed": "This could not be saved. Try again.",
+        "no_answer": "No answer came back. It may have been saved: reload this page and look."
+      }
+    },
+    "red": {
+      "wrong_account": "The payment is in another account. Not entered.",
+      "wrong_reference": "The payment belongs to something else. Not entered.",
+      "wrong_site": "Test money and real money are mixed up. Not entered.",
+      "wrong_kind": "A hold where a payment was expected, or the other way round. Not entered.",
+      "wrong_currency": "The payment is in another currency. Not entered.",
+      "wrong_amount": "Another amount arrived than the page asked for. Entered as it arrived.",
+      "second_page": "Two payment pages were opened for one payment.",
+      "paid_twice": "The customer paid twice.",
+      "paid_too_late": "Paid after the hold on the vehicle ended. The booking is canceled, the money is credit.",
+      "heard_too_late": "Paid in time, but we heard of it too late. The booking is canceled: book it again or refund.",
+      "order_canceled": "Money arrived for a canceled order.",
+      "heard_after_a_day": "Entered more than a day after it happened. Tell the bookkeeper.",
+      "refund_failed": "A refund failed. The customer does not have the money.",
+      "refund_not_written": "This much was refunded at the provider and doesn't fit into the order.",
+      "chargeback": "The customer's bank disputes the payment. Answer before the date.",
+      "chargeback_lost": "The dispute is lost. The money stays gone.",
+      "chargeback_not_written": "This much was taken back and doesn't fit into the order.",
+      "return_not_written": "Money came back to us (from a dispute or a failed refund) and couldn't be entered.",
+      "hold_not_written": "What was taken from the hold or let go couldn't be entered. Compare it with what staff entered.",
+      "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
+      "other": "Something about this payment needs a look."
+    }
   }
 }

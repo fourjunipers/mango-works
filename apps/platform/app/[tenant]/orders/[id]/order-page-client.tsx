@@ -160,6 +160,7 @@ export function OrderPageClient({
   depositSources,
   payments,
   papers,
+  onlinePayments,
 }: {
   slug: string;
   read: OrderViewRead;
@@ -181,6 +182,8 @@ export function OrderPageClient({
   depositSources: DepositSource[];
   payments: { id: string; amount: number; receivedAt: string }[];
   papers: OrderPapers;
+  /** <OrderPayments>: drawn by the server, right under the header. */
+  onlinePayments: ReactNode;
 }) {
   const t = useTranslations("OrderActions");
   const readAgain = useReadAgain();
@@ -358,6 +361,7 @@ export function OrderPageClient({
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
         banner={
           <>
+            {onlinePayments}
             <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
             {failed.map((f, i) => (
               <div key={f.late ?? i} className="mb-4">

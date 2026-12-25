@@ -57,7 +57,7 @@ export async function openPaymentPage(
       const step = await again(() => engine.doors.open(tenantId, orderId, ask, sent));
       if (!step.ok) return step;
       const { page } = step;
-      const done = step.step === "close" ? await closeFirst(page) : await use(page, step.step === "new");
+      const done = step.step === "close" ? await closeFirst(page) : await putToUse(page, step.step === "new");
       if (done) return done;
     }
     return { ok: false, reason: "try_again" };
@@ -73,7 +73,7 @@ export async function openPaymentPage(
   }
 
   /** Null: this page is over and nothing was paid. Ask for the next step. */
-  async function use(page: PageRow, isNew: boolean): Promise<Opened | null> {
+  async function putToUse(page: PageRow, isNew: boolean): Promise<Opened | null> {
     const pageId = page.page_id;
     let looked = await lookAtPage(engine, pageId, { first: isNew });
     for (const wait of page.provider_ref ? [] : waitsMs) {

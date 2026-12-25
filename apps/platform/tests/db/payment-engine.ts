@@ -48,8 +48,9 @@ export const wish = (shop: TestTenant, orderId: string, more: Partial<PageWish> 
 
 /** Everything still open on the order. */
 export const all = (shop: TestTenant, orderId: string): PageWish => {
-  const { share_bp: _, ...rest } = wish(shop, orderId) as PageWish & { share_bp?: number };
-  return { ...rest, part: "open" } as PageWish;
+  const rest: Partial<Record<string, unknown>> = { ...wish(shop, orderId), part: "open" };
+  delete rest.share_bp;
+  return rest as PageWish;
 };
 /** The deposit, as a hold on the card. */
 export const deposit = (shop: TestTenant, orderId: string): PageWish =>

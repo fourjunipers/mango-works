@@ -62,7 +62,7 @@ export async function runPaymentWork(
         else report.trouble += 1;
       }
     });
-  const allPages = () => Promise.all(Array.from({ length: sideBySide }, pages));
+  const lookAround = () => Promise.all(Array.from({ length: sideBySide }, pages));
 
   const changes = async (account: AccountToAsk) => {
     if (account.live !== engine.config.live) {
@@ -107,9 +107,9 @@ export async function runPaymentWork(
     const accounts = await engine.doors.accounts();
     report.accounts = accounts.length;
     if (accounts.length === 0) return;
-    await Promise.all([allPages(), ...accounts.map((account) => guarded(() => changes(account)))]);
+    await Promise.all([lookAround(), ...accounts.map((account) => guarded(() => changes(account)))]);
     // What the changes called for.
-    await allPages();
+    await lookAround();
   });
 
   let timer: ReturnType<typeof setTimeout> | undefined;
