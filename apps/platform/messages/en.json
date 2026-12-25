@@ -4726,6 +4726,7 @@
         "no_answer": "No answer yet. Please don't take the money again. Check again in a few minutes.",
         "try_again": "Someone else was working on this order. Check again.",
         "not_written": "Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again.",
+        "not_understood": "The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again.",
         "failed": "This couldn't be checked. Mango Works has been told."
       }
     },
@@ -4763,6 +4764,7 @@
       "chargeback_not_written": "This much was taken back and doesn't fit into the order.",
       "return_not_written": "Money came back to us (from a dispute or a failed refund) and couldn't be entered.",
       "hold_not_written": "What was taken from the hold or let go couldn't be entered. Compare it with what staff entered.",
+      "not_understood": "The payment provider's answer can't be read. Look in its Dashboard.",
       "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
       "other": "Something about this payment needs a look."
     }

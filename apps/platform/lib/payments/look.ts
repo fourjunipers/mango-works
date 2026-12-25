@@ -2,6 +2,7 @@ import "server-only";
 import { PaymentsSetupError, type Answer, type PaymentAccount, type Standing } from "@mango/payments";
 import { DoorError, type PageRow } from "./doors";
 import type { Engine } from "./engine";
+import { isNotUnderstood } from "./not-understood";
 
 /**
  * LOOK AND LEVEL: "how does this page stand?", and the books brought level
@@ -36,6 +37,8 @@ export type LookRefusal =
   | "not_written"
   /** The provider has no such page, for certain. */
   | "never_opened"
+  /** The provider answered and we can't read it: a red line, one mail, again in an hour. */
+  | "not_understood"
   /** Reported: set-up, a refusal of the provider's, or our own mistake. */
   | "failed";
 
@@ -113,6 +116,11 @@ export async function lookAtPage(
     opening: boolean,
   ): Promise<LookRefusal> {
     if (code === "no_answer" || code === "busy") return "no_answer";
+    if (isNotUnderstood(code)) {
+      const told = await again(() => doors.notUnderstood({ pageId, askedAt: row.asked_at }));
+      if (told.ok && told.first) report({ what: "not_understood", pageId });
+      return "not_understood";
+    }
     // A key that was used answers as it did the first time. So a page that can
     // no longer be opened in time was never opened; and after a real "no" to
     // the very first call nothing happened. Either way the next try is a new key.

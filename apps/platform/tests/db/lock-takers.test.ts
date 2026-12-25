@@ -335,6 +335,8 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
   "public.payment_accounts_to_ask":
     "Account rows only, for no key update skip locked, with nothing else in hand: it never waits, and one timer of two gets an account. payment-engine-timer.test.ts.",
+  "public.payment_not_understood":
+    "The order's row for key share (what the red line's key takes anyway), then the one page's row for no key update, then the line: the order before the page, as level_payment() takes them. No advisory lock. payment-engine-timer.test.ts.",
   "public.payment_changes_heard":
     "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
 };

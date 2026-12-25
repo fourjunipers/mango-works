@@ -108,12 +108,12 @@ describe("the red lines", () => {
   it("has words for every code the database can store, in both languages", async () => {
     const { readFileSync } = await import("node:fs");
     const sql = readFileSync(
-      new URL("../../../../supabase/migrations/20270101003800_platform_payment_books.sql", import.meta.url),
+      new URL("../../../../supabase/migrations/20270101003950_platform_payment_engine.sql", import.meta.url),
       "utf8",
     );
     const check = /payment_red_lines_what_check check \(what in \(([\s\S]*?)\)\)/.exec(sql)![1];
     const codes = [...check.matchAll(/^\s*('.*)$/gm)].flatMap((m) => [...m[1].matchAll(/'([a-z_]+)'/g)].map((c) => c[1]));
-    expect(codes).toHaveLength(20);
+    expect(codes).toHaveLength(21);
     for (const messages of [en, th])
       expect(Object.keys(messages.OnlinePayments.red).sort()).toEqual([...codes, "other"].sort());
     for (const what of codes) expect(text({ redLines: [line({ what })] }, "th")).not.toBe("");

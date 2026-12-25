@@ -93,7 +93,20 @@ export type Levelled =
     }
   | { ok: false; reason: "not_found" | "try_again" };
 
-export type AccountToAsk = PaymentAccount & { id: string; live: boolean; since: string };
+export type AccountToAsk = PaymentAccount & {
+  id: string;
+  live: boolean;
+  since: string;
+  /** Since when its changes can't be heard to the end; null while all is well. */
+  stuck_since: string | null;
+};
+
+/**
+ * What comes after a question "what changed": heard up to `until` and there is
+ * `more` (again in a few minutes), or all is `done` (in an hour); or nothing
+ * was settled, and it is asked from the same moment again, `soon` or `later`.
+ */
+export type ChangesThen = "more" | "done" | "soon" | "later";
 
 export type Doors = ReturnType<typeof doorsOf>;
 
@@ -145,14 +158,23 @@ export function doorsOf(db: PaymentsDb, secret: string) {
       );
       return { total, due: accounts };
     },
-    /** Answers the numbers we have no page for. */
-    changesHeard: async (accountId: string, refs: string[], until: string | null) =>
+    /** Notes the pages that moved; answers the numbers we have no page for. */
+    changesHeard: async (accountId: string, refs: string[], then: ChangesThen | null = null, until: string | null = null) =>
       (
         await call<{ ok: true; unknown: string[] }>("payment_changes_heard", {
           p_account_id: accountId,
           p_refs: refs,
+          p_then: then,
           p_until: until,
         })
       ).unknown,
+    /** Its answer can't be read: the red line, and an hour's rest. `first`: nobody was told yet. */
+    notUnderstood: (page: { pageId: string; askedAt: string } | { account: PaymentAccount; ref: string }) =>
+      call<{ ok: true; first: boolean } | { ok: false; reason: "not_found" }>(
+        "payment_not_understood",
+        "pageId" in page
+          ? { p_page_id: page.pageId, p_asked_at: page.askedAt }
+          : { p_provider: page.account.provider, p_account: page.account.account, p_ref: page.ref },
+      ),
   };
 }

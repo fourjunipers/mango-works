@@ -4,13 +4,14 @@ import { DoorError, type AccountToAsk } from "./doors";
 import type { Engine } from "./engine";
 import { accountOf, lookAtPage } from "./look";
 import { lookByRef } from "./message";
+import { isNotUnderstood } from "./not-understood";
 
 /**
  * THE TIMER'S WORK: every page something can still happen on, and whatever a
  * provider says has changed since the last time (a refund in the Dashboard, a
  * message that got lost). Pages are looked at every five minutes, changes are
  * asked for once an hour for each account, because a provider counts what we
- * read. Losing every message costs five minutes on a page somebody waits for,
+ * read; while older ones are still to come, with every run. Losing every message costs five minutes on a page somebody waits for,
  * an hour on any other, never money.
  *
  * The database hands out one page at a time and rests it, so two runs at once
@@ -33,6 +34,8 @@ export type WorkReport = {
 };
 
 const DAY = 24 * 60 * 60_000;
+/** Each question begins this long before the last "until", as payment_accounts_to_ask() does. */
+const OVERLAP = 10 * 60_000;
 
 export async function runPaymentWork(
   engine: Engine,
@@ -72,37 +75,61 @@ export async function runPaymentWork(
       report.trouble += 1;
       return;
     }
-    let heard;
-    try {
-      heard = await engine.paymentsFor(accountOf(account)).changedSince(account.since);
-    } catch (error) {
-      if (!(error instanceof PaymentsSetupError)) throw error;
-      engine.report({ what: "setup", detail: error.code });
-      report.trouble += 1;
-      return;
+    // One stretch after the other: the provider's "until" may lie hours before now.
+    let { since, stuck_since: stuck } = account;
+    while (mayStart()) {
+      let heard;
+      try {
+        heard = await engine.paymentsFor(accountOf(account)).changedSince(since);
+      } catch (error) {
+        if (!(error instanceof PaymentsSetupError)) throw error;
+        engine.report({ what: "setup", detail: error.code });
+        report.trouble += 1;
+        return;
+      }
+      if (!heard.ok) {
+        report.silent += 1;
+        if (isNotUnderstood(heard.code)) {
+          if (!stuck) engine.report({ what: "not_understood", detail: "changes" });
+          await engine.doors.changesHeard(account.id, [], "later");
+        } else if (heard.code !== "no_answer" && heard.code !== "busy")
+          engine.report({ what: "changes_refused", detail: heard.code });
+        return;
+      }
+      // Known pages are noted, and the pages' own turn looks at them. A number
+      // without a page is a lost answer's, or not ours at all.
+      const unknown = await engine.doors.changesHeard(account.id, heard.refs);
+      if (!(await allClear(account, unknown))) {
+        report.later += 1;
+        // After a day it goes on all the same: one number must not hold back
+        // every later change.
+        if (!stuck || Date.parse(stuck) > Date.now() - DAY) {
+          await engine.doors.changesHeard(account.id, [], "soon");
+          return;
+        }
+        engine.report({ what: "change_not_clear" });
+      }
+      stuck = null;
+      const until = Date.parse(heard.until);
+      const next = until - OVERLAP;
+      const standsStill = next <= Date.parse(since);
+      const done = until >= Date.now() - OVERLAP || standsStill;
+      if (standsStill && until < Date.now() - OVERLAP) engine.report({ what: "changes_stand_still" });
+      await engine.doors.changesHeard(account.id, [], done ? "done" : "more", heard.until);
+      if (done) return;
+      since = new Date(next).toISOString();
     }
-    if (!heard.ok) {
-      report.silent += 1;
-      if (heard.code !== "no_answer" && heard.code !== "busy")
-        engine.report({ what: "changes_refused", detail: heard.code });
-      return;
+  };
+
+  /** Each number we have no page for is asked about, a few side by side. */
+  const allClear = async (account: AccountToAsk, refs: string[]) => {
+    for (let i = 0; i < refs.length; i += sideBySide) {
+      if (!mayStart()) return false;
+      const some = refs.slice(i, i + sideBySide);
+      const heard = await Promise.all(some.map((ref) => lookByRef(engine, accountOf(account), ref)));
+      if (heard.includes("later")) return false;
     }
-    // Known pages are noted, and the pages' own turn looks at them. A number
-    // without a page is a lost answer's, or not ours at all.
-    const unknown = await engine.doors.changesHeard(account.id, heard.refs, null);
-    let clear = true;
-    for (const ref of unknown) {
-      if (!mayStart()) clear = false;
-      if (!clear) break;
-      clear = (await lookByRef(engine, accountOf(account), ref)) === "done";
-    }
-    // Heard up to here only when nothing is left unclear. After a day it goes
-    // on all the same: one number must not hold back every later change.
-    if (!clear) report.later += 1;
-    if (clear || Date.parse(account.since) < Date.now() - DAY) {
-      if (!clear) engine.report({ what: "change_not_clear" });
-      await engine.doors.changesHeard(account.id, [], heard.until);
-    }
+    return true;
   };
 
   const work = guarded(async () => {

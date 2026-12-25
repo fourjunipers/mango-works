@@ -24,11 +24,11 @@ export async function readOrderPayments(
   return answer?.ok ? { pages: answer.pages, red_lines: answer.red_lines } : "not_allowed";
 }
 
-export type CheckProblem = "not_allowed" | "no_answer" | "try_again" | "not_written" | "failed";
+export type CheckProblem = "not_allowed" | "no_answer" | "try_again" | "not_written" | "not_understood" | "failed";
 export type CheckAnswer = { ok: true } | { ok: false; reason: CheckProblem };
 
 /** The most serious first: that one is said. */
-const SAID: CheckProblem[] = ["not_written", "no_answer", "try_again", "failed"];
+const SAID: CheckProblem[] = ["not_written", "not_understood", "no_answer", "try_again", "failed"];
 const isSaid = (reason: LookRefusal): reason is Exclude<CheckProblem, "not_allowed"> =>
   (SAID as string[]).includes(reason);
 

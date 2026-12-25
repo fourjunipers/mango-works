@@ -3,6 +3,7 @@ import { PaymentsSetupError, type Method } from "@mango/payments";
 import { DoorError, type Ask, type OpenRefusal, type PageRow } from "./doors";
 import type { Engine } from "./engine";
 import { accountOf, again, lookAtPage } from "./look";
+import { isNotUnderstood } from "./not-understood";
 
 /**
  * OPEN A PAGE for an order. How much is worked out by the database under the
@@ -83,8 +84,7 @@ export async function openPaymentPage(
     }
     if (!looked.ok) {
       if (looked.reason === "never_opened") return null;
-      const reason = looked.reason === "no_answer" || looked.reason === "try_again" ? looked.reason : "failed";
-      return { ok: false, reason, pageId };
+      return { ok: false, reason: asProblem(looked.reason), pageId };
     }
     // It isn't ours: nobody is sent there.
     if (!looked.written) return { ok: false, reason: "failed", pageId };
@@ -127,7 +127,12 @@ export async function openPaymentPage(
     const looked = await lookAtPage(engine, pageId);
     if (!closed.ok) {
       if (closed.code === "already_paid" || closed.code === "being_paid") return { ok: false, reason: closed.code, pageId };
-      if (closed.code !== "page_closed") {
+      if (isNotUnderstood(closed.code)) {
+        // The look just now says whether it is closed; if not, nothing new is opened.
+        if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
+        if (!["expired", "canceled", "failed"].includes(looked.standing.state))
+          return { ok: false, reason: "no_answer", pageId };
+      } else if (closed.code !== "page_closed") {
         engine.report({ what: "close_refused", detail: closed.code, pageId });
         return { ok: false, reason: "failed", pageId };
       }
@@ -138,5 +143,6 @@ export async function openPaymentPage(
   }
 }
 
+/** What can't be read may be money that moved: "still checking", as no answer is. */
 const asProblem = (reason: string): OpenProblem =>
-  reason === "no_answer" || reason === "try_again" ? reason : "failed";
+  reason === "not_understood" ? "no_answer" : reason === "no_answer" || reason === "try_again" ? reason : "failed";

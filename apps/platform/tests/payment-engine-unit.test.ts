@@ -11,7 +11,8 @@ import { newPretendWorld } from "@mango/payments/pretend";
 import { paymentsConfig, timerPassword } from "@/lib/payments/config";
 import { DoorError, doorsOf, type PageRow, type PaymentsDb } from "@/lib/payments/doors";
 import type { Engine } from "@/lib/payments/engine";
-import { hearMessage, shortBody } from "@/lib/payments/message";
+import { lookAtPage } from "@/lib/payments/look";
+import { hearMessage, lookByRef, shortBody } from "@/lib/payments/message";
 import { runPaymentWork } from "@/lib/payments/work";
 
 const db = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -143,6 +144,7 @@ function engineWith(world: ReturnType<typeof newPretendWorld>, doors: Partial<En
     report: ({ what, detail }) => void troubles.push([what, detail].filter(Boolean).join(":")),
     doors: {
       open: none, look: none, level: none, looked: none, nextPage: none, accounts: none, changesHeard: none,
+      notUnderstood: none,
       ...doors,
     } as Engine["doors"],
     troubles,
@@ -200,7 +202,7 @@ describe("the timer, when a page hangs", () => {
     const queue = [...refs.keys()];
     const levelled: string[] = [];
     const engine = engineWith(world, {
-      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString() }] }),
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString(), stuck_since: null }] }),
       changesHeard: async () => [],
       nextPage: async () => queue.shift() ?? null,
       look: async (id) => ({ ok: true, ...row(1, { page_id: id, provider_ref: refs.get(id)! }) }),
@@ -221,7 +223,7 @@ describe("the timer, when a page hangs", () => {
     world.faults.next("changedSince", "error_before");
     const heard = vi.fn(async () => []);
     const engine = engineWith(world, {
-      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString() }] }),
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since: null }] }),
       changesHeard: heard,
       nextPage: async () => null,
     });
@@ -233,7 +235,7 @@ describe("the timer, when a page hangs", () => {
     const paymentsFor = vi.fn();
     const engine = {
       ...engineWith(newPretendWorld(), {
-        accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString() }] }),
+        accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString(), stuck_since: null }] }),
         nextPage: async () => null,
       }),
       paymentsFor,
@@ -241,6 +243,172 @@ describe("the timer, when a page hangs", () => {
     expect((await runPaymentWork(engine)).trouble).toBe(1);
     expect(paymentsFor).not.toHaveBeenCalled();
     expect(engine.troubles).toEqual(["wrong_site:account"]);
+  });
+});
+
+const MINUTE = 60_000;
+/** A provider that answers `changedSince` in stretches, and one refund `daysAgo`. */
+function inStretches(world: ReturnType<typeof newPretendWorld>, hours: number, refundAt: number, ref: string, eachMs = 0) {
+  const asked: { since: number; until: number }[] = [];
+  const paymentsFor: Engine["paymentsFor"] = (account) => ({
+    ...world.paymentsFor(account),
+    changedSince: async (from) => {
+      await new Promise((done) => setTimeout(done, eachMs));
+      const since = Date.parse(from);
+      const until = Math.min(since + hours * 60 * MINUTE, Date.now());
+      asked.push({ since, until });
+      return { ok: true, refs: since <= refundAt && refundAt < until ? [ref] : [], until: new Date(until).toISOString() };
+    },
+  });
+  return { asked, paymentsFor };
+}
+
+describe("what changed, answered in stretches", () => {
+  const start = () => Date.now() - 2 * 24 * 60 * MINUTE;
+  const accounts = (since: number, stuck_since: string | null = null) => async () => ({
+    total: 1,
+    due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(since).toISOString(), stuck_since }],
+  });
+
+  it("one run goes on from each 'until' until now, a few minutes back each time", async () => {
+    const since = start();
+    const { asked, paymentsFor } = inStretches(newPretendWorld(), 6, 0, "x");
+    const told: unknown[][] = [];
+    const engine = engineWith(newPretendWorld(), {
+      accounts: accounts(since),
+      nextPage: async () => null,
+      changesHeard: async (...args) => (told.push(args), []),
+    });
+    await runPaymentWork({ ...engine, paymentsFor });
+    expect(asked[0].since).toBe(since);
+    for (let i = 1; i < asked.length; i += 1) expect(asked[i].since).toBe(asked[i - 1].until - 10 * MINUTE);
+    expect(asked.at(-1)!.until).toBeGreaterThan(Date.now() - MINUTE);
+    const steps = told.map((t) => t[2]).filter(Boolean);
+    expect(steps).toEqual([...Array.from({ length: asked.length - 1 }, () => "more"), "done"]);
+  });
+
+  it("time is up: the run ends, and says that there is more", async () => {
+    const { asked, paymentsFor } = inStretches(newPretendWorld(), 1, 0, "x", 60);
+    const steps: unknown[] = [];
+    const engine = engineWith(newPretendWorld(), {
+      accounts: accounts(start()),
+      nextPage: async () => null,
+      changesHeard: async (_id, _refs, then) => (steps.push(then), []),
+    });
+    const began = Date.now();
+    await runPaymentWork({ ...engine, paymentsFor }, { budgetMs: 2000, startWithinMs: 300 });
+    expect(Date.now() - began).toBeLessThan(1000);
+    expect(asked.length).toBeLessThan(10);
+    expect(steps.at(-1)).toBe("more");
+  });
+
+  it("an 'until' that never moves on doesn't go round for ever, and is reported", async () => {
+    let asked = 0;
+    const since = start();
+    const engine = engineWith(newPretendWorld(), {
+      accounts: accounts(since),
+      nextPage: async () => null,
+      changesHeard: async () => [],
+    });
+    const paymentsFor: Engine["paymentsFor"] = (a) => ({
+      ...newPretendWorld().paymentsFor(a),
+      changedSince: async (from) => ((asked += 1), { ok: true, refs: [], until: from }),
+    });
+    await runPaymentWork({ ...engine, paymentsFor });
+    expect(asked).toBe(1);
+    expect(engine.troubles).toEqual(["changes_stand_still"]);
+  });
+
+  it("a number that stays unclear holds back one stretch for a day, however old the stretch is", async () => {
+    const run = async (stuck: string | null) => {
+      const world = newPretendWorld();
+      world.faults.next("standing", "line_cut_before");
+      const { asked, paymentsFor } = inStretches(world, 48, start(), "ref-1");
+      const steps: unknown[] = [];
+      const engine = engineWith(world, {
+        accounts: accounts(start() - MINUTE, stuck),
+        nextPage: async () => null,
+        changesHeard: async (_id, refs, then) => (then && steps.push(then), refs),
+      });
+      const report = vi.fn();
+      const fast = (a: Parameters<Engine["paymentsFor"]>[0]) => ({
+        ...paymentsFor(a),
+        standing: async () => ({ ok: false, code: "no_answer" }) as const,
+      });
+      await runPaymentWork({ ...engine, paymentsFor: fast, report });
+      return { steps, first: asked[0], said: report.mock.calls.map(([t]) => t.what) };
+    };
+    expect(await run(null)).toMatchObject({ steps: ["soon"], said: [] });
+    const later = await run(new Date(Date.now() - 25 * 60 * MINUTE).toISOString());
+    expect(later.said).toEqual(["change_not_clear"]);
+    expect(later.steps.at(-1)).toBe("done");
+  });
+});
+
+describe("an answer that can't be read", () => {
+  const unread = async () => ({ ok: false, code: "not_understood" }) as never;
+  const reading = (first: boolean) => {
+    const told: unknown[][] = [];
+    const engine = engineWith(newPretendWorld(), {
+      look: async () => ({ ok: true, ...row(1, { provider_ref: "ref-1", state: "awaiting_customer" }) }),
+      notUnderstood: async (...args) => (told.push(args), { ok: true, first }),
+    });
+    const paymentsFor: Engine["paymentsFor"] = (a) => ({
+      ...newPretendWorld().paymentsFor(a),
+      standing: unread,
+      openPage: unread,
+      changedSince: unread,
+    });
+    return { told, engine: { ...engine, paymentsFor } };
+  };
+
+  it("the page gets its line; the mail goes the first time only", async () => {
+    for (const first of [true, false]) {
+      const { told, engine } = reading(first);
+      expect(await lookAtPage(engine, row(1).page_id)).toMatchObject({ ok: false, reason: "not_understood" });
+      expect(told).toEqual([[{ pageId: row(1).page_id, askedAt: row(1).asked_at }]]);
+      expect(engine.troubles).toEqual(first ? ["not_understood"] : []);
+    }
+  });
+
+  it("the very first answer: never taken for 'never opened'", async () => {
+    const { engine } = reading(true);
+    const looked = vi.fn();
+    const fresh = {
+      ...engine,
+      doors: {
+        ...engine.doors,
+        looked,
+        look: async () => ({
+          ok: true as const,
+          ...row(1, { lost: true, sent: { methods: ["card"], title: "B", return_to: "x", back_to: "y", locale: "th" } }),
+        }),
+      },
+    };
+    expect(await lookAtPage(fresh, row(1).page_id, { first: true })).toMatchObject({ reason: "not_understood" });
+    expect(looked).not.toHaveBeenCalled();
+  });
+
+  it("a message about it is answered 'done': sending it again wouldn't help", async () => {
+    const { told, engine } = reading(true);
+    expect(await lookByRef(engine, ACCOUNT, "ref-1")).toBe("done");
+    expect(told).toEqual([[{ account: ACCOUNT, ref: "ref-1" }]]);
+  });
+
+  it("the list of changes: one mail, and asked again an hour later", async () => {
+    for (const stuck_since of [null, new Date().toISOString()]) {
+      const { engine } = reading(true);
+      const steps: unknown[] = [];
+      engine.doors.accounts = async () => ({
+        total: 1,
+        due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since }],
+      });
+      engine.doors.nextPage = async () => null;
+      engine.doors.changesHeard = async (_id, _refs, then) => (steps.push(then), []);
+      await runPaymentWork(engine);
+      expect(steps).toEqual(["later"]);
+      expect(engine.troubles).toEqual(stuck_since ? [] : ["not_understood:changes"]);
+    }
   });
 });
 

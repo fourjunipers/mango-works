@@ -6,11 +6,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Payments } from "@mango/payments/types";
 import { lookAtPage } from "@/lib/payments/look";
+import { lookByRef } from "@/lib/payments/message";
 import { openPaymentPage } from "@/lib/payments/open";
 import { runPaymentWork } from "@/lib/payments/work";
 import { anonClient, createTenant, deleteTenant, serviceClient, sqlValue, type TestTenant } from "./helpers";
 import { callPublic } from "./files";
-import { booked, onlineHold, openAccount, redLines, SECRET, statusOf, sumsOf, withPaymentsSecret } from "./payment-books";
+import { booked, linesOf, onlineHold, openAccount, redLines, SECRET, statusOf, sumsOf, withPaymentsSecret } from "./payment-books";
 import { all, engineOn, newWorld, opened, pagesOf, refOf, standingOf, wish, type TestEngine, type World } from "./payment-engine";
 
 const THAI = { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" };
@@ -33,7 +34,7 @@ beforeEach(() => {
       set state = 'canceled', provider_ref = coalesce(provider_ref, id::text), asked_at = coalesce(asked_at, now()), moved_at = null,
         tried_at = now()
       where tenant_id = '${shop.id}';
-    update platform_private.payment_accounts set changes_until = now(), changes_asked_at = null where account = '${account}';`);
+    update platform_private.payment_accounts set changes_until = now(), changes_next_at = null, changes_stuck_at = null where account = '${account}';`);
   world = newWorld();
   engine = engineOn(world);
 });
@@ -41,9 +42,10 @@ beforeEach(() => {
 const set = (pageId: string, change: string) =>
   sqlValue(`update platform_private.payment_pages set ${change} where id = '${pageId}';`);
 const payRef = async (pageId: string) => (await standingOf(engine, account, refOf(pageId))).payments[0].ref;
-/** When this account was last asked what changed. */
-const askedAgo = (minutes: number) =>
-  sqlValue(`update platform_private.payment_accounts set changes_asked_at = now() - interval '${minutes} minutes' where account = '${account}';`);
+/** So many minutes go by for the timer: the account's next question, and every page's rest. */
+const minutesPass = (minutes: number) =>
+  sqlValue(`update platform_private.payment_accounts set changes_next_at = changes_next_at - interval '${minutes} minutes' where account = '${account}';
+    update platform_private.payment_pages set tried_at = tried_at - interval '${minutes} minutes' where tenant_id = '${shop.id}';`);
 /** This page's turn has come. */
 const due = (pageId: string) => set(pageId, "tried_at = null");
 
@@ -189,7 +191,7 @@ describe("the run", () => {
     await lookAtPage(engine, pageId);
     await runPaymentWork(engine);
     world.dashboard.refund(await payRef(pageId), 30_000);
-    askedAgo(61);
+    minutesPass(61);
     await runPaymentWork(engine);
     expect(sumsOf(orderId)).toEqual([["payment", 130_000], ["refund", 30_000]]);
   });
@@ -211,11 +213,11 @@ describe("the run", () => {
     const before = until();
     const mine = (await engine.doors.accounts()).due.find((a) => a.account === account)!;
     expect(before - Date.parse(mine.since)).toBe(10 * 60_000);
-    askedAgo(61);
+    minutesPass(61);
     world.faults.next("changedSince", "line_cut_before");
     expect((await runPaymentWork(engine)).silent).toBeGreaterThanOrEqual(1);
     expect(until()).toBe(before);
-    askedAgo(61);
+    minutesPass(61);
     await runPaymentWork(engine);
     expect(until()).toBeGreaterThan(before);
   });
@@ -239,8 +241,7 @@ describe("the run", () => {
     // Twelve runs in an hour: eleven more ask only for the page that waits.
     asked.pages = 0;
     for (let run = 1; run <= 11; run += 1) {
-      askedAgo(run * 5);
-      due(pageId);
+      minutesPass(5);
       await runPaymentWork(counting);
     }
     expect(asked).toEqual({ changes: 1, pages: 11 });
@@ -249,7 +250,7 @@ describe("the run", () => {
     expect(await lookAtPage(counting, pageId)).toMatchObject({ ok: true, state: "paid" });
     expect(sumsOf(orderId)).toEqual([["payment", 105000]]);
     expect(asked.changes).toBe(1);
-    askedAgo(60);
+    minutesPass(5);
     await runPaymentWork(counting);
     expect(asked.changes).toBe(2);
   });
@@ -284,6 +285,147 @@ describe("the run", () => {
   });
 });
 
+describe("ten days without a timer", () => {
+  it("a refund of 1,050.00 on day two is in the books after some runs, and none hangs", async () => {
+    const orderId = await booked(shop, 105_000);
+    const { pageId } = await opened(engine, all(shop, orderId));
+    const ref = refOf(pageId);
+    world.customer.pays(ref, { method: "card" });
+    await lookAtPage(engine, pageId);
+    world.dashboard.refund(await payRef(pageId), 105_000);
+    sqlValue(`update platform_private.payment_accounts set changes_until = now() - interval '10 days', changes_next_at = null where account = '${account}';`);
+    const refundAt = Date.now() - 8 * 24 * 60 * 60_000;
+    const asked: { since: number; until: number }[] = [];
+    // The provider tells six hours at a time, and takes 60 ms for it.
+    const slow = engineOn(world, {
+      paymentsFor: (a) => {
+        const payments = world.paymentsFor(a);
+        if (a.account !== account) return payments;
+        return {
+          ...payments,
+          changedSince: async (from: string) => {
+            await new Promise((go) => setTimeout(go, 60));
+            const since = Date.parse(from);
+            const until = Math.min(since + 6 * 60 * 60_000, Date.now());
+            asked.push({ since, until });
+            return { ok: true, refs: since <= refundAt && refundAt < until ? [ref] : [], until: new Date(until).toISOString() };
+          },
+        } as Payments;
+      },
+    });
+    const now = () => asked.length > 0 && asked.at(-1)!.until > Date.now() - 60_000;
+    let runs = 0;
+    for (; runs < 60 && !now(); runs += 1) {
+      const began = Date.now();
+      await runPaymentWork(slow, { budgetMs: 5000, startWithinMs: 500 });
+      expect(Date.now() - began).toBeLessThan(5000);
+      if (runs === 0) expect(sumsOf(orderId)).toEqual([["payment", 105_000]]);
+      minutesPass(5);
+    }
+    expect(runs).toBeGreaterThan(1);
+    expect(runs).toBeLessThan(60);
+    await runPaymentWork(slow);
+    expect(sumsOf(orderId)).toEqual([["payment", 105_000], ["refund", 105_000]]);
+    // Every question began ten minutes before the last "until": no hole.
+    for (let i = 1; i < asked.length; i += 1) expect(asked[i - 1].until - asked[i].since).toBe(10 * 60_000);
+    // Now it has caught up: an hour's rest.
+    const before = asked.length;
+    minutesPass(50);
+    await runPaymentWork(slow);
+    expect(asked).toHaveLength(before);
+    expect(slow.troubles).toEqual([]);
+  });
+});
+
+describe("an answer that can't be read", () => {
+  /** The provider's answers about these pages can't be read while `unread` is true. */
+  function reader() {
+    const is = { unread: true, asked: 0 };
+    const reading = engineOn(world, {
+      paymentsFor: (a) => {
+        const payments = world.paymentsFor(a);
+        return {
+          ...payments,
+          standing: async (ref: string) => {
+            is.asked += 1;
+            return is.unread ? { ok: false, code: "not_understood" } : payments.standing(ref);
+          },
+        } as unknown as Payments;
+      },
+    });
+    return { is, reading };
+  }
+
+  it("one red line at once, one mail, asked once an hour; then readable: 1,050.00 is in the books", async () => {
+    const { orderId } = await onlineHold(shop);
+    const { pageId } = await opened(engine, wish(shop, orderId));
+    world.messages.next("never");
+    world.customer.pays(refOf(pageId), { method: "card" });
+    const { is, reading } = reader();
+    // The changes' own question is left out: here the page's turn counts.
+    reading.doors = { ...reading.doors, accounts: async () => ({ total: 1, due: [] }) };
+    await runPaymentWork(reading);
+    expect(linesOf(orderId)).toMatchObject([{ what: "not_understood", amount: 105_000, settled: false }]);
+    expect(reading.troubles).toEqual(["not_understood"]);
+    for (let run = 1; run <= 11; run += 1) {
+      minutesPass(5);
+      await runPaymentWork(reading);
+    }
+    expect(is.asked).toBe(1);
+    minutesPass(6);
+    await runPaymentWork(reading);
+    expect(is.asked).toBe(2);
+    expect(redLines(orderId)).toEqual(["not_understood"]);
+    expect(reading.troubles).toEqual(["not_understood"]);
+    expect(sumsOf(orderId)).toEqual([]);
+
+    is.unread = false;
+    minutesPass(61);
+    await runPaymentWork(reading);
+    expect([sumsOf(orderId), statusOf(orderId)]).toEqual([[["payment", 105_000]], "booked"]);
+    expect(redLines(orderId)).toEqual(["not_understood"]);
+  });
+
+  it("settled by a person: it doesn't come back, and nobody is mailed again", async () => {
+    const orderId = await booked(shop);
+    const { pageId } = await opened(engine, wish(shop, orderId));
+    const { reading } = reader();
+    await lookAtPage(reading, pageId);
+    sqlValue(`update platform.payment_red_lines set settled_at = now(), settled_by = '${shop.members.owner.id}' where page_id = '${pageId}';`);
+    await lookAtPage(reading, pageId);
+    expect(linesOf(orderId)).toMatchObject([{ what: "not_understood", settled: true }]);
+    expect(reading.troubles).toEqual(["not_understood"]);
+  });
+
+  it("a paid page whose refund can't be read comes up once an hour until it can", async () => {
+    const orderId = await booked(shop, 130_000);
+    const { pageId } = await opened(engine, all(shop, orderId));
+    const ref = refOf(pageId);
+    world.customer.pays(ref, { method: "card" });
+    await lookAtPage(engine, pageId);
+    world.dashboard.refund(await payRef(pageId), 30_000);
+    const { reading } = reader();
+    // By a message, which knows only the provider's number.
+    expect(await lookByRef(reading, { provider: "pretend", account }, ref)).toBe("done");
+    expect(redLines(orderId)).toEqual(["not_understood"]);
+    expect(await engine.doors.nextPage()).toBeNull();
+    minutesPass(61);
+    expect(await engine.doors.nextPage()).toBe(pageId);
+    await lookAtPage(engine, pageId);
+    expect(sumsOf(orderId)).toEqual([["payment", 130_000], ["refund", 30_000]]);
+    minutesPass(61);
+    expect(await engine.doors.nextPage()).toBeNull();
+  });
+
+  it("a number that can't be read and is no page of ours: left alone", async () => {
+    const { reading } = reader();
+    const before = sqlValue("select count(*) from platform.payment_red_lines;");
+    expect(await lookByRef(reading, { provider: "pretend", account }, "somebody-elses")).toBe("done");
+    expect(sqlValue("select count(*) from platform.payment_red_lines;")).toBe(before);
+    expect(reading.troubles).toEqual([]);
+  });
+});
+
 describe("the doors", () => {
   const calls: [string, object][] = [
     ["payment_look", { p_page_id: "00000000-0000-4000-8000-000000000000" }],
@@ -291,6 +433,7 @@ describe("the doors", () => {
     ["payment_looked", { p_page_id: "00000000-0000-4000-8000-000000000000", p_asked_at: "2026-12-01T00:00:00Z" }],
     ["payment_pages_to_look_at", {}],
     ["payment_accounts_to_ask", {}],
+    ["payment_not_understood", {}],
     ["payment_changes_heard", { p_account_id: "00000000-0000-4000-8000-000000000000", p_refs: [] }],
   ];
   it.each(calls)("%s: only with the secret, and only for our server", async (fn, args) => {

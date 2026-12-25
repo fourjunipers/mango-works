@@ -12,7 +12,8 @@
 --       public.payment_looked(secret, page, asked_at, never_opened)
 --       public.payment_pages_to_look_at(secret, limit)
 --       public.payment_accounts_to_ask(secret)
---       public.payment_changes_heard(secret, account, refs, until)
+--       public.payment_changes_heard(secret, account, refs, then, until)
+--       public.payment_not_understood(secret, page, asked_at, provider, account, ref)
 --  3. platform.order_payment_pages(): what the order page shows.
 --
 -- No function that was there before is created again, and no function of the
@@ -24,12 +25,14 @@
 -- turns, and the second finds the first one's page. payment_looked() takes the
 -- one page's row. payment_pages_to_look_at() takes page rows skip locked and
 -- never waits. payment_changes_heard() takes the account's page rows in id
--- order, then the account's row; whoever holds a page's row waits for no other
+-- order, then the account's row. payment_not_understood() takes the order's
+-- row for key share, as its red line's key does, then the page's. Whoever holds a page's row waits for no other
 -- page's. payment_accounts_to_ask() takes account rows skip locked, with nothing
 -- else in hand, and never waits. None of them takes an order's row after a page's.
 --
 -- This migration's own locks: ACCESS EXCLUSIVE on the two tables for the new
--- columns (no default, so nothing is rewritten), waited for at most 3 seconds.
+-- columns (no default, so nothing is rewritten) and on the red lines for their
+-- list of codes (read once), waited for at most 3 seconds each.
 
 do $$
 begin
@@ -49,6 +52,8 @@ alter table platform_private.payment_pages
   add column moved_at timestamptz,
   -- Asked for at this moment and nothing written, because it isn't ours.
   add column looked_at timestamptz,
+  -- Asked for at this moment, and the answer couldn't be read.
+  add column not_understood_at timestamptz,
   -- When the timer last took it up.
   add column tried_at timestamptz;
 
@@ -56,10 +61,24 @@ comment on column platform_private.payment_pages.sent is
   'What was sent to the provider beside the row''s own amount and time: sent the same again under the same key. Holds no personal detail and no secret.';
 
 alter table platform_private.payment_accounts
-  -- When a timer last took the account up to ask what changed there.
-  add column changes_asked_at timestamptz,
+  -- When a timer asks the account next what changed there; null: at once.
+  add column changes_next_at timestamptz,
+  -- Since when its changes can't be heard to the end.
+  add column changes_stuck_at timestamptz,
   -- The provider's own time up to which its changes were heard.
   add column changes_until timestamptz;
+
+-- One more thing for a person to look at: the provider answered, and its answer
+-- can't be read. Nothing was written.
+alter table platform.payment_red_lines
+  drop constraint payment_red_lines_what_check;
+alter table platform.payment_red_lines
+  add constraint payment_red_lines_what_check check (what in (
+    'wrong_account', 'wrong_reference', 'wrong_site', 'wrong_kind', 'wrong_currency',
+    'wrong_amount', 'second_page', 'paid_twice', 'paid_too_late', 'heard_too_late',
+    'order_canceled', 'heard_after_a_day', 'refund_failed', 'chargeback', 'chargeback_lost',
+    'refund_not_written', 'chargeback_not_written', 'return_not_written', 'hold_not_written',
+    'hold_missing', 'not_understood'));
 
 -- 2. Reading ------------------------------------------------------------------------------------
 -- Opened, as far as we know, and its answer never came: within a day the same
@@ -75,6 +94,20 @@ as $function$
 $function$;
 
 revoke all on function platform_private.payment_page_is_lost(platform_private.payment_pages)
+  from public, anon, authenticated, service_role;
+
+-- The last answer about it couldn't be read, and none since could.
+create function platform_private.payment_page_is_unread(p platform_private.payment_pages)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $function$
+  select coalesce((p).not_understood_at
+    > greatest((p).asked_at, (p).looked_at, '-infinity'::timestamptz), false);
+$function$;
+
+revoke all on function platform_private.payment_page_is_unread(platform_private.payment_pages)
   from public, anon, authenticated, service_role;
 
 -- payment_page()'s answer with what was sent, and whether it may be sent
@@ -301,6 +334,8 @@ grant execute on function public.payment_looked(text, uuid, timestamptz, boolean
 -- A page handed out rests: two runs at once never take the same one, and one
 -- that hangs comes again after the others. Four minutes for a timer of five;
 -- an hour for a hold and for a page older than a day.
+-- A page whose answer can't be read comes up once an hour and no oftener,
+-- whatever its state, until an answer can be read again.
 create function public.payment_pages_to_look_at(p_secret text, p_limit integer default 1)
 returns jsonb
 language plpgsql
@@ -323,7 +358,10 @@ begin
   with due as (
     select g.id
     from platform_private.payment_pages g
-    where (
+    where case when platform_private.payment_page_is_unread(g) then
+        (g.provider_ref is not null or platform_private.payment_page_is_lost(g))
+        and (g.tried_at is null or g.tried_at < v_now - interval '1 hour')
+      else (
         g.moved_at > greatest(g.asked_at, g.looked_at, '-infinity')
         and (g.tried_at is null or g.tried_at < g.moved_at
           or g.tried_at < v_now - interval '4 minutes'))
@@ -334,6 +372,7 @@ begin
         and (g.tried_at is null or g.tried_at < v_now - case
           when g.state = 'held' or g.created_at < v_now - interval '1 day'
           then interval '1 hour' else interval '4 minutes' end))
+      end
     order by greatest(g.asked_at, g.looked_at, g.tried_at) nulls first, g.id
     limit p_limit
     for no key update skip locked
@@ -355,6 +394,8 @@ create index payment_pages_open_idx on platform_private.payment_pages (tried_at)
   where state is null or state in ('awaiting_customer', 'processing', 'held');
 create index payment_pages_moved_idx on platform_private.payment_pages (moved_at)
   where moved_at is not null;
+create index payment_pages_unread_idx on platform_private.payment_pages (not_understood_at)
+  where not_understood_at is not null;
 create index payment_pages_ref_idx on platform_private.payment_pages (account_id, provider_ref)
   where provider_ref is not null;
 
@@ -367,7 +408,8 @@ create index payment_pages_ref_idx on platform_private.payment_pages (account_id
 -- Once an hour for each account, and by one timer of two: a provider counts
 -- what we read (Stripe allows a quiet account 10,000 reads in 30 days), and the
 -- pages somebody waits for are looked at every five minutes anyway. An account
--- that didn't answer is asked again an hour later, from the same moment on.
+-- that didn't answer is asked again an hour later, from the same moment on; one
+-- that has more to tell, in a few minutes (payment_changes_heard()).
 -- Answers { ok, total, accounts }: how many there are, and those due now.
 create function public.payment_accounts_to_ask(p_secret text)
 returns jsonb
@@ -391,19 +433,19 @@ begin
   with due as (
     select a.id from platform_private.payment_accounts a
     where (a.ended_at is null or a.ended_at > v_now - interval '180 days')
-      -- Half a timer's step short of the hour, so that it is never 65 minutes.
-      and (a.changes_asked_at is null
-        or a.changes_asked_at < v_now - interval '57 minutes 30 seconds')
+      and (a.changes_next_at is null or a.changes_next_at <= v_now)
     order by a.id
     for no key update skip locked
   ), taken as (
-    update platform_private.payment_accounts a set changes_asked_at = v_now
+    -- Half a timer's step short of the hour, so that it is never 65 minutes.
+    update platform_private.payment_accounts a
+    set changes_next_at = v_now + interval '57 minutes 30 seconds'
     from due where a.id = due.id
     returning a.*
   )
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', a.id, 'provider', a.provider, 'account', a.account, 'live', a.live,
-      'since', to_char(greatest(
+      'stuck_since', a.changes_stuck_at, 'since', to_char(greatest(
         coalesce(a.changes_until, a.created_at) - interval '10 minutes',
         v_now - interval '29 days') at time zone 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by a.changes_until nulls first, a.id),
@@ -418,11 +460,17 @@ revoke all on function public.payment_accounts_to_ask(text)
 grant execute on function public.payment_accounts_to_ask(text) to anon;
 
 -- Notes that something moved on these pages, and answers the numbers we have
--- no page for. p_until: heard up to there; null while some are still unclear.
+-- no page for. p_then: what comes after the question.
+--   null     nothing yet: these numbers are noted, no more;
+--   'more'   heard up to p_until, and there is more: again in a few minutes;
+--   'done'   heard up to p_until, which is now: again in an hour;
+--   'soon'   a number isn't clear: the same again in a few minutes;
+--   'later'  the answer can't be read: the same again in an hour.
 create function public.payment_changes_heard(
   p_secret text,
   p_account_id uuid,
   p_refs text[],
+  p_then text default null,
   p_until timestamptz default null
 )
 returns jsonb
@@ -433,6 +481,7 @@ set search_path = ''
 set lock_timeout = '6s'
 as $function$
 declare
+  v_now timestamptz := clock_timestamp();
   v_unknown jsonb;
 begin
   if current_setting('transaction_read_only') = 'on' then
@@ -440,7 +489,10 @@ begin
   end if;
   perform platform_private.require_payments_secret(p_secret);
   -- A time still to come would skip everything until then.
-  if p_refs is null or p_until > clock_timestamp() + interval '5 minutes' then
+  if p_refs is null or p_until > v_now + interval '5 minutes'
+    or p_then not in ('more', 'done', 'soon', 'later')
+    or (p_until is not null) <> (coalesce(p_then, '') in ('more', 'done'))
+  then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   perform 1 from platform_private.payment_pages g
@@ -454,18 +506,89 @@ begin
   where r.ref is not null and not exists (
     select 1 from platform_private.payment_pages g
     where g.account_id = p_account_id and g.provider_ref = r.ref);
-  if p_until is not null then
+  if p_then is not null then
     update platform_private.payment_accounts a
-    set changes_until = greatest(a.changes_until, p_until)
+    set changes_until = greatest(a.changes_until, p_until),
+      changes_stuck_at = case when p_until is null then coalesce(a.changes_stuck_at, v_now) end,
+      changes_next_at = v_now + case when p_then in ('more', 'soon')
+        then interval '4 minutes' else interval '57 minutes 30 seconds' end
     where a.id = p_account_id;
   end if;
   return jsonb_build_object('ok', true, 'unknown', v_unknown);
 end;
 $function$;
 
-revoke all on function public.payment_changes_heard(text, uuid, text[], timestamptz)
+revoke all on function public.payment_changes_heard(text, uuid, text[], text, timestamptz)
   from public, anon, authenticated, service_role;
-grant execute on function public.payment_changes_heard(text, uuid, text[], timestamptz) to anon;
+grant execute on function public.payment_changes_heard(text, uuid, text[], text, timestamptz)
+  to anon;
+
+-- The provider answered about this page, and its answer can't be read: one red
+-- line, at once, and the page rests for an hour. The page is named by its id,
+-- with asked_at as payment_look() gave it, or by the provider's number for it.
+-- Answers { ok, first }: first is true once for each page, for the error mail.
+create function public.payment_not_understood(
+  p_secret text,
+  p_page_id uuid default null,
+  p_asked_at timestamptz default null,
+  p_provider text default null,
+  p_account text default null,
+  p_ref text default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_id uuid := p_page_id;
+  v_asked timestamptz := coalesce(p_asked_at, clock_timestamp());
+  v_page platform_private.payment_pages%rowtype;
+  v_first boolean;
+begin
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'use_post' using errcode = '25006';
+  end if;
+  perform platform_private.require_payments_secret(p_secret);
+  if v_asked > clock_timestamp() then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if v_id is null then
+    select g.id into v_id
+    from platform_private.payment_pages g
+    join platform_private.payment_accounts a on a.id = g.account_id
+    where a.provider = p_provider and a.account = p_account and g.provider_ref = p_ref
+    order by g.created_at desc, g.id
+    limit 1;
+  end if;
+  perform 1 from platform.orders o
+  where o.id = (select g.order_id from platform_private.payment_pages g where g.id = v_id)
+  for key share;
+  select g.* into v_page from platform_private.payment_pages g
+  where g.id = v_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  -- An answer asked for later could be read.
+  if v_asked <= greatest(v_page.asked_at, v_page.looked_at) then
+    return jsonb_build_object('ok', true, 'first', false);
+  end if;
+  v_first := not platform_private.has_payment_red_line(v_page.id, 'not_understood', '');
+  perform platform_private.payment_red_line(v_page, 'not_understood', '', v_page.amount);
+  update platform_private.payment_pages g
+  set not_understood_at = greatest(g.not_understood_at, v_asked), tried_at = clock_timestamp()
+  where g.id = v_page.id;
+  return jsonb_build_object('ok', true, 'first', v_first);
+end;
+$function$;
+
+revoke all on function public.payment_not_understood(text, uuid, timestamptz, text, text, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.payment_not_understood(text, uuid, timestamptz, text, text, text)
+  to anon;
 
 -- 7. What the order page shows ------------------------------------------------------------------
 -- For whoever sees orders: the order's payment pages, newest first; for owner
@@ -522,12 +645,16 @@ begin
     select * from (values
       ('platform_private.payment_page_is_lost(platform_private.payment_pages)', false, 's', false,
         array[]::text[]),
+      ('platform_private.payment_page_is_unread(platform_private.payment_pages)', false, 's', false,
+        array[]::text[]),
       ('public.payment_look(text,uuid)', true, 'v', true, array['anon']),
       ('public.open_payment_page(text,uuid,uuid,jsonb)', true, 'v', true, array['anon']),
       ('public.payment_looked(text,uuid,timestamptz,boolean)', true, 'v', true, array['anon']),
       ('public.payment_pages_to_look_at(text,integer)', true, 'v', true, array['anon']),
       ('public.payment_accounts_to_ask(text)', true, 'v', true, array['anon']),
-      ('public.payment_changes_heard(text,uuid,text[],timestamptz)', true, 'v', true,
+      ('public.payment_changes_heard(text,uuid,text[],text,timestamptz)', true, 'v', true,
+        array['anon']),
+      ('public.payment_not_understood(text,uuid,timestamptz,text,text,text)', true, 'v', true,
         array['anon']),
       ('platform.order_payment_pages(uuid,uuid)', true, 's', false,
         array['authenticated', 'service_role'])

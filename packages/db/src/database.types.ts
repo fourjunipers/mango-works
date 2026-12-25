@@ -3166,13 +3166,16 @@ isOneToOne: true
 { Args: { "p_secret": string }; Returns: Json
                            },
 "payment_changes_heard":
-{ Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_until"?: string }; Returns: Json
+{ Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_then"?: string,"p_until"?: string }; Returns: Json
                            },
 "payment_look":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json
                            },
 "payment_looked":
 { Args: { "p_asked_at": string,"p_never_opened"?: boolean,"p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_not_understood":
+{ Args: { "p_account"?: string,"p_asked_at"?: string,"p_page_id"?: string,"p_provider"?: string,"p_ref"?: string,"p_secret": string }; Returns: Json
                            },
 "payment_page":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json

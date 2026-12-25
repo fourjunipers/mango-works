@@ -1,7 +1,8 @@
 import "server-only";
 import { PaymentsSetupError, type PaymentAccount } from "@mango/payments";
 import type { Engine } from "./engine";
-import { lookAtPage } from "./look";
+import { again, lookAtPage } from "./look";
+import { isNotUnderstood } from "./not-understood";
 
 /**
  * A MESSAGE FROM A PROVIDER is a knock on the door: is it genuine, and which
@@ -53,6 +54,12 @@ export async function lookByRef(engine: Engine, account: PaymentAccount, ref: st
   const answer = await engine.paymentsFor(account).standing(ref);
   if (!answer.ok) {
     if (answer.code === "not_ours" || answer.code === "not_found") return "done";
+    if (isNotUnderstood(answer.code)) {
+      // Whose it is can't be read either: only a page we know by this number is ours.
+      const told = await again(() => engine.doors.notUnderstood({ account, ref }));
+      if (told.ok && told.first) engine.report({ what: "not_understood", detail: "message" });
+      return "done";
+    }
     if (answer.code !== "no_answer" && answer.code !== "busy")
       engine.report({ what: "provider_refused", detail: answer.code });
     return "later";
@@ -60,7 +67,7 @@ export async function lookByRef(engine: Engine, account: PaymentAccount, ref: st
   const { reference } = answer.standing;
   if (!UUID.test(reference)) return "done";
   const looked = await lookAtPage(engine, reference, { ref, via: account });
-  return looked.ok || looked.reason === "not_found" ? "done" : "later";
+  return looked.ok || looked.reason === "not_found" || looked.reason === "not_understood" ? "done" : "later";
 }
 
 /** The body as text, or null when it is longer than any real message. */

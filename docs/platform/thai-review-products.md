@@ -3701,6 +3701,7 @@ Branch `platform/payments-engine`. How a payment made on a payment page stands, 
 | `OnlinePayments.check.refused.no_answer` | No answer yet. Please don't take the money again. Check again in a few minutes. | ยังไม่ได้รับคำตอบ กรุณาอย่าเก็บเงินซ้ำ และตรวจสอบอีกครั้งในอีกไม่กี่นาที |
 | `OnlinePayments.check.refused.try_again` | Someone else was working on this order. Check again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ กรุณาตรวจสอบอีกครั้ง |
 | `OnlinePayments.check.refused.not_written` | Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again. | ได้รับเงินแล้วแต่บันทึกไม่ได้ ระบบแจ้ง Mango Works แล้ว กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.check.refused.not_understood` | The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ เจ้าของร้านหรือผู้จัดการต้องตรวจสอบใน Dashboard ของผู้ให้บริการ กรุณาอย่าเก็บเงินซ้ำ |
 | `OnlinePayments.check.refused.failed` | This couldn't be checked. Mango Works has been told. | ตรวจสอบไม่ได้ ระบบแจ้ง Mango Works แล้ว |
 | `OnlinePayments.answerBy` | Answer by {time}. | ตอบภายใน {time} |
 | `OnlinePayments.settle.button` | Settled | จัดการแล้ว |
@@ -3731,5 +3732,6 @@ Branch `platform/payments-engine`. How a payment made on a payment page stands, 
 | `OnlinePayments.red.chargeback_not_written` | This much was taken back and doesn't fit into the order. | เงินจำนวนนี้ถูกเรียกคืน แต่บันทึกในคำสั่งจองไม่ได้ |
 | `OnlinePayments.red.return_not_written` | Money came back to us (from a dispute or a failed refund) and couldn't be entered. | มีเงินกลับเข้ามา (จากข้อโต้แย้งหรือการคืนเงินที่ไม่สำเร็จ) แต่บันทึกไม่ได้ |
 | `OnlinePayments.red.hold_not_written` | What was taken from the hold or let go couldn't be entered. Compare it with what staff entered. | ยอดที่หักหรือปล่อยจากวงเงินที่กันไว้บันทึกไม่ได้ กรุณาตรวจสอบกับที่พนักงานบันทึก |
+| `OnlinePayments.red.not_understood` | The payment provider's answer can't be read. Look in its Dashboard. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ กรุณาตรวจสอบใน Dashboard ของผู้ให้บริการ |
 | `OnlinePayments.red.hold_missing` | A hold on the card couldn't be entered. No money has moved. | บันทึกการกันวงเงินบนบัตรไม่ได้ ยังไม่มีการตัดเงิน |
 | `OnlinePayments.red.other` | Something about this payment needs a look. | มีเรื่องเกี่ยวกับการชำระเงินนี้ที่ต้องตรวจสอบ |
