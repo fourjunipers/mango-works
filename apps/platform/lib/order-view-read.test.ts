@@ -815,17 +815,20 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
       const view = orderViewFrom(
         read({
           order: { ...read().order, status, state: "reserved", channel } as OrderViewRead["order"],
-          rentals: [rental("1", { stage: status === "new" ? "held" : "reserved" })],
+          // Two bikes: the last one never has an X.
+          rentals: ["1", "2"].map((n) => rental(n, { stage: status === "new" ? "held" : "reserved" })),
         }),
         NOW,
       );
       return {
         more: view.more.map((m) => m.action),
         rental: view.rentals[0].actions.map((a) => a.action),
+        x: view.rentals.map((r) => r.remove !== undefined),
       };
     };
-    expect(of("new", "booking_page")).toEqual({ more: ["cancel_order"], rental: [] });
-    expect(of("new", "walk_in").rental).toEqual(["assign_unit", "change_dates", "cancel_rental"]);
+    expect(of("new", "booking_page")).toEqual({ more: ["cancel_order"], rental: [], x: [false, false] });
+    // "Cancel rental" is the X at the end of the line.
+    expect(of("new", "walk_in")).toMatchObject({ rental: ["assign_unit", "change_dates"], x: [true, true] });
     expect(of("booked", "booking_page")).toEqual(of("booked", "walk_in"));
   });
 

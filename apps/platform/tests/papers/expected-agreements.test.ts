@@ -82,9 +82,11 @@ describe("version 1 stays as it is", () => {
       .sort()
       .map((name) => `${name} ${sha(text(at(path + name)))}`)
       .join("\n");
+  // Changed once since: the credit card at the counter (20270101003700) added
+  // the method "terminal" to check.ts and labels.ts, one line each.
   it("its templates, letter for letter", () => {
     expect(sha(all("../../lib/papers/templates/v1/"))).toBe(
-      "85b649b81d7dce77ec2de834daaa8f0fb227feb655711c5a8c7974ae1a23305e",
+      "bfb3273226d25b65a7f3c728a95952962866d16411a36743ce0ce287f3264be0",
     );
   });
   // expected.test.ts draws every sample and compares it with these files.
