@@ -3,7 +3,6 @@ import { createHmac } from "node:crypto";
 import { isShopClosedOn } from "@mango/core/closures";
 import { rentalDays } from "@mango/core/rental-days";
 import { fromWallClock, toWallClock } from "@mango/core/zoned";
-import { createPublicClient } from "@mango/db/public";
 import type { AvailabilityRow, BookingInputs } from "./booking-inputs";
 import {
   decideOnline,
@@ -12,6 +11,8 @@ import {
   type OnlineRefusal,
 } from "./book-online";
 import { rulesFromStored, type StoredChargeRules } from "./charge-rules";
+import { door, failed, type PageDeps } from "./page-doors";
+import { openPaying, payNow, paySums, stopPaying, type PayAnswer, type PaySums, type ToPay } from "./page-pay";
 import { extrasOf, type PricingInputs } from "./pricing-inputs";
 import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
 
@@ -32,7 +33,9 @@ import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
 
 export type PageRead = {
   ok: true;
-  shop: { name: string; currency: string; locale: string; cancel_text: string | null };
+  shop: { name: string; currency: string; locale: string; cancel_text: string | null;
+    /** What is paid when booking, in hundredths of a percent of everything; null: nothing. */
+    pay_share_bp: number | null };
   place: { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
   limits: { bikes: number; days: number; months_ahead: number };
   vehicles: { id: string; name: string }[];
@@ -43,33 +46,16 @@ export type PageRead = {
   rules: StoredChargeRules;
   dates: "too_long" | "too_far" | null;
   stock: AvailabilityRow[] | null;
-  repeat: { code: string } | { other: true } | null;
+  /**
+   * What this key booked before. `pay`: held, and still to be paid; `look`: ask
+   * how it stands; `ended`: nothing was paid in time, and nothing is booked.
+   */
+  repeat: { code: string; pay?: ToPay } | { look: true } | { ended: true } | { other: true } | null;
 };
 
 export type PageTime = { start: Date; end: Date };
 
-type Reply = { data: unknown; error: { code?: string; message: string } | null };
-export type PageDoors = {
-  rpc(fn: "show_booking_page" | "book_from_page", args: Record<string, unknown>): PromiseLike<Reply>;
-};
-export type PageDeps = {
-  /** What the doors check: 64 hex characters. */
-  secret: string;
-  doors?: PageDoors;
-  now?: () => Date;
-};
-
-async function door(
-  deps: PageDeps,
-  fn: "show_booking_page" | "book_from_page",
-  args: Record<string, unknown>,
-): Promise<Reply> {
-  const doors = deps.doors ?? (createPublicClient() as unknown as PageDoors);
-  return doors.rpc(fn, { p_secret: deps.secret, ...args });
-}
-/** An error with its code, and nothing of what was sent. */
-const failed = (fn: string, code?: string) =>
-  Object.assign(new Error(`${fn} failed`), { code });
+export type { PageDeps, PageDoors } from "./page-doors";
 
 /** The page of the shop at that address, or null: there is none, or it is off. */
 export async function readPage(
@@ -321,13 +307,7 @@ export type PageChoice = {
    */
   sets: PageSums[];
 };
-export type PageSums = {
-  total: string;
-  /** Taken at pickup, given back at the return. */
-  deposit: string;
-  /** Both together: what to bring. */
-  bring: string;
-};
+export type PageSums = PaySums;
 
 /** What can be ticked with this bike for this time. */
 function tickable(read: PageRead, time: PageTime, wanted: Omit<Wanted, "extras">, now: Date) {
@@ -359,7 +339,8 @@ export function choiceOf(
     const decided = decide(read, time, { ...wanted, extras: ticked }, now);
     if (!decided.ok) throw new Error("An extra can't be booked with the others");
     const [total, deposit] = [totalOf(decided), BigInt(decided.quote.deposit.amount)];
-    sets.push({ total: String(total), deposit: String(deposit), bring: String(total + deposit) });
+    const share = payNow(String(total), read.shop.pay_share_bp, read.shop.currency);
+    sets.push(paySums(String(total), share, String(deposit)));
   }
   return {
     id: bike.id,
@@ -403,10 +384,13 @@ export type PageBooking = {
   seen: string;
   /** The internet address the request came from. Kept as a hash, for a day. */
   address: string;
+  /** The key of this browser's last booking that wasn't paid: let go of first. */
+  before?: string | null;
 };
 
 export type PageAnswer =
   | { ok: true; code: string }
+  | PayAnswer
   /** The price moved since: this is it now. Nothing was booked. */
   | { ok: false; reason: "price"; total: string }
   | {
@@ -483,8 +467,25 @@ async function bookOnce(
   // shop's clock, which says what the two times are.
   const before = await readPage(request.shop, { repeat }, deps);
   if (!before?.inputs) return told("not_found");
+  const { times } = request;
+  const paying = {
+    shop: request.shop, key: request.key, language: customer.language,
+    back: `/book/${request.shop}?${new URLSearchParams({ ...times, n: String(request.bikes), bike: request.bike })}`,
+  };
   if (before.repeat) {
-    return "code" in before.repeat ? { ok: true, code: before.repeat.code } : told("other_contents");
+    if ("look" in before.repeat) return { ok: true, look: request.key };
+    if ("ended" in before.repeat) return { ok: false, reason: "not_paid" };
+    if ("other" in before.repeat) return told("other_contents");
+    const { code, pay } = before.repeat;
+    if (!pay) return { ok: true, code };
+    return deps.pay ? openPaying({ ...paying, code }, pay, deps) : told("no_payments");
+  }
+  // The shop takes money and this site can't: no bike is held for nothing.
+  if (before.shop.pay_share_bp !== null && !deps.pay) return told("no_payments");
+  // Never two held bookings for one browser. That one may have been paid.
+  if (request.before && request.before !== request.key
+    && (await stopPaying(request.shop, request.before, deps)) === "look") {
+    return { ok: true, look: request.before };
   }
   const now = (deps.now ?? (() => new Date()))();
   if (!canBeTapped(openDays(before, now), request.times)) return told("outside_hours");
@@ -540,6 +541,7 @@ async function bookOnce(
     if (error.code === "P0001" || error.code === "22023") return told("refused");
     throw failed("book_from_page", error.code);
   }
-  const made = data as { ok: true; code: string } | { ok: false; reason: string };
-  return made.ok ? { ok: true, code: made.code } : told(made.reason);
+  const made = data as { ok: true; code: string; pay?: ToPay } | { ok: false; reason: string };
+  if (!made.ok) return told(made.reason);
+  return made.pay ? openPaying({ ...paying, code: made.code }, made.pay, deps) : { ok: true, code: made.code };
 }
