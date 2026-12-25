@@ -5,16 +5,19 @@
  * Send. The real doors and the real outbox, a fake provider: no message
  * leaves this machine. Every run is limited to this file's shop.
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { bookFromPage, choiceOf, readPage, timeOfWall, type PageDoors } from "@mango/booking/booking-page";
+import { pageMoney } from "@/lib/booking-page-words";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeTransport } from "@/lib/outbox/transport";
-import { book, extra, forgetToday, newPhone, onlineBike, pageOn, tenOClock, THAI, withBookingSecret, type Ask } from "./booking-page";
+import { book, extra, forgetToday, newPhone, onlineBike, pageOn, SECRET, tenOClock, THAI, withBookingSecret, type Ask } from "./booking-page";
 import { deleteCustomer } from "./customer-delete";
 import { mergeInto, person } from "./customer-merge";
-import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type Db, type TestTenant } from "./helpers";
+import { anonClient, createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type Db, type TestTenant } from "./helpers";
 import { outbox, ts, type OutboxRow } from "./order-jobs";
-import { answer, cancel, order, type Answer } from "./order-status";
+import { answer, cancel, order, service, type Answer } from "./order-status";
 
 vi.setConfig(GATE_TIMEOUTS);
 withBookingSecret();
@@ -28,11 +31,17 @@ let shopName: string;
 const HOUR = 3_600_000;
 const from = tenOClock(20);
 const to = tenOClock(22);
+/** "2027-01-20T10:00" at the shop, `days` from today. */
+const wall = (days: number) => new Date(tenOClock(days).getTime() + 7 * HOUR).toISOString().slice(0, 16);
 const later = (ms: number) => new Date(Date.now() + ms);
 
 beforeAll(async () => {
   [shop, other] = await Promise.all([createTenant("booking-mails", THAI), createTenant("booking-mails-b", THAI)]);
   pageOn(shop);
+  // As Settings › Pricing saves it: each bike's own deposit.
+  sqlValue(`insert into platform.pricing_settings (tenant_id, currency, deposit_mode)
+    values ('${shop.id}', 'THB', 'per_product')
+    on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode;`);
   const made = await onlineBike(shop, 30);
   bike = { id: made.id, name: sqlValue(`select name from platform.products where id = '${made.id}';`) };
   shopName = sqlValue(`select name from platform.tenants where id = '${shop.id}';`);
@@ -87,6 +96,12 @@ const standing = async (id: string, db: Db = shop.members.staff.db) => {
   return (data as { state: string } | null)?.state ?? null;
 };
 const cancelIt = (id: string) => answer(cancel(shop.members.staff.db, shop, id, "customer", "customer_request"));
+/** The server alone restores an online order today. */
+const restore = async (id: string) => {
+  const { data, error } = await service.rpc("restore_order" as never, { p_tenant_id: shop.id, p_order_id: id } as never);
+  expect(error).toBeNull();
+  expect(data).toMatchObject({ ok: true });
+};
 
 describe("a booking on the page", () => {
   it("queues both mails with the booking, holding the order's id and the language alone", async () => {
@@ -100,18 +115,35 @@ describe("a booking on the page", () => {
   });
 
   it("sends each once: the customer's in the language booked in, the shop's with who, what and a link", async () => {
-    const { id, code } = await booked({
-      bikes: 2,
-      extras: [{ id: delivery }],
-      customer: { full_name: "Anna Marker", language: "th", email: "anna@example.test", local_address: "Hotel Marker" },
-    });
+    const times = { from: wall(20), to: wall(22) };
+    const deps = { secret: SECRET, doors: anonClient().schema("public") as unknown as PageDoors };
+    const time = timeOfWall(times, THAI.timezone);
+    const shown = choiceOf((await readPage(shop.slug, { time }, deps))!, time, { bike: bike.id, bikes: 2 }, new Date())!.sets.at(-1)!;
+    const done = await bookFromPage(
+      {
+        shop: shop.slug,
+        key: randomUUID(),
+        times,
+        bike: bike.id,
+        bikes: 2,
+        extras: [delivery],
+        seen: shown.total,
+        address: "10.1.2.3",
+        customer: { name: "Anna Marker", phone: newPhone(), email: "anna@example.test", hotel: "Hotel Marker", language: "th" },
+      },
+      deps,
+    );
+    const code = done.ok ? done.code : JSON.stringify(done);
+    const id = sqlValue(`select id from platform.orders where tenant_id = '${shop.id}' and code = '${code}';`);
+    const money = (minor: string) => pageMoney(minor, "THB", "th");
+    expect(Number(shown.deposit)).toBeGreaterThan(0);
     const { sent, report } = await run();
     expect(report).toMatchObject({ sent: 2, failed: 0, canceled: 0 });
     const [mine, shops] = [sent.find((e) => e.to[0] === "anna@example.test")!, sent.find((e) => e.to[0] === "shop@example.test")!];
     expect(mine.subject).toContain("จอง");
     expect(mine.from).toBe(`"${shopName}" <sender@example.test>`);
     expect(mine.replyTo).toBe("shop@example.test");
-    for (const part of [code, `2 × ${bike.name}`, "10:00", "1 Test Road", "https://maps.example/x", "+6620000000", "https://wa.me/66800000000", "Write to us to cancel.", "฿4,000"])
+    for (const part of [code, `2 × ${bike.name}`, "10:00", "1 Test Road", "https://maps.example/x", "+6620000000", "https://wa.me/66800000000", "Write to us to cancel.", `: ${money(shown.total)}\n`, `: ${money(shown.deposit)}\n`, `: ${money(shown.bring)}\n`])
       expect(mine.text).toContain(part);
     for (const no of ["Marker", id, "/orders/"]) expect(mine.text + mine.html + mine.subject).not.toContain(no);
     for (const part of ["Anna Marker", "Hotel Marker", `2 × ${bike.name}`, `https://site.test/${shop.slug}/orders/${id}`])
@@ -125,9 +157,7 @@ describe("a booking on the page", () => {
     const { id } = await booked(same);
     await booked(same);
     await cancelIt(id);
-    await answer(
-      shop.members.staff.db.rpc("restore_order" as never, { p_tenant_id: shop.id, p_order_id: id } as never) as never,
-    );
+    await restore(id);
     sqlValue(`update platform.orders set status = 'booked' where id = '${id}';`);
     expect(outbox(shop)).toHaveLength(2);
   });
@@ -261,9 +291,7 @@ describe("Canceled, on Send", () => {
     const { id } = await booked();
     await cancelIt(id);
     await press(id);
-    await answer(
-      shop.members.staff.db.rpc("restore_order" as never, { p_tenant_id: shop.id, p_order_id: id } as never) as never,
-    );
+    await restore(id);
     expect((await run()).sent.filter((e) => /cancel/i.test(e.subject))).toEqual([]);
     await cancelIt(id);
     expect(await standing(id)).toBe("offer");
