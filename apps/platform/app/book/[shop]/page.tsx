@@ -16,11 +16,13 @@ import {
 } from "@mango/booking/booking-page";
 import { bookingPageConfig } from "@/lib/booking-page-config";
 import { firstRead } from "@/lib/booking-page-first";
-import { isShop } from "@/lib/booking-page-form";
+import { isId, isShop } from "@/lib/booking-page-form";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
+import { AfterPaying } from "./after-paying";
 import { AskLink } from "./ask-link";
 import { Before } from "./before";
 import { Details } from "./details";
+import { Unpaid } from "./unpaid";
 import { When } from "./when";
 
 /** The shop's page, or "not found": no such shop, switched off, or closed here. */
@@ -47,8 +49,9 @@ const one = (value: string | string[] | undefined) => (typeof value === "string"
 
 /**
  * Screens 1 and 2 of a shop's booking page (online-booking.md, section 2);
- * screen 3 is Details' own once it is booked. The address holds the time, how
- * many bikes and which one: never anything about the customer.
+ * screen 3 is Details' own once it is booked, or AfterPaying's, back from the
+ * payment page. The address holds the time, how many bikes, which one, and on
+ * the way back the booking's key: never anything about the customer.
  */
 export default async function BookPage({ params, searchParams }: PageProps<"/book/[shop]">) {
   const [{ shop }, query, t, locale] = await Promise.all([params, searchParams, getTranslations("Book"), getLocale()]);
@@ -61,6 +64,27 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
   const money = (minor: string) => pageMoney(minor, read.shop.currency, locale);
   const ask = <AskLink place={read.place} label={t("ask")} />;
   const heading = <h1 className="text-xl font-semibold">{read.shop.name}</h1>;
+
+  // Back from the payment page, whatever can be booked by now.
+  const [paid, stop] = [one(query.paid), one(query.stop)];
+  if (isId(paid) || isId(stop)) {
+    const rest = new URLSearchParams(
+      (["from", "to", "n", "bike"] as const).flatMap((name) => (one(query[name]) ? [[name, one(query[name])]] : [])),
+    );
+    return (
+      <div className="space-y-6">
+        {heading}
+        <AfterPaying
+          shop={shop}
+          payKey={isId(stop) ? stop : paid}
+          came={isId(stop) ? "stop" : "paid"}
+          back={`/book/${shop}${rest.size > 0 ? `?${rest}` : ""}`}
+          currency={read.shop.currency}
+          place={read.place}
+        />
+      </div>
+    );
+  }
 
   if (!read.inputs || !times)
     return (
@@ -100,6 +124,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
   return (
     <div className="space-y-6">
       {heading}
+      <Unpaid />
       <Before shop={shop} currency={read.shop.currency} place={read.place} />
       {wanted && (
         <p role="alert" className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">

@@ -4768,7 +4768,10 @@
     "sums": {
       "total": "Total",
       "deposit": "Deposit, given back at return",
-      "bring": "Bring with you"
+      "bring": "Bring with you",
+      "now": "Paid now",
+      "rest": "Rental still to pay",
+      "due": "Due at pickup"
     },
     "payNothing": "You pay nothing now. You pay at pickup.",
     "book": "Book",
@@ -4795,6 +4798,23 @@
       "body": "There is no booking page here."
     },
     "broken": "Something went wrong. Please try again.",
-    "again": "Try again"
+    "again": "Try again",
+    "pay": {
+      "button": "Pay {amount} and book",
+      "next": "You pay on the next page. The bike is held for you while you pay.",
+      "opening": "Opening the payment page…",
+      "price": "The price is now {total}. Nothing is booked yet. Press the button to take it.",
+      "try_again": "Nothing is booked yet. Please press the button again.",
+      "no_answer": "We don't know yet whether your booking arrived. Press the button again: you won't book twice.",
+      "no_page": "We couldn't open the payment page. Try again.",
+      "not_paid": "Nothing was paid, and nothing is booked.",
+      "checking": "We are checking your payment.",
+      "dontPay": "Please don't pay again.",
+      "slow": "This takes longer than usual. We will email you. Your code is {code}.",
+      "tooLateTitle": "Paid too late",
+      "tooLate": "Your payment of {amount} came too late, and the bike is no longer held. The shop gives the money back. Write to us on WhatsApp.",
+      "canceledTitle": "Canceled",
+      "canceled": "This booking was canceled. If you have a question, write to us on WhatsApp."
+    }
   }
 }

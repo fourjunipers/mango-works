@@ -81,7 +81,7 @@ describe("the payment page is opened", () => {
     expect(await open(pay).answer).toEqual({ ok: true, pay: "https://pay.example.test/1" });
     expect(pay.open).toHaveBeenCalledWith({
       tenantId: "shop", orderId: "order", shareBp: 1000, currency: "THB", code: "K7M2QX", language: "en",
-      returnPath: `/book/bsr?paid=${KEY}`, backPath: `/book/bsr?bike=1&stop=${KEY}`,
+      returnPath: `/book/bsr?bike=1&paid=${KEY}`, backPath: `/book/bsr?bike=1&stop=${KEY}`,
     });
   });
   it("paid already, or being paid: ask how it stands", async () => {

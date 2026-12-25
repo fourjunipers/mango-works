@@ -69,8 +69,18 @@ export function Done({
   );
 }
 
-/** Total, deposit and what to bring. The two last only where there is a deposit. */
-export function Sums({ sums, money }: { sums: { total: string; deposit: string; bring: string }; money: (minor: string) => string }) {
+/**
+ * Total, deposit and what to bring; the two last only where there is a deposit.
+ * Where something is paid when booking: that, what is left, and what is due at
+ * pickup. Every figure comes from the server; nothing is added up here.
+ */
+export function Sums({
+  sums,
+  money,
+}: {
+  sums: Pick<Booked, "total" | "deposit" | "bring" | "now" | "rest">;
+  money: (minor: string) => string;
+}) {
   const t = useTranslations("Book");
   const row = (label: string, value: string, strong = false) => (
     <div className={`flex justify-between gap-4 ${strong ? "font-semibold" : ""}`}>
@@ -81,7 +91,15 @@ export function Sums({ sums, money }: { sums: { total: string; deposit: string; 
   return (
     <dl className="space-y-1">
       {row(t("sums.total"), sums.total, true)}
-      {sums.deposit !== "0" && (
+      {sums.now !== undefined && sums.rest !== undefined && (
+        <>
+          {row(t("sums.now"), sums.now)}
+          {sums.deposit !== "0" && row(t("sums.rest"), sums.rest)}
+          {sums.deposit !== "0" && row(t("sums.deposit"), sums.deposit)}
+          {row(t("sums.due"), sums.bring, true)}
+        </>
+      )}
+      {sums.now === undefined && sums.deposit !== "0" && (
         <>
           {row(t("sums.deposit"), sums.deposit)}
           {row(t("sums.bring"), sums.bring, true)}

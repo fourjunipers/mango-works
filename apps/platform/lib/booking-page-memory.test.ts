@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { bookedBefore, keyFor, phoneStore, remember, type Booked } from "./booking-page-memory";
+import {
+  bookedBefore, draftBefore, keepDraft, keyFor, payingBefore, phoneStore, remember, startPaying, stopPaying, type Booked,
+} from "./booking-page-memory";
 
 const HOUR = 3_600_000;
 const store = () => {
@@ -45,5 +47,52 @@ describe("the key for a repeat", () => {
     s.kept.set("mw_booked_bsr", "null");
     expect(bookedBefore(s, "bsr", 0)).toBeNull();
     expect(keyFor(s, "bsr", "a", 0)).toMatch(/^[0-9a-f]{8}-/);
+  });
+});
+
+describe("a booking that is being paid", () => {
+  const typed = { name: "Anna Berg", phone: "+491711234567", email: "anna@example.test", hotel: "" };
+
+  it("its key is kept for a day, each try has its own, and it is gone once the booking stands", () => {
+    const s = store();
+    const first = startPaying(s, "bsr", 0);
+    expect(payingBefore(s, "bsr", 22 * HOUR)).toBe(first);
+    expect(payingBefore(s, "other", 0)).toBeNull();
+    expect(payingBefore(s, "bsr", 24 * HOUR)).toBeNull();
+    const second = startPaying(s, "bsr", 0);
+    expect(second).not.toBe(first);
+    remember(s, "bsr", booked, 0);
+    expect(payingBefore(s, "bsr", 0)).toBeNull();
+    startPaying(s, "bsr", 0);
+    stopPaying(s, "bsr");
+    expect(payingBefore(s, "bsr", 0)).toBeNull();
+  });
+
+  it("what was typed waits for the way back in this tab, for an hour at most, and is taken out by reading it", () => {
+    const tab = store();
+    keepDraft(tab, "bsr", { typed, extras: ["a"], choice: "click" }, 0);
+    expect(draftBefore(tab, "other", 0)).toBeNull();
+    expect(draftBefore(tab, "bsr", 1)).toEqual({ typed, extras: ["a"], choice: "click" });
+    expect(tab.kept.size).toBe(0);
+    expect(draftBefore(tab, "bsr", 1)).toBeNull();
+    keepDraft(tab, "bsr", { typed, extras: [], choice: "click" }, 0);
+    expect(draftBefore(tab, "bsr", HOUR)).toBeNull();
+    expect(tab.kept.size).toBe(0);
+  });
+
+  it("nothing typed is ever in the store that outlives the tab", () => {
+    const s = store();
+    startPaying(s, "bsr", 0);
+    remember(s, "bsr", booked, 0);
+    expect([...s.kept.values()].join()).not.toMatch(/Anna|\+49|@/);
+  });
+
+  it("a browser that forbids storage still pays", () => {
+    const broken = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => { throw new Error("no"); } };
+    expect(startPaying(broken, "bsr", 0)).toMatch(/^[0-9a-f]{8}-/);
+    expect(payingBefore(broken, "bsr", 0)).toBeNull();
+    expect(() => stopPaying(broken, "bsr")).not.toThrow();
+    expect(() => keepDraft(broken, "bsr", { typed, extras: [], choice: "" }, 0)).not.toThrow();
+    expect(draftBefore(broken, "bsr", 0)).toBeNull();
   });
 });

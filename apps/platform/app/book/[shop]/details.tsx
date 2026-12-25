@@ -2,20 +2,39 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { PageAnswer, PageChoice, PageRead, WallTimes } from "@mango/booking/booking-page";
 import { Field, inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { readDetails, type BookRequest, type DetailErrors, type Typed } from "@/lib/booking-page-form";
-import { keyFor, phoneStore, remember, type Booked } from "@/lib/booking-page-memory";
+import {
+  draftBefore,
+  keepDraft,
+  keyFor,
+  payingBefore,
+  phoneStore,
+  remember,
+  startPaying,
+  stopPaying,
+  tabStore,
+  type Booked,
+} from "@/lib/booking-page-memory";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
 import { bookAction } from "./actions";
+import { AfterPaying } from "./after-paying";
 import { AskLink } from "./ask-link";
 import { Done, Sums } from "./done";
-import { useTyped, useUnanswered } from "./typing";
+import { useTyped, useUnanswered, useUnpaid } from "./typing";
 
 type Trouble = Exclude<Extract<PageAnswer, { ok: false }>["reason"], "hotel"> | "no_answer";
+
+/** Where something is paid, the button isn't called "Book". */
+const wordsOf = (trouble: Trouble, pays: boolean) => {
+  if (trouble === "no_page" || trouble === "not_paid") return `pay.${trouble}` as const;
+  if (pays && (trouble === "price" || trouble === "try_again" || trouble === "no_answer")) return `pay.${trouble}` as const;
+  return `trouble.${trouble}` as const;
+};
 
 /** Screen 2: extras, who books, the sum, and one button. Screen 3 once booked. */
 export function Details({
@@ -55,16 +74,39 @@ export function Details({
   const [trouble, setTrouble] = useState<Trouble | undefined>(waiting ? "no_answer" : undefined);
   const [newTotal, setNewTotal] = useState("");
   const [booked, setBooked] = useState<Booked>();
+  /** Sent there already: how it stands, by its key. */
+  const [asking, setAsking] = useState<string>();
+  /** On the way to the payment page. */
+  const [leaving, setLeaving] = useState(false);
+  const [unpaid, setUnpaid] = useUnpaid();
   const [pending, startTransition] = useTransition();
   /** The key while this screen is open, for a browser that keeps nothing. */
   const key = useRef({ choice: "", key: "" });
   const money = (minor: string) => pageMoney(minor, currency, locale);
 
+  // Back from the payment page: the boxes and the ticks as they were left.
+  useEffect(() => {
+    queueMicrotask(() => {
+      const draft = draftBefore(tabStore(), shop, Date.now());
+      if (!draft) return;
+      setTyped(draft.typed);
+      if (draft.choice === choice.id) setTicked(draft.extras);
+    });
+    // The browser's own Back brings this very page back as it was left.
+    const shown = (event: PageTransitionEvent) => event.persisted && setLeaving(false);
+    window.addEventListener("pageshow", shown);
+    return () => window.removeEventListener("pageshow", shown);
+  }, [shop, choice.id, setTyped]);
+
   if (booked) return <Done booked={booked} currency={currency} place={place} />;
+  if (asking)
+    return <AfterPaying shop={shop} payKey={asking} came="paid" back={back} currency={currency} place={place} />;
 
   const chosen = choice.extras.filter((extra) => ticked.includes(extra.id));
   const sums = choice.sets[choice.extras.reduce((set, extra, n) => (ticked.includes(extra.id) ? set | (1 << n) : set), 0)];
-  const locked = pending || waiting !== null;
+  const locked = pending || leaving || waiting !== null;
+  /** Something is paid when booking: other words, and a way to the payment page. */
+  const pays = (waiting?.done ?? sums).now;
   const toHotel = chosen.some((extra) => extra.hotel);
 
   function wrong(found: DetailErrors) {
@@ -75,6 +117,7 @@ export function Details({
 
   function book(request: BookRequest, asked: Omit<Booked, "code">) {
     setTrouble(undefined);
+    setUnpaid(false);
     startTransition(async () => {
       let answer: PageAnswer;
       try {
@@ -86,7 +129,21 @@ export function Details({
         setTrouble("no_answer");
         return;
       }
+      if (!answer.ok && answer.reason === "no_page") {
+        // The bike is held. The same again opens the same payment page.
+        setUnanswered({ request, done: asked });
+        setTrouble("no_page");
+        return;
+      }
       setUnanswered(null);
+      if (answer.ok && "pay" in answer) {
+        keepDraft(tabStore(), shop, { typed: request.details, extras: request.extras, choice: request.bike }, Date.now());
+        setLeaving(true);
+        window.location.assign(answer.pay);
+        return;
+      }
+      if (answer.ok && "look" in answer) return setAsking(answer.look);
+      if (pays) stopPaying(phoneStore(), shop);
       if (answer.ok) {
         const done = { code: answer.code, ...asked };
         remember(phoneStore(), shop, done, Date.now());
@@ -104,7 +161,7 @@ export function Details({
 
   function send(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || leaving) return;
     if (waiting) return book(waiting.request, waiting.done);
     // A hotel typed before its extra was unticked stays here.
     const sent: Typed = { ...typed, hotel: toHotel ? typed.hotel : "" };
@@ -115,9 +172,16 @@ export function Details({
     if (Object.keys(found).length > 0) return;
     const extras = chosen.map((extra) => extra.id);
     const what = [choice.id, bikes, times.from, times.to, ...extras].join(" ");
-    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(phoneStore(), shop, what, Date.now()) };
+    // To be paid: every try has a key of its own, and lets go of the one before.
+    const before = payingBefore(phoneStore(), shop, Date.now()) ?? (pays && key.current.key ? key.current.key : null);
+    if (pays) key.current = { choice: "", key: startPaying(phoneStore(), shop, Date.now()) };
+    else if (key.current.choice !== what)
+      key.current = { choice: what, key: keyFor(phoneStore(), shop, what, Date.now()) };
     book(
-      { shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent },
+      {
+        shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent,
+        ...(before ? { before } : {}),
+      },
       { bike: choice.name, bikes, from: times.from, to: times.to, ...sums },
     );
   }
@@ -198,12 +262,17 @@ export function Details({
 
       <div className="space-y-3">
         <Sums sums={sums} money={money} />
-        <p className="text-sm text-muted-foreground">{t("payNothing")}</p>
+        <p className="text-sm text-muted-foreground">{t(pays ? "pay.next" : "payNothing")}</p>
         {cancelText && <p className="text-sm break-words whitespace-pre-line">{cancelText}</p>}
         <div role="alert">
+          {unpaid && !trouble && (
+            <p className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">
+              {t("pay.not_paid")}
+            </p>
+          )}
           {trouble && (
             <div className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">
-              <p>{t(`trouble.${trouble}`, { total: newTotal ? money(newTotal) : "" })}</p>
+              <p>{t(wordsOf(trouble, pays !== undefined), { total: newTotal ? money(newTotal) : "" })}</p>
               {(trouble === "taken" || trouble === "dates") && (
                 <Link href={back} className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">
                   {t("others")}
@@ -213,8 +282,14 @@ export function Details({
             </div>
           )}
         </div>
-        <Button type="submit" className="h-12 w-full text-base" disabled={pending}>
-          {pending ? t("booking") : t("book")}
+        <Button type="submit" className="h-12 w-full text-base" disabled={pending || leaving}>
+          {pays
+            ? pending || leaving
+              ? t("pay.opening")
+              : t("pay.button", { amount: money(pays) })
+            : pending
+              ? t("booking")
+              : t("book")}
         </Button>
       </div>
     </form>

@@ -60,16 +60,17 @@ export function payNow(total: string, shareBp: number | null, currency: string):
   const all = BigInt(total);
   if (shareBp >= 10_000) return total;
   const places = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const unit = 10n ** BigInt(places);
-  const share = ((all * BigInt(shareBp) * 2n + 10_000n * unit) / (20_000n * unit)) * unit;
+  const unit = BigInt(10 ** places);
+  const whole = BigInt(20_000) * unit;
+  const share = ((all * BigInt(2 * shareBp) + BigInt(10_000) * unit) / whole) * unit;
   return String(share < all ? share : all);
 }
 
 export type PayAnswer =
   /** Go there and pay. */
-  | { ok: true; pay: string }
+  | { ok: true; pay: string; code?: undefined }
   /** It may be paid already: ask how the booking with this key stands. */
-  | { ok: true; look: string }
+  | { ok: true; look: string; code?: undefined }
   | {
       ok: false;
       reason:
@@ -87,6 +88,7 @@ export async function openPaying(
   deps: PageDeps,
 ): Promise<PayAnswer> {
   const { shop, key, code, language, back } = booking;
+  const way = (how: "paid" | "stop") => `${back}${back.includes("?") ? "&" : "?"}${how}=${key}`;
   const opened = await deps.pay!.open({
     tenantId: to.tenant_id,
     orderId: to.order_id,
@@ -94,8 +96,8 @@ export async function openPaying(
     currency: to.currency,
     code,
     language,
-    returnPath: `/book/${shop}?paid=${key}`,
-    backPath: `${back}${back.includes("?") ? "&" : "?"}stop=${key}`,
+    returnPath: way("paid"),
+    backPath: way("stop"),
   });
   if (opened.ok) return { ok: true, pay: opened.address };
   if (opened.reason === "look") return { ok: true, look: key };
@@ -139,7 +141,7 @@ export type PaySums = {
 
 export function paySums(total: string, now: string, deposit: string): PaySums {
   const open = BigInt(total) - BigInt(now);
-  const rest = open > 0n ? open : 0n;
+  const rest = open > BigInt(0) ? open : BigInt(0);
   const sums = { total, deposit, bring: String(rest + BigInt(deposit)) };
   return now === "0" ? sums : { ...sums, now, rest: String(rest) };
 }
