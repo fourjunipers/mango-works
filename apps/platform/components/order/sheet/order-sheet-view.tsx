@@ -44,7 +44,7 @@ export function SheetFrame({
         <div className="min-w-0">
           {who}
           <div className="mt-4 border-t pt-4">{lines}</div>
-          <div className="border-t pt-3">{sum}</div>
+          {sum && <div className="border-t pt-3">{sum}</div>}
         </div>
         {side && <div className="min-w-0 max-lg:mt-4 lg:border-l lg:pl-6">{side}</div>}
       </div>

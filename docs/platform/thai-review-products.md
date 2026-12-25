@@ -4195,3 +4195,15 @@ The parts of the new order page; no page shows them yet. The rest of its words a
 | `OrderSheet.keepDeposit` | Keep {amount} from the deposit | หัก {amount} จากเงินมัดจำ |
 | `OrderSheet.toGiveBack` | To give back | ต้องคืนลูกค้า |
 | `OrderSheet.sumPaid` | {amount} paid | ชำระแล้ว {amount} |
+
+## New order on the sheet (25 Dec 2026)
+
+Beside a grey "Reserve" (จอง), why it can't be pressed yet. No menu leads to this page yet; the rest of its words are today's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderSheet.why.customerAndProduct` | Needs a customer and a product. | ต้องเลือกลูกค้าและสินค้าก่อน |
+| `OrderSheet.why.product` | Needs a product. | ต้องเลือกสินค้าก่อน |
+| `OrderSheet.why.free` | Not enough free: see the red line. | ว่างไม่พอ ดูบรรทัดสีแดง |
+| `OrderSheet.why.reading` | Working out the price… | กำลังคำนวณราคา… |
+| `OrderSheet.why.price` | No price: see the message. | ยังไม่มีราคา ดูข้อความในหน้านี้ |

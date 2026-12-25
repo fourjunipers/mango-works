@@ -2592,7 +2592,14 @@
     "next": "next {date}",
     "keepDeposit": "Keep {amount} from the deposit",
     "toGiveBack": "To give back",
-    "sumPaid": "{amount} paid"
+    "sumPaid": "{amount} paid",
+    "why": {
+      "customerAndProduct": "Needs a customer and a product.",
+      "product": "Needs a product.",
+      "free": "Not enough free: see the red line.",
+      "reading": "Working out the price…",
+      "price": "No price: see the message."
+    }
   },
   "OrderPage": {
     "onlineHold": "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
