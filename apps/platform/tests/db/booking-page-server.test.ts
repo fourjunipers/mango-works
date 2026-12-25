@@ -111,6 +111,14 @@ describe("what is shown is what is booked", () => {
     ).toBe("2");
   });
 
+  it("at most five extras can be ticked: 32 sums, and no more", async () => {
+    const bike = (await onlineBike(shop, 1)).id;
+    for (let n = 0; n < 7; n++) await extra(shop, bike);
+    const { choice } = await choose(bike);
+    expect(choice?.extras).toHaveLength(5);
+    expect(choice?.sets).toHaveLength(32);
+  });
+
   it("two bikes: twice the bike, and an extra with each", async () => {
     const bike = (await onlineBike(shop, 2)).id;
     const cover = await extra(shop, bike, { cover: true, amount: 10000 });
@@ -187,6 +195,22 @@ describe("the last bike and a lost answer (cures 4 and 5)", () => {
       await bookFromPage({ ...ask, customer: { ...ask.customer, hotel: "Other" } }, deps),
     ).toEqual({ ok: false, reason: "ask" });
     expect(await bookFromPage(booking(bike, "130000"), deps)).toEqual({ ok: false, reason: "taken" });
+  });
+});
+
+describe("the booking door raises an error", () => {
+  it("one that says no (P0001, 22023): ask, and nothing is unsure; any other: thrown, and it may have arrived", async () => {
+    const bike = (await onlineBike(shop, 1)).id;
+    const answers = (error: { code: string; message: string }) =>
+      bookFromPage(booking(bike, "130000"), {
+        ...deps,
+        doors: { rpc: async (fn, args) => (fn === "book_from_page" ? { data: null, error } : doors.rpc(fn, args)) },
+      });
+    for (const code of ["P0001", "22023"])
+      expect(await answers({ code, message: "bad_input" }), code).toEqual({ ok: false, reason: "ask" });
+    expect(await answers({ code: "P0001", message: "charge_rules_changed" })).toEqual({ ok: false, reason: "try_again" });
+    expect(await answers({ code: "55P03", message: "" })).toEqual({ ok: false, reason: "try_again" });
+    await expect(answers({ code: "XX000", message: "" })).rejects.toMatchObject({ code: "XX000" });
   });
 });
 

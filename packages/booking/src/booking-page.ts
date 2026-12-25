@@ -127,8 +127,10 @@ export function openDays(read: PageRead, now: Date): OpenDay[] {
     Math.ceil(
       toWallClock(new Date(now.getTime() + (location.min_notice_hours ?? 0) * 60 * MINUTE), zone) / step,
     ) * step;
+  // As the database adds months: from 31 August to the last day of February.
   const until = new Date(today);
   until.setUTCMonth(until.getUTCMonth() + read.limits.months_ahead);
+  if (until.getUTCDate() !== new Date(today).getUTCDate()) until.setUTCDate(0);
   const days: OpenDay[] = [];
   for (let wall = today; wall <= until.getTime() + read.limits.days * DAY; wall += DAY) {
     const date = dateOf(wall);
@@ -302,8 +304,8 @@ function shorterOf(read: PageRead, time: PageTime, bikes: number, free: PageBike
  */
 const asksHotel = (extra: PageRead["extras"][number]) => extra.type === "service" && !extra.damage_cover;
 
-/** At most this many extras can be ticked: each set of ticks has its price ready. */
-const MOST_EXTRAS = 8;
+/** At most this many extras can be ticked: each set of ticks has its price ready, 32 in all. */
+const MOST_EXTRAS = 5;
 
 export type PageChoice = {
   id: string;
@@ -534,6 +536,8 @@ async function bookOnce(
   if (error) {
     if (isOrderTryAgain(error)) return told("try_again");
     if (isChargeRulesChanged(error)) return "charge_rules_changed";
+    // The database said no: nothing was written, so nothing is unsure.
+    if (error.code === "P0001" || error.code === "22023") return told("refused");
     throw failed("book_from_page", error.code);
   }
   const made = data as { ok: true; code: string } | { ok: false; reason: string };

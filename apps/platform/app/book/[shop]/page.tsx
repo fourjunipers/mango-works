@@ -15,6 +15,7 @@ import {
   type WallTimes,
 } from "@mango/booking/booking-page";
 import { bookingPageConfig } from "@/lib/booking-page-config";
+import { firstRead } from "@/lib/booking-page-first";
 import { isShop } from "@/lib/booking-page-form";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
 import { AskLink } from "./ask-link";
@@ -26,7 +27,7 @@ import { When } from "./when";
 const shopPage = cache(async (shop: string): Promise<PageRead> => {
   const config = bookingPageConfig();
   if (!config || !isShop(shop)) notFound();
-  return (await readPage(shop, {}, config)) ?? notFound();
+  return (await firstRead(shop, config)) ?? notFound();
 });
 
 export async function generateMetadata({ params }: PageProps<"/book/[shop]">): Promise<Metadata> {

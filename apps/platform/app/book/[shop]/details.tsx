@@ -7,13 +7,13 @@ import { useLocale, useTranslations } from "next-intl";
 import type { PageAnswer, PageChoice, PageRead, WallTimes } from "@mango/booking/booking-page";
 import { Field, inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
-import { readDetails, type DetailErrors, type Typed } from "@/lib/booking-page-form";
+import { readDetails, type BookRequest, type DetailErrors, type Typed } from "@/lib/booking-page-form";
 import { keyFor, phoneStore, remember, type Booked } from "@/lib/booking-page-memory";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
 import { bookAction } from "./actions";
 import { AskLink } from "./ask-link";
 import { Done, Sums } from "./done";
-import { useTyped } from "./typing";
+import { useTyped, useUnanswered } from "./typing";
 
 type Trouble = Exclude<Extract<PageAnswer, { ok: false }>["reason"], "hotel"> | "no_answer";
 
@@ -41,9 +41,18 @@ export function Details({
   const locale = useLocale();
   const router = useRouter();
   const [typed, setTyped] = useTyped();
-  const [ticked, setTicked] = useState<string[]>([]);
+  const [unanswered, setUnanswered] = useUnanswered();
+  // This one, not a booking of another bike or time.
+  const waiting =
+    unanswered?.request.bike === choice.id &&
+    unanswered.request.bikes === bikes &&
+    unanswered.request.times.from === times.from &&
+    unanswered.request.times.to === times.to
+      ? unanswered
+      : null;
+  const [ticked, setTicked] = useState<string[]>(waiting?.request.extras ?? []);
   const [errors, setErrors] = useState<DetailErrors>({});
-  const [trouble, setTrouble] = useState<Trouble>();
+  const [trouble, setTrouble] = useState<Trouble | undefined>(waiting ? "no_answer" : undefined);
   const [newTotal, setNewTotal] = useState("");
   const [booked, setBooked] = useState<Booked>();
   const [pending, startTransition] = useTransition();
@@ -55,6 +64,7 @@ export function Details({
 
   const chosen = choice.extras.filter((extra) => ticked.includes(extra.id));
   const sums = choice.sets[choice.extras.reduce((set, extra, n) => (ticked.includes(extra.id) ? set | (1 << n) : set), 0)];
+  const locked = pending || waiting !== null;
   const toHotel = chosen.some((extra) => extra.hotel);
 
   function wrong(found: DetailErrors) {
@@ -63,33 +73,22 @@ export function Details({
     if (first) document.getElementById(first)?.focus();
   }
 
-  function send(event: FormEvent) {
-    event.preventDefault();
-    if (pending) return;
-    // A hotel typed before its extra was unticked stays here.
-    const sent: Typed = { ...typed, hotel: toHotel ? typed.hotel : "" };
-    const read = readDetails(sent);
-    const found: DetailErrors = read.ok ? {} : { ...read.errors };
-    if (toHotel && !sent.hotel.trim()) found.hotel = "hotel";
-    wrong(found);
-    if (Object.keys(found).length > 0) return;
-    const extras = chosen.map((extra) => extra.id);
-    const what = [choice.id, bikes, times.from, times.to, ...extras].join(" ");
-    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(phoneStore(), shop, what, Date.now()) };
+  function book(request: BookRequest, asked: Omit<Booked, "code">) {
     setTrouble(undefined);
     startTransition(async () => {
       let answer: PageAnswer;
       try {
-        answer = await bookAction({
-          shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent,
-        });
+        answer = await bookAction(request);
       } catch {
-        // The connection, or our server: it may have been booked. The same key goes again.
+        // The connection, or our server: it may have been booked. Exactly the
+        // same goes again, so that it finds itself: nothing can be changed now.
+        setUnanswered({ request, done: asked });
         setTrouble("no_answer");
         return;
       }
+      setUnanswered(null);
       if (answer.ok) {
-        const done = { code: answer.code, bike: choice.name, bikes, from: times.from, to: times.to, ...sums };
+        const done = { code: answer.code, ...asked };
         remember(phoneStore(), shop, done, Date.now());
         setBooked(done);
         return;
@@ -101,6 +100,26 @@ export function Details({
         router.refresh();
       }
     });
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    if (waiting) return book(waiting.request, waiting.done);
+    // A hotel typed before its extra was unticked stays here.
+    const sent: Typed = { ...typed, hotel: toHotel ? typed.hotel : "" };
+    const read = readDetails(sent);
+    const found: DetailErrors = read.ok ? {} : { ...read.errors };
+    if (toHotel && !sent.hotel.trim()) found.hotel = "hotel";
+    wrong(found);
+    if (Object.keys(found).length > 0) return;
+    const extras = chosen.map((extra) => extra.id);
+    const what = [choice.id, bikes, times.from, times.to, ...extras].join(" ");
+    if (key.current.choice !== what) key.current = { choice: what, key: keyFor(phoneStore(), shop, what, Date.now()) };
+    book(
+      { shop, key: key.current.key, times, bike: choice.id, bikes, extras, seen: sums.total, details: sent },
+      { bike: choice.name, bikes, from: times.from, to: times.to, ...sums },
+    );
   }
 
   const box = (name: keyof Typed, props: React.ComponentProps<"input">) => (
@@ -127,9 +146,11 @@ export function Details({
   return (
     <form onSubmit={send} noValidate className="space-y-6">
       <div>
-        <Link href={back} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text">
-          ‹ {t("back")}
-        </Link>
+        {!waiting && (
+          <Link href={back} className="inline-flex min-h-11 items-center text-sm font-medium text-primary-text">
+            ‹ {t("back")}
+          </Link>
+        )}
         <h2 className="text-lg font-semibold break-words">
           {bikes > 1 && `${bikes} × `}
           {choice.name}
@@ -146,7 +167,7 @@ export function Details({
       </div>
 
       {choice.extras.length > 0 && (
-        <fieldset>
+        <fieldset disabled={locked}>
           <legend className="font-medium">{t("extras")}</legend>
           <div className="mt-2 divide-y rounded-lg border">
             {choice.extras.map((extra) => (
@@ -168,12 +189,12 @@ export function Details({
         </fieldset>
       )}
 
-      <div className="space-y-4">
+      <fieldset disabled={locked} className="min-w-0 space-y-4">
         {toHotel && box("hotel", { autoComplete: "off", maxLength: 500 })}
         {box("name", { autoComplete: "name", maxLength: 200 })}
         {box("phone", { type: "tel", autoComplete: "tel", placeholder: "+49 171 1234567", maxLength: 40 })}
         {box("email", { type: "email", autoComplete: "email", maxLength: 320 })}
-      </div>
+      </fieldset>
 
       <div className="space-y-3">
         <Sums sums={sums} money={money} />
