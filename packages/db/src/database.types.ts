@@ -2404,11 +2404,11 @@ isOneToOne: false
 "record_reversal":
 { Args: { "p_reversal": Json,"p_tenant_id": string }; Returns: Json
                            },
-"reissue_document":
-{ Args: { "p_document_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
-                           },
 "refund_order":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"reissue_document":
+{ Args: { "p_document_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "release_expired_holds":
 { Args: Record<PropertyKey, never>; Returns: number
