@@ -74,7 +74,9 @@ export type OpenRefusal =
   | "order_closed"
   | "no_account"
   | "hold_too_short"
-  | "nothing_to_pay";
+  | "nothing_to_pay"
+  /** A payment page, while a "Keep" from a card hold has no answer: it may have taken the same money. */
+  | "keep_open";
 
 export type OpenStep =
   | { ok: true; step: "new" | "use" | "close"; page: PageRow }
@@ -93,7 +95,7 @@ export type Levelled =
     }
   | { ok: false; reason: "not_found" | "try_again" };
 
-/** How a step of a hold ended: done, given up after a day, or the provider's refusal. */
+/** How a step of a hold ended: done, given up (it never got there), or the provider's refusal. */
 export type StepEnd =
   | "done"
   | "given_up"
@@ -116,8 +118,10 @@ export type HoldStep = {
   amount: number;
   /** Null while nobody knows. */
   outcome: StepEnd | null;
-  /** More than a day old: the provider has forgotten its key. Never sent again. */
-  old: boolean;
+  /** It may be sent now, and that moment is noted. Never after a day: the provider has forgotten its key. */
+  send: boolean;
+  /** What was taken from the hold, and whether the ledger has it. */
+  taken: { amount: number; in_books: boolean } | null;
   page: PageRow;
 };
 
@@ -174,13 +178,17 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
       }),
-    holdStep: (stepId: string) =>
-      call<({ ok: true } & HoldStep) | { ok: false; reason: "not_found" }>("hold_step", { p_step_id: stepId }),
-    /** `not_yet`: the books don't say so. Then nothing is noted. */
-    holdStepDone: (stepId: string, end: StepEnd) =>
-      call<{ ok: true; outcome: StepEnd } | { ok: false; reason: "not_found" | "not_yet" }>("hold_step_done", {
+    /** `send`: right before it is sent. Else it is only read. */
+    holdStep: (stepId: string, send: boolean) =>
+      call<({ ok: true } & HoldStep) | { ok: false; reason: "not_found" }>("hold_step", {
         p_step_id: stepId,
-        p_code: end,
+        p_send: send,
+      }),
+    /** The provider's refusal. Done or given up, the books read from the hold themselves. */
+    holdStepDone: (stepId: string, refusal: Exclude<StepEnd, "done" | "given_up">) =>
+      call<{ ok: true; outcome: StepEnd } | { ok: false; reason: "not_found" }>("hold_step_done", {
+        p_step_id: stepId,
+        p_code: refusal,
       }),
     nextPage: async (): Promise<string | null> => {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });

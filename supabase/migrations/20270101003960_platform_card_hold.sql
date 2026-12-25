@@ -2,17 +2,24 @@
 -- when-booking.md, part A): when a hold ends, and the one step that ends it
 -- by our own wish: a part kept, or all of it let go.
 --
---  1. platform_private.payment_pages: hold_ref and hold_ends_at.
+--  1. platform_private.payment_pages: hold_ref, hold_ends_at and hold_taken.
 --  2. platform_private.hold_steps: one row for each "keep" or "let go" that
 --     staff asked for, written BEFORE the provider is called. Its id is the
 --     key sent there, so the same step sent twice takes nothing twice.
 --  3. platform.ask_hold_step(tenant, request): a member asks.
---  4. public.hold_step(secret, step), public.hold_step_done(secret, step,
---     code): our server reads what to do, and notes how it ended.
---  5. Three functions get a new body, copied from the newest one:
---       platform_private.level_hold()    writes hold_ref and hold_ends_at;
---       platform.order_payment_pages()   answers hold_ends_at and the open step;
---       platform.record_deposit()        staff can't keep a card hold by hand.
+--  4. public.hold_step(secret, step, send), public.hold_step_done(secret, step,
+--     code): our server reads what to do, and notes the provider's refusal.
+--  5. Four functions get a new body, copied from the newest one:
+--       platform_private.level_hold()    writes those three, and settles the
+--                                        step (settle_hold_step());
+--       platform.order_payment_pages()   answers when the hold ends, the open
+--                                        step, what was taken, and the order's
+--                                        status;
+--       platform.record_deposit()        staff can't keep a card hold by hand;
+--       public.open_payment_page()       no payment page while a Keep has no
+--                                        answer.
+--  6. "pay" is no shop's address, as "book" is none (20270101003900): the card
+--     page sends its customers back to /pay/back.
 --
 -- WHAT IS NOT HERE. No row of the ledger: what was taken or let go is written
 -- by level_payment() alone, from the provider's own answer. A step is a wish
@@ -22,12 +29,19 @@
 -- part is for whoever may refund. Never more than is open on the order.
 --
 -- LOCKS (root CLAUDE.md, Lock order). ask_hold_step() takes the order's row,
--- for no key update, then the page's, then inserts the step. hold_step_done()
--- takes the one step's row, by its update, with nothing else in hand.
--- hold_step() takes none. No provider is called while a lock is held.
+-- for no key update, then the page's, then inserts the step.
+-- settle_hold_step() runs inside level_payment(), under the order's row and
+-- the page's, and takes the step's row last. hold_step() and hold_step_done()
+-- take the one step's row, by their update, with nothing else in hand. No
+-- provider is called while a lock is held.
 --
--- This migration's own locks: ACCESS EXCLUSIVE on payment_pages for the two
--- columns (no default, nothing is rewritten), waited for at most 3 seconds.
+-- KEEP AND A PAYMENT PAGE exclude each other, or the same 2,900 would be taken
+-- twice: ask_hold_step() and open_payment_page() both hold the order's row when
+-- they look for the other's.
+--
+-- This migration's own locks: ACCESS EXCLUSIVE on payment_pages for the three
+-- columns (no default, nothing is rewritten) and on tenants for its check,
+-- waited for at most 3 seconds.
 
 do $$
 begin
@@ -44,7 +58,8 @@ begin
     ('platform_private.level_hold(platform_private.payment_pages,text,jsonb)',
       'a2840e22a367c4e9cb7d7af9409b4fd0'),
     ('platform.order_payment_pages(uuid,uuid)', '9fdc46e5d5e282767ea16a09b0d56721'),
-    ('platform.record_deposit(uuid,jsonb)', '8ce280830360295c712592717cca176b')) f(name, body)
+    ('platform.record_deposit(uuid,jsonb)', '8ce280830360295c712592717cca176b'),
+    ('public.open_payment_page(text,uuid,uuid,jsonb)', '29033c22d86d419ba7b439c0024e6a29')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -60,7 +75,8 @@ from pg_proc p
 where p.oid = any (array[
   to_regprocedure('platform_private.level_hold(platform_private.payment_pages,text,jsonb)'),
   to_regprocedure('platform.order_payment_pages(uuid,uuid)'),
-  to_regprocedure('platform.record_deposit(uuid,jsonb)')]);
+  to_regprocedure('platform.record_deposit(uuid,jsonb)'),
+  to_regprocedure('public.open_payment_page(text,uuid,uuid,jsonb)')]);
 
 -- 1. When the hold ends -------------------------------------------------------------------------
 alter table platform_private.payment_pages
@@ -70,8 +86,12 @@ alter table platform_private.payment_pages
     length(hold_ref) between 1 and 200),
   -- As the provider said it last. After that nothing can be taken from it.
   add column hold_ends_at timestamptz,
+  -- What was taken from it, as the provider says: also when the ledger refused
+  -- the row.
+  add column hold_taken bigint constraint payment_pages_hold_taken_check check (hold_taken > 0),
   add constraint payment_pages_hold_check check (
-    (hold_ref is null) = (hold_ends_at is null) and (hold_ref is null or kind = 'hold'));
+    (hold_ref is null) = (hold_ends_at is null) and (hold_ref is null or kind = 'hold')
+    and (hold_taken is null or hold_ref is not null));
 
 comment on column platform_private.payment_pages.hold_ends_at is
   'When the hold on the card ends, as the provider said it last. Not held_until, which is the hold on the vehicle.';
@@ -89,6 +109,8 @@ create table platform_private.hold_steps (
   amount bigint not null constraint hold_steps_amount_check check (amount > 0),
   asked_by uuid not null,
   asked_at timestamptz not null default clock_timestamp(),
+  -- When our server sent it to the provider last: written just before.
+  sent_at timestamptz,
   -- How it ended: 'done', 'given_up', or the provider's refusal. Null while we
   -- don't know: then it can only be sent again as it is.
   outcome text constraint hold_steps_outcome_check check (outcome in (
@@ -107,14 +129,12 @@ create unique index hold_steps_one_open
 create index hold_steps_page_idx on platform_private.hold_steps (tenant_id, order_id, page_id);
 
 comment on table platform_private.hold_steps is
-  'One row for each time staff asked to keep a part of a card hold or to let it go: written before the provider is called, its id the key sent there. No money: the ledger is written from the provider''s answer. Written only by platform.ask_hold_step() and public.hold_step_done(); no API role reads it.';
+  'One row for each time staff asked to keep a part of a card hold or to let it go: written before the provider is called, its id the key sent there. No money: the ledger is written from the provider''s answer. Written only by platform.ask_hold_step(), platform_private.settle_hold_step(), public.hold_step() and public.hold_step_done(); no API role reads it.';
 
 alter table platform_private.hold_steps enable row level security;
 revoke all on table platform_private.hold_steps from public, anon, authenticated, service_role;
 
--- A provider forgets a key after a day. From then on a step is never sent
--- again: the provider is asked how the hold stands, and if it still stands
--- the step is given up.
+-- A provider forgets a key after a day: from then on a step is never sent again.
 create function platform_private.hold_step_is_old(p_asked_at timestamptz)
 returns boolean
 language sql
@@ -125,6 +145,60 @@ as $function$
 $function$;
 
 revoke all on function platform_private.hold_step_is_old(timestamptz)
+  from public, anon, authenticated, service_role;
+
+-- How a step ended, read from how the hold stands: from level_hold(), so with
+-- every answer of the provider's, whoever asked (the step itself, "Check now",
+-- a message, the timer). The caller holds the order's row and the page's, and
+-- the page is written already.
+--   taken      done when it is what was to be kept, else already_taken;
+--   let_go     done when that was asked, else already_let_go;
+--   ran_out    hold_ended;
+--   held       given_up, when the provider was asked at least 5 minutes after
+--              the step was sent last: it never got there. asked_at is taken
+--              before the provider is asked, so a step sent again since then
+--              stays open.
+create function platform_private.settle_hold_step(p_page_id uuid)
+returns void
+language sql
+volatile
+set search_path = ''
+as $function$
+  update platform_private.hold_steps s
+  set ended_at = clock_timestamp(),
+    outcome = case g.state
+      when 'taken' then case when s.what = 'keep' and s.amount = g.hold_taken
+        then 'done' else 'already_taken' end
+      when 'let_go' then case s.what when 'let_go' then 'done' else 'already_let_go' end
+      when 'ran_out' then 'hold_ended'
+      else 'given_up' end
+  from platform_private.payment_pages g
+  where g.id = p_page_id and s.page_id = g.id and s.ended_at is null
+    and (g.state in ('taken', 'let_go', 'ran_out')
+      or (g.state = 'held'
+        and g.asked_at >= coalesce(s.sent_at, s.asked_at) + interval '5 minutes'));
+$function$;
+
+revoke all on function platform_private.settle_hold_step(uuid)
+  from public, anon, authenticated, service_role;
+
+-- What was taken from the hold of this page, and whether its row is in the
+-- ledger: { amount, in_books }. Null while nothing was.
+create function platform_private.hold_taken(p_page platform_private.payment_pages)
+returns jsonb
+language sql
+stable
+set search_path = ''
+as $function$
+  select case when (p_page).hold_taken is not null then jsonb_build_object(
+    'amount', (p_page).hold_taken,
+    'in_books', platform_private.provider_row((p_page).tenant_id, a.provider,
+      (p_page).hold_ref, 'deposit_capture') is not null) end
+  from platform_private.payment_accounts a
+  where a.id = (p_page).account_id;
+$function$;
+
+revoke all on function platform_private.hold_taken(platform_private.payment_pages)
   from public, anon, authenticated, service_role;
 
 -- 3. A member asks ------------------------------------------------------------------------------
@@ -141,8 +215,11 @@ revoke all on function platform_private.hold_step_is_old(timestamptz)
 --                     written, so nothing is kept (letting go is still fine);
 --   step_open         something else was asked for and is unanswered, with
 --                     what and amount;
---   step_old          that, and more than a day ago: with its step_id, for the
---                     server to look and give it up;
+--   step_old          that, sent at least 5 minutes ago (or the same, asked for
+--                     more than a day ago): with its step_id too, for the
+--                     server to look how the hold stands;
+--   page_open         keep: a payment page of this order is open, or nobody
+--                     knows yet how it ended. It asks for the same money;
 --   order_changed     the window showed other numbers, with held and open;
 --   deposit_exceeded  more than is held, with left;
 --   overpayment       more than is open on the order, with open.
@@ -222,16 +299,30 @@ begin
   select s.* into v_step from platform_private.hold_steps s
   where s.page_id = v_page_id and s.ended_at is null;
   if v_step.id is not null then
-    if platform_private.hold_step_is_old(v_step.asked_at) then
-      return jsonb_build_object('ok', false, 'reason', 'step_old', 'step_id', v_step.id);
-    end if;
-    if (v_step.what, v_step.amount) is distinct from (v_what, v_amount) then
-      return jsonb_build_object('ok', false, 'reason', 'step_open', 'what', v_step.what,
-        'amount', v_step.amount);
+    if platform_private.hold_step_is_old(v_step.asked_at)
+      or (v_step.what, v_step.amount) is distinct from (v_what, v_amount)
+    then
+      return jsonb_build_object('ok', false, 'reason', case
+          when coalesce(v_step.sent_at, v_step.asked_at)
+            <= clock_timestamp() - interval '5 minutes' then 'step_old' else 'step_open' end,
+        'what', v_step.what, 'amount', v_step.amount)
+        || case when coalesce(v_step.sent_at, v_step.asked_at)
+            <= clock_timestamp() - interval '5 minutes'
+          then jsonb_build_object('step_id', v_step.id) else '{}'::jsonb end;
     end if;
   end if;
 
   if v_what = 'keep' then
+    -- As open_payment_page() finds a page that is open. No new one can come
+    -- while the order's row is held, and none after it while this step is open.
+    if exists (
+      select 1 from platform_private.payment_pages g
+      where g.tenant_id = p_tenant_id and g.order_id = v_order_id and g.kind = 'payment'
+        and (g.state in ('awaiting_customer', 'processing')
+          or platform_private.payment_page_is_lost(g)))
+    then
+      return jsonb_build_object('ok', false, 'reason', 'page_open');
+    end if;
     -- What the ledger has left of this hold, and what the order still owes
     -- once its credit is applied: read under the order's row. The same step
     -- sent again is held to them too: what was paid in cash meanwhile is not
@@ -273,9 +364,11 @@ revoke all on function platform.ask_hold_step(uuid, jsonb)
 grant execute on function platform.ask_hold_step(uuid, jsonb) to authenticated;
 
 -- 4. Our server's two doors ---------------------------------------------------------------------
--- What to do: { ok, step_id, what, amount, outcome, old, page } with page as
--- payment_look()'s. `old`: never send it any more, ask first.
-create function public.hold_step(p_secret text, p_step_id uuid)
+-- What to do: { ok, step_id, what, amount, outcome, send, taken, page } with
+-- page as payment_look()'s and taken as hold_taken()'s. With p_send our server
+-- is about to send it: `send` says whether it may (not ended, and asked for
+-- within a day), and then the moment is noted, before the provider is called.
+create function public.hold_step(p_secret text, p_step_id uuid, p_send boolean)
 returns jsonb
 language plpgsql
 volatile
@@ -283,31 +376,37 @@ security definer
 set search_path = ''
 set lock_timeout = '6s'
 as $function$
+declare
+  v_send boolean := false;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
   end if;
   perform platform_private.require_payments_secret(p_secret);
+  if p_send then
+    update platform_private.hold_steps s set sent_at = clock_timestamp()
+    where s.id = p_step_id and s.ended_at is null
+      and not platform_private.hold_step_is_old(s.asked_at);
+    v_send := found;
+  end if;
   return coalesce((
     select jsonb_build_object('ok', true, 'step_id', s.id, 'what', s.what, 'amount', s.amount,
-      'outcome', s.outcome, 'old', platform_private.hold_step_is_old(s.asked_at),
+      'outcome', s.outcome, 'send', v_send, 'taken', platform_private.hold_taken(g),
       'page', public.payment_look(p_secret, s.page_id))
     from platform_private.hold_steps s
+    join platform_private.payment_pages g on g.id = s.page_id
     where s.id = p_step_id), jsonb_build_object('ok', false, 'reason', 'not_found'));
 end;
 $function$;
 
-revoke all on function public.hold_step(text, uuid)
+revoke all on function public.hold_step(text, uuid, boolean)
   from public, anon, authenticated, service_role;
-grant execute on function public.hold_step(text, uuid) to anon;
+grant execute on function public.hold_step(text, uuid, boolean) to anon;
 
--- How it ended. "No answer" is no end: then this isn't called, and the step
--- stays open. Held to what the books know by now, whatever the caller says:
---   done       the hold was taken (keep) or let go (let_go);
---   given_up   the step is old, and an answer asked for since says that the
---              hold still stands.
--- Else not_yet, and nothing is noted. A refusal is noted as it came. Once: a
--- step that has ended keeps its end.
+-- The provider's refusal, while the hold still stands. "No answer" is no end:
+-- then this isn't called, and the step stays open. That a step is done or given
+-- up is never the caller's to say: settle_hold_step() reads it from the hold.
+-- Once: a step that has ended keeps its end, and that one is answered.
 create function public.hold_step_done(p_secret text, p_step_id uuid, p_code text)
 returns jsonb
 language plpgsql
@@ -317,32 +416,23 @@ set search_path = ''
 set lock_timeout = '6s'
 as $function$
 declare
-  v_step platform_private.hold_steps%rowtype;
+  v_outcome text;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
   end if;
   perform platform_private.require_payments_secret(p_secret);
-  if p_code is null then
+  if p_code is null or p_code in ('done', 'given_up') then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   update platform_private.hold_steps s
   set outcome = p_code, ended_at = clock_timestamp()
-  from platform_private.payment_pages g
-  where s.id = p_step_id and s.ended_at is null and g.id = s.page_id
-    and case p_code
-      when 'done' then g.state = case s.what when 'keep' then 'taken' else 'let_go' end
-      when 'given_up' then g.state = 'held' and platform_private.hold_step_is_old(s.asked_at)
-        and g.asked_at >= s.asked_at + interval '1 day'
-      else true end;
-  select * into v_step from platform_private.hold_steps s where s.id = p_step_id;
-  if v_step.id is null then
+  where s.id = p_step_id and s.ended_at is null;
+  select s.outcome into v_outcome from platform_private.hold_steps s where s.id = p_step_id;
+  if not found then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  if v_step.outcome is null then
-    return jsonb_build_object('ok', false, 'reason', 'not_yet');
-  end if;
-  return jsonb_build_object('ok', true, 'outcome', v_step.outcome);
+  return jsonb_build_object('ok', true, 'outcome', v_outcome);
 end;
 $function$;
 
@@ -350,8 +440,8 @@ revoke all on function public.hold_step_done(text, uuid, text)
   from public, anon, authenticated, service_role;
 grant execute on function public.hold_step_done(text, uuid, text) to anon;
 
--- 5. Three new bodies ---------------------------------------------------------------------------
--- Each is the newest body with one addition, marked "Card hold".
+-- 5. Four new bodies ----------------------------------------------------------------------------
+-- Each is the newest body with what is marked "Card hold" added.
 create or replace function platform_private.level_hold(
   p_page platform_private.payment_pages,
   p_provider text,
@@ -379,12 +469,17 @@ begin
   select o.status into v_status from platform.orders o where o.id = (p_page).order_id;
   v_from := jsonb_build_object('order_id', (p_page).order_id, 'provider', p_provider,
     'provider_ref', v_ref);
-  -- Card hold: its own number, and when it ends, each time it is heard of.
+  -- Card hold: its own number, when it ends and what was taken, each time it is
+  -- heard of; and the step that was asked of it ends when the hold has said so.
   -- The state is only the hold's when this page is the one it was placed on.
   if (p_page).state in ('held', 'taken', 'let_go', 'ran_out') and p_hold ->> 'endsAt' is not null then
     update platform_private.payment_pages g
-    set hold_ref = v_ref, hold_ends_at = (p_hold ->> 'endsAt')::timestamptz
+    set hold_ref = v_ref, hold_ends_at = (p_hold ->> 'endsAt')::timestamptz,
+      hold_taken = coalesce(v_taken, g.hold_taken)
     where g.id = (p_page).id and (g.hold_ref is null or g.hold_ref = v_ref);
+    if found then
+      perform platform_private.settle_hold_step((p_page).id);
+    end if;
   end if;
   if v_row is null
     and not platform_private.has_payment_red_line((p_page).id, 'hold_missing', v_ref)
@@ -491,11 +586,17 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
   return jsonb_build_object('ok', true,
+    -- Card hold: a canceled order whose hold still stands says so.
+    'order_status', (
+      select o.status from platform.orders o
+      where o.id = p_order_id and o.tenant_id = p_tenant_id),
     'pages', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', g.id, 'kind', g.kind, 'state', g.state, 'amount', g.amount,
-        'currency', g.currency, 'closes_at', g.closes_at, 'hold_ends_at', g.hold_ends_at,
-        -- What was asked of a hold that stands, and nobody has answered yet.
+        'currency', g.currency, 'closes_at', g.closes_at,
+        -- Card hold: when it ends, what was taken, and what was asked of a hold
+        -- that stands and nobody has answered yet.
+        'hold_ends_at', g.hold_ends_at, 'taken', platform_private.hold_taken(g),
         'step', case when g.state = 'held' then (
           select jsonb_build_object('what', s.what, 'amount', s.amount)
           from platform_private.hold_steps s
@@ -553,7 +654,158 @@ begin
 end;
 $function$;
 
--- 6. End check ----------------------------------------------------------------------------------
+create or replace function public.open_payment_page(
+  p_secret text,
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_ask jsonb
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_kind text := p_ask ->> 'kind';
+  v_part text := p_ask ->> 'part';
+  v_sent jsonb := p_ask -> 'sent';
+  v_share bigint;
+  -- One whole baht, yen or euro in minor units.
+  v_unit numeric;
+  v_order record;
+  v_account_id uuid;
+  v_money jsonb;
+  v_amount bigint;
+  v_live platform_private.payment_pages%rowtype;
+  v_closes timestamptz;
+  v_started jsonb;
+begin
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'use_post' using errcode = '25006';
+  end if;
+  perform platform_private.require_payments_secret(p_secret);
+
+  if p_ask is null or jsonb_typeof(p_ask) <> 'object'
+    or (p_ask - 'kind' - 'part' - 'share_bp' - 'sent') <> '{}'::jsonb
+    or (v_kind = 'payment' and v_part in ('open', 'share')
+      or v_kind = 'hold' and v_part = 'deposit') is not true
+    or (p_ask ? 'share_bp') <> (v_part = 'share')
+    or jsonb_typeof(v_sent) is distinct from 'object'
+    or (v_sent - 'methods' - 'title' - 'return_to' - 'back_to' - 'locale') <> '{}'::jsonb
+    or not v_sent ?& array['methods', 'title', 'return_to', 'back_to', 'locale']
+    or length(v_sent::text) > 8000
+  then
+    return jsonb_build_object('ok', false, 'reason', 'bad_input');
+  end if;
+  if v_part = 'share' then
+    begin
+      v_share := platform_private.json_whole(p_ask, 'share_bp', 'invalid_request');
+    exception when invalid_parameter_value then
+      v_share := null;
+    end;
+    if v_share is null or v_share not between 1 and 10000 then
+      return jsonb_build_object('ok', false, 'reason', 'bad_input');
+    end if;
+  end if;
+
+  select o.status, o.currency, o.hold_expires_at into v_order
+  from platform.orders o
+  where o.id = p_order_id and o.tenant_id = p_tenant_id
+  for no key update;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  if v_order.status in ('canceled', 'archived') then
+    return jsonb_build_object('ok', false, 'reason', 'order_closed');
+  end if;
+  select a.id into v_account_id from platform_private.payment_accounts a
+  where a.tenant_id = p_tenant_id and a.ended_at is null;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'no_account');
+  end if;
+  -- Card hold: a Keep without an answer may have taken the same money. No new
+  -- one can come while the order's row is held.
+  if v_kind = 'payment' and exists (
+    select 1 from platform_private.hold_steps s
+    where s.tenant_id = p_tenant_id and s.order_id = p_order_id
+      and s.what = 'keep' and s.ended_at is null)
+  then
+    return jsonb_build_object('ok', false, 'reason', 'keep_open');
+  end if;
+
+  v_money := platform_private.order_money_core(p_tenant_id, p_order_id);
+  v_unit := 10::numeric ^ platform_private.currency_exponent(v_order.currency);
+  v_amount := case v_part
+    when 'open' then (v_money ->> 'open')::bigint
+    when 'deposit' then (v_money ->> 'deposit_due')::bigint
+    else least((v_money ->> 'open')::bigint, (round((
+        select coalesce(sum(m.total), 0)
+        from platform_private.order_charge_money(p_tenant_id, p_order_id) m
+        where m.status <> 'void') * v_share / 10000 / v_unit) * v_unit)::bigint
+      - (v_money ->> 'paid')::bigint)
+  end;
+
+  -- The order's row is held, so no other call opens a page meanwhile. One that
+  -- asks for something else comes first.
+  select g.* into v_live from platform_private.payment_pages g
+  where g.tenant_id = p_tenant_id and g.order_id = p_order_id
+    and (g.state in ('awaiting_customer', 'processing')
+      or platform_private.payment_page_is_lost(g))
+  order by (g.kind = v_kind and g.amount = v_amount and g.account_id = v_account_id),
+    g.created_at, g.id
+  limit 1;
+
+  if v_live.id is not null and v_live.kind = v_kind and v_live.amount = v_amount
+    and v_live.account_id = v_account_id
+  then
+    return jsonb_build_object('ok', true, 'step', 'use',
+      'page', public.payment_look(p_secret, v_live.id));
+  end if;
+
+  v_closes := clock_timestamp() + interval '31 minutes';
+  if coalesce(v_amount, 0) < 1 then
+    -- Nothing is owed any more, and a page still asks for it: close that.
+    if v_live.id is null or v_live.kind <> v_kind then
+      return jsonb_build_object('ok', false, 'reason', 'nothing_to_pay');
+    end if;
+  elsif v_order.status = 'new'
+    and v_order.hold_expires_at < v_closes + interval '10 minutes'
+  then
+    return jsonb_build_object('ok', false, 'reason', 'hold_too_short');
+  end if;
+  if v_live.id is not null then
+    return jsonb_build_object('ok', true, 'step', 'close',
+      'page', public.payment_look(p_secret, v_live.id));
+  end if;
+
+  v_started := public.start_payment_page(p_secret, p_tenant_id, jsonb_build_object(
+    'order_id', p_order_id, 'kind', v_kind, 'amount', v_amount, 'currency', v_order.currency,
+    'closes_at', to_char(v_closes at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')));
+  if not (v_started ->> 'ok')::boolean then
+    return v_started;
+  end if;
+  update platform_private.payment_pages g set sent = v_sent
+  where g.id = (v_started ->> 'page_id')::uuid;
+  return jsonb_build_object('ok', true, 'step', 'new',
+    'page', public.payment_look(p_secret, (v_started ->> 'page_id')::uuid));
+end;
+$function$;
+
+-- 6. "pay" is no shop's address either ----------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from platform.tenants t where t.slug = 'pay') then
+    raise exception 'card-hold: a shop has the address "pay"; it needs another one first';
+  end if;
+end
+$$;
+alter table platform.tenants
+  drop constraint tenants_slug_reserved_check,
+  add constraint tenants_slug_reserved_check check (slug not in ('book', 'pay'));
+
+-- 7. End check ----------------------------------------------------------------------------------
 do $check$
 declare
   v record;
@@ -565,14 +817,15 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and coalesce(array(select unnest(p.proconfig) order by 1), '{}')
         = coalesce(array(select unnest(b.proconfig) order by 1), '{}')
-  ) <> 3 then
+  ) <> 4 then
     raise exception 'card-hold: a re-created function is not what it was apart from its body';
   end if;
   for v in
     select * from (values
       ('platform_private.hold_step_is_old(timestamptz)', false, false, array[]::text[]),
+      ('platform_private.settle_hold_step(uuid)', false, false, array[]::text[]),
       ('platform.ask_hold_step(uuid,jsonb)', true, true, array['authenticated']),
-      ('public.hold_step(text,uuid)', true, true, array['anon']),
+      ('public.hold_step(text,uuid,boolean)', true, true, array['anon']),
       ('public.hold_step_done(text,uuid,text)', true, true, array['anon'])
     ) as t(name, definer, waits, grantees)
   loop

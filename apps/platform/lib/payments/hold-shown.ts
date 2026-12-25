@@ -13,6 +13,8 @@ export type HoldPage = {
   closesAt: string;
   endsAt: string | null;
   step: { what: "keep" | "let_go"; amount: number } | null;
+  /** What was really taken, as the provider says. `inBooks`: the ledger has it, so it is kept. */
+  taken: { amount: number; inBooks: boolean } | null;
 };
 
 /** `trouble`: the provider was asked and this came of it; the page is as the books have it. */
@@ -31,12 +33,15 @@ export type StepWish =
   | { what: "keep"; orderId: string; pageId: string; amount: number; shown: { held: number; open: number } };
 
 export type StepAsked =
-  | { ok: true; what: "keep" | "let_go"; amount: number }
+  /** `inBooks`: with "keep", whether the ledger has it. */
+  | { ok: true; what: "keep" | "let_go"; amount: number; inBooks?: boolean }
   | {
       ok: false;
       reason:
         | StepProblem
         | "not_in_books"
+        /** A payment page of this order is open: it asks for the same money. */
+        | "page_open"
         /** Something else was asked for and isn't answered: `what`, `amount`. */
         | "step_open"
         /** The window's numbers are no longer true: `held`, `open`. */

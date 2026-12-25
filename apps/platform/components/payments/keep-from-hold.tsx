@@ -29,16 +29,17 @@ export type StepFace =
    * `refused`: sent again, and stopped before it got there; the first is as unknown as before.
    */
   | { face: "unknown"; step: Step; stillHeld?: boolean; refused?: Refusal }
-  | { face: "done"; step: Step }
+  /** What was really done. `inBooks`: a part kept is in the ledger; until then it is only taken. */
+  | { face: "done"; step: Step; inBooks?: boolean }
   | { face: "over"; reason: "hold_ended" | "already_taken" | "already_let_go" | "nothing_held" };
 
 const OVER = ["hold_ended", "already_taken", "already_let_go", "nothing_held"] as const;
 /** After these the step before is still unanswered, if it was. */
-const TELLS_NOTHING = ["try_again", "failed", "not_allowed", "order_changed", "overpayment", "deposit_exceeded", "not_in_books"];
+const TELLS_NOTHING = ["try_again", "failed", "not_allowed", "order_changed", "overpayment", "deposit_exceeded", "not_in_books", "page_open"];
 
 /** What an answer to `step` makes of the window. */
 export function afterStep(before: StepFace, step: Step, answer: StepAsked): StepFace {
-  if (answer.ok) return { face: "done", step: { what: answer.what, amount: answer.amount } };
+  if (answer.ok) return { face: "done", step: { what: answer.what, amount: answer.amount }, inBooks: answer.inBooks };
   const over = OVER.find((r) => r === answer.reason);
   if (over) return { face: "over", reason: over };
   if (answer.reason === "no_answer") return { face: "unknown", step };
@@ -54,9 +55,16 @@ export function afterLook(before: StepFace, read: HoldRead): StepFace {
   if (before.face !== "unknown") return before;
   const { step } = before;
   if (!read.ok || read.trouble) return { face: "unknown", step };
-  const { stands, amount } = read.page;
-  if (stands === "held") return { face: "unknown", step, stillHeld: true };
-  if (stands === "taken") return step.what === "keep" ? { face: "done", step } : { face: "over", reason: "already_taken" };
+  const { stands, amount, taken, step: open } = read.page;
+  if (stands === "held") {
+    if (open?.what === step.what && open.amount === step.amount) return { face: "unknown", step, stillHeld: true };
+    // It has ended, and the hold is untouched: it can be asked anew. Or another tablet did so already.
+    return { face: "ask", refused: open ? { ok: false, reason: "step_open", ...open } : { ok: false, reason: "given_up" } };
+  }
+  if (stands === "taken")
+    return step.what === "keep" && taken
+      ? { face: "done", step: { what: "keep", amount: taken.amount }, inBooks: taken.inBooks }
+      : { face: "over", reason: "already_taken" };
   if (stands === "ended")
     return step.what === "let_go"
       ? { face: "done", step: { what: "let_go", amount } }
@@ -328,6 +336,15 @@ function Settled({
   const f = useOrderFormat(currency, timeZone);
   if (face.face === "done") {
     const { what, amount } = face.step;
+    if (what === "keep" && !face.inBooks)
+      return (
+        <div data-testid="hold-step" data-face="not-in-books">
+          <FocusedAlert answer={face} className="font-semibold">
+            {t("keep.takenNotInBooks", { amount: f.money(amount) })}
+          </FocusedAlert>
+          <Close onClose={onClose} />
+        </div>
+      );
     return (
       <div data-testid="hold-step" data-face="done">
         <p role="status" className="rounded-lg bg-leaf-soft px-3 py-4 text-center text-lg font-semibold text-leaf">
@@ -381,7 +398,7 @@ function Close({ onClose }: { onClose: () => void }) {
   );
 }
 
-const WITH_WORDS = ["order_changed", "overpayment", "deposit_exceeded", "not_in_books", "not_allowed", "dispute_open", "try_again"] as const;
+const WITH_WORDS = ["order_changed", "overpayment", "deposit_exceeded", "not_in_books", "not_allowed", "dispute_open", "try_again", "page_open", "given_up"] as const;
 
 function Problem({ refused, currency, timeZone }: { refused: Refusal; currency: string; timeZone: string }) {
   const t = useTranslations("CardHold.problem");

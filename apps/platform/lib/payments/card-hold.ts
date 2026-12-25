@@ -71,6 +71,7 @@ const shownHold = (page: OrderPage, now: number): HoldPage => ({
   closesAt: page.closes_at,
   endsAt: page.hold_ends_at ?? null,
   step: page.step ?? null,
+  taken: page.taken ? { amount: page.taken.amount, inBooks: page.taken.in_books } : null,
 });
 
 /** One hold of the order, as the books have it; `ask`: the provider is asked first. */
@@ -110,6 +111,7 @@ const TOLD = [
   "not_allowed",
   "not_found",
   "not_in_books",
+  "page_open",
   "step_open",
   "order_changed",
   "deposit_exceeded",
@@ -118,8 +120,9 @@ const TOLD = [
 
 /**
  * "Keep" or "Let go": the member asks, and the database writes the step under
- * their rights; then our server sends it. A step that has been unanswered for
- * more than a day is settled first, and the wish asked once more.
+ * their rights; then our server sends it. Another step, sent 5 minutes ago or
+ * more and unanswered, is looked at first: if it never got there, or was
+ * refused, the wish is asked once more.
  */
 export async function askHoldStep(engine: Engine, db: Db, tenantId: string, wish: StepWish): Promise<StepAsked> {
   const { what, orderId: order_id, pageId: page_id } = wish;
@@ -140,12 +143,13 @@ export async function askHoldStep(engine: Engine, db: Db, tenantId: string, wish
     const asked = data as unknown as Asked | null;
     if (asked?.ok && asked.step_id) return doHoldStep(engine, asked.step_id);
     if (asked?.reason === "step_old" && asked.step_id && !settledOld) {
-      const old = await doHoldStep(engine, asked.step_id);
-      if (old.ok || old.reason !== "given_up") return old;
-      continue;
+      const old = await doHoldStep(engine, asked.step_id, { lookOnly: true });
+      // It did happen: that is the answer, and nothing else can be asked of this hold.
+      if (old.ok || old.reason === "failed") return old;
+      if (old.reason !== "no_answer" && old.reason !== "try_again") continue;
     }
     if (asked?.reason === "not_held") return { ok: false, reason: NOT_HELD[asked.state ?? ""] ?? "nothing_held" };
-    const reason = TOLD.find((r) => r === asked?.reason);
+    const reason = asked?.reason === "step_old" ? "step_open" : TOLD.find((r) => r === asked?.reason);
     if (!reason) return { ok: false, reason: "failed" };
     const { held, open, left, amount, what: other } = asked as Partial<Extract<StepAsked, { ok: false }>>;
     return { ok: false, reason, held, open, left, amount, what: other };

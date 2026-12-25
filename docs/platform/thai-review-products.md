@@ -4338,7 +4338,7 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `CardHold.keep.keptAndRest` | {amount} kept, {rest} let go. | หัก {amount} แล้ว ปล่อยวงเงิน {rest} แล้ว |
 | `CardHold.keep.unknown` | We don't know yet whether {amount} was taken. | ยังไม่ทราบว่าหัก {amount} ไปแล้วหรือไม่ |
 | `CardHold.keep.again` | Send again: {amount} | ส่งอีกครั้ง: {amount} |
-| `CardHold.keep.againHint` | Sending again takes nothing twice. Another amount can't be sent until this one is answered. | ส่งอีกครั้งจะไม่หักเงินซ้ำ ยังส่งยอดอื่นไม่ได้จนกว่าจะทราบผลของรายการนี้ |
+| `CardHold.keep.againHint` | Sending again takes nothing twice. Another amount can be sent after 5 minutes, once Check now says that nothing was taken. | ส่งอีกครั้งจะไม่หักเงินซ้ำ ส่งยอดอื่นได้หลังจาก 5 นาที เมื่อกดตรวจสอบตอนนี้แล้วพบว่ายังไม่มีการหักเงิน |
 | `CardHold.keep.stillHeld` | The whole hold still stands. Nothing was taken so far. | วงเงินทั้งหมดยังกันอยู่ จนถึงตอนนี้ยังไม่มีการหักเงิน |
 | `CardHold.letGo.title` | Let the card hold go | ปล่อยวงเงินที่กันไว้บนบัตร |
 | `CardHold.letGo.question` | Let {amount} go? | ปล่อยวงเงิน {amount} หรือไม่ |
@@ -4354,8 +4354,8 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `CardHold.problem.already_taken` | Money was already taken from this hold. The page shows how much. | มีการหักเงินจากวงเงินนี้ไปแล้ว ดูยอดได้ในหน้านี้ |
 | `CardHold.problem.already_let_go` | This hold was already let go. Nothing was taken. | ปล่อยวงเงินนี้ไปแล้ว ไม่มีการหักเงิน |
 | `CardHold.problem.nothing_held` | Nothing is held on the card. | ไม่มีวงเงินที่กันไว้บนบัตร |
-| `CardHold.problem.step_open_keep` | Keep {amount} was asked for and isn't answered yet. Nothing else can be sent until then. | มีการขอหัก {amount} ไว้และยังไม่ทราบผล ยังส่งรายการอื่นไม่ได้จนกว่าจะทราบผล |
-| `CardHold.problem.step_open_let_go` | Let go was asked for and isn't answered yet. Nothing else can be sent until then. | มีการขอปล่อยวงเงินไว้และยังไม่ทราบผล ยังส่งรายการอื่นไม่ได้จนกว่าจะทราบผล |
+| `CardHold.problem.step_open_keep` | Keep {amount} was asked for and isn't answered yet. Try again 5 minutes after it was sent. | มีการขอหัก {amount} ไว้และยังไม่ทราบผล กรุณาลองอีกครั้งหลังจากส่งไปแล้ว 5 นาที |
+| `CardHold.problem.step_open_let_go` | Let go was asked for and isn't answered yet. Try again 5 minutes after it was sent. | มีการขอปล่อยวงเงินไว้และยังไม่ทราบผล กรุณาลองอีกครั้งหลังจากส่งไปแล้ว 5 นาที |
 | `CardHold.problem.order_changed` | The order changed meanwhile: {open} is open and {held} is held. Nothing was sent. Look again. | ออเดอร์มีการเปลี่ยนแปลง: ค้างชำระ {open} และกันวงเงินไว้ {held} ยังไม่ได้ส่งรายการ กรุณาตรวจดูอีกครั้ง |
 | `CardHold.problem.overpayment` | Only {open} is open on this order. Nothing was sent. | ออเดอร์นี้ค้างชำระเพียง {open} ยังไม่ได้ส่งรายการ |
 | `CardHold.problem.deposit_exceeded` | Only {left} is held. Nothing was sent. | กันวงเงินไว้เพียง {left} ยังไม่ได้ส่งรายการ |
@@ -4364,3 +4364,8 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `CardHold.problem.dispute_open` | The customer's bank disputes this. Nothing was sent. | ธนาคารของลูกค้าปฏิเสธรายการนี้ ยังไม่ได้ส่งรายการ |
 | `CardHold.problem.try_again` | Someone else was working on this order. Nothing was sent. Try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ส่งรายการ ลองอีกครั้ง |
 | `CardHold.problem.failed` | This didn't work. Nothing was taken. Mango Works has been told. | ทำรายการไม่สำเร็จ ไม่มีการหักเงิน ระบบแจ้ง Mango Works แล้ว |
+| `CardHold.keep.takenNotInBooks` | {amount} taken, but not in the books yet: tell the manager. | หัก {amount} แล้ว แต่ยังไม่ได้บันทึกในบัญชี กรุณาแจ้งผู้จัดการ |
+| `CardHold.problem.page_open` | Close the payment page first. | กรุณาปิดหน้าชำระเงินก่อน |
+| `CardHold.problem.given_up` | It wasn't done: the whole hold still stands. You can ask again. | รายการนั้นไม่สำเร็จ วงเงินทั้งหมดยังกันอยู่ ส่งใหม่ได้ |
+| `OnlinePayments.stillHeld` | {amount} still held on a card | ยังกันวงเงิน {amount} ไว้บนบัตร |
+| `OnlinePayments.letGo` | Let go | ปล่อยวงเงิน |

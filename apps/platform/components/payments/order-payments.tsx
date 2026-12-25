@@ -30,6 +30,7 @@ export async function OrderPayments({
       timeZone={tenant.timezone}
       pages={read ? shownPages(read.pages, new Date().getTime()) : null}
       redLines={read?.red_lines ?? []}
+      canceled={read?.order_status === "canceled"}
     />
   );
 }

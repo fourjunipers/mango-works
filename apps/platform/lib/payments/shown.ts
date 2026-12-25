@@ -14,6 +14,8 @@ export type OrderPage = {
   hold_ends_at?: string | null;
   /** On a hold that stands: what was asked of it and is not answered yet. */
   step?: { what: "keep" | "let_go"; amount: number } | null;
+  /** On a hold: what was taken from it, and whether the ledger has it. */
+  taken?: { amount: number; in_books: boolean } | null;
 };
 
 export type RedLine = {
@@ -25,7 +27,7 @@ export type RedLine = {
   created_at: string;
 };
 
-export type OrderPayments = { pages: OrderPage[]; red_lines: RedLine[] };
+export type OrderPayments = { order_status?: string; pages: OrderPage[]; red_lines: RedLine[] };
 
 export type Stands = "waiting" | "checking" | "paid" | "held" | "taken" | "ended";
 export type ShownPage = Omit<OrderPage, "state" | "closes_at"> & { stands: Stands; closesAt: string };
