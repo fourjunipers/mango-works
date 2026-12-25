@@ -297,12 +297,13 @@ test("Back: nothing is booked, the bike is free, screen 2 is filled in as it was
   expect(page.url()).not.toContain("stop=");
   expect(await statusOf(first.order_id)).toBe("canceled");
   await look(page, "3-not-paid");
-  await inThai(page, "3-not-paid");
   const second = await pay(page, "฿150");
   expect(second.order_id).not.toBe(first.order_id);
   expect(await statusOf(second.order_id)).toBe("new");
   await page.goto(second.back_to);
   await expect(page.getByText("Nothing was paid, and nothing is booked.")).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Anna Berg");
+  await inThai(page, "3-not-paid");
 });
 
 test("the bike is gone at the second try: said so, and nothing is held", async ({ browser }) => {
