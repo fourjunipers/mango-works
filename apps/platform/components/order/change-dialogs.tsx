@@ -34,6 +34,7 @@ import {
   type SentPriceChoice,
 } from "@/app/[tenant]/orders/[id]/change-actions";
 import { handoverSetup, swapOutSetup } from "@/app/[tenant]/orders/[id]/handover-actions";
+import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import {
@@ -75,7 +76,7 @@ import {
 } from "@/lib/order-change-rules";
 import { datesEditable, type OrderView, type RemoveTarget, type RentalView } from "@/lib/order-view";
 import { swapLaterKey, type OrderViewRead } from "@/lib/order-view-read";
-import type { AssignOptions } from "@/lib/order-assign";
+import { bikeRows, type OrderBikes } from "@/lib/bike-list";
 import {
   confirmOnce,
   isOnlineChannel,
@@ -89,6 +90,7 @@ import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import type { RemovalPreview } from "@/lib/remove-line";
 import { cn } from "@/lib/utils";
+import { BikeList } from "./bike-list";
 import { Plate } from "./bits";
 import { CancelRentalView } from "./cancel-rental";
 import { DateTimePicker } from "./date-time-picker";
@@ -257,11 +259,11 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   });
 
   return (
-    <OrderSheet open onClose={props.onClose} title={title}>
+    <OrderSheet open onClose={props.onClose} title={title} tall={kind === "assign_unit"}>
       <div data-testid={`change-${kind}`} className="flex flex-col gap-3">
         {rental && (
           <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-            {rental.productName}
+            <span>{rental.productName}</span>
             {rental.plate && <Plate>{rental.plate}</Plate>}
             {t("rentalDates", {
               from: f.short(rental.pickupAt),
@@ -287,7 +289,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
         {(kind === "reserve" || kind === "hold") && <ReserveBody {...inner} how={kind} />}
-        {refusal && !(asksForReadings.has(kind) && asksAboutReadings(refusal.refusal.reason)) && (
+        {refusal && kind !== "assign_unit" && !(asksForReadings.has(kind) && asksAboutReadings(refusal.refusal.reason)) && (
           <RefusalMessage
             refusal={refusal.refusal}
             overlap={refusal.overlap}
@@ -1362,88 +1364,84 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
 
 // ------------------------------------------------------------ assign a bike
 
+/** The bike pressed went to somebody else since the list was read. */
+const TAKEN: readonly string[] = ["unit_taken", "unit_twice", "unavailable"];
+
 /**
- * Assign or change the bike before pickup (assign_order_units()): a free
- * bike of the same product at the same place, or, when the rental is short
- * of one, the best free one. No money moves (the same product costs the
- * same); a bike taken meanwhile is refused in words with the booking in
- * the way.
+ * Choose the bike before pickup (one-order-page.md, section 20): every bike
+ * of the model at this place, and one press sets one (assign_order_units();
+ * no money moves). Refused, or with no answer, the list is read again: it
+ * shows what took the bike, or the tick on the one that was set after all.
+ * The same bike pressed twice is set once.
  */
 function AssignBody(p: Inner & { rental: RentalView }) {
-  const t = useTranslations("OrderChanges");
-  const ids = useId();
-  const setup = usePreview<AssignOptions>(
+  const t = useTranslations("BikeList");
+  const [round, setRound] = useState(0);
+  const setup = usePreview<OrderBikes>(
     () => assignOptions(p.slug, p.order.id, p.rental.id),
-    [],
+    [round],
   );
-  const s = setup.value;
-  // "" is "the best free one" (a shortage filled); else a bike's id.
-  const [unitId, setUnitId] = useState<string | null>(p.open?.initial?.unitId ?? null);
-  const fill = s?.current === null;
-  const chosen = unitId ?? (fill ? "" : null);
+  // While it is read again the last list stays.
+  const [last, setLast] = useState<OrderBikes | null>(null);
+  if (setup.value && setup.value !== last) setLast(setup.value);
+  const list = setup.value ?? last;
+  const rows = useMemo(() => (list ? bikeRows(list.bikes) : null), [list]);
+  const [pressed, setPressed] = useState<string | null>(null);
+  const refused = p.refusal?.refusal.reason;
   return (
-    <>
-      {!s ? (
-        <p className="text-sm text-muted-foreground">{t("pricing")}</p>
-      ) : (
+    <BikeList
+      rows={rows}
+      first={
+        list?.noBike && list.bikes.some((b) => b.free)
+          ? { label: t("any"), ticked: false }
+          : null
+      }
+      gone={list?.gone}
+      inWorkshop={list?.inWorkshop}
+      timeZone={p.order.timeZone}
+      orderHref={(id) => `/${p.slug}/orders/${id}`}
+      startAt={p.open?.initial?.unitId}
+      sending={p.busy ? pressed : null}
+      message={(refused || setup.refusal) && (
         <>
-          <p className="text-sm" data-testid="assign-current">
-            {s.current
-              ? t("assign.current", { plate: s.current.plate ?? "?" })
-              : t("assign.none")}
-          </p>
-          {s.units.length === 0 && !fill ? (
-            <p className="text-sm">{t("assign.noUnits")}</p>
+          {refused && (TAKEN.includes(refused) || refused === "no_answer") ? (
+            <FocusedAlert
+              answer={p.refusal}
+              className="rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+            >
+              {t(refused === "no_answer" ? "lost" : "faster")}
+            </FocusedAlert>
           ) : (
-            <fieldset className="flex flex-col gap-1">
-              <legend className="mb-1 text-sm font-medium">{t("assign.to")}</legend>
-              {fill && (
-                <label className="flex min-h-11 items-center gap-2 rounded-md border px-2 text-sm">
-                  <input
-                    type="radio"
-                    name={`${ids}-unit`}
-                    checked={chosen === ""}
-                    onChange={() => setUnitId("")}
-                  />
-                  <span className="flex-1">{t("assign.any")}</span>
-                </label>
-              )}
-              {s.units.map((u) => (
-                <label
-                  key={u.unitId}
-                  className="flex min-h-11 items-center gap-2 rounded-md border px-2 text-sm"
-                  data-testid={`assign-unit-${u.unitId}`}
-                >
-                  <input
-                    type="radio"
-                    name={`${ids}-unit`}
-                    checked={chosen === u.unitId}
-                    onChange={() => setUnitId(u.unitId)}
-                  />
-                  <span className="flex-1">
-                    {u.plate ? <Plate>{u.plate}</Plate> : "?"}
-                  </span>
-                </label>
-              ))}
-            </fieldset>
+            <PreviewRefusal p={p} order={p.order} />
           )}
-          <p className="text-xs text-muted-foreground">{t("assign.samePrice")}</p>
+          {setup.refusal && (
+            <>
+              {!refused && <PreviewRefusal p={setup} order={p.order} />}
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 self-start sm:h-9"
+                onClick={() => setRound((n) => n + 1)}
+              >
+                {t("readAgain")}
+              </Button>
+            </>
+          )}
         </>
       )}
-      <PreviewRefusal p={setup} order={p.order} />
-      <Footer
-        label={t("assign.confirm")}
-        busy={p.busy}
-        disabled={chosen === null}
-        testId="assign-confirm"
-        onBack={p.onClose}
-        onConfirm={() =>
-          p.submit(() =>
-            assignUnit(p.slug, p.order.id, p.rental.id, chosen === "" ? null : chosen),
-          )
-        }
-      />
-    </>
+      onPick={(unitId, ticked) => {
+        if (ticked) return p.onClose();
+        setPressed(unitId ?? "first");
+        p.submit(async () => {
+          const answer = await answered<ActionResult<object>>(
+            () => assignUnit(p.slug, p.order.id, p.rental.id, unitId),
+            NO_ANSWER,
+          );
+          if (!answer.ok) setRound((n) => n + 1);
+          return answer;
+        });
+      }}
+    />
   );
 }
 

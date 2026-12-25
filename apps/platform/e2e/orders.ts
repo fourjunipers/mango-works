@@ -81,6 +81,23 @@ export async function setWhen(
   await page.getByLabel(`${label}: ${words.time}`).nth(nth).selectOption(time);
 }
 
+/** The free bike with this plate in the open list of bikes: the button that takes it. */
+export const freeBike = (page: Page, plate: string) =>
+  page
+    .getByRole("dialog")
+    .getByTestId("bike-row")
+    .filter({ has: page.getByText(plate, { exact: true }) })
+    .getByRole("button");
+
+/** Chooses the bike of New order's (first) vehicle line by its plate, from the list. */
+export async function chooseBike(page: Page, plate: string) {
+  const choice = page.getByTestId("choose-bike").first();
+  await choice.click();
+  await freeBike(page, plate).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(choice).toHaveText(plate);
+}
+
 /** Adds a product on New order through "Search to add products". */
 export async function addProduct(page: Page, name: string) {
   await page.getByLabel("Search to add products").fill(name);

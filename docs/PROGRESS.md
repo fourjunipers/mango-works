@@ -67,6 +67,17 @@ One branch for the next seven sections, on top of the night join (its fifth roun
 - **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
 - `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
 
+## 25 Dec 2026: the bike list, the screens (branch `platform/bike-list-screen`, not merged; stands on `platform/second-join` at `8bbaaaa`)
+
+Part H of the one order page (`one-order-page.md` §20) on the screens. No migration.
+
+- **On an order, before pickup:** the plate is a button that opens the list; a line without a bike says "Assign a bike". "Change bike" is gone from the button row, and so is the window's second button: one press sets the bike and closes. The calendar's drag onto another bike opens the same list at that bike.
+- **New order:** the same list for the dates typed, in place of the select. A chosen plate that is no longer free, or that another line has at an overlapping or touching time, turns grey with its reason and Reserve and Hold are off.
+- **The app works out nothing itself:** `lib/bike-list-read.ts` asks `unit_choices()`; the working-out in `lib/order-assign.ts` is gone, and New order no longer reads every bike of the shop. `tests/db/bike-list-screens.test.ts` presses every bike of a made-up fleet through the screens' own actions and holds "free" to the answers.
+- **What `unit_choices()` does not say** (worked round in the app, the function untouched): that the order's own bike is lost, sold or retired (it is simply not in the list), and that it is in the workshop (it comes as free). Both are read from the bike's status on the order.
+- **Known limit, from the database half:** with overbooking on, a bike kept back for an order saved short is free in New order's list and Reserve still refuses.
+- Browser tests: `e2e-built/bike-list.spec.ts` (375 and 1280 px; `BIKE_LIST_SHOTS=<folder>` keeps pictures). In `e2e/` the select is now `chooseBike()` in `e2e/orders.ts`.
+
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
 
 Part H of the one order page (`one-order-page.md` §20.3). One new read, `platform.unit_choices(p_tenant_id, p_request)`, migration `20270101003710` (a number for now). No screen yet, and no existing function is created again.

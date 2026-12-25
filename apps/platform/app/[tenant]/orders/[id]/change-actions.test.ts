@@ -39,6 +39,11 @@ const state = vi.hoisted(() => ({
   rentalStatus: "booked",
   /** The second bike's rental: a cancel needs one that stays. */
   other: null as Record<string, unknown> | null,
+  /** What unit_choices() answers, and what it was asked. */
+  choices: { data: null, error: null } as { data: unknown; error: { code?: string; message: string } | null },
+  choicesAsked: [] as unknown[],
+  /** The rental's bikes as order_view() reads them. */
+  units: [] as { unit_id: string; plate: string | null; label: string | null; status: string }[],
   /** What revalidatePath() was asked for. */
   revalidated: [] as string[],
 }));
@@ -49,7 +54,14 @@ vi.mock("@/lib/session", () => ({
     membership: { role: "staff", tenant: { id: "t1", slug: "bsr", currency: "THB" } },
   }),
 }));
-vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
+vi.mock("@mango/db/platform-server", () => ({
+  createClient: async () => ({
+    rpc: async (fn: string, args: unknown) => {
+      state.choicesAsked.push([fn, args]);
+      return state.choices;
+    },
+  }),
+}));
 vi.mock("@/lib/order-data", () => ({
   readProductOrders: async (...args: unknown[]) => {
     state.productOrdersAsked.push(args);
@@ -78,7 +90,7 @@ vi.mock("@/lib/order-changes", async (original) => ({
     read: {
       settings: { time_step_minutes: 60 },
       order: { status: state.orderStatus },
-      rentals: [],
+      rentals: state.units.length > 0 ? [{ id: RENTAL, units: state.units }] : [],
       lines: [],
       charges: [],
     },
@@ -532,6 +544,73 @@ describe("assigning a bike", () => {
       state.reservation = "out";
     }
     expect(state.call).not.toHaveBeenCalled();
+  });
+});
+
+// The list to choose from: the database's (unit_choices()), with what the
+// order itself knows of its own bike.
+describe("the list of bikes for a rental", () => {
+  const OWN = "00000000-0000-4000-8000-0000000000e1";
+  const OTHER = "00000000-0000-4000-8000-0000000000e2";
+  const own = { unit_id: OWN, plate: "1AB-123", label: null, current: true, free: true };
+  const kept = (kept_by: Record<string, unknown>) => ({
+    unit_id: OTHER, plate: null, label: "Box 2", current: false, free: false, kept_by,
+  });
+  const ask = async (units: unknown[], status: string | null = "active") => {
+    state.choices = { data: { ok: true, units }, error: null };
+    state.units = status ? [{ unit_id: OWN, plate: "1AB-123", label: null, status }] : [];
+    return actions.assignOptions("bsr", ORDER, RENTAL);
+  };
+
+  it("asks for the rental alone, and passes each bike on with its reason", async () => {
+    const until = "2026-12-24T03:00:00+00:00";
+    expect(await ask([own, kept({ what: "order", order_id: "o38", number: 1038, until })])).toEqual({
+      ok: true,
+      bikes: [
+        { unitId: OWN, name: "1AB-123", current: true, free: true, kept: null },
+        {
+          unitId: OTHER, name: "Box 2", current: false, free: false,
+          kept: { what: "order", orderId: "o38", number: 1038, until },
+        },
+      ],
+      gone: null,
+      inWorkshop: false,
+      noBike: false,
+    });
+    expect(state.choicesAsked.at(-1)).toEqual([
+      "unit_choices",
+      { p_tenant_id: "t1", p_request: { rental_id: RENTAL } },
+    ]);
+  });
+  it("late, the workshop with no end, this order, and a word not known: none is without a reason", async () => {
+    const of = async (k: Record<string, unknown>) => {
+      const answer = await ask([kept(k)]);
+      return answer.ok ? answer.bikes[0].kept : answer;
+    };
+    expect(await of({ what: "late", order_id: "o31", number: 1031, due: "d" })).toEqual({
+      what: "late", orderId: "o31", number: 1031, due: "d",
+    });
+    expect(await of({ what: "workshop" })).toEqual({ what: "workshop", until: null });
+    expect(await of({ what: "this_order" })).toEqual({ what: "this_order" });
+    expect(await of({ what: "transfer", until: "x" })).toEqual({ what: "transfer" });
+    expect(await of({ what: "something new" })).toEqual({ what: "transfer" });
+  });
+  it("its own bike in the workshop, lost, sold; and none yet", async () => {
+    expect(await ask([own], "maintenance")).toMatchObject({ inWorkshop: true, gone: null, noBike: false });
+    for (const status of ["lost", "sold", "retired"])
+      expect(await ask([], status), status).toMatchObject({ gone: "1AB-123", inWorkshop: false, noBike: false });
+    expect(await ask([], null)).toMatchObject({ gone: null, noBike: true });
+  });
+  it("no list: the database's word; an error: in the app's words; a rental that isn't this order's: never asked", async () => {
+    state.choices = { data: { ok: false, reason: "hold_expired" }, error: null };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "hold_expired" } });
+    state.choices = { data: null, error: { code: "57014", message: "canceling statement" } };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "try_again" } });
+    state.choices = { data: null, error: { message: "fetch failed" } };
+    expect(await actions.assignOptions("bsr", ORDER, RENTAL)).toMatchObject({ refusal: { reason: "no_answer" } });
+    const asked = state.choicesAsked.length;
+    expect(await actions.assignOptions("bsr", ORDER, OTHER)).toMatchObject({ refusal: { reason: "not_found" } });
+    expect(state.choicesAsked).toHaveLength(asked);
   });
 });
 

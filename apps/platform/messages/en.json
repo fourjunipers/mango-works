@@ -3294,7 +3294,6 @@
     "location": "Pickup and return place",
     "priceCheck": "Price check",
     "noLines": "Search above to add vehicles, gear or services.",
-    "unit": "Vehicle",
     "anyUnit": "Any free vehicle",
     "quantity": "Quantity",
     "with": "With",
@@ -3556,14 +3555,7 @@
       "vatChanged": "The VAT rate has changed."
     },
     "assign": {
-      "title": "Bike for {name}",
-      "current": "Now: {plate}",
-      "none": "No bike yet: the rental is short of one.",
-      "to": "Give it",
-      "any": "The best free one",
-      "noUnits": "No other bike of this model is free at this place for these dates.",
-      "samePrice": "The same model costs the same: nothing is charged or credited.",
-      "confirm": "Set bike"
+      "title": "Bike for {name}"
     },
     "special": {
       "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
@@ -4743,7 +4735,7 @@
     "draft": "This draft holds no vehicle: others can still book it. Each line says how many are free now.",
     "still": "Still {count} short.",
     "freeNow": "{count} free now.",
-    "freeNowSet": "{count} free now: set it with “Change bike”."
+    "freeNowSet": "{count} free now: set it with “Assign a bike”."
   },
   "NextPickup": {
     "line": "Next pickup of this bike: {when}."
@@ -5030,5 +5022,38 @@
         "unread": "This customer's record couldn't be read. Load the page again."
       }
     }
+  },
+  "BikeList": {
+    "search": "Search by plate",
+    "list": "Bikes",
+    "any": "The best free one",
+    "loading": "Loading the bikes…",
+    "free": "free",
+    "onThisOrder": "on this order",
+    "chosen": "chosen",
+    "order": "on <link>#{number}</link> until {time}",
+    "orderOpen": "on <link>#{number}</link>",
+    "late": "out on <link>#{number}</link>, due back {date}",
+    "lateWord": "late",
+    "workshop": "in the workshop",
+    "workshopUntil": "in the workshop until {date}",
+    "thisOrder": "on this order already",
+    "otherLine": "on another line of this order",
+    "notAvailable": "not available",
+    "noPlate": "No plate yet",
+    "openOrder": "Order #{number}",
+    "openOrderNewTab": "Order #{number}, opens in a new tab",
+    "gone": "{plate} is no longer in the fleet. Choose another.",
+    "goneNoPlate": "This order's bike is no longer in the fleet. Choose another.",
+    "noneFree": "None is free for these dates.",
+    "empty": "There is no bike of this model at this place.",
+    "noMatch": "No bike with this plate.",
+    "faster": "Somebody was faster. Choose another bike.",
+    "lost": "No answer came back. Press the bike again: that does no harm.",
+    "readAgain": "Load again",
+    "found": "{count, plural, one {# bike} other {# bikes}}",
+    "change": "{plate}, change bike",
+    "assign": "Assign a bike",
+    "choose": "{plate}, choose a bike"
   }
 }

@@ -30,7 +30,6 @@ import {
   getImportTargets,
 } from "@/lib/fleet-data";
 import { getShopNoticeHours } from "@/lib/booking-rules-data";
-import { getNewOrderUnits } from "@/lib/new-order-data";
 import { getCouponAudit } from "@/lib/coupons-data";
 import { buildFleetList, defaultFleetList } from "@/lib/fleet-list";
 import { planImport } from "@/lib/fleet-import";
@@ -228,13 +227,6 @@ describe("a shop with more than 1,000 units (issue 221)", () => {
 
   it("Moto Mangos notice for A is the 48 hours of the place of its 1,050th unit", async () => {
     expect(await getShopNoticeHours(shop.id, a)).toBe(48);
-  });
-
-  it("New order offers every vehicle, 1,110, and no gear", async () => {
-    const units = await getNewOrderUnits(shop.id);
-    expect(units).toHaveLength(1110);
-    expect(units.every((u) => u.product_id === a || u.product_id === b)).toBe(true);
-    expect(units.some((u) => u.plate === `ZZ-${tag}-0060`)).toBe(true);
   });
 
   it("an import is checked against every plate: B's last plate is caught on line 2", async () => {
