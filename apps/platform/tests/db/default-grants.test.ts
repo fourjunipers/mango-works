@@ -2343,7 +2343,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003700); the inner parts, rules and guards are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003700, 20270101003720); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2375,6 +2375,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
       'platform_private.agreement_view_core false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreements_audit false false false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.order_has_cover false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.sign_agreement_core false false false false | true v search_path="",lock_timeout=6s',
     ]);
