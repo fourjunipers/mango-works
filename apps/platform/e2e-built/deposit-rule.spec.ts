@@ -34,6 +34,10 @@ const db = withLocalStackDb;
 const rows = <T extends object>(text: string, values: unknown[] = []) =>
   db(async (c) => (await c.query<T>(text, values)).rows);
 
+/** Money as the page writes it for an English reader ("THB 2,000.00"). */
+const M = (baht: number) =>
+  new Intl.NumberFormat("en", { style: "currency", currency: "THB" }).format(baht);
+
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
@@ -172,6 +176,11 @@ const taken = (orderId: string, baht: number, covers: number) =>
     await c.query("commit");
   });
 
+/** Set to a folder to keep pictures of the screens, to look at them. */
+const SHOTS = process.env.DEPOSIT_SHOTS;
+const shot = async (page: Page, name: string) => {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-${page.viewportSize()!.width}.png`, fullPage: false });
+};
 const noSideways = async (page: Page) =>
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 const sum = (page: Page) => page.getByTestId("deposit-sum");
@@ -203,7 +212,7 @@ for (const width of [375, 1280])
     // Nothing taken yet: all of the Click's ฿2,000 is to pay; no grey line.
     await expect(sum(page)).toBeVisible();
     await expect(word(page)).toHaveText(words.word.notYetReceived);
-    await expect(toPay(page)).toHaveText("฿2,000.00");
+    await expect(toPay(page)).toHaveText(`${M(2000)}`);
     await expect(page.getByTestId("deposit-asked")).toHaveCount(0);
     const button = (await page.getByTestId("deposit-pencil").boundingBox())!;
     expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(43.5);
@@ -213,13 +222,13 @@ for (const width of [375, 1280])
     let window = await pencil(page, words.pencil.own, "1000");
     await expect(window.getByRole("radio")).toHaveCount(3);
     await expect(window).toContainText(words.pencil.ownHint);
-    await expect(window.getByTestId("pencil-deposit")).toHaveText("Deposit ฿1,000.00 to pay.");
+    await expect(window.getByTestId("pencil-deposit")).toHaveText(`Deposit ${M(1000)} to pay.`);
     await noSideways(page);
     await save(page);
-    await expect(toPay(page)).toHaveText("฿1,000.00");
+    await expect(toPay(page)).toHaveText(`${M(1000)}`);
     await expect(page.getByTestId("deposit-own")).toHaveText(words.ownAmount);
     await expect(page.getByTestId("history").locator('[data-event="set_deposit"]').first()).toContainText(
-      "Deposit set to ฿1,000.00",
+      `Deposit set to ${M(1000)}`,
     );
     expect(
       await rows("select deposit_mode from platform.orders where id = $1", [orderId]),
@@ -229,18 +238,21 @@ for (const width of [375, 1280])
     await taken(orderId, 1000, 1000);
     await page.reload();
     await expect(word(page)).toHaveText(words.word.paid);
-    await expect(toPay(page)).toHaveText("฿0.00");
-    await expect(page.getByTestId("deposit-asked")).toContainText("Asked ฿1,000.00 · ฿1,000.00 taken");
+    await expect(toPay(page)).toHaveText(`${M(0)}`);
+    await expect(page.getByTestId("deposit-asked")).toContainText(`Asked ${M(1000)} · ${M(1000)} taken`);
 
     // Raised to ฿4,000: what was taken once is never due again, the rest is.
     window = await pencil(page, words.pencil.own, "4000");
+    await shot(page, "pencil");
     await expect(window.getByTestId("pencil-deposit")).toHaveText(
-      "Deposit ฿4,000.00, ฿1,000.00 taken: ฿3,000.00 more to pay.",
+      `Deposit ${M(4000)}, ${M(1000)} taken: ${M(3000)} more to pay.`,
     );
     await save(page);
-    await expect(word(page)).toHaveText(`฿3,000.00 more for the ${CLICK}`);
-    await expect(toPay(page)).toHaveText("฿3,000.00");
-    await expect(page.getByTestId("deposit-asked")).toContainText("Asked ฿4,000.00 · ฿1,000.00 taken");
+    await expect(word(page)).toHaveText(`${M(3000)} more for the ${CLICK}`);
+    await expect(toPay(page)).toHaveText(`${M(3000)}`);
+    await expect(page.getByTestId("deposit-asked")).toContainText(`Asked ${M(4000)} · ${M(1000)} taken`);
+    await sum(page).scrollIntoViewIfNeeded();
+    await shot(page, "sum");
     await noSideways(page);
 
     // In Thai: the sum and the window.
@@ -262,8 +274,8 @@ for (const width of [375, 1280])
     await page.context().addCookies([{ name: localeCookie, value: "en", url: page.url() }]);
     await page.reload();
     await expect(word(page)).toHaveText(words.word.paidWithShop);
-    await expect(toPay(page)).toHaveText("฿0.00");
-    await expect(page.getByTestId("deposit-give-back")).toHaveText("Give back ฿1,000.00");
+    await expect(toPay(page)).toHaveText(`${M(0)}`);
+    await expect(page.getByTestId("deposit-give-back")).toHaveText(`Give back ${M(1000)}`);
     await expect(page.getByTestId("history").locator('[data-event="set_deposit"]').first()).toHaveText(
       new RegExp(en.OrderActions.history.depositSetNone),
     );
