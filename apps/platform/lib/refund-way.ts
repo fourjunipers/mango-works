@@ -5,7 +5,7 @@ import type { PaymentMethod } from "./order-view";
  * The refund window's two choices that depend on each other: the payment
  * and the way of giving back. The bank's terminal ("Credit card") gives back
  * only a payment it took itself, and that payment has to be named
- * (record_refund(), migration 20270101003740). Cash, transfer and "Other"
+ * (record_refund(), migration 20270101003700). Cash, transfer and "Other"
  * give back any payment, a card payment too.
  */
 export type RefundWay = "cash" | "transfer" | "terminal" | "other";

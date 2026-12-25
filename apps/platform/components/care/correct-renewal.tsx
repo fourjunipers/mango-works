@@ -22,7 +22,8 @@ const correct: FormAction = (state, data) =>
 
 /**
  * Corrects one tax, insurance or inspection record: everyone who may record
- * one, with the cost for owners and managers.
+ * one. The cost shows by mayRenewalCost(); where it doesn't, none is sent and a
+ * saved one stays.
  */
 export function CorrectRenewal({
   slug,

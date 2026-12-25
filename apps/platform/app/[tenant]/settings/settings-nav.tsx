@@ -15,15 +15,18 @@ const paths: Record<SettingsSection, string> = {
   extras: "/extras",
   bookingRules: "/booking-rules",
   orders: "/orders",
+  agreement: "/agreement",
+  papers: "/papers",
   fleetCare: "/fleet-care",
+  files: "/files",
 };
 
 /**
  * Settings' sections (stage D6; Extras in Phase 2 stage 6, Coupons in
  * stage 9, Booking rules in stage 11, Orders in Phase 3 stage 10): the
  * shop, Pricing and tax, Seasons, Price lists, Coupons, Extras, Booking
- * rules, Orders and Fleet care (fleet care 6), as many as the role
- * opens. One row that scrolls sideways on a phone; the open section is
+ * rules, Orders, Agreement and Fleet care (fleet care 6), as many as the
+ * role opens. One row that scrolls sideways on a phone; the open section is
  * marked for screen readers too.
  */
 export function SettingsNav({

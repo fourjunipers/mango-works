@@ -795,8 +795,9 @@ describe("holds", () => {
     expect(outcome(await confirm(service, shop, counter.booking_id))).toBe(
       "not_allowed",
     );
+    // A held booking of the shop's own page: the team can only cancel it.
     expect(outcome(await confirm(db("owner"), shop, online.booking_id))).toBe(
-      "not_allowed",
+      "online_hold",
     );
     expect(await held(bike.id)).toBe("held,held | hold,hold");
     expect(outcome(await confirm(db("owner"), shop, counter.booking_id))).toBe(
@@ -2012,8 +2013,8 @@ describe("a unit still out past its end is not free", () => {
 });
 
 describe("availability(): the read", () => {
-  it("stock, free and available against bookings, holds and downtime; buffers widen both sides; only units in use are stock", async () => {
-    const bike = await vehicle(6, { before: 60, after: 120 });
+  it("stock, free and available against bookings, holds and downtime; the time between is kept on both sides online and not for staff; only units in use are stock", async () => {
+    const bike = await vehicle(6, { after: 180 });
     const [a, b, c, d, e] = bike.units;
     // a booked days 2 to 4, b held days 3 to 5, c in downtime days 1 to 2.
     booked(
@@ -2057,14 +2058,17 @@ describe("availability(): the read", () => {
     expect(await counts(bike.id, at(1, 6), at(1, 12))).toBe("4 / 3 / 0 / 3");
     expect(await counts(bike.id, at(3, 6), at(3, 12))).toBe("4 / 2 / 0 / 2");
     expect(await counts(bike.id, at(1), at(6))).toBe("4 / 1 / 0 / 1");
-    // a's block ends at day 4 + 2 h (its after); a request is widened by
-    // 1 h before. So a is free for a pickup from day 4, 03:00.
+    // a comes back on day 4, 00:00. Online (the server asks) it is free for
+    // a pickup 3 hours later.
     expect(await counts(bike.id, at(4, 2), at(4, 3))).toBe("4 / 2 / 0 / 2");
     expect(await counts(bike.id, at(4, 3), at(4, 4))).toBe("4 / 3 / 0 / 3");
-    // And before a: its block starts at day 2 less 1 h; a return by day 1,
-    // 21:00 plus 2 h after just clears it (c's downtime still counts).
+    // And before a's pickup on day 2, 00:00: back by day 1, 21:00 is 3 hours
+    // before it (c's downtime still counts).
     expect(await counts(bike.id, at(1, 20), at(1, 21))).toBe("4 / 3 / 0 / 3");
     expect(await counts(bike.id, at(1, 20), at(1, 22))).toBe("4 / 2 / 0 / 2");
+    // Staff are bound by neither side.
+    expect(await counts(bike.id, at(4), at(4, 3), shop, db("staff"))).toBe("4 / 3 / 0 / 3");
+    expect(await counts(bike.id, at(1, 20), at(2), shop, db("staff"))).toBe("4 / 3 / 0 / 3");
 
     for (const status of ["sold", "lost"]) {
       await service.from("units").update({ status }).eq("id", d);

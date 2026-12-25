@@ -34,6 +34,7 @@ import { exactlyOne } from "@mango/db/rows";
 import { km, reserved } from "./checkout";
 import { tried } from "./fleet-care";
 import { addStaffCharge } from "./staff-charges";
+import { full, save } from "./agreement-terms";
 
 type Row = Record<string, unknown>;
 type Fixture = TestTenant & {
@@ -93,6 +94,9 @@ const closedToMembers = new Set([
   "order_counters",
   "team_invitations",
   "document_counters",
+  // File storage, part 1 (20270101003600): read through their functions alone.
+  "files",
+  "file_access_log",
 ]);
 
 /** One fixture row in every tenant-scoped table, for one tenant. */
@@ -555,6 +559,21 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   });
   if (invited.error) throw new Error(invited.error.message);
   const invitationId = (invited.data as { invitation_id: string }).invitation_id;
+  // File storage, part 1 (20270101003600): a file's row and one line of its
+  // access log, as the database's owner (nobody is granted a write; part 2's
+  // functions will write them).
+  const fileId = sqlValue(`
+    insert into platform.files (tenant_id, record_kind, record_id, file_type, mime, state,
+      drive_file_id, root_folder_id, folder_id, last_send_at, created_by, created_at, ready_at, size, sha256)
+    values ('${tenant.id}', 'customer', gen_random_uuid(), 'passport', 'image/jpeg', 'ready',
+      'fixture-drive-id', 'fixture-root', 'fixture-folder', now(), '${tenant.members.owner.id}', now(), now(), 1000, repeat('0f', 32))
+    returning id;`).split("\n")[0];
+  sqlValue(`
+    insert into platform.file_access_log (tenant_id, file_id, user_id, action)
+    values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
+  // The agreement: a version, through its function (the only writer).
+  const agreed = await save(tenant.members.owner.db, tenant.id, 0, { en: full });
+  if (!("ok" in agreed && agreed.ok)) throw new Error(JSON.stringify(agreed));
   // Check-out PR 1. inspections is written only by the hand-overs: a second
   // vehicle, reserved for a customer and picked up with a reading.
   const second = ok(
@@ -977,6 +996,15 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     rate_groups: [],
   }),
   order_counters: (t) => ({ tenant_id: t.id, next_number: 99 }),
+  // The agreement's texts: nobody is granted a write.
+  agreement_versions: (t, userId) => ({
+    tenant_id: t.id,
+    version: 2,
+    format: 1,
+    texts: { en: full },
+    hash: `\\x${"ab".repeat(32)}`,
+    created_by: userId,
+  }),
   document_settings: (t) => ({ tenant_id: t.id, legal_name: "Forged Ltd." }),
   document_counters: (t) => ({
     tenant_id: t.id,
@@ -1013,6 +1041,28 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     created_at: "2027-04-02T03:00:00Z",
     last_day: "2027-04-05",
     expires_at: "2027-04-06T00:00:00Z",
+  }),
+  // File storage, part 1.
+  files: (t, userId) => ({
+    tenant_id: t.id,
+    record_kind: "customer",
+    record_id: t.customerId,
+    file_type: "passport",
+    mime: "image/jpeg",
+    state: "ready",
+    drive_file_id: "stolen-drive-id",
+    last_send_at: "2027-04-02T03:00:00Z",
+    created_by: userId,
+    created_at: "2027-04-02T03:00:00Z",
+    ready_at: "2027-04-02T03:00:00Z",
+    size: 1000,
+    sha256: "0f".repeat(32),
+  }),
+  file_access_log: (t, userId) => ({
+    tenant_id: t.id,
+    file_id: "00000000-0000-4000-8000-000000000001",
+    user_id: userId,
+    action: "opened",
   }),
   audit_events: (t) => ({
     tenant_id: t.id,
@@ -1076,6 +1126,10 @@ const changes: Record<string, Row> = {
   documents: { total: 1 },
   order_buyers: { name: "Hijacked" },
   team_invitations: { role: "manager" },
+  // File storage, part 1.
+  files: { state: "deleted" },
+  file_access_log: { action: "deleted" },
+  agreement_versions: { texts: {} },
   audit_events: { action: "hijacked" },
 };
 
@@ -1126,6 +1180,7 @@ afterAll(async () => {
 describe("every tenant table", () => {
   it("is found by the report", () => {
     expect(tables.map((t) => t.table_name)).toEqual([
+      "agreement_versions",
       "audit_events",
       "cash_close_items",
       "cash_closes",
@@ -1138,6 +1193,8 @@ describe("every tenant table", () => {
       "document_counters",
       "document_settings",
       "documents",
+      "file_access_log",
+      "files",
       "inspections",
       "location_closures",
       "location_hours",

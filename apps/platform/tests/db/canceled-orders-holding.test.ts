@@ -1,7 +1,7 @@
 /**
  * platform.canceled_orders_holding(): the canceled orders that still have a
  * deposit held or credit left, for the Dashboard (migration
- * 20270101003300_platform_money_fixes). Its figures are money_owed()'s, for
+ * 20270101003660_platform_money_fixes). Its figures are money_owed()'s, for
  * canceled orders alone: the parity test holds the two together.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

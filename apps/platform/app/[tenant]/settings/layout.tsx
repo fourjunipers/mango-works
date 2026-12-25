@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { filesConfig } from "@/lib/files/config";
 import { canEnterSettings, settingsSectionsFor } from "@/lib/settings-access";
 import { requireMembership } from "@/lib/session";
 import { SettingsNav } from "./settings-nav";
@@ -19,7 +20,11 @@ export default async function SettingsLayout({
     <>
       <SettingsNav
         slug={slug}
-        sections={[...settingsSectionsFor(membership.role)]}
+        sections={[
+          ...settingsSectionsFor(membership.role, {
+            files: filesConfig() !== null,
+          }),
+        ]}
       />
       {children}
     </>

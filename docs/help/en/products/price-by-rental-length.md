@@ -9,7 +9,7 @@ updated: 2026-11-26
 
 # Set prices by rental length
 
-"By rental length" gives a **total** for each length from 1 to 30 days; longer rentals are priced by the month (see [Set a long-stay daily rate](long-stay-rate.md)). It is the usual way to price a vehicle. Rental gear can use it too.
+"By rental length" gives a **total** for each length from 1 to 30 days; longer rentals are priced by the month (see [Set a long-stay daily rate](long-stay-rate.md)). It is the usual way to price a vehicle. Rental gear can use it too, and so can a service, such as damage cover.
 
 Who can do this: owners and managers. Staff can see prices but not change them ("You can see these prices but not change them."). Mechanics and drivers don't see prices.
 
@@ -20,6 +20,7 @@ Who can do this: owners and managers. Staff can see prices but not change them (
 3. Under **By rental length**, choose **Set this product's own prices**. (To share one set of prices across several products, see [Use a shared price list on a product](use-a-price-list.md).)
 4. In **Quick price entry**, type the prices you know: **Hourly**, **Daily (1 day)**, **Weekly (7 days)**, **2 weeks (14 days)**, **3 weeks (21 days)** and **Monthly (30 days)**. Daily and monthly are required. Each is the **total** for that length, not a per-day rate.
 5. The days between fill in at equal steps, rounded to the shop's rounding step (see [Set the rounding step](../pricing-settings/rounding-step.md)). If every day should cost the same, type **Daily** and press **Same price every day**: it fills the other boxes with the daily price times their days, and clears any day you typed by hand.
+   Quick entry draws a straight line between the boxes. For a price that stays the same over several days and then jumps, as damage cover often does, type those days by hand under **Price for each length**.
 6. Check **Price for each length** (on a phone, press **Show all days** first). Each day says whether it came **from quick entry**, was **filled in**, or was typed **by hand**. Type over a filled-in day to change it; **Reset** puts it back. A day from quick entry is changed in its quick-entry box.
 7. Press **Save prices**.
 

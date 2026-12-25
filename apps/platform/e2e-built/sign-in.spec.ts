@@ -43,7 +43,7 @@ test("email and password: refused for an unverified address, signed in for a ver
   await expectSignedIn(page, verified);
 });
 
-test("email link: asked on the form, followed from the mail", async ({ page }) => {
+test("email link: asked on the form, followed from the mail, the button pressed", async ({ page }) => {
   const email = address("link");
   await page.goto("/login");
   await page.getByRole("button", { name: "Email me a sign-in link instead" }).click();
@@ -51,6 +51,8 @@ test("email link: asked on the form, followed from the mail", async ({ page }) =
   await page.getByRole("button", { name: "Email me a link" }).click();
   await expect(page.getByText(/Check your email for a sign-in link/)).toBeVisible();
   await page.goto((await lastMail(email)).url);
+  await expect(page.getByRole("heading", { name: "Sign in to Mango Works" })).toBeVisible();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expectSignedIn(page, email);
 });
 

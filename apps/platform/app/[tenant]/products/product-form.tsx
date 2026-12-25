@@ -15,8 +15,7 @@ export type ProductFormValues = {
   name: string;
   description: string;
   bookable_online: boolean;
-  /** In hours, as typed ("0.5"); stored in minutes. */
-  buffer_before_hours: string;
+  /** Time between online bookings: in hours, as typed ("0.5"); stored in minutes. */
   buffer_after_hours: string;
   min_age: string;
   licence_class: string;
@@ -101,16 +100,9 @@ export function ProductForm({
       />
       <div className="grid gap-5 md:grid-cols-2">
         <TextInput
-          name="buffer_before_hours"
-          label={t("bufferBefore")}
-          inputMode="decimal"
-          maxLength={6}
-          defaultValue={values.buffer_before_hours}
-        />
-        <TextInput
           name="buffer_after_hours"
-          label={t("bufferAfter")}
-          help={t("bufferHelp")}
+          label={t("timeBetween")}
+          help={t("timeBetweenHelp")}
           inputMode="decimal"
           maxLength={6}
           defaultValue={values.buffer_after_hours}

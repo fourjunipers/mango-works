@@ -169,6 +169,7 @@ async function Checker({
             asked.locationId,
             products.map((p) => p.id),
             span,
+            asked.channel !== "walk_in",
           ),
           // The minimum days are counted by the shop's day counting (review
           // of PR 150, N2).

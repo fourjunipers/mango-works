@@ -3,184 +3,155 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import {
-  cancelReasonOptions,
-  staffCancelledBy,
-  type OrderChannel,
-  type StaffCancelReason,
-} from "@/lib/order-view";
 import { cn } from "@/lib/utils";
 import { useOrderFormat } from "./format";
 import { OrderSheet } from "./sheet";
 
-export type CancelTarget =
-  { kind: "order"; number: number | null } | { kind: "rental"; name: string };
+/** What happens to the money that is paid. */
+type Money = "refund" | "keep" | "later";
 
 export type CancelChoice = {
-  by: (typeof staffCancelledBy)[number];
-  reason: StaffCancelReason;
+  money: Money;
+  /** The deposit's window opens next. */
+  giveBack: boolean;
+  /** Why, in the shop's own words; null when nothing was typed. */
+  note: string | null;
 };
 
 export type CancelFormProps = {
-  target: CancelTarget;
-  channel: OrderChannel;
-  /** The pickup time of what is canceled (the order's first, or the rental's). */
-  pickupAt: string;
-  /** The shop's Moto Mangos no-show wait (tenants.no_show_wait_minutes). */
-  noShowWaitMinutes: number;
-  now: Date;
+  /** A bike is held or reserved, so the cancel frees it. */
+  freesBikes: boolean;
   currency: string;
   timeZone: string;
-  /** What is already paid toward it and stays on the order as credit (from the read). */
-  paidStaysAsCredit: number;
-  /** Whether a card hold is released by the cancel. */
-  releasesHold: boolean;
+  /** What is paid on the order; a deposit is never in it. */
+  paid: number;
+  /** Deposit money that is still with the shop. */
+  deposit: number;
+  /** A card hold is open: the cancel does not release it. */
+  holdOpen: boolean;
+  /** The shop's two switches, for this person. */
+  mayRefund: boolean;
+  mayKeep: boolean;
   /** Another call of the page is on its way: Confirm waits for it. */
   pending?: boolean;
-  /** Cancel order's answers; null for Cancel rental, which asks nothing. */
-  onConfirm: (choice: CancelChoice | null) => void;
+  onConfirm: (choice: CancelChoice) => void;
   onBack: () => void;
 };
 
 /**
- * The cancel form (§9.2 answer 9): staff pick who cancelled, customer or
- * shop ("system" is written only for a hold that ran out, never offered), and
- * the reason (customer request, shop request, no-show, other; "expired" is
- * never offered). A no-show can be marked at any time on the shop's own
- * orders, but on a Moto Mangos order only from the pickup time plus the
- * shop's no-show wait (3m-open-points point 3; its own setting from charge
- * rules CR2): before then it is shown, greyed out,
- * with the time it opens.
- *
- * Only Cancel order asks, because only cancel_order() stores the answers.
- * cancel_rental() saves no reason, no "Cancelled by" and no note, so the
- * rental's dialog asks for none of them, and neither dialog asks "What
- * happened" (issue 331 (a), Mark, 20 Dec 2026; saving them is a later
- * migration).
+ * Cancel order: one question, nothing required (Mark, 25 Dec 2026; before,
+ * it asked who cancelled and why). With money on the order, what happens to
+ * it; a deposit is not that money, so it is named apart, with an offer to
+ * give it back. A reason only if they want to give one. No fixed "who" and
+ * "why" is sent: cancel_order() fills in its own.
  */
 export function CancelForm(p: CancelFormProps) {
   const t = useTranslations("OrderPage.cancel");
+  const tPaid = useTranslations("OrderPage.paidTooMuch");
   const f = useOrderFormat(p.currency, p.timeZone);
-  const ids = useId();
-  const [reason, setReason] = useState<StaffCancelReason | null>(null);
-  const [by, setBy] = useState<CancelChoice["by"] | null>(null);
-  const options = cancelReasonOptions({
-    channel: p.channel,
-    pickupAt: p.pickupAt,
-    noShowWaitMinutes: p.noShowWaitMinutes,
-    now: p.now,
-  });
-  const asks = p.target.kind === "order";
-  const ready = !asks || (reason !== null && by !== null);
+  const name = useId();
+  const [money, setMoney] = useState<Money>(p.mayRefund ? "refund" : "later");
+  const [giveBack, setGiveBack] = useState(true);
+  const [note, setNote] = useState("");
+  const amount = f.money(p.paid);
+  const choices: Money[] = [
+    ...(p.mayRefund ? (["refund"] as const) : []),
+    ...(p.mayKeep ? (["keep"] as const) : []),
+    "later",
+  ];
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (!ready || p.pending) return;
-        if (!asks) return p.onConfirm(null);
-        if (reason !== null && by !== null) p.onConfirm({ by, reason });
+        if (p.pending) return;
+        p.onConfirm({
+          money: p.paid > 0 ? money : "later",
+          giveBack: p.deposit > 0 && giveBack,
+          note: note.trim() || null,
+        });
       }}
     >
-      <p className="mb-3 text-sm text-muted-foreground">
-        {t(p.target.kind === "order" ? "introOrder" : "introRental")}
-      </p>
-      {asks && (
-        <fieldset>
-          <legend className="mb-1 text-sm font-medium">{t("reason")}</legend>
-          {options.map((o) => (
-            <label
-              key={o.reason}
-              data-reason={o.reason}
-              data-available={o.available}
-              className={cn(
-                "mt-2 flex items-start gap-2.5 rounded-lg border p-2.5",
-                reason === o.reason && "border-primary bg-highlight",
-                o.available
-                  ? "cursor-pointer"
-                  : "cursor-not-allowed opacity-60",
-              )}
-            >
-              <input
-                type="radio"
-                name={`${ids}-reason`}
-                value={o.reason}
-                className="mt-1"
-                disabled={!o.available}
-                checked={reason === o.reason}
-                onChange={() => setReason(o.reason)}
-              />
-              <span>
-                {t(`reasons.${o.reason}`)}
-                {o.reason === "no_show" && (
-                  <span className="block text-xs text-muted-foreground">
-                    {p.channel !== "marketplace"
-                      ? t("noShowAnyTime")
-                      : o.from
-                        ? t("noShowFrom", {
-                            time: f.when(o.from.toISOString()),
-                            minutes: p.noShowWaitMinutes,
-                          })
-                        : t("noShowNow")}
-                  </span>
-                )}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {asks && (
-        <fieldset className="mt-4">
-          <legend className="mb-1 text-sm font-medium">{t("by")}</legend>
-          <div className="flex flex-wrap gap-2">
-            {staffCancelledBy.map((b) => (
+      {p.freesBikes && <p className="text-sm text-muted-foreground">{t("bikesFree")}</p>}
+      {p.paid > 0 &&
+        (choices.length > 1 ? (
+          <fieldset className="mt-3">
+            <legend className="text-sm">{t("paid", { amount })}</legend>
+            {choices.map((c) => (
               <label
-                key={b}
-                data-by={b}
+                key={c}
                 className={cn(
-                  "flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-3",
-                  by === b && "border-primary bg-highlight",
+                  "mt-2 flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border p-2.5",
+                  money === c && "border-primary bg-highlight",
                 )}
               >
                 <input
                   type="radio"
-                  name={`${ids}-by`}
-                  value={b}
-                  checked={by === b}
-                  onChange={() => setBy(b)}
+                  name={name}
+                  value={c}
+                  className="mt-1"
+                  checked={money === c}
+                  onChange={() => setMoney(c)}
                 />
-                {t(`byChoice.${b}`)}
+                <span>
+                  {t(c, { amount })}
+                  <span className="block text-xs text-muted-foreground">
+                    {t(`${c}Help`, { amount })}
+                  </span>
+                </span>
               </label>
             ))}
-          </div>
-        </fieldset>
-      )}
-      {p.paidStaysAsCredit > 0 && (
-        <p className="mt-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground">
-          {t("credit", { amount: f.money(p.paidStaysAsCredit) })}
-        </p>
-      )}
-      {p.releasesHold && (
-        <p className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm">
-          {t("holdReleased")}
-        </p>
-      )}
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          className="h-11 sm:h-9"
-          onClick={p.onBack}
+          </fieldset>
+        ) : (
+          <p className="mt-3 text-sm">
+            {t("paidOnly", { amount })} {t("laterHelp")} {tPaid("askManager")}
+          </p>
+        ))}
+      {p.deposit > 0 && (
+        <div
+          data-testid="cancel-deposit-held"
+          className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm"
         >
+          <p>
+            {t("deposit", { amount: f.money(p.deposit) })}
+            {p.paid > 0 && ` ${t("depositApart", { paid: amount })}`}
+          </p>
+          <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-2.5 font-medium">
+            <input
+              type="checkbox"
+              checked={giveBack}
+              onChange={(e) => setGiveBack(e.target.checked)}
+            />
+            {t("giveBack")}
+          </label>
+        </div>
+      )}
+      {p.holdOpen && (
+        <p className="mt-3 rounded-lg bg-muted px-3 py-2.5 text-sm">{t("holdOpen")}</p>
+      )}
+      <label className="mt-3 block text-sm">
+        {t("reason")}
+        <input
+          type="text"
+          className="mt-1 h-11 w-full rounded-md border bg-background px-3 text-base sm:h-9 sm:text-sm"
+          maxLength={500}
+          autoComplete="off"
+          placeholder={t("reasonExample")}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="ghost" className="h-11 sm:h-9" onClick={p.onBack}>
           {t("back")}
         </Button>
         <Button
           type="submit"
           variant="destructive"
           className="h-11 sm:h-9"
-          disabled={!ready || p.pending}
+          disabled={p.pending}
         >
-          {t(p.target.kind === "order" ? "confirmOrder" : "confirmRental")}
+          {t("confirmOrder")}
         </Button>
       </div>
     </form>
@@ -191,15 +162,21 @@ export function CancelForm(p: CancelFormProps) {
 export function CancelDialog({
   open,
   onClose,
+  number,
   ...form
-}: Omit<CancelFormProps, "onBack"> & { open: boolean; onClose: () => void }) {
+}: Omit<CancelFormProps, "onBack"> & {
+  open: boolean;
+  onClose: () => void;
+  /** None yet on a draft. */
+  number: number | null;
+}) {
   const t = useTranslations("OrderPage.cancel");
-  const title =
-    form.target.kind === "order"
-      ? t("titleOrder", { number: form.target.number ?? "" })
-      : t("titleRental", { name: form.target.name });
   return (
-    <OrderSheet open={open} onClose={onClose} title={title}>
+    <OrderSheet
+      open={open}
+      onClose={onClose}
+      title={number === null ? t("titleDraft") : t("titleOrder", { number })}
+    >
       <CancelForm {...form} onBack={onClose} />
     </OrderSheet>
   );

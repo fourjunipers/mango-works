@@ -61,6 +61,8 @@ describe("Settings menu", () => {
       "priceLists",
       "extras",
       "orders",
+      "agreement",
+      "papers",
       "fleetCare",
     ]);
   });

@@ -141,7 +141,7 @@ async function without(page: Page, how: "hold" | "draft") {
   }
   await expect(page.getByTestId("new-total")).toContainText("600", { timeout: 20_000 });
   await page
-    .getByRole("button", { name: how === "hold" ? /^Hold for / : "Save as draft" })
+    .getByRole("button", { name: how === "hold" ? /^Hold until / : "Save as draft" })
     .click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
   await expect(page.getByTestId("order-status")).toHaveText(how === "hold" ? "Held" : "Draft");
@@ -263,7 +263,6 @@ test("a draft: a known customer is found and added, then Reserve and pickup", as
   await expect(page.locator("#order-customer")).toContainText(ANNA);
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
   await page.getByTestId("main-action").click();
-  await page.getByRole("button", { name: "Reserve at this price" }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
   await pickUp(page);
 });
@@ -350,6 +349,29 @@ test("no answer: said so; the customer stays picked, a second press adds them on
   await look(page, "7-saved-after-all");
   expect(await customerOn(second)).toBe(BEN);
   expect(await addedTimes(second)).toBe(1);
+});
+
+test("the connection gone altogether: the sheet and the customer picked stay, and the same press adds them once it is back", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  const orderId = await without(page, "hold");
+  const address = page.url();
+  await addButton(page).click();
+  const dialog = sheet(page);
+  await pick(dialog, ANNA);
+  await page.context().setOffline(true);
+  await send(dialog).click();
+  await expect(dialog.getByRole("alert")).toContainText("No answer came back.");
+  await page.waitForTimeout(2_500);
+  expect(page.url()).toBe(address);
+  await expect(dialog.getByTestId("new-customer")).toHaveText(ANNA);
+  await page.context().setOffline(false);
+  await send(dialog).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#order-customer")).toContainText(ANNA);
+  expect(await addedTimes(orderId)).toBe(1);
 });
 
 test("'Do not rent' is seen before the press and blocks nothing", async ({ page }) => {

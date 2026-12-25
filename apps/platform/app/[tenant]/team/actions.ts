@@ -3,14 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { memberChangeErrorKey } from "@/lib/team-errors";
 import { z } from "zod";
-import { mustSignInAgain } from "@/lib/fresh-session";
+import { mustSignInAgain, mustSignInRecently } from "@/lib/fresh-session";
 import { roles } from "@/lib/roles";
 import { requireMembership } from "@/lib/session";
 import { createClient } from "@mango/db/platform-server";
 
 export type TeamActionState = {
   error?:
-    "errorLastOwner" | "errorNotAllowed" | "errorSignInAgain" | "errorGeneric";
+    | "errorLastOwner"
+    | "errorNotAllowed"
+    | "errorSignInAgain"
+    | "errorRecentSignIn"
+    | "errorGeneric";
   ok?: boolean;
 };
 
@@ -26,6 +30,8 @@ const input = z.object({
  * may do what (platform_private.assert_can_change); this maps their answer to
  * a message. It changes who has access, so the sign-in provider is asked for
  * a fresh session first, before any database call (neon-move-plan.md §8b.5).
+ * A new role needs a sign-in of the last 10 minutes too; the form then
+ * offers signing in again, which comes back here.
  */
 export async function changeMember(
   _prev: TeamActionState,
@@ -35,7 +41,9 @@ export async function changeMember(
   if (!parsed.success) return { error: "errorGeneric" };
   const { slug, membershipId, intent, role } = parsed.data;
 
-  const signIn = await mustSignInAgain();
+  const signIn =
+    intent === "role" ? await mustSignInRecently() : await mustSignInAgain();
+  if (signIn === "old") return { error: "errorRecentSignIn" };
   if (signIn)
     return {
       error: signIn === "unavailable" ? "errorGeneric" : "errorSignInAgain",

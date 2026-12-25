@@ -1552,8 +1552,8 @@ New Thai lines on the branch `platform/order-page-components`, all under `OrderP
 | `OrderPage.cancel.note` | What happened | เกิดอะไรขึ้น |
 | `OrderPage.cancel.byChoice.customer` | Customer | ลูกค้า |
 | `OrderPage.cancel.byChoice.shop` | Shop | ร้าน |
-| `OrderPage.cancel.credit` | {amount} already paid stays on the order as credit. Refund it from Payments. | ยอด {amount} ที่ชำระแล้วจะเป็นเครดิตในออเดอร์ คืนเงินได้ที่การชำระเงิน |
-| `OrderPage.cancel.holdReleased` | The card hold is released. | การกันวงเงินบัตรจะถูกปลด |
+| `OrderPage.cancel.credit` | {amount} will then be paid too much. Refund it from Payments. | จะมียอดชำระเกิน {amount} คืนเงินได้ที่การชำระเงิน |
+| `OrderPage.cancel.holdOpen` | The hold on the card is still open after this. It has to be released. | การกันวงเงินบัตรจะยังคงอยู่หลังจากนี้ และต้องปลดวงเงินเอง |
 | `OrderPage.cancel.confirmOrder` | Cancel order | ยกเลิกออเดอร์ |
 | `OrderPage.cancel.confirmRental` | Cancel rental | ยกเลิกการเช่า |
 | `OrderPage.cancel.back` | Back | กลับ |
@@ -1831,7 +1831,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.refusal.order_archived` | The order is archived: unarchive it first. | คำสั่งซื้อนี้ถูกเก็บถาวรแล้ว โปรดยกเลิกการเก็บถาวรก่อน |
 | `OrderActions.refusal.idempotency_key_required` | The request was incomplete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.refund_exceeds_payment` | That is more than is left of the payment. | จำนวนเงินมากกว่ายอดคงเหลือของการชำระเงินนั้น |
-| `OrderActions.refusal.refund_credit_first` | Refund the order's credit first. | โปรดคืนเครดิตของคำสั่งซื้อก่อน |
+| `OrderActions.refusal.refund_credit_first` | Refund what was paid too much first. | โปรดคืนเงินที่ชำระเกินก่อน |
 | `OrderActions.refusal.invalid_payment` | That payment isn't one of this order's. | การชำระเงินนั้นไม่ใช่ของคำสั่งซื้อนี้ |
 | `OrderActions.refusal.invalid_charge` | That charge isn't valid for this. Reload and try again. | ค่าใช้จ่ายนั้นใช้ไม่ได้สำหรับรายการนี้ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.invalid_deposit` | That deposit isn't one of this order's. | เงินมัดจำนั้นไม่ใช่ของคำสั่งซื้อนี้ |
@@ -1841,7 +1841,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.refusal.already_reversed` | That was already reversed. | รายการนั้นถูกกลับรายการไปแล้ว |
 | `OrderActions.refusal.chargeback_exceeds_payment` | That is more than the payment. | จำนวนเงินมากกว่าการชำระเงิน |
 | `OrderActions.refusal.write_off_not_kept` | That credit can't be written off now. | ไม่สามารถตัดจำหน่ายเครดิตนั้นได้ในตอนนี้ |
-| `OrderActions.refusal.credit_refunded` | That credit was refunded already. | เครดิตนั้นถูกคืนเงินไปแล้ว |
+| `OrderActions.refusal.credit_refunded` | What was paid too much was refunded already. | เงินที่ชำระเกินถูกคืนไปแล้ว |
 | `OrderActions.refusal.dates_invalid` | Each return must be after its pickup. | เวลาคืนรถต้องอยู่หลังเวลารับรถ |
 | `OrderActions.refusal.invalid_request` | The request wasn't complete. Reload and try again. | คำขอไม่สมบูรณ์ โปรดโหลดใหม่แล้วลองอีกครั้ง |
 | `OrderActions.refusal.invalid_customer` | Check the customer's phone and email. | โปรดตรวจสอบเบอร์โทรและอีเมลของลูกค้า |
@@ -1862,7 +1862,7 @@ New order (`NewOrderForm`), the order page's own dialogs, History and the databa
 | `OrderActions.money.record` | Record | บันทึก |
 | `OrderActions.money.refundConfirm` | Record refund | บันทึกการคืนเงิน |
 | `OrderActions.money.refundOf` | Refund of | คืนเงินจากการชำระ |
-| `OrderActions.money.refundAny` | Any payment with credit left | การชำระใดก็ได้ที่ยังมีเครดิตเหลือ |
+| `OrderActions.money.refundAny` | Any payment with money paid too much | การชำระใดก็ได้ที่มีเงินชำระเกิน |
 | `OrderActions.money.creditNow` | Credit on the order: {amount}. | เครดิตในคำสั่งซื้อ: {amount} |
 | `OrderActions.money.dueNow` | Due now {now} · due later {later}. The deposit is never part of this. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} ไม่รวมเงินมัดจำ |
 | `OrderActions.money.depositApart` | The deposit is kept apart: never part of the total or what is due. | เงินมัดจำแยกต่างหาก ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ |
@@ -2083,7 +2083,7 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | `Settings.orders.archive.title` | Archiving | การเก็บเข้าคลัง |
 | `Settings.orders.archive.intro` | Finished orders leave the everyday lists on their own once everything is back and settled. | ออเดอร์ที่เสร็จแล้วจะออกจากรายการประจำวันเองเมื่อคืนรถครบและชำระเงินเรียบร้อย |
 | `Settings.orders.archive.days` | Archive settled orders after (days) | เก็บออเดอร์ที่ชำระครบเข้าคลังหลังจาก (วัน) |
-| `Settings.orders.archive.daysHelp` | Days after the last return, 1 to 365. An order with money owed or credit left is never archived on its own. | จำนวนวันหลังคืนรถครั้งสุดท้าย 1 ถึง 365 ออเดอร์ที่ยังค้างชำระหรือมีเครดิตเหลือจะไม่ถูกเก็บเข้าคลังเอง |
+| `Settings.orders.archive.daysHelp` | Days after the last return, 1 to 365. An order with money owed or paid too much is never archived on its own. | จำนวนวันหลังคืนรถครั้งสุดท้าย 1 ถึง 365 ออเดอร์ที่ยังค้างชำระหรือมีเงินชำระเกินจะไม่ถูกเก็บเข้าคลังเอง |
 | `Settings.orders.swap.title` | Swapping a vehicle mid-rental | การเปลี่ยนรถระหว่างเช่า |
 | `Settings.orders.swap.intro` | The choices staff get when they swap a vehicle that is out, and which is picked first. | ตัวเลือกที่พนักงานใช้ได้เมื่อเปลี่ยนรถที่ออกไปแล้ว และตัวเลือกที่เลือกไว้ก่อน |
 | `Settings.orders.swap.options` | How the new vehicle may be charged | วิธีคิดเงินรถคันใหม่ที่ใช้ได้ |
@@ -2104,7 +2104,7 @@ New Thai lines on the branch `platform/phase-3-stage-10-board`. The English is f
 | `Settings.orders.permissions.staff_can_revert` | Undo the last step of an order | ย้อนขั้นตอนล่าสุดของออเดอร์ |
 | `Settings.orders.permissions.staff_can_revert_help` | Back from picked up to reserved, or from returned to picked up. | ย้อนจากรับรถแล้วเป็นจองแล้ว หรือจากคืนรถแล้วเป็นรับรถแล้ว |
 | `Settings.orders.permissions.staff_can_refund` | Refund money | คืนเงิน |
-| `Settings.orders.permissions.staff_can_refund_help` | Off: an early return or a cheaper swap by staff leaves a credit for a manager to refund. | ปิด: การคืนรถก่อนกำหนดหรือเปลี่ยนเป็นรถที่ถูกกว่าโดยพนักงานจะเก็บเป็นเครดิตไว้ให้ผู้จัดการคืนเงิน |
+| `Settings.orders.permissions.staff_can_refund_help` | Off: after an early return or a cheaper swap by staff, what is paid too much waits for a manager to refund it. | ปิด: เมื่อพนักงานรับคืนรถก่อนกำหนดหรือเปลี่ยนเป็นรถที่ถูกกว่า เงินที่ชำระเกินจะรอให้ผู้จัดการคืน |
 | `Settings.orders.permissions.staff_can_write_off_credit` | Write off a credit | ตัดเครดิตทิ้ง |
 | `Settings.orders.permissions.staff_can_write_off_credit_help` | Close an order’s leftover credit without paying it back. | ปิดเครดิตที่เหลือของออเดอร์โดยไม่คืนเงิน |
 | `Settings.orders.errors.timeStep` | Choose one of the listed steps. | กรุณาเลือกช่วงเวลาจากรายการ |
@@ -2504,7 +2504,7 @@ Three lines in `apps/platform/messages/en.json` and `th.json` (Mark, 15 Dec 2026
 | --- | --- | --- |
 | `OrderActions.money.refundOwedWarning` | This makes {amount} owed again. | การคืนเงินนี้ทำให้มียอดค้างชำระอีก {amount} |
 | `OrderActions.money.refundOwedConfirm` | Refund and make {amount} owed again | คืนเงินและให้มียอดค้างชำระอีก {amount} |
-| `OrderActions.refusal.credit_changed` | The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
+| `OrderActions.refusal.credit_changed` | What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount. | ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน |
 
 ## Issue 153: New order's "Price again" (15 Dec 2026)
 
@@ -3331,6 +3331,74 @@ New Thai help articles (Claude's translations), each mirroring the English one a
 | `reports/cash-paid-out.md` | `docs/help/en/reports/cash-paid-out.md` |
 | `team/what-each-role-can-do.md` (one new row, **รายงาน**) | `docs/help/en/team/what-each-role-can-do.md` |
 
+## Settings › Agreement: the page where the shop writes its rental agreement (24 Dec 2026)
+
+Written by Claude, waiting for Korn. "สัญญาเช่า" is the rental agreement, "ความคุ้มครอง" the cover (the shop's own damage cover, not an insurance policy).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.nav.agreement` | Agreement | สัญญาเช่า |
+| `Settings.agreement.title` | Agreement | สัญญาเช่า |
+| `Settings.agreement.intro` | The rental agreement your customers will read and sign. | สัญญาเช่าที่ลูกค้าของคุณจะอ่านและเซ็น |
+| `Settings.agreement.notUsedYet` | You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready. | คุณเตรียมสัญญาไว้ที่นี่ได้ แต่ตอนนี้ยังไม่ใช้งานจริง ลูกค้าจะยังไม่เห็นและยังเซ็นไม่ได้จนกว่าหน้าสำหรับลูกค้าจะพร้อม |
+| `Settings.agreement.languages.legend` | Language | ภาษา |
+| `Settings.agreement.languages.help` | One language is enough. If you write both, customers choose which one to read. | เขียนภาษาเดียวก็พอ ถ้าเขียนทั้งสองภาษา ลูกค้าจะเลือกได้ว่าจะอ่านภาษาไหน |
+| `Settings.agreement.languages.written` | written | เขียนแล้ว |
+| `Settings.agreement.languages.empty` | empty | ว่าง |
+| `Settings.agreement.language.en` | English | ภาษาอังกฤษ |
+| `Settings.agreement.language.th` | Thai | ภาษาไทย |
+| `Settings.agreement.signs.label` | How to type it | วิธีพิมพ์ |
+| `Settings.agreement.signs.heading` | <sign># Fuel</sign> a heading | <sign># น้ำมัน</sign> หัวข้อ |
+| `Settings.agreement.signs.bullet` | <sign>- Helmet</sign> a bullet | <sign>- หมวก</sign> รายการ |
+| `Settings.agreement.signs.number` | <sign>1. Fuel</sign> a numbered line, with a space after the number; <sign>4.2</sign> and <sign>a)</sign> work too | <sign>1. น้ำมัน</sign> รายการมีเลข เว้นวรรคหลังเลขข้อ ใช้ <sign>4.2</sign> และ <sign>ก)</sign> ได้ด้วย |
+| `Settings.agreement.signs.deeper` | <sign>  - Helmet</sign> two spaces in front: one level deeper | <sign>  - หมวก</sign> เว้นวรรคสองครั้งหน้าบรรทัด: ย่อยลงอีกหนึ่งระดับ |
+| `Settings.agreement.signs.bold` | <sign>**Helmet**</sign> bold | <sign>**หมวก**</sign> ตัวหนา |
+| `Settings.agreement.signs.paragraph` | Leave an empty line between paragraphs. | เว้นบรรทัดว่างระหว่างย่อหน้า |
+| `Settings.agreement.signs.only` | These signs work only in Terms and Privacy notice. | เครื่องหมายเหล่านี้ใช้ได้เฉพาะในข้อกำหนดและประกาศความเป็นส่วนตัว |
+| `Settings.agreement.look` | Finished look | หน้าตาเมื่อเสร็จ |
+| `Settings.agreement.lookEmpty` | Your text appears here as customers will see it. | ข้อความของคุณจะแสดงที่นี่แบบที่ลูกค้าจะเห็น |
+| `Settings.agreement.struck` | The pasted text had struck-through passages. Please check them: they are in the text now. | ข้อความที่วางมีส่วนที่ขีดฆ่าไว้ โปรดตรวจสอบ เพราะตอนนี้ส่วนนั้นอยู่ในข้อความแล้ว |
+| `Settings.agreement.terms.title` | Terms | ข้อกำหนด |
+| `Settings.agreement.terms.intro` | Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out, and tables lose their columns. | พิมพ์หรือวางข้อความของคุณ เมื่อวางจะเก็บเฉพาะคำ ย่อหน้า และเลขข้อที่พิมพ์ไว้ ส่วนสี ขนาด ตัวหนา และรูปภาพจะไม่ถูกเก็บ และตารางจะไม่มีคอลัมน์ |
+| `Settings.agreement.terms.box` | Your terms | ข้อกำหนดของคุณ |
+| `Settings.agreement.terms.placeholder` | # First heading<br>Your text | # หัวข้อแรก<br>ข้อความของคุณ |
+| `Settings.agreement.ticks.title` | Tick boxes | ช่องให้ติ๊ก |
+| `Settings.agreement.ticks.intro` | Up to five sentences the customer must tick before signing, in your words. Leave a box empty if you don't need it. | ข้อความไม่เกินห้าข้อที่ลูกค้าต้องติ๊กก่อนเซ็น เขียนด้วยคำของคุณเอง ช่องไหนไม่ใช้ให้เว้นว่าง |
+| `Settings.agreement.ticks.box` | Tick box {number} | ช่องที่ {number} |
+| `Settings.agreement.question.title` | Cover question | คำถามเรื่องความคุ้มครอง |
+| `Settings.agreement.question.intro` | One question with two answers, in your words. The customer must choose one. Leave all three empty for no question. | หนึ่งคำถามกับสองคำตอบ เขียนด้วยคำของคุณเอง ลูกค้าต้องเลือกหนึ่งคำตอบ ถ้าไม่ต้องการคำถามให้เว้นว่างทั้งสามช่อง |
+| `Settings.agreement.question.ask` | Question | คำถาม |
+| `Settings.agreement.question.yes` | Answer that counts as Yes | คำตอบที่นับเป็น “ใช่” |
+| `Settings.agreement.question.yesHelp` | Staff will see: “Cover: Yes”. | พนักงานจะเห็นว่า “ความคุ้มครอง: ใช่” |
+| `Settings.agreement.question.no` | Answer that counts as No | คำตอบที่นับเป็น “ไม่” |
+| `Settings.agreement.question.noHelp` | Staff will see: “Cover: No”. | พนักงานจะเห็นว่า “ความคุ้มครอง: ไม่” |
+| `Settings.agreement.notice.title` | Privacy notice | ประกาศความเป็นส่วนตัว |
+| `Settings.agreement.notice.intro` | What you do with the customer's details. It will stand above the boxes the customer fills in. | คุณทำอะไรกับข้อมูลของลูกค้า ข้อความนี้จะอยู่เหนือช่องที่ลูกค้ากรอก |
+| `Settings.agreement.notice.box` | Your privacy notice | ประกาศความเป็นส่วนตัวของคุณ |
+| `Settings.agreement.notice.placeholder` | Your text | ข้อความของคุณ |
+| `Settings.agreement.notice.missing` | There is no privacy notice yet ({languages}). Please add one before customers sign. | ยังไม่มีประกาศความเป็นส่วนตัว ({languages}) โปรดเพิ่มก่อนให้ลูกค้าเซ็น |
+| `Settings.agreement.saveHelp` | Save makes a new version. Older versions are kept and never change. | การบันทึกจะสร้างเวอร์ชันใหม่ เวอร์ชันเก่าจะถูกเก็บไว้และไม่เปลี่ยนแปลง |
+| `Settings.agreement.saved` | Saved as version {version}. | บันทึกเป็นเวอร์ชัน {version} แล้ว |
+| `Settings.agreement.version` | Version {version} is saved. | เวอร์ชันที่บันทึกไว้คือ {version} |
+| `Settings.agreement.noVersion` | Nothing is saved yet. | ยังไม่มีการบันทึก |
+| `Settings.agreement.errors.noTerms` | Write the terms in this language, or empty its other boxes. | เขียนข้อกำหนดในภาษานี้ หรือลบข้อความในช่องอื่นของภาษานี้ออก |
+| `Settings.agreement.errors.noQuestion` | Write the question, or empty both answers. | เขียนคำถาม หรือลบคำตอบทั้งสองออก |
+| `Settings.agreement.errors.noAnswer` | A question needs both answers. Write this one. | คำถามต้องมีคำตอบทั้งสอง โปรดเขียนคำตอบนี้ |
+| `Settings.agreement.errors.tooLong` | This is too long. The most is {most, number} letters. | ข้อความยาวเกินไป ใส่ได้ไม่เกิน {most, number} ตัวอักษร |
+| `Settings.agreement.errors.marks` | Line {line}: too many marks on one letter to print. | บรรทัด {line}: มีสระหรือวรรณยุกต์บนตัวอักษรเดียวมากเกินกว่าจะพิมพ์ได้ |
+| `Settings.agreement.errors.lettersInLine` | Line {line}: {letters} can't be printed. | บรรทัด {line}: พิมพ์ {letters} ไม่ได้ |
+| `Settings.agreement.errors.letters` | {letters} can't be printed. | พิมพ์ {letters} ไม่ได้ |
+| `Settings.agreement.errors.otherTicks` | {other} has a sentence in this box. Write it in this language too, or empty both. | {other}มีข้อความในช่องนี้ โปรดเขียนในภาษานี้ด้วย หรือเว้นว่างทั้งสองภาษา |
+| `Settings.agreement.errors.otherQuestion` | {other} has a cover question. Write it in this language too, or leave it out of both. | {other}มีคำถามเรื่องความคุ้มครอง โปรดเขียนในภาษานี้ด้วย หรือไม่ใส่ทั้งสองภาษา |
+| `Settings.agreement.errors.check` | {count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}} | {count, plural, other {ยังไม่ได้บันทึก โปรดตรวจสอบจุดที่ทำเครื่องหมายไว้ # จุด}} |
+| `Settings.agreement.errors.stale` | Not saved: version {version} was saved meanwhile. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need. | ยังไม่ได้บันทึก เพราะมีการบันทึกเวอร์ชัน {version} ในระหว่างนั้น ไม่มีอะไรถูกเขียนทับ และข้อความของคุณยังอยู่ที่นี่ เปิดเวอร์ชันที่บันทึกไว้ข้างกันแล้วคัดลอกส่วนที่ต้องการ |
+| `Settings.agreement.errors.staleOpen` | Open the saved version | เปิดเวอร์ชันที่บันทึกไว้ |
+| `Settings.agreement.errors.not_allowed` | Only an owner or a manager can save the agreement. | เฉพาะเจ้าของหรือผู้จัดการเท่านั้นที่บันทึกสัญญาได้ |
+| `Settings.agreement.errors.try_again` | Someone else is saving at the same moment. Nothing was saved: try again. | มีคนอื่นกำลังบันทึกในเวลาเดียวกัน ยังไม่ได้บันทึกอะไร โปรดลองอีกครั้ง |
+| `Settings.agreement.errors.failed` | Could not save. Nothing was changed: try again. | บันทึกไม่สำเร็จ ไม่มีอะไรเปลี่ยนแปลง โปรดลองอีกครั้ง |
+| `Settings.agreement.errors.signed_out` | Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save. | การเข้าสู่ระบบของคุณสิ้นสุดแล้ว จึงยังไม่ได้บันทึกอะไร ข้อความของคุณยังอยู่ที่นี่ โปรดเข้าสู่ระบบอีกครั้งในแท็บอื่น แล้วกดบันทึก |
+| `Settings.agreement.errors.no_answer` | No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save. | ไม่ได้รับคำตอบกลับมา จึงอาจบันทึกไปแล้ว ข้อความของคุณยังอยู่ที่นี่ กดบันทึกอีกครั้งได้ จะไม่บันทึกซ้ำ ถ้ายังไม่ได้ โปรดเข้าสู่ระบบอีกครั้งในแท็บอื่น แล้วกดบันทึก |
+
 ## Add customer on the order page (24 Dec 2026)
 
 New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and the new-customer form are New order's, unchanged.
@@ -3352,6 +3420,262 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
 
+## Online booking, parts 1 and 2: damage cover, the time between (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, drafts for Korn. The two "time free" fields of the booking rules and the two "buffer" fields of a vehicle product are gone; one field takes their place.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.bookingRules.intro` | How far ahead bookings must be made, how short a rental can be, the time between online bookings, and how long a booking is held while someone pays. | ต้องจองล่วงหน้านานแค่ไหน เช่าสั้นที่สุดได้กี่วัน เวลาเว้นระหว่างการจองออนไลน์ และกันรถไว้นานแค่ไหนระหว่างที่ลูกค้าชำระเงิน |
+| `Settings.bookingRules.shop.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Settings.bookingRules.shop.timeBetweenHelp` | A customer can book a vehicle online only this long after its return, and must bring it back this long before its next pickup. 0 is none; up to 168 hours. Your team is not bound by it. A vehicle product can have its own. | ลูกค้าจองรถออนไลน์ได้เมื่อรถคืนมาแล้วครบเวลานี้ และต้องคืนรถก่อนการรับรถครั้งถัดไปอย่างน้อยเท่านี้ 0 คือไม่มี สูงสุด 168 ชั่วโมง ทีมงานไม่ต้องทำตามเวลานี้ รถแต่ละรุ่นตั้งเวลาของตัวเองได้ |
+| `Settings.bookingRules.location.noticeHelp` | How long before pickup an online booking must be made: 0 to 720 hours. 0 is none. | ต้องจองออนไลน์ก่อนรับรถนานแค่ไหน 0 ถึง 720 ชั่วโมง 0 คือไม่ต้องแจ้งล่วงหน้า |
+| `Settings.bookingRules.filledIn` | Filled in for you. It counts once you press Save. | ใส่ไว้ให้แล้ว จะมีผลเมื่อกดบันทึก |
+| `Fleet.model.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Fleet.model.timeBetweenHelp` | Blank uses the shop's time. 0 is none. Your team is not bound by it. Decimals are fine: 0.5 is half an hour. | เว้นว่างเพื่อใช้เวลาของร้าน 0 คือไม่มี ทีมงานไม่ต้องทำตามเวลานี้ ใส่ทศนิยมได้ เช่น 0.5 คือครึ่งชั่วโมง |
+| `FormErrors.bookingRulesNotice` | Enter whole hours from 0 to 720. 0 is no notice. | ใส่จำนวนชั่วโมงเต็ม 0 ถึง 720 โดย 0 คือไม่ต้องแจ้งล่วงหน้า |
+| `FormErrors.bookingRulesTimeBetween` | Enter the hours, or 0 for no time between. | ใส่จำนวนชั่วโมง หรือ 0 ถ้าไม่ต้องการเว้นเวลา |
+| `NextPickup.line` | Next pickup of this bike: {when}. | รับรถคันนี้ครั้งถัดไป: {when} |
+| `OrderPage.onlineHold` | A customer is still making this booking online. Until it is confirmed you can only cancel it. | ลูกค้ากำลังทำการจองนี้ทางออนไลน์ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน |
+| `OrderActions.refusal.online_hold` | The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed. | ลูกค้ายังจองออนไลน์รายการนี้ไม่เสร็จ คุณยกเลิกได้อย่างเดียวจนกว่าการจองจะได้รับการยืนยัน ยังไม่มีการเปลี่ยนแปลง |
+| `Products.general.damageCover` | This is damage cover | รายการนี้คือความคุ้มครองความเสียหาย |
+| `Products.general.damageCoverHelp` | Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service. | เลือกหากเป็นความคุ้มครองความเสียหายของรถ เพื่อให้ระบบแยกจากการส่งรถหรือบริการอื่นได้ |
+| `Products.history.field.damage_cover` | Damage cover | ความคุ้มครองความเสียหาย |
+
+The weekday and time in `NextPickup.line` come from the browser: "วันอังคาร 09:00".
+
+Help, one line each in `docs/help/th/orders/extend-a-rental.md` and `change-rental-dates.md`: แอปอาจบอกว่า "รับรถคันนี้ครั้งถัดไป: วันอังคาร 09:00" แปลว่ารถคันนี้มีคนรับต่อไม่นานหลังเวลาคืนใหม่ เป็นเพียงข้อมูลให้ทราบ ทำรายการต่อได้
+
+In `docs/help/th/orders/create-an-order.md`: รายการอาจบอกว่า "รับรถคันนี้ครั้งถัดไป: วันอังคาร 09:00" แปลว่ารถคันนี้มีคนรับต่อไม่นานหลังเวลาคืน ทำรายการต่อได้
+
+In `docs/help/th/orders/cancel-a-rental-or-order.md`: การจองที่ลูกค้ากำลังทำในหน้าจองของร้านจะอยู่ในสถานะ **กันไว้ชั่วคราว** จนกว่าจะชำระเงินหรือได้รับการยืนยัน ระหว่างนั้นคุณทำได้เพียง **ยกเลิกออเดอร์** เมื่อยืนยันแล้วจึงแก้ไขได้เหมือนออเดอร์อื่น
+
+## Papers screens (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. The names of the papers are the printed ones (`lib/papers/templates/v1/labels.ts`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.title` | Papers | เอกสาร |
+| `Papers.intro` | Tax invoices, receipts, credit notes and deposit slips of your shop. | ใบกำกับภาษี ใบเสร็จรับเงิน ใบลดหนี้ และใบรับเงินประกันของร้าน |
+| `Papers.off` | Papers are not switched on. Payments get no paper number yet. | ยังไม่ได้เปิดใช้เอกสาร การชำระเงินจึงยังไม่มีเลขที่เอกสาร |
+| `Papers.offOwner` | The shop's owner switches them on in Settings › Papers. | เจ้าของร้านเปิดใช้ได้ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.toSettings` | Open Settings › Papers | เปิด ตั้งค่าร้าน › เอกสาร |
+| `Papers.kind.TI` | Tax invoice / Receipt | ใบกำกับภาษี/ใบเสร็จรับเงิน |
+| `Papers.kind.RC` | Receipt | ใบเสร็จรับเงิน |
+| `Papers.kind.CN` | Credit note | ใบลดหนี้ |
+| `Papers.kind.RF` | Refund receipt | ใบรับเงินคืน |
+| `Papers.kind.DP` | Deposit slip | ใบรับเงินประกันความเสียหาย |
+| `Papers.kind.DR` | Deposit return slip | ใบคืนเงินประกันความเสียหาย |
+| `Papers.kind.INV` | Invoice | ใบแจ้งหนี้ |
+| `Papers.show` | Show | ดู |
+| `Papers.print` | Print | พิมพ์ |
+| `Papers.showOf` | Show {code} | ดู {code} |
+| `Papers.printOf` | Print {code} | พิมพ์ {code} |
+| `Papers.newTab` | opens in a new tab | เปิดในแท็บใหม่ |
+| `Papers.missing` | Paper missing | ยังไม่มีเอกสาร |
+| `Papers.beforeSwitch` | Taken before papers were switched on | รับเงินก่อนเปิดใช้เอกสาร |
+| `Papers.unread` | The papers of this order can't be shown right now. The payments shown below are right. | ตอนนี้แสดงเอกสารของออเดอร์นี้ไม่ได้ รายการชำระเงินที่แสดงด้านล่างถูกต้อง |
+| `Papers.make.button` | Make paper | ออกเอกสาร |
+| `Papers.make.working` | Making… | กำลังออกเอกสาร… |
+| `Papers.make.done` | Paper made: {code} | ออกเอกสารแล้ว: {code} |
+| `Papers.make.refused.name_unprintable` | The customer's name, address or tax ID has letters that can't be printed. Write it in Thai or English letters, then make the paper again. | ชื่อ ที่อยู่ หรือเลขประจำตัวผู้เสียภาษีของลูกค้ามีตัวอักษรที่พิมพ์ไม่ได้ แก้เป็นตัวอักษรไทยหรืออังกฤษ แล้วออกเอกสารอีกครั้ง |
+| `Papers.make.refused.shop_unprintable` | The shop's own details have letters that can't be printed. The owner corrects them in Settings › Papers. | ข้อมูลของร้านมีตัวอักษรที่พิมพ์ไม่ได้ เจ้าของร้านแก้ได้ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.make.refused.too_long` | A name or a text on this order is too long for a paper. Make it shorter, then try again. | ชื่อหรือข้อความในออเดอร์นี้ยาวเกินไปสำหรับเอกสาร ทำให้สั้นลงแล้วลองอีกครั้ง |
+| `Papers.make.refused.invoice_missing` | The paper of the payment that was given back is missing too. Make that one first. | การชำระเงินที่คืนไปก็ยังไม่มีเอกสารเช่นกัน ออกเอกสารนั้นก่อน |
+| `Papers.make.refused.try_again` | Someone else was working on this order. No paper was made: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ออกเอกสาร ลองอีกครั้ง |
+| `Papers.make.refused.not_allowed` | Your role can't make papers in this shop, or can't any more. | ตำแหน่งของคุณออกเอกสารในร้านนี้ไม่ได้ หรือไม่ได้แล้ว |
+| `Papers.make.refused.not_found` | This payment isn't in this shop. | ไม่พบการชำระเงินนี้ในร้านนี้ |
+| `Papers.make.refused.not_missing` | This paper isn't missing any more. Someone may have just made it. | เอกสารนี้ไม่ได้ขาดแล้ว อาจมีคนเพิ่งออกให้ |
+| `Papers.make.refused.failed` | The paper could not be made. The payment is safe. Try again; if it fails again, tell Mango Works. | ออกเอกสารไม่ได้ การชำระเงินไม่ได้รับผลกระทบ ลองอีกครั้ง ถ้ายังไม่ได้ แจ้ง Mango Works |
+| `Papers.make.refused.no_answer` | No answer came back. The paper may have been made: look here again before you press once more. | ไม่ได้รับคำตอบกลับ เอกสารอาจออกแล้ว ดูที่นี่อีกครั้งก่อนกดซ้ำ |
+| `Papers.missingList.title` | {count, plural, one {# paper is missing} other {# papers are missing}} | {count, plural, other {ยังไม่มีเอกสาร # รายการ}} |
+| `Papers.missingList.help` | The money is recorded. Only the paper wasn't made. | บันทึกเงินไว้แล้ว มีเพียงเอกสารที่ยังไม่ได้ออก |
+| `Papers.list.title` | All papers | เอกสารทั้งหมด |
+| `Papers.list.none` | No papers here. | ไม่มีเอกสาร |
+| `Papers.list.walkIn` | Walk-in customer | ลูกค้าทั่วไป |
+| `Papers.list.order` | Order #{number} | ออเดอร์ #{number} |
+| `Papers.list.corrects` | for {code} | ของ {code} |
+| `Papers.list.canceled` | Canceled | ยกเลิก |
+| `Papers.list.older` | Older papers | เอกสารเก่ากว่า |
+| `Papers.list.newest` | Back to the newest | กลับไปที่ล่าสุด |
+| `Papers.filter.kind` | Kind | ประเภท |
+| `Papers.filter.all` | All kinds | ทุกประเภท |
+| `Papers.filter.from` | From | ตั้งแต่ |
+| `Papers.filter.to` | To | ถึง |
+| `Papers.filter.apply` | Show these | แสดง |
+| `Papers.filter.clear` | Clear | ล้าง |
+| `Papers.problem.failed` | The papers can't be read right now. Try again in a moment. | ตอนนี้อ่านเอกสารไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.problem.not_allowed` | Only owners and managers see this page. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ดูหน้านี้ได้ |
+| `Papers.problem.not_found` | Only owners and managers see this page. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ดูหน้านี้ได้ |
+| `Papers.csv.date` | Date | วันที่ |
+| `Papers.csv.number` | Paper number | เลขที่เอกสาร |
+| `Papers.csv.kind` | Kind | ประเภท |
+| `Papers.csv.customer` | Customer | ลูกค้า |
+| `Papers.csv.order` | Order number | เลขที่ออเดอร์ |
+| `Papers.csv.sales` | Sales | ยอดขาย |
+| `Papers.csv.beforeVat` | Before VAT | ก่อน VAT |
+| `Papers.csv.vat` | VAT | VAT |
+| `Papers.csv.deposits` | Deposits | เงินมัดจำ |
+| `Papers.csv.currency` | Currency | สกุลเงิน |
+| `Papers.csv.corrects` | Corrects paper | อ้างถึงเอกสาร |
+| `Papers.csv.status` | Status | สถานะ |
+| `Papers.csv.issued` | Issued | ออกแล้ว |
+| `Papers.pdf.notFound` | This paper isn't in your shop, or your role can't open it. | ไม่พบเอกสารนี้ในร้านของคุณ หรือตำแหน่งของคุณเปิดไม่ได้ |
+| `Papers.pdf.failed` | This paper can't be shown right now. Try again in a moment. | ตอนนี้แสดงเอกสารนี้ไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.pdf.detailsMissing` | Save the shop's legal name and address first, in Settings › Papers. | บันทึกชื่อตามกฎหมายและที่อยู่ของร้านก่อน ที่ ตั้งค่าร้าน › เอกสาร |
+| `Settings.nav.papers` | Papers | เอกสาร |
+| `Settings.papers.title` | Papers | เอกสาร |
+| `Settings.papers.intro` | Your shop's details on tax invoices, receipts and deposit slips. | ข้อมูลของร้านบนใบกำกับภาษี ใบเสร็จรับเงิน และใบรับเงินประกัน |
+| `Settings.papers.unread` | The settings can't be read right now. Try again in a moment. | ตอนนี้อ่านการตั้งค่าไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Settings.papers.on` | Papers are on since {date}. Every payment gets its paper. | เปิดใช้เอกสารตั้งแต่ {date} ทุกการชำระเงินจะมีเอกสาร |
+| `Settings.papers.toList` | See all papers | ดูเอกสารทั้งหมด |
+| `Settings.papers.details.title` | The shop on the paper | ข้อมูลร้านบนเอกสาร |
+| `Settings.papers.details.intro` | A change counts for new papers. Papers already made stay as they are. | การแก้ไขมีผลกับเอกสารใหม่ เอกสารที่ออกแล้วจะคงเดิม |
+| `Settings.papers.details.legalName` | Legal name | ชื่อตามกฎหมาย |
+| `Settings.papers.details.legalNameHelp` | As it is registered, with “Co., Ltd.” if it has that. | ตามที่จดทะเบียนไว้ รวม “บริษัท … จำกัด” ถ้ามี |
+| `Settings.papers.details.address` | Address | ที่อยู่ |
+| `Settings.papers.details.vat` | The shop is registered for VAT | ร้านจดทะเบียนภาษีมูลค่าเพิ่ม (VAT) |
+| `Settings.papers.details.vatHelp` | Then payments with VAT get a tax invoice. Without it they get a receipt. | การชำระเงินที่มี VAT จะได้ใบกำกับภาษี ถ้าไม่ได้จดทะเบียนจะได้ใบเสร็จรับเงิน |
+| `Settings.papers.details.taxId` | Tax ID | เลขประจำตัวผู้เสียภาษี |
+| `Settings.papers.details.branch` | Head office or branch | สำนักงานใหญ่หรือสาขา |
+| `Settings.papers.details.branchNone` | Not set | ยังไม่ระบุ |
+| `Settings.papers.details.headOffice` | Head office | สำนักงานใหญ่ |
+| `Settings.papers.details.branchNumbered` | Branch | สาขา |
+| `Settings.papers.details.branchNumber` | Branch number | เลขที่สาขา |
+| `Settings.papers.details.branchNumberHelp` | The five digits it is registered with, like 00001. | ตัวเลขห้าหลักตามที่จดทะเบียน เช่น 00001 |
+| `Settings.papers.numbers.title` | First numbers | เลขที่เริ่มต้น |
+| `Settings.papers.numbers.intro` | Only if you go on from your own paper book. Empty: it starts at 1. | ใช้เมื่อต้องการนับต่อจากเล่มเอกสารเดิมเท่านั้น เว้นว่าง: เริ่มที่ 1 |
+| `Settings.papers.numbers.started` | Papers were made already, so this stays. | ออกเอกสารไปแล้ว จึงเปลี่ยนไม่ได้ |
+| `Settings.papers.save` | Save details | บันทึกข้อมูล |
+| `Settings.papers.switch.title` | Switch papers on | เปิดใช้เอกสาร |
+| `Settings.papers.switch.once` | This can't be undone. From then on every payment, refund and deposit gets a paper with its own number, and no number may be left out. | เปิดแล้วปิดไม่ได้ จากนั้นทุกการชำระเงิน การคืนเงิน และเงินมัดจำจะมีเอกสารพร้อมเลขที่ และห้ามข้ามเลขที่ |
+| `Settings.papers.switch.first` | Save the legal name and the address first. | บันทึกชื่อตามกฎหมายและที่อยู่ก่อน |
+| `Settings.papers.switch.look` | 1. Look at a sample with the details you saved. | 1. ดูตัวอย่างที่ใช้ข้อมูลที่บันทึกไว้ |
+| `Settings.papers.switch.sample` | Show the sample | ดูตัวอย่าง |
+| `Settings.papers.switch.then` | 2. If everything on it is right, switch papers on. | 2. ถ้าทุกอย่างถูกต้อง ให้เปิดใช้เอกสาร |
+| `Settings.papers.switch.button` | Switch papers on | เปิดใช้เอกสาร |
+| `Settings.papers.switch.askTitle` | Switch papers on for good? | เปิดใช้เอกสารอย่างถาวรใช่ไหม |
+| `Settings.papers.switch.ask` | Is every detail on the sample right? You can't switch papers off again. | ข้อมูลทุกอย่างบนตัวอย่างถูกต้องแล้วใช่ไหม เปิดแล้วจะปิดไม่ได้อีก |
+| `Settings.papers.switch.yes` | Yes, switch on | ใช่ เปิดใช้ |
+| `Settings.papers.switch.no` | Not now | ยังไม่เปิด |
+| `Settings.papers.switch.working` | Switching on… | กำลังเปิดใช้… |
+| `Settings.papers.switch.refused.papers_not_open` | Papers can't be switched on yet. Mango Works opens them for your shop first. Your details are saved. | ยังเปิดใช้เอกสารไม่ได้ Mango Works ต้องเปิดให้ร้านของคุณก่อน ข้อมูลของคุณบันทึกไว้แล้ว |
+| `Settings.papers.switch.refused.detail_missing` | A detail is missing. A shop registered for VAT also needs the tax ID, and head office or branch. Save it above, then look at the sample again. | ข้อมูลยังไม่ครบ ร้านที่จดทะเบียน VAT ต้องมีเลขประจำตัวผู้เสียภาษี และสำนักงานใหญ่หรือสาขาด้วย บันทึกด้านบน แล้วดูตัวอย่างอีกครั้ง |
+| `Settings.papers.switch.refused.tax_profile_unfit` | The shop isn't registered for VAT, but a tax rate above 0% is still in Settings › Pricing and tax. Archive it there, or tick that the shop is registered. | ร้านไม่ได้จดทะเบียน VAT แต่ยังมีอัตราภาษีมากกว่า 0% ที่ ตั้งค่าร้าน › ราคาและภาษี เก็บอัตรานั้นเข้าคลัง หรือเลือกว่าร้านจดทะเบียนแล้ว |
+| `Settings.papers.switch.refused.deposit_vat_unsettled` | Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet. | ร้านของคุณคิด VAT จากเงินมัดจำตอนรับเงิน เอกสารสำหรับกรณีนี้ยังไม่พร้อม |
+| `Settings.papers.switch.refused.changed` | The details changed after you opened this page. Look at the sample again first. | ข้อมูลเปลี่ยนไปหลังจากที่คุณเปิดหน้านี้ ดูตัวอย่างอีกครั้งก่อน |
+| `Settings.papers.switch.refused.not_allowed` | Only the shop's owner can switch papers on. | เฉพาะเจ้าของร้านเท่านั้นที่เปิดใช้เอกสารได้ |
+| `Settings.papers.switch.refused.try_again` | Someone else was saving these settings. Nothing was switched on: try again. | มีคนอื่นกำลังบันทึกการตั้งค่านี้อยู่ ยังไม่ได้เปิดใช้ ลองอีกครั้ง |
+| `Settings.papers.switch.refused.failed` | Papers were not switched on. Try again in a moment. | ยังไม่ได้เปิดใช้เอกสาร ลองอีกครั้งในอีกสักครู่ |
+| `Settings.papers.switch.refused.no_answer` | No answer came back. Papers may be on: reload this page and look. | ไม่ได้รับคำตอบกลับ เอกสารอาจเปิดใช้แล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `Settings.papers.errors.ownerOnly` | Only the shop's owner can change this. | เฉพาะเจ้าของร้านเท่านั้นที่แก้ไขได้ |
+| `Settings.papers.errors.saveFailed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `Settings.papers.errors.tryAgain` | Someone else was saving these settings. Try again. | มีคนอื่นกำลังบันทึกการตั้งค่านี้อยู่ ลองอีกครั้ง |
+| `Settings.papers.errors.tooLong` | This is too long. | ข้อความนี้ยาวเกินไป |
+| `Settings.papers.errors.unprintable` | This has letters that can't be printed. Use Thai or English letters. | มีตัวอักษรที่พิมพ์ไม่ได้ ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Settings.papers.errors.branch` | Type the five digits, like 00001. | ใส่ตัวเลขห้าหลัก เช่น 00001 |
+| `Settings.papers.errors.firstNumber` | Type a whole number from 1 to 999999999. | ใส่จำนวนเต็มตั้งแต่ 1 ถึง 999999999 |
+| `Settings.papers.errors.started` | Papers of this kind were made already, so the first number stays. | ออกเอกสารประเภทนี้ไปแล้ว จึงเปลี่ยนเลขที่เริ่มต้นไม่ได้ |
+| `Settings.papers.errors.needed` | A paper needs this. It can't be empty while papers are on. | เอกสารต้องมีข้อมูลนี้ เว้นว่างไม่ได้เมื่อเปิดใช้เอกสารแล้ว |
+| `Settings.papers.errors.taxProfile` | A tax rate above 0% is still in Settings › Pricing and tax. Archive it there first. | ยังมีอัตราภาษีมากกว่า 0% ที่ ตั้งค่าร้าน › ราคาและภาษี เก็บอัตรานั้นเข้าคลังก่อน |
+| `Settings.papers.errors.depositVat` | Your shop charges VAT on deposits when they are taken. Papers for that aren't ready yet. | ร้านของคุณคิด VAT จากเงินมัดจำตอนรับเงิน เอกสารสำหรับกรณีนี้ยังไม่พร้อม |
+| `Customers.delete.papers.missing` | {count, plural, one {# tax paper is still missing. Make it first.} other {# tax papers are still missing. Make them first.}} | {count, plural, other {ยังไม่มีเอกสารภาษี # รายการ ออกเอกสารก่อน}} |
+| `Customers.delete.papers.unread` | Whether a tax paper is still missing can't be read right now. Look at Papers first. | ตอนนี้ตรวจไม่ได้ว่ายังขาดเอกสารภาษีหรือไม่ ดูที่หน้าเอกสารก่อน |
+| `Customers.delete.papers.open` | Open Papers | เปิดหน้าเอกสาร |
+| `Customers.delete.papers.stay` | Tax papers already issued keep the name, address and tax ID, because the law asks for it. | เอกสารภาษีที่ออกแล้วยังมีชื่อ ที่อยู่ และเลขประจำตัวผู้เสียภาษี เพราะกฎหมายกำหนดไว้ |
+
+New help articles in Thai (`docs/help/th/`, drafts for Korn): `orders/papers.md`, `orders/see-all-papers.md`, `shop-settings/papers.md`; new rows in `team/what-each-role-can-do.md`; two sentences in `customers/delete-a-customer.md`.
+
+### Papers screens, after the review (25 Dec 2026)
+
+`Papers.unread` above has new words. New:
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.lookList.title` | {count, plural, one {Look at # refund} other {Look at # refunds}} | {count, plural, other {ตรวจดูการคืนเงิน # รายการ}} |
+| `Papers.lookList.help` | The VAT on the paper follows the invoice, not what was given back, so someone should check that it is right. | VAT บนเอกสารเป็นไปตามใบกำกับภาษีเดิม ไม่ใช่ตามรายการที่คืนเงิน จึงควรมีคนตรวจดูว่าถูกต้อง |
+| `Papers.pdf.taxIdMissing` | Save the tax ID first. | บันทึกเลขประจำตัวผู้เสียภาษีก่อน |
+| `Papers.pdf.changed` | The shop's details changed. Reload the settings page and open the sample again. | ข้อมูลของร้านเปลี่ยนไปแล้ว โหลดหน้าตั้งค่าใหม่แล้วเปิดตัวอย่างอีกครั้ง |
+| `Settings.papers.errors.changed` | Someone changed this. Reload the page. | มีคนแก้ไขข้อมูลนี้แล้ว โหลดหน้านี้ใหม่ |
+| `Settings.papers.switch.firstTaxId` | Save the tax ID first. | บันทึกเลขประจำตัวผู้เสียภาษีก่อน |
+| `Settings.papers.switch.drawing` | Making the sample… | กำลังสร้างตัวอย่าง… |
+| `Settings.papers.switch.notDrawn` | The sample could not be made, so papers can't be switched on yet. Try again in a moment. | สร้างตัวอย่างไม่ได้ จึงยังเปิดใช้เอกสารไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+
+New sentences in the help articles (`docs/help/th/`): `orders/papers.md` ("ดู" always says สำเนา), `orders/see-all-papers.md` (refunds to look at, a kept deposit, what has no paper), `shop-settings/papers.md` (the sample first, two refusals).
+
+### Paper to, and Make the paper again (prepared, opens with papers part 1.3)
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.to.title` | Paper to | ออกเอกสารในนาม |
+| `Papers.to.intro` | Who the papers of order #{number} are made out to. | เอกสารของออเดอร์ #{number} ออกในนามใคร |
+| `Papers.to.back` | Order #{number} | ออเดอร์ #{number} |
+| `Papers.to.notThere` | This isn't open yet. It comes with the next system update. | ยังไม่เปิดใช้งาน จะมาพร้อมการอัปเดตระบบครั้งถัดไป |
+| `Papers.to.failed` | This can't be read right now. Try again in a moment. | ตอนนี้อ่านข้อมูลไม่ได้ ลองอีกครั้งในอีกสักครู่ |
+| `Papers.to.next` | The next paper is made out to: | เอกสารใบต่อไปออกในนาม: |
+| `Papers.to.walkIn` | Walk-in customer | ลูกค้าทั่วไป |
+| `Papers.to.form.title` | Name and tax details | ชื่อและข้อมูลภาษี |
+| `Papers.to.form.intro` | Only for a customer who wants a company's name or a tax ID on the paper. | ใช้เมื่อลูกค้าต้องการชื่อบริษัทหรือเลขประจำตัวผู้เสียภาษีบนเอกสารเท่านั้น |
+| `Papers.to.form.name` | Name | ชื่อ |
+| `Papers.to.form.nameHelp` | In Thai or English letters. | ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Papers.to.form.address` | Address | ที่อยู่ |
+| `Papers.to.form.taxId` | Tax ID | เลขประจำตัวผู้เสียภาษี |
+| `Papers.to.form.taxIdHelp` | A foreign number with its country first, like US 12-3456789. | เลขของต่างประเทศให้ใส่ประเทศนำหน้า เช่น US 12-3456789 |
+| `Papers.to.form.withholds` | This customer withholds tax | ลูกค้ารายนี้หักภาษี ณ ที่จ่าย |
+| `Papers.to.form.withholdsHelp` | Then this order gets no papers. It can only be set before the first paper. | ออเดอร์นี้จะไม่มีเอกสาร ตั้งได้ก่อนออกเอกสารใบแรกเท่านั้น |
+| `Papers.to.form.save` | Save | บันทึก |
+| `Papers.to.errors.notAllowed` | This order isn't in your shop, or your role can't change this. | ไม่พบออเดอร์นี้ในร้านของคุณ หรือตำแหน่งของคุณแก้ไขไม่ได้ |
+| `Papers.to.errors.customerChanged` | The order has another customer now. Nothing was saved: reload this page. | ออเดอร์นี้เปลี่ยนลูกค้าแล้ว ยังไม่ได้บันทึก โหลดหน้านี้ใหม่ |
+| `Papers.to.errors.customerDeleted` | This customer was deleted, so no new details can be saved. | ลูกค้ารายนี้ถูกลบแล้ว จึงบันทึกข้อมูลใหม่ไม่ได้ |
+| `Papers.to.errors.unprintable` | This has letters that can't be printed. Use Thai or English letters. | มีตัวอักษรที่พิมพ์ไม่ได้ ใช้ตัวอักษรไทยหรืออังกฤษ |
+| `Papers.to.errors.nameMissing` | An address, tax ID or branch needs a name too. | ถ้าใส่ที่อยู่ เลขประจำตัวผู้เสียภาษี หรือสาขา ต้องใส่ชื่อด้วย |
+| `Papers.to.errors.taxId` | This doesn't look like a tax ID. A Thai one has 13 digits. | รูปแบบเลขประจำตัวผู้เสียภาษีไม่ถูกต้อง เลขของไทยมี 13 หลัก |
+| `Papers.to.errors.branch` | Type the five digits, like 00001. | ใส่ตัวเลขห้าหลัก เช่น 00001 |
+| `Papers.to.errors.hasPapers` | This order has a paper already, so this can't be set any more. | ออเดอร์นี้มีเอกสารแล้ว จึงตั้งค่านี้ไม่ได้อีก |
+| `Papers.to.errors.moneyTaken` | Money was taken already, so this can't be taken away any more. | รับเงินไปแล้ว จึงยกเลิกค่านี้ไม่ได้อีก |
+| `Papers.to.errors.tooLong` | This is too long. | ข้อความนี้ยาวเกินไป |
+| `Papers.to.errors.tryAgain` | Someone else was working on this order. Nothing was saved: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้บันทึก ลองอีกครั้ง |
+| `Papers.to.errors.notThere` | This isn't open yet. Nothing was saved. | ยังไม่เปิดใช้งาน ยังไม่ได้บันทึก |
+| `Papers.to.errors.failed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `Papers.to.errors.noAnswer` | No answer came back. It may have been saved: reload this page and look. | ไม่ได้รับคำตอบกลับ อาจบันทึกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `Papers.again.title` | Papers already made | เอกสารที่ออกแล้ว |
+| `Papers.again.help` | They don't change by themselves. A paper made again gets the next number, and the old one is canceled. | เอกสารเหล่านี้ไม่เปลี่ยนตาม เอกสารที่ออกใหม่จะได้เลขที่ถัดไป และใบเดิมจะถูกยกเลิก |
+| `Papers.again.button` | Make the paper again | ออกเอกสารใหม่แทนใบเดิม |
+| `Papers.again.askTitle` | Make {code} again? | ออกเอกสารใหม่แทน {code} ใช่ไหม |
+| `Papers.again.ask` | The new paper will be made out to: | เอกสารใหม่จะออกในนาม: |
+| `Papers.again.amounts` | Its date and amounts stay the same. {code} keeps its number and is canceled. | วันที่และยอดเงินคงเดิม {code} ยังมีเลขที่เดิมแต่ถูกยกเลิก |
+| `Papers.again.reason` | Why (only for your shop, never on the paper) | สาเหตุ (ดูได้เฉพาะในร้าน ไม่พิมพ์บนเอกสาร) |
+| `Papers.again.yes` | Yes, make it again | ใช่ ออกใหม่ |
+| `Papers.again.no` | Not now | ยังไม่ออก |
+| `Papers.again.working` | Making… | กำลังออกเอกสาร… |
+| `Papers.again.done` | Made: {code}, in place of {replaces} | ออกแล้ว: {code} แทน {replaces} |
+| `Papers.again.original` | Print the original again | พิมพ์ต้นฉบับอีกครั้ง |
+| `Papers.again.refused.not_allowed` | Only owners and managers can make a paper again. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ออกเอกสารใหม่ได้ |
+| `Papers.again.refused.not_found` | This paper isn't in this shop. | ไม่พบเอกสารนี้ในร้านนี้ |
+| `Papers.again.refused.replaced` | Someone made it again already: the new one is {code}. | มีคนออกใหม่ให้แล้ว ใบใหม่คือ {code} |
+| `Papers.again.refused.canceled` | This paper is canceled. | เอกสารนี้ถูกยกเลิกแล้ว |
+| `Papers.again.refused.follows_paper` | Make {code} again instead. This paper follows it. | ให้ออก {code} ใหม่แทน เอกสารนี้จะเปลี่ยนตาม |
+| `Papers.again.refused.wrong_kind` | This kind of paper is never made again. | เอกสารประเภทนี้ออกใหม่ไม่ได้ |
+| `Papers.again.refused.month_over` | The month of this paper is over. Ask your accountant. | พ้นเดือนของเอกสารนี้แล้ว โปรดถามนักบัญชี |
+| `Papers.again.refused.customer_anonymised` | The customer was deleted, so the paper stays as it is. | ลูกค้าถูกลบแล้ว เอกสารจึงคงเดิม |
+| `Papers.again.refused.buyer_missing` | There is no name to make it out to. Save one above first. | ยังไม่มีชื่อที่จะออกเอกสารให้ บันทึกชื่อด้านบนก่อน |
+| `Papers.again.refused.buyer_changed` | The details changed in the meantime. Nothing was made: look at them again. | ข้อมูลเปลี่ยนไปในระหว่างนั้น ยังไม่ได้ออกเอกสาร ตรวจดูอีกครั้ง |
+| `Papers.again.refused.same_buyer` | It is made out to exactly this already. | เอกสารนี้ออกในนามนี้อยู่แล้ว |
+| `Papers.again.refused.unprintable` | The name has letters that can't be printed. Save it in Thai or English letters above. | ชื่อมีตัวอักษรที่พิมพ์ไม่ได้ บันทึกเป็นตัวอักษรไทยหรืออังกฤษด้านบน |
+| `Papers.again.refused.try_again` | Someone else was working on this order. No paper was made: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ออกเอกสาร ลองอีกครั้ง |
+| `Papers.again.refused.not_there` | This isn't open yet. No paper was made. | ยังไม่เปิดใช้งาน ยังไม่ได้ออกเอกสาร |
+| `Papers.again.refused.failed` | The paper could not be made again. The old one still counts. Try again. | ออกเอกสารใหม่ไม่ได้ ใบเดิมยังใช้ได้ ลองอีกครั้ง |
+| `Papers.again.refused.no_answer` | No answer came back. The paper may have been made: reload this page and look. | ไม่ได้รับคำตอบกลับ เอกสารอาจออกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+
+## Settings › File storage: the box to tick at Google (25 Dec 2026)
+
+Branch `platform/file-storage`. One line under the Connect button. Google's own page shows the Google Drive box not ticked.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |
+
 ## Credit card at the counter, and Select dates (25 Dec 2026)
 
 New or changed Thai, a draft for Korn.
@@ -3365,3 +3689,133 @@ New or changed Thai, a draft for Korn.
 | `Reports.period.own` (was Own dates, กำหนดเอง) | Select dates | เลือกวันที่ |
 
 Help, changed sentences in `docs/help/th`: `orders/take-a-payment.md` (summary, the second paragraph, step 4), `orders/refund-or-write-off-credit.md` (steps 4 and 5), `orders/security-deposit.md` (what staff take a deposit as), `cash/what-the-drawer-figure-means.md` (what is not in the drawer), `reports/read-the-sales-page.md` (steps 2 and 4, the comparisons), `reports/compare-with-the-cash-close.md` (step 1).
+
+## New order: the free count and the pencil (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbers stand without a counting word ("ว่าง 2", "ขาด 1") because the same line counts motorbikes and helmets.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.price_unit_changed` | This price no longer fits: the rental is priced another way now. Type it again, or undo the change. | ราคานี้ใช้ไม่ได้แล้ว เพราะการเช่าคิดราคาเป็นแบบอื่น พิมพ์ราคาใหม่อีกครั้ง หรือยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.reserveShort` | Reserve, {count} short | จอง (ขาด {count}) |
+| `NewOrderForm.hold` | Hold until {time} | กันรถไว้ถึง {time} |
+| `NewOrderForm.draftPlate` | A draft holds no vehicle, so the vehicle you chose isn't kept. | แบบร่างไม่กันรถไว้ รถคันที่เลือกจึงไม่ถูกเก็บไว้ |
+| `NewOrderForm.price.label.hour` | Price an hour | ราคาต่อชั่วโมง |
+| `NewOrderForm.price.label.day` | Price a day | ราคาต่อวัน |
+| `NewOrderForm.price.label.week` | Price a week | ราคาต่อสัปดาห์ |
+| `NewOrderForm.price.label.month` | Price a month | ราคาต่อเดือน |
+| `NewOrderForm.price.label.rental` | Price | ราคา |
+| `NewOrderForm.price.each.hour` | {price} an hour | {price} ต่อชั่วโมง |
+| `NewOrderForm.price.each.day` | {price} a day | {price} ต่อวัน |
+| `NewOrderForm.price.each.week` | {price} a week | {price} ต่อสัปดาห์ |
+| `NewOrderForm.price.each.month` | {price} a month | {price} ต่อเดือน |
+| `NewOrderForm.price.each.rental` | {price} | {price} |
+| `NewOrderForm.price.count.hour` | {count, plural, one {# hour} other {# hours}} | {count, plural, other {# ชั่วโมง}} |
+| `NewOrderForm.price.count.day` | {count, plural, one {# day} other {# days}} | {count, plural, other {# วัน}} |
+| `NewOrderForm.price.count.week` | {count, plural, one {# week} other {# weeks}} | {count, plural, other {# สัปดาห์}} |
+| `NewOrderForm.price.count.month` | {count, plural, one {# month} other {# months}} | {count, plural, other {# เดือน}} |
+| `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
+| `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
+| `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
+| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
+| `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
+| `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
+| `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
+| `NewOrderForm.price.per.day` | per day | ต่อวัน |
+| `NewOrderForm.price.per.week` | per week | ต่อสัปดาห์ |
+| `NewOrderForm.price.per.month` | per month | ต่อเดือน |
+| `NewOrderForm.price.per.rental` | one price for the whole rental | ราคาเดียวตลอดการเช่า |
+| `FreeCount.free` | {count} free | ว่าง {count} |
+| `FreeCount.none` | None free for these dates. | ไม่มีว่างในช่วงวันนี้ |
+| `FreeCount.only` | Only {count} free for these dates. | ว่างเพียง {count} ในช่วงวันนี้ |
+| `FreeCount.taken` | This vehicle isn't free for these dates. | รถคันนี้ไม่ว่างในช่วงวันนี้ |
+| `FreeCount.twice` | This vehicle is already on this order for these dates. | รถคันนี้อยู่ในคำสั่งซื้อนี้แล้วในช่วงวันเดียวกัน |
+| `FreeCount.ownLast` | The last one is on another line of this order. | ชิ้นสุดท้ายอยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.ownRest` | The rest is on other lines of this order. | ที่เหลืออยู่ในรายการอื่นของคำสั่งซื้อนี้ |
+| `FreeCount.another` | Another order | คำสั่งซื้ออื่น |
+| `FreeCount.has` | {who} has it until {time}. | {who} ใช้อยู่ถึง {time} |
+| `FreeCount.first` | The first one is with {who} until {time}. | คันแรกที่จะว่างอยู่กับ {who} ถึง {time} |
+| `FreeCount.holds` | {who} holds it until {time}. | {who} กันรถไว้ถึง {time} |
+| `FreeCount.holdsFirst` | {who} holds the first one until {time}. | {who} กันคันแรกไว้ถึง {time} |
+| `FreeCount.keptAfter` | With the time between rentals, {who} keeps it until {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ใช้รถคันนี้ถึง {time} |
+| `FreeCount.neededBefore` | With the time between rentals, {who} needs it back by {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ต้องใช้รถคันนี้ ต้องคืนภายใน {time} |
+| `FreeCount.late` | {who} has it and is late: it was due back {time}. | {who} ยังไม่คืน เลยกำหนดคืน {time} |
+| `FreeCount.waiting` | {who} is still waiting for one. | {who} ยังรอรถอยู่ |
+| `FreeCount.one` | One | หนึ่งคัน |
+| `FreeCount.repair` | {who} is in repair. | {who} กำลังซ่อม |
+| `FreeCount.repairUntil` | {who} is in repair until {time}. | {who} กำลังซ่อมถึง {time} |
+| `FreeCount.repairMany` | {count} are in repair. | กำลังซ่อม {count} คัน |
+| `FreeCount.draft` | This draft holds no vehicle: others can still book it. Each line says how many are free now. | แบบร่างนี้ยังไม่กันรถไว้ คนอื่นยังจองได้ แต่ละรายการบอกจำนวนที่ว่างตอนนี้ |
+| `FreeCount.still` | Still {count} short. | ยังขาดอยู่ {count} |
+| `FreeCount.freeNow` | {count} free now. | ตอนนี้ว่าง {count} |
+| `FreeCount.freeNowSet` | {count} free now: set it with “Change bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “เปลี่ยนรถ” |
+
+Help, `docs/help/th/orders/create-an-order.md`: steps 3 and 6, the paragraph on changing a price, the section "เมื่อมีว่างไม่พอ", and the sentence on a draft.
+
+## The order page's words (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.more.refund`, `OrderActions.money.refundTitle` | Refund | คืนเงิน |
+| `OrderPage.header.heldDraft` | Held until {time}. Then the bikes are free again and this becomes a draft. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะกลับเป็นฉบับร่าง |
+| `OrderPage.header.heldCanceled` | Held until {time}. Then the bikes are free again and this order is canceled. | กันไว้ถึง {time} หลังจากนั้นรถจะว่างอีกครั้ง และออเดอร์นี้จะถูกยกเลิก |
+| `OrderPage.totals.deposit` | Security deposit | เงินมัดจำ |
+| `OrderActions.money.dueNow` | Due now {now} · due later {later}. | ต้องชำระตอนนี้ {now} · ชำระภายหลัง {later} |
+| `OrderChanges.reserve.priceNow` | The price is now {now} (was {was}) | ราคาตอนนี้คือ {now} (เดิม {was}) |
+| `OrderChanges.reserve.lineNow` | {name}: now {now} (was {was}) | {name}: ตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.periodNow` | {name} from {date}: now {now} (was {was}) | {name} ตั้งแต่ {date}: ตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.depositNow` | The deposit is now {now} (was {was}) | เงินมัดจำตอนนี้ {now} (เดิม {was}) |
+| `OrderChanges.reserve.vatChanged` | The VAT rate has changed. | อัตรา VAT เปลี่ยนไปแล้ว |
+| `OrderChanges.reserve.confirm` | Reserve for {amount} | จองในราคา {amount} |
+| `OrderChanges.reserve.holdConfirm` | Hold for {amount} | กันรถในราคา {amount} |
+
+Help, one or two sentences each in `docs/help/th/orders/`: `security-deposit.md`, `take-a-payment.md`, `create-an-order.md`, `find-an-order.md`, `undo-archive-and-restore.md`, `refund-or-write-off-credit.md`.
+
+## Cancel order and "Paid too much" (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.orders.permissions.staff_can_write_off_credit` | Keep the money | เก็บเงินไว้ |
+| `Settings.orders.permissions.staff_can_write_off_credit_help` | Keep what a customer paid too much, without paying it back. | เก็บเงินที่ลูกค้าชำระเกินไว้โดยไม่คืนเงิน |
+| `OrderPage.payments.kind.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.titleOrder` | Cancel order #{number}? | ยกเลิกออเดอร์ #{number} หรือไม่ |
+| `OrderPage.cancel.titleDraft` | Cancel this order? | ยกเลิกออเดอร์นี้หรือไม่ |
+| `OrderPage.cancel.bikesFree` | The bikes will be free again. | รถจะว่างอีกครั้ง |
+| `OrderActions.refusal.refund_other_payment` | What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or "Any payment with money paid too much". | เงินที่ชำระเกินเป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้ง แล้วเลือกการชำระรายการนั้น หรือ "การชำระใดก็ได้ที่มีเงินชำระเกิน" |
+| `OrderActions.money.refundOtherPayment` | What was paid too much belongs to the payment of {payment}. Refund that one? | เงินที่ชำระเกินเป็นของการชำระเงิน {payment} คืนเงินจากรายการนั้นหรือไม่ |
+| `OrderPage.cancel.paid` | {amount} is paid on this order: | ออเดอร์นี้ชำระแล้ว {amount}: |
+| `OrderPage.cancel.paidOnly` | {amount} is paid on this order. | ออเดอร์นี้ชำระแล้ว {amount} |
+| `OrderPage.cancel.refund` | Refund {amount} | คืนเงิน {amount} |
+| `OrderPage.cancel.refundHelp` | Next you say how it goes back: cash, transfer. | ขั้นต่อไปเลือกว่าคืนอย่างไร: เงินสด หรือโอนเงิน |
+| `OrderPage.cancel.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.cancel.keepHelp` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderPage.cancel.later` | Decide later | ตัดสินใจภายหลัง |
+| `OrderPage.cancel.laterHelp` | It stays on the order as “Paid too much”. | จะแสดงในออเดอร์ว่า “ชำระเกิน” |
+| `OrderPage.cancel.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.cancel.depositApart` | It is not part of the {paid}. | ไม่รวมอยู่ใน {paid} |
+| `OrderPage.cancel.giveBack` | Give the deposit back next | คืนเงินมัดจำเป็นขั้นต่อไป |
+| `OrderPage.canceled.plain` | Canceled {time}. | ยกเลิกเมื่อ {time} |
+| `OrderPage.canceled.deposit` | The deposit of {amount} is still with the shop. | เงินมัดจำ {amount} ยังอยู่ที่ร้าน |
+| `OrderPage.canceled.giveBack` | Give the deposit back | คืนเงินมัดจำ |
+| `OrderPage.paidTooMuch.label` | Paid too much | ชำระเกิน |
+| `OrderPage.paidTooMuch.refund` | Refund | คืนเงิน |
+| `OrderPage.paidTooMuch.keep` | Keep the money | เก็บเงินไว้ |
+| `OrderPage.paidTooMuch.askManager` | Ask a manager to refund it. | ขอให้ผู้จัดการคืนเงิน |
+| `OrderActions.refusal.credit` | Money was paid too much on this order: refund it or keep the money first. | ออเดอร์นี้มีเงินที่ชำระเกิน โปรดคืนเงินหรือเก็บเงินไว้ก่อน |
+| `OrderActions.refusal.no_credit` | Nothing is paid too much on this order. | ออเดอร์นี้ไม่มีเงินที่ชำระเกิน |
+| `OrderActions.refusal.write_off_not_kept` | That money can't be kept now. | ตอนนี้เก็บเงินนั้นไว้ไม่ได้ |
+| `OrderActions.refusal.keep_changed` | {amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again. | ตอนนี้ชำระเกิน {amount} ซึ่งไม่ตรงกับที่หน้าจอแสดง ยังไม่ได้เก็บเงินไว้ โปรดดูออเดอร์แล้วเลือกอีกครั้ง |
+| `OrderActions.money.creditNow` | Paid too much: {amount}. | ชำระเกิน: {amount} |
+| `OrderActions.step.write_off.title` | Keep the money | เก็บเงินไว้ |
+| `OrderActions.step.write_off.intro` | The shop keeps {amount} and owes the customer nothing. Sales don't change. | ร้านเก็บ {amount} ไว้และไม่ค้างลูกค้า ยอดขายไม่เปลี่ยน |
+| `OrderActions.step.write_off.confirm` | Keep {amount} | เก็บ {amount} ไว้ |
+| `OrderActions.history.event.credit_write_off` | Money kept | ร้านเก็บเงินไว้ |
+| `OrderPage.cancel.reason` | Reason, if you want to give one | เหตุผล หากต้องการระบุ |
+| `OrderPage.cancel.reasonExample` | For example: flight moved, no-show | เช่น เที่ยวบินเลื่อน ลูกค้าไม่มา |
+| `OrderPage.canceled.note` | Reason: {note} | เหตุผล: {note} |
+
+Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.

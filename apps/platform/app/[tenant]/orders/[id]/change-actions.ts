@@ -1,5 +1,7 @@
 "use server";
 
+import type { ShownCancel } from "@/lib/cancel-figures";
+import { cancelFor } from "@/lib/cancel-rental";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import type { DepositAfter } from "@/lib/deposit-rule";
 import { revalidatePath } from "next/cache";
@@ -40,6 +42,7 @@ import {
 } from "@/lib/order-changes";
 import {
   confirmAdd,
+  confirmCancel,
   confirmChangeLate,
   confirmCoupon,
   confirmDates,
@@ -65,7 +68,9 @@ import {
   getPriceCheckProducts,
   getPriceCheckReads,
 } from "@/lib/new-order-data";
+import { readNextPickups } from "@/lib/next-pickup";
 import { nowSent, swapChoicesFor } from "@/lib/order-change-rules";
+import { seenAfter, seenOf, seenSent, type ReserveSeen } from "@/lib/reserve-seen";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -251,6 +256,38 @@ function swapShownOf(shown: unknown): ShownSwap | null {
   };
 }
 
+/**
+ * What the Cancel rental dialog showed, as it sent it back on Confirm
+ * (lib/cancel-figures.ts). Required, every figure of it.
+ */
+function cancelShownOf(shown: unknown): ShownCancel | null {
+  const f = fieldsOf(shown);
+  const deposit = fieldsOf(f?.deposit);
+  if (!f || !deposit || !Array.isArray(f.changed)) return null;
+  const pricedAs = shownAsOf(f.pricedAs);
+  const couponOff = f.couponOff === "off" || f.couponOff === "returning" ? f.couponOff : null;
+  if (!pricedAs || (f.couponOff !== null && couponOff === null)) return null;
+  // An order's total is below 0 only when its credits are more than its charges.
+  if (!isSigned(f.before) || !isSigned(f.total) || !isSigned(f.balance)) return null;
+  if (!isFigure(deposit.before) || !isFigure(deposit.after)) return null;
+  const changed: ShownCancel["changed"] = [];
+  for (const one of f.changed) {
+    const c = fieldsOf(one);
+    if (!c || typeof c.rentalId !== "string" || !isSigned(c.before) || !isSigned(c.after)) return null;
+    changed.push({ rentalId: c.rentalId, before: c.before, after: c.after, why: [] });
+  }
+  return {
+    pricedAs,
+    before: f.before,
+    total: f.total,
+    balance: f.balance,
+    changed,
+    couponOff,
+    taxChanged: f.taxChanged === true,
+    deposit: { before: deposit.before, after: deposit.after },
+  };
+}
+
 function addFiguresOf(shown: unknown): ShownAdd | null {
   const f = fieldsOf(shown);
   return f && isFigure(f.total) && isFigure(f.deposit)
@@ -325,6 +362,26 @@ async function open(
   if ("ok" in ctx && ctx.ok === false) return refused(ctx);
   return { db, tenantId: membership.tenant.id, ctx: ctx as ChangeContext };
 }
+
+/** "Next pickup of this bike" for rentals of this order at new dates (lib/next-pickup.ts). */
+const nextPickupsFor = (
+  o: Ctx,
+  asked: readonly { rentalId: string; start?: Date; end: Date }[],
+) =>
+  readNextPickups(
+    o.db,
+    o.tenantId,
+    asked.map(({ rentalId, start, end }) => {
+      const from = start ?? o.ctx.rentals.find((r) => r.id === rentalId)?.starts_at;
+      return from
+        ? {
+            rental_id: rentalId,
+            starts_at: new Date(from).toISOString(),
+            ends_at: end.toISOString(),
+          }
+        : null;
+    }),
+  );
 
 const isRefusal = (
   x: Ctx | { ok: false; refusal: RefusalAnswer },
@@ -485,14 +542,15 @@ export async function previewExtend(
   orderId: string,
   rentalId: string,
   endsAt: string,
-): Promise<ActionResult<{ preview: ExtensionPreview }>> {
+): Promise<ActionResult<{ preview: ExtensionPreview; nextPickup: string | null }>> {
   const end = instant(endsAt);
   if (!end) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await extensionFor(o.ctx, rentalId, end);
   if (!built.ok) return refused(built);
-  return { ok: true, preview: built.preview };
+  const [nextPickup] = await nextPickupsFor(o, [{ rentalId, end }]);
+  return { ok: true, preview: built.preview, nextPickup };
 }
 
 export async function extendRental(
@@ -953,6 +1011,8 @@ export async function previewChangeDates(
     couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
+    /** By rental: when its bike's next booking begins, if close behind the new return. */
+    nextPickups: Record<string, string | null>;
   }>
 > {
   const dates = datesOf(asked);
@@ -962,8 +1022,11 @@ export async function previewChangeDates(
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { dates, priceChoice: choices });
   if (!built.ok) return refused(built);
+  const asks = [...dates].map(([rentalId, d]) => ({ rentalId, ...d }));
+  const next = await nextPickupsFor(o, asks);
   return {
     ok: true,
+    nextPickups: Object.fromEntries(asks.map((a, i) => [a.rentalId, next[i]])),
     total: built.repriced.total,
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,
@@ -1031,43 +1094,41 @@ export async function changeDates(
 // ------------------------------------------------------------ cancel rental
 
 /**
- * cancel_rental(): the rental and its extras cancelled, the booking
- * re-priced on what is left (a paid charge stays beside a difference,
- * which is then credit) and the coupon decided again (null gives its use
- * back).
+ * Cancel rental, shown first: the rental and its extras off, what stays
+ * priced again (a paid charge stays beside a difference, which is then
+ * credit) and the coupon decided again. Nothing is written.
  */
+export async function previewCancelRental(
+  slug: string,
+  orderId: string,
+  rentalId: string,
+): Promise<ActionResult<{ shown: ShownCancel; extras: string[] }>> {
+  if (!UUID.test(rentalId)) return bad();
+  const o = await open(slug, orderId);
+  if (isRefusal(o)) return o;
+  const built = await cancelFor(o.ctx, rentalId);
+  if (!built.ok) return refused(built);
+  return { ok: true, shown: built.shown, extras: built.extras };
+}
+
+/** cancel_rental(), priced again and compared with what the dialog showed (confirmCancel()). */
 export async function cancelRental(
   slug: string,
   orderId: string,
   rentalId: string,
+  /** What the preview showed. */
+  shown: ShownCancel,
 ): Promise<ActionResult> {
-  if (!UUID.test(rentalId)) return bad();
+  const figures = cancelShownOf(shown);
+  if (!UUID.test(rentalId) || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const cancel = [
-    rentalId,
-    ...o.ctx.rentals
-      .filter((r) => r.parent_rental_id === rentalId)
-      .map((r) => r.id),
-  ];
-  const built = await repriceBooking(o.ctx, { cancel });
-  if (!built.ok) return refused(built);
-  const { replace, charges, couponAmount, pricedAs } = built.repriced;
-  // No preview is shown before a cancel: the status it was priced under
-  // here is checked by the database (issue 133).
-  const answer = await orderCall(o.db, "cancel_rental", {
-    p_tenant_id: o.tenantId,
-    p_order_id: orderId,
-    p_rental_id: rentalId,
-    p_request: {
-      replace,
-      charges,
-      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
-      priced_as: pricedAs,
-    },
-  });
-  done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  const confirmed = await confirmCancel(o.ctx, rentalId, figures, (fn, args) => orderCall(o.db, fn, args));
+  // Canceled already (a second press after a lost answer): the page still
+  // shows the rental, so it is read again.
+  if (confirmed.sent || confirmed.answer.reason === "rental_canceled")
+    done(slug, orderId, confirmed.answer);
+  return confirmed.answer.ok ? { ok: true } : refused(confirmed.answer);
 }
 
 // ------------------------------------------------------------ coupon
@@ -1128,7 +1189,17 @@ const howOf = (how: unknown): "hold" | "reserve" | null =>
 export async function previewReserve(
   slug: string,
   orderId: string,
-): Promise<ActionResult<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>> {
+): Promise<
+  ActionResult<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    pricedAs: PricedAs;
+    /** The deposit and each line, as the draft stands and as Reserve would store them. */
+    seenWas: ReserveSeen;
+    seen: ReserveSeen;
+  }>
+> {
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { reserve: true });
@@ -1140,6 +1211,8 @@ export async function previewReserve(
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,
     pricedAs: built.repriced.pricedAs,
+    seenWas: seenOf(o.ctx.read),
+    seen: seenAfter(o.ctx.read, built.repriced.replace, built.repriced.charges, o.ctx.rentals),
   };
 }
 
@@ -1154,22 +1227,41 @@ export async function reserveOrHold(
   how: "hold" | "reserve",
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
-  /** The figures the preview showed, and whether the coupon comes off (issue 230). */
-  shownFigures: ShownDatesFigures,
+  /** The figures the preview showed, the deposit and each line too, and whether the coupon comes off (issue 230). */
+  shownFigures: ShownDatesFigures & { seen: ReserveSeen },
 ): Promise<ActionResult> {
   const asked = howOf(how);
   const shown = shownAsOf(shownAs);
   const figures = datesFiguresOf(shownFigures);
-  if (!asked || !shown || !figures) return bad();
+  const seen = seenSent(shownFigures?.seen);
+  if (!asked || !shown || !figures || !seen) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures }, (fn, args) =>
+  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures, seen }, (fn, args) =>
     orderCall(o.db, fn, args),
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;
   done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
+    // The database numbers the draft's lines as it reads them: its rentals
+    // by position, the canceled ones left out. The order in the way is named.
+    const lines = o.ctx.rentals.filter((r) => r.status !== "canceled");
+    const line = typeof answer.line === "number" ? lines[answer.line] : undefined;
+    if (line)
+      return refused(
+        answer,
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          line.product_id,
+          new Date(line.starts_at),
+          new Date(line.ends_at),
+        ),
+      );
+  }
+  return refused(answer);
 }
 
 // ------------------------------------------------------------ add products

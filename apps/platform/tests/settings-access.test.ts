@@ -50,13 +50,16 @@ const pages = pagesUnder(settingsDir)
 
 /** The pages owners and managers alone open. Extras is the one exception. */
 const OWNER_OR_MANAGER = [
+  "agreement/page.tsx",
   "booking-rules/page.tsx",
   "coupons/[id]/page.tsx",
   "coupons/new/page.tsx",
   "coupons/page.tsx",
+  "files/page.tsx",
   "fleet-care/page.tsx",
   "orders/page.tsx",
   "page.tsx",
+  "papers/page.tsx",
   "price-lists/[id]/page.tsx",
   "price-lists/new/page.tsx",
   "price-lists/page.tsx",
@@ -107,6 +110,13 @@ describe("every Settings page but Extras refuses anyone but an owner or a manage
     );
   });
 
+  it("settings/papers/page.tsx: after that check, the owner alone", () => {
+    const source = code(join(settingsDir, "papers/page.tsx"));
+    expect(source).toMatch(
+      /await requireArea\(slug, "settings"\);\s+if \(!canPapers\(membership\.role, "settings"\)\) notFound\(\);/,
+    );
+  });
+
   it("settings/extras/page.tsx: owners, managers and staff; mechanics and drivers are not found", () => {
     const source = code(join(settingsDir, "extras/page.tsx"));
     expect(source).toContain("if (!canSeeExtrasSettings(role)) notFound();");
@@ -114,12 +124,17 @@ describe("every Settings page but Extras refuses anyone but an owner or a manage
 });
 
 describe("lib/settings-access.ts", () => {
-  it("owners and managers get every section; staff Extras alone; mechanics and drivers nothing", () => {
+  it("owners get every section, managers all but Papers; staff Extras alone; mechanics and drivers nothing", () => {
     for (const role of roles) {
+      // File storage is a section only while it is switched on (below).
       const expected =
-        role === "owner" || role === "manager"
-          ? settingsSections
-          : role === "staff"
+        role === "owner"
+          ? settingsSections.filter((section) => section !== "files")
+          : role === "manager"
+            ? settingsSections.filter(
+                (section) => section !== "files" && section !== "papers",
+              )
+            : role === "staff"
             ? ["extras"]
             : [];
       expect(settingsSectionsFor(role), role).toEqual(expected);
@@ -128,6 +143,17 @@ describe("lib/settings-access.ts", () => {
         expected.includes("extras" as never),
       );
     }
+  });
+
+  it("File storage: in the menu only while it is switched on, and only for owners and managers", () => {
+    // "With a setting missing, no file field and no Settings page is shown."
+    for (const role of roles) {
+      const on = settingsSectionsFor(role, { files: true });
+      expect(on.includes("files"), role).toBe(role === "owner" || role === "manager");
+      expect(settingsSectionsFor(role, { files: false }).includes("files"), role).toBe(false);
+      expect(settingsSectionsFor(role).includes("files"), role).toBe(false);
+    }
+    expect(settingsSectionsFor("owner", { files: true })).toEqual(settingsSections);
   });
 
   it("the menu: owners and managers open Shop settings itself; staff open it at Extras; mechanics and drivers have none", () => {

@@ -32,6 +32,10 @@ import { migrate, restAdminUrl, restUrl, stackUrl, withClient } from "./helpers.
 
 const jar = new Map<string, string>();
 const BASE = "http://platform.test";
+
+/** Every request from an address of its own: the limits on tries count by it (tries.ts). */
+const byte = () => Math.floor(Math.random() * 256);
+const anAddress = () => `10.${byte()}.${byte()}.${byte()}`;
 const cookieHeader = () => [...jar].map(([n, v]) => `${n}=${v}`).join("; ");
 
 vi.mock("server-only", () => ({}));
@@ -149,6 +153,7 @@ beforeAll(async () => {
     if (!url.startsWith("/")) return realFetch(input, init);
     const headers = new Headers(init?.headers);
     headers.set("origin", BASE);
+    headers.set("x-nf-client-connection-ip", anAddress());
     headers.set("cookie", cookieHeader());
     const response = await auth.handler(new Request(BASE + url, { ...init, headers }));
     keepCookies(response);

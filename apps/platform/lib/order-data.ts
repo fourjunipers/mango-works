@@ -4,6 +4,7 @@ import type { StoredCharge, StoredLine } from "@mango/booking/order-edits";
 import type { OtherOrderView, RentalStage } from "./order-view";
 import type { OrderViewRead } from "./order-view-read";
 import type { OverlapCandidate } from "./order-refusals";
+import type { PricedLine } from "./booked-lines";
 import type { LedgerRow } from "./order-page";
 import { keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
@@ -39,6 +40,27 @@ export async function readOrderView(
     throw error;
   }
   return data as unknown as OrderViewRead | ReadRefused;
+}
+
+/**
+ * Why a canceled order was canceled, in the shop's own words. Read from the
+ * order's row, under its row policy: no function hands it out. A database
+ * from before the column (42703) has none.
+ */
+export async function readCancelNote(
+  tenantId: string,
+  orderId: string,
+  db?: Client,
+): Promise<string | null> {
+  const supabase = await clientOf(db);
+  const { data, error } = await supabase
+    .from("orders")
+    .select("cancel_note")
+    .eq("tenant_id", tenantId)
+    .eq("id", orderId);
+  if (error?.code === "42703") return null;
+  if (error) throw error;
+  return data[0]?.cancel_note ?? null;
 }
 
 /** One History entry (order_history): words are the page's. */
@@ -121,7 +143,8 @@ export async function readStoredCharges(
   orderId: string,
   db?: Client,
 ): Promise<
-  (StoredCharge & {
+  (Omit<StoredCharge, "lines"> & {
+    lines: (StoredLine & PricedLine)[];
     kind: string;
     deposit: number;
     due_at: string | null;
@@ -151,7 +174,7 @@ export async function readStoredCharges(
       const page = supabase
         .from("order_lines")
         .select(
-          "id, position, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount",
+          "id, position, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, included_quantity, list_price, season_total, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount, deposit, snapshot",
           { count: "exact" },
         )
         .eq("tenant_id", tenantId)
@@ -188,7 +211,7 @@ export async function readStoredCharges(
         void charge_id;
         void id;
         void position;
-        return line as StoredLine;
+        return line;
       }),
   }));
 }

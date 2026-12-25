@@ -38,7 +38,11 @@ export type BookingInputs = {
   products: {
     product_id: string;
     type: "vehicle" | "gear" | "sale_item" | "service";
-    /** The buffers in force: the product's own, else for a vehicle the shop's. */
+    /**
+     * In force: the product's own, else for a vehicle the shop's. "After" is
+     * the time between online bookings; "before" is always null since
+     * 20270101003640.
+     */
     buffer_before_minutes: number | null;
     buffer_after_minutes: number | null;
     min_days_advance: number | null;

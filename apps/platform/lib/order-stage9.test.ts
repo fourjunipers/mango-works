@@ -90,10 +90,10 @@ describe("refusals in words", () => {
       refusalWords({ ok: false, reason: "credit_changed", owed: 10000 }, fmt),
     ).toEqual({ key: "credit_changed", values: { owed: "M(10000)" } });
     expect((en.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
     );
     expect((th.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
+      "ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
     );
   });
 
@@ -129,6 +129,20 @@ describe("refusals in words", () => {
     expect(refusals.offersPriceAgain("stale_price")).toBe(true);
     for (const reason of ["total_changed", "status_changed", "invalid_request"])
       expect(refusals.offersPriceAgain(reason), reason).toBe(false);
+  });
+
+  it("Cancel rental: what changed is not only a price, a second press is safe, and canceled already is said", () => {
+    const cancel = { action: "cancel_rental" as const };
+    expect(refusalMessageKey("total_changed", cancel)).toBe("total_changed_cancel");
+    expect(refusalMessageKey("total_changed")).toBe("total_changed");
+    // The words of money sent again fit: canceled already stores nothing.
+    expect(refusalMessageKey("no_answer", cancel)).toBe("no_answer_money");
+    // On the page, its dialog closed: look first, there is nothing to press.
+    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer");
+    for (const m of [en, th])
+      for (const key of ["total_changed_cancel", "rental_canceled"])
+        expect(m.OrderActions.refusal, key).toHaveProperty(key);
+    expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });
 
   it("money for a run-out hold: not recorded, and what to do first, for an order of the counter and one made online", () => {

@@ -1,7 +1,8 @@
 // Fleet care 6 (issue 337): a vehicle's maintenance jobs in a browser: a job
 // that is done logged in the shortest form, the odometer's question, an
 // answer that never comes, a job that blocks the vehicle started, changed,
-// closed and voided, and the shop's two cost switches.
+// closed and voided, and the shop's two cost switches (in the database: no
+// screen has them).
 //
 // The shop is made by careShop() and taken away after. The tests follow one
 // another on the one vehicle, so they run in order and stop at the first
@@ -12,7 +13,7 @@ import { careShop, expect, fitsThePhone } from "./care-shop";
 
 test.describe.configure({ mode: "serial" });
 
-const { SHOP, UNIT, open, close, role } = careShop("jobs");
+const { SHOP, UNIT, open, close, role, trackCosts } = careShop("jobs");
 
 let page: Page;
 
@@ -201,21 +202,11 @@ test("void needs a reason, and the job stays in the log, marked", async () => {
 });
 
 test("costs: no box while the shop does not track them; staff see them only with the second switch; drivers no job at all", async () => {
-  const costs = page.getByTestId("job-costs");
-  const flip = async (name: string, on: boolean) => {
-    await page.goto(`/${SHOP.slug}/settings/fleet-care`);
-    await costs.getByRole("checkbox", { name }).setChecked(on);
-    await expect(costs.getByRole("status")).toHaveText("Saved");
-    await fitsThePhone(page);
-  };
-  await flip("Track what jobs cost", false);
-  await expect(costs.getByRole("checkbox")).toHaveCount(1);
   await openVehicle();
   await press("Edit: Belt");
   await expect(sheet("Edit this job").getByLabel("Who did it")).toHaveCount(1);
   await expect(sheet("Edit this job").getByLabel("Parts (SGD)")).toHaveCount(0);
-  await flip("Track what jobs cost", true);
-  await expect(costs.getByRole("checkbox")).toHaveCount(2);
+  await trackCosts(true);
 
   await openVehicle();
   await press("Edit: Belt");
@@ -251,12 +242,13 @@ test("costs: no box while the shop does not track them; staff see them only with
     await expect(page.getByRole("region", { name: "Details" })).toBeVisible();
     await expect(section()).toHaveCount(0);
     await role("owner");
-    await flip("Staff can see job costs", true);
+    await withLocalStackDb((c) =>
+      c.query("update platform.tenants set staff_can_see_job_costs = true where id = $1", [SHOP.id]));
     await role("staff");
     for (const way of cost) expect(await sent()).toMatch(way);
   } finally {
     await role("owner");
   }
-  await flip("Track what jobs cost", false);
+  await trackCosts(false);
   for (const way of cost) expect(await sent()).not.toMatch(way);
 });

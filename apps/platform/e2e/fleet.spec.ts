@@ -240,8 +240,6 @@ test("purchase and sale sit in one section, for owners and managers only", async
     await expect(
       other.getByRole("heading", { name: "QR sticker" }),
     ).toBeVisible();
-    // The renewal's cost is money too.
-    await expect(other.getByText("645")).toHaveCount(0);
     await context.close();
   }
 });
@@ -504,14 +502,15 @@ test("CSV import by make and model; then tax and insurance on the bike and the d
   await renewals.getByLabel("Kind").selectOption("compulsory_insurance");
   await renewals.getByLabel("Provider").fill("E2E insurer");
   await renewals.getByLabel("Policy or receipt number").fill("E2E-1");
-  await renewals.getByLabel("Cost (THB)").fill("645");
+  // The shop doesn't track costs.
+  await expect(renewals.getByLabel("Cost (THB)")).toHaveCount(0);
   await renewals.getByLabel("Expiry date").fill(in30);
   await renewals.getByRole("button", { name: "Add record" }).click();
   // The runner's clock and the shop's can be a day apart.
   await expect(renewals.getByText(/Expires in (29|30|31) days/)).toBeVisible();
   await expect(renewals.getByText("No record")).toHaveCount(1);
   await renewals.getByText(/1 record/).click();
-  await expect(renewals.getByText(/E2E insurer · E2E-1 · .*645/)).toBeVisible();
+  await expect(renewals.getByText("E2E insurer · E2E-1")).toBeVisible();
 
   // It is on the dashboard, under Upcoming, and opens the bike.
   await page.goto("/bsr/dashboard?view=upcoming");
@@ -547,7 +546,7 @@ test("the dashboard lists seeded renewals: overdue road tax under Late", async (
   ).toBeVisible();
 });
 
-test("a manager adds a product with a kind and a name, buffers in hours, a bike, and marks it sold", async ({
+test("a manager adds a product with a kind and a name, the time between in hours, a bike, and marks it sold", async ({
   page,
 }) => {
   // Many steps on one bike: three times the usual time limit.
@@ -660,10 +659,8 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   await tab(page, "Details").click();
   await expect(page.getByLabel("Instant units")).toHaveCount(0);
 
-  // Buffers are typed in hours, decimals allowed.
-  const before = page.getByLabel("Buffer before pickup (hours)");
-  const after = page.getByLabel("Buffer after return (hours)");
-  await before.fill("0.5");
+  // The time between online bookings is typed in hours, decimals allowed.
+  const after = page.getByLabel("Time between online bookings (hours)");
   await after.fill("a while");
   await page.getByRole("button", { name: "Save" }).first().click();
   await expect(
@@ -679,7 +676,6 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   // (Exactly "Saved": the "Product saved" note is still on the page.)
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.reload();
-  await expect(before).toHaveValue("0.5");
   await expect(after).toHaveValue("1.5");
 
   // Retire and Delete are the last things on the page.

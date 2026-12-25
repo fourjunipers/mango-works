@@ -1,5 +1,5 @@
 /**
- * A price difference is stored once (20270101003300, replace_charges()): an
+ * A price difference is stored once (20270101003660, replace_charges()): an
  * edit that replaces a charge with money names every live difference stored
  * beside it. Two edits built from one read of a paid order: the first is
  * stored, the second is answered charges_changed with nothing written.

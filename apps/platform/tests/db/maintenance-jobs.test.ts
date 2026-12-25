@@ -79,6 +79,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   order,
@@ -137,6 +138,9 @@ beforeAll(async () => {
     createTenant("jobs-vn", SAIGON_SHOP),
     createUser("jobs-stranger"),
   ]);
+  // A new shop doesn't track costs.
+  for (const each of [shop, newYork, saigon])
+    costSettings(each.id, true, false);
   tasks = await builtInTasks(shop);
   model = await addModel(shop);
   midday = middayZone();
@@ -1204,6 +1208,7 @@ describe("the hold: making one", () => {
     const o = await order(shop, [
       { product: v.id, unit: v.units[0]!, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });
@@ -2014,6 +2019,7 @@ describe("revert_return(): a job's hold in the way is named", () => {
         to: span.end,
       })),
     );
+    asBookedBefore(o.orderId, { after: 30 });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });
@@ -2224,6 +2230,7 @@ describe("deleting", () => {
 
   it("a shop with open, done and void jobs, costs, holds and readings is deleted whole", async () => {
     const leaving = await createTenant("jobs-leaving", BANGKOK_SHOP);
+    costSettings(leaving.id, true, false);
     const product = await addModel(leaving);
     const own = await builtInTasks(leaving);
     const list = [{ task_id: own.oil }];
@@ -2371,7 +2378,7 @@ describe("the migration", () => {
       "platform.service_basis f8bb29f7952170f3e5d476a3349e7786",
       "platform.set_last_done 881c68244d28c1a3c924fd7c50e6a541",
       "platform_private.care_roles f3be79f23a4e1e7e2e6c19a762a224f5",
-      "platform_private.job_cost_tenant_ids 2637b91e2cc3b8697a1ae89b33af432d",
+      "platform_private.job_cost_tenant_ids 27833f60e14ce8ef811c758f5844f765",
       "platform_private.maintenance_job_costs_guard 3e4d7c03ac8459202ab4fb2a406903bd",
       "platform_private.maintenance_job_tasks_fill f032d6a4d94dd5d80b436e8aba045111",
       "platform_private.maintenance_jobs_copy_done 9a3a4b3962b60c3097f64bebb7a12282",

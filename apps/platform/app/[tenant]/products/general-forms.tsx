@@ -99,6 +99,7 @@ export function GeneralForm({
     name: string;
     description: string;
     track: boolean;
+    damageCover: boolean;
   };
 }) {
   const t = useTranslations("Products.general");
@@ -135,6 +136,14 @@ export function GeneralForm({
           label={t("trackUnits")}
           help={t("trackUnitsHelp")}
           defaultChecked={values?.track}
+        />
+      )}
+      {values && type === "service" && (
+        <CheckboxInput
+          name="damage_cover"
+          label={t("damageCover")}
+          help={t("damageCoverHelp")}
+          defaultChecked={values.damageCover}
         />
       )}
       {!values && type !== "service" && (

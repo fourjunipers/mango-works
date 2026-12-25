@@ -114,7 +114,8 @@ describe("the header, the cancellation and the payments", () => {
     ).not.toContain("Recorded by");
   });
 
-  it("a payment: No name yet; nothing when no person took it", () => {
+  // Who took a payment is in History, not on its row (Mark, 25 Dec 2026).
+  it("a payment's row names nobody", () => {
     const card = (recordedBy: string | null) => {
       const [entry] = returnedOrder.payments.entries;
       return text(
@@ -128,7 +129,7 @@ describe("the header, the cancellation and the payments", () => {
         />,
       );
     };
-    expect(card("")).toContain("No name yet");
-    expect(card(null)).not.toContain("No name yet");
+    expect(card("")).not.toContain("No name yet");
+    expect(card("Nok")).not.toContain("Nok");
   });
 });

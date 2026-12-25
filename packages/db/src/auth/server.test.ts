@@ -4,7 +4,7 @@
  * calls exactly, and that the session check stays local (getClaims, never
  * getUser: no call to Auth per request with asymmetric keys).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const auth = vi.hoisted(() => ({
   getClaims: vi.fn(),
@@ -13,6 +13,7 @@ const auth = vi.hoisted(() => ({
   exchangeCodeForSession: vi.fn(),
   verifyOtp: vi.fn(),
   signOut: vi.fn(),
+  updateUser: vi.fn(),
 }));
 const jar = vi.hoisted(() => ({
   set: [] as { name: string; value: string }[],
@@ -50,6 +51,7 @@ const supabaseUser = {
   id: "u1",
   email: "a@b.test",
   email_confirmed_at: "2026-12-01T00:00:00Z",
+  last_sign_in_at: "2026-12-20T00:00:00Z",
 };
 
 beforeEach(() => {
@@ -71,6 +73,7 @@ beforeEach(() => {
     error: null,
   });
   auth.signOut.mockResolvedValue({ error: null });
+  auth.updateUser.mockResolvedValue({ data: {}, error: null });
 });
 
 describe("getSessionUser", () => {
@@ -163,6 +166,76 @@ describe("requireFreshSession", () => {
     });
     // The other reader of a fresh session is as it was.
     await expect(server.getFreshSessionUser()).resolves.toBeNull();
+  });
+});
+
+describe("requireRecentSignIn", () => {
+  const now = new Date("2026-12-25T10:00:00Z");
+  const ago = (minutes: number) => now.getTime() / 1000 - minutes * 60;
+  /** The checked token: signed in at `amr`, itself made a minute ago. */
+  const token = (amr: unknown, sub = "u1") =>
+    auth.getClaims.mockResolvedValue({
+      data: { claims: { sub, email: "a@b.test", iat: ago(1), amr } },
+      error: null,
+    });
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    auth.getUser.mockResolvedValue({ data: { user: supabaseUser }, error: null });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("signed in 9 minutes ago: the user", async () => {
+    token([{ method: "password", timestamp: ago(9) }]);
+    await expect(server.requireRecentSignIn(10)).resolves.toEqual({
+      id: "u1",
+      email: "a@b.test",
+    });
+  });
+
+  it("signed in twice in one session: the later one counts", async () => {
+    token([
+      { method: "password", timestamp: ago(600) },
+      { method: "otp", timestamp: ago(2) },
+    ]);
+    await expect(server.requireRecentSignIn(10)).resolves.toMatchObject({ id: "u1" });
+  });
+
+  it.each([
+    ["11 minutes ago", [{ method: "password", timestamp: ago(11) }]],
+    [
+      "yesterday, and the token renewed a minute ago",
+      [
+        { method: "oauth", timestamp: ago(1440) },
+        { method: "token_refresh", timestamp: ago(1) },
+      ],
+    ],
+    ["with no time in the token", undefined],
+    ["with an empty list", []],
+    ["with a time that is no number", [{ method: "password", timestamp: "now" }]],
+    ["with a list of names only", ["password"]],
+    ["with a time that lies ahead", [{ method: "password", timestamp: ago(-5) }]],
+  ])("signed in %s: not recent", async (_, amr) => {
+    token(amr);
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+  });
+
+  it("the token names another user than Supabase Auth does, or can't be read: not recent", async () => {
+    token([{ method: "password", timestamp: ago(1) }], "u2");
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+    auth.getClaims.mockResolvedValue({ data: null, error: new Error("x") });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.RecentSignInRequired);
+  });
+
+  it("no session, and Auth down, are what requireFreshSession() says", async () => {
+    token([{ method: "password", timestamp: ago(1) }]);
+    auth.getUser.mockResolvedValue({ data: { user: null }, error: new AuthSessionMissingError() });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.FreshSessionRequired);
+    auth.getUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthRetryableFetchError("fetch failed", 0),
+    });
+    await expect(server.requireRecentSignIn(10)).rejects.toThrow(server.SignInUnavailable);
   });
 });
 
@@ -289,6 +362,83 @@ describe("completeEmailLink", () => {
     await expect(
       completeEmailLink(new URLSearchParams("next=%2F")),
     ).resolves.toEqual({ ok: false, user: null });
+  });
+});
+
+describe("completeEmailLink: the first confirmation of an address", () => {
+  const CONFIRMED = "2026-12-20T10:00:00.000Z";
+  const signedInAt = (at: unknown, confirmed: unknown = CONFIRMED) => {
+    const answer = {
+      data: { user: { ...supabaseUser, email_confirmed_at: confirmed, last_sign_in_at: at } },
+      error: null,
+    };
+    auth.verifyOtp.mockResolvedValue(answer);
+    auth.exchangeCodeForSession.mockResolvedValue(answer);
+  };
+  const open = (link = "token_hash=h1&type=email") =>
+    completeEmailLink(new URLSearchParams(link));
+
+  it.each([
+    ["at the same moment", CONFIRMED],
+    ["10 seconds later", "2026-12-20T10:00:10.000Z"],
+    ["a little before", "2026-12-20T09:59:58.000Z"],
+  ])("signed in %s: the account's password becomes one nobody knows, before the person goes on", async (_, at) => {
+    signedInAt(at);
+    await expect(open()).resolves.toMatchObject({ ok: true, user: { id: "u1" } });
+    await expect(open("code=c1")).resolves.toMatchObject({ ok: true });
+    const set = auth.updateUser.mock.calls.map(([change]) => change as { password: string });
+    expect(set).toHaveLength(2);
+    for (const change of set) {
+      expect(Object.keys(change)).toEqual(["password"]);
+      expect(change.password).toHaveLength(48);
+      // Whatever kinds of characters the project asks for.
+      for (const kind of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/])
+        expect(change.password).toMatch(kind);
+    }
+    expect(set[0].password).not.toBe(set[1].password);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no time of the sign-in", undefined, CONFIRMED],
+    ["no time of the confirmation", CONFIRMED, null],
+    ["a time that can't be read", "yesterday", CONFIRMED],
+  ])("%s: counts as the first", async (_, at, confirmed) => {
+    signedInAt(at, confirmed);
+    await expect(open()).resolves.toMatchObject({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["2026-12-20T10:00:10.001Z", "2026-12-21T10:00:00Z"])(
+    "confirmed earlier (signed in at %s): the password stays",
+    async (at) => {
+      signedInAt(at);
+      await expect(open()).resolves.toMatchObject({ ok: true });
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("one refusal: asked once more, then the person goes on", async () => {
+    signedInAt(CONFIRMED);
+    auth.updateUser.mockResolvedValueOnce({ data: {}, error: { status: 500 } });
+    await expect(open()).resolves.toMatchObject({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["refused", () => auth.updateUser.mockResolvedValue({ data: {}, error: { status: 422 } })],
+    ["out of reach", () => auth.updateUser.mockRejectedValue(new Error("fetch failed"))],
+  ])("%s: signed out, and the link counts as failed", async (_, fail) => {
+    signedInAt(CONFIRMED);
+    fail();
+    await expect(open()).resolves.toEqual({ ok: false, user: null });
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("a link that signs nobody in changes nothing", async () => {
+    auth.verifyOtp.mockResolvedValue({ data: { user: null }, error: { code: "otp_expired" } });
+    await open();
+    expect(auth.updateUser).not.toHaveBeenCalled();
   });
 });
 

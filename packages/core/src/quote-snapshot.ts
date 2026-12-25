@@ -30,6 +30,7 @@
  */
 
 import {
+  bookedParts,
   lineDeposits,
   lineTaxShares,
   quote as priceQuote,
@@ -363,6 +364,11 @@ const unitPriceShape: Shape = record({
         rentalStart: instant,
         whole: { is: "lazy", shape: () => unitPriceShape },
         soFar: { is: "lazy", shape: () => unitPriceShape },
+      },
+      booked_and_added: {
+        booked: { is: "lazy", shape: () => unitPriceShape },
+        added: { is: "lazy", shape: () => unitPriceShape },
+        addedFrom: instant,
       },
       late_return: {
         rentalStart: instant,
@@ -718,6 +724,8 @@ function periodUnit(unit: UnitPrice): PricePeriod | null {
       return null;
     case "continuation":
       return periodUnit(basis.whole);
+    case "booked_and_added":
+      return periodUnit(basis.booked);
     case "late_return":
       // The part-day is a day's piece; without one, the late days' unit.
       if (basis.hours !== null) return "day";
@@ -809,6 +817,20 @@ function buildSnapshot(
       listPrice: line.listPrice,
       pricing: from.pricing,
       seasons: line.seasons.map((season) => {
+        // A booked line's seasons are named by its own copy: the rule may
+        // have changed or gone since.
+        const booked = bookedParts(from)
+          ?.flatMap((part) => part.seasons)
+          .find((each) => each.ruleId === season.ruleId);
+        if (booked)
+          return {
+            ruleId: season.ruleId,
+            name: booked.name,
+            adjustBp: booked.adjustBp,
+            periodsInside: season.periodsInside,
+            periods: starts === null ? 0 : starts.length,
+            amount: season.amount,
+          };
         const rule = seasonRules.get(season.ruleId);
         const seasonName = Object.hasOwn(context.seasons ?? {}, season.ruleId)
           ? context.seasons![season.ruleId]

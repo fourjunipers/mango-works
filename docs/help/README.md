@@ -75,6 +75,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 ### Shop settings (`en/shop-settings`)
 
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
+- [Set up your shop's papers](en/shop-settings/papers.md) (the owner): the switch that can't be undone
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
 - [Set the service tasks and when a warning starts (Settings › Fleet care)](en/shop-settings/set-up-fleet-care.md)
 - [Set up how orders run (Settings › Orders)](en/shop-settings/order-settings.md): time step, overdue alerts, archive after days, staff permissions
@@ -116,7 +117,9 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Take, give back or keep a security deposit](en/orders/security-deposit.md)
 - [Back to draft, undo, restore and archive](en/orders/undo-archive-and-restore.md): also add products and the History box
 - [Take a payment on an order](en/orders/take-a-payment.md)
-- [Refund or write off an order's credit](en/orders/refund-or-write-off-credit.md)
+- [Show, print or make a payment's paper](en/orders/papers.md): Paper missing
+- [See all papers and send them to the bookkeeper](en/orders/see-all-papers.md)
+- [Refund what was paid too much, or keep it](en/orders/refund-or-write-off-credit.md)
 - [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
 - [Add an extra charge](en/orders/add-an-extra-charge.md): damage, a lost item, fuel, cleaning
 
@@ -168,7 +171,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Booking rules (`en/booking-rules`)
 
-- [Set your booking rules](en/booking-rules/set-booking-rules.md): notice, cut-off, minimum days, time free, hold length, overbooking
+- [Set your booking rules](en/booking-rules/set-booking-rules.md): notice, cut-off, minimum days, time between online bookings, hold length, overbooking
 
 ### Price check (`en/price-check`)
 
@@ -192,7 +195,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ดูและเปลี่ยนการจองในตารางรายคัน](th/calendar/vehicle-timeline.md)
 - [ดูการรับและคืนรถในปฏิทินรายเดือน](th/calendar/month-calendar.md)
 - [รับชำระเงินในออเดอร์](th/orders/take-a-payment.md)
-- [คืนเงินหรือตัดเครดิตของออเดอร์](th/orders/refund-or-write-off-credit.md)
+- [คืนเงินที่ชำระเกิน หรือเก็บเงินไว้](th/orders/refund-or-write-off-credit.md)
 - [จำกัดจำนวนครั้งที่ลูกค้าหนึ่งคนใช้คูปองได้](th/coupons/uses-per-customer.md)
 - [ตั้งค่าส่วนลดลูกค้าเก่า](th/pricing-settings/returning-customer-discount.md)
 - [ปลดระวางบริการที่อยู่ในออเดอร์](th/products/retire-a-service.md)
@@ -211,6 +214,8 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [รับ คืน หรือหักเงินมัดจำ](th/orders/security-deposit.md)
 - [เพิ่มค่าใช้จ่าย](th/orders/add-an-extra-charge.md)
 - [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)
+- [ดู พิมพ์ หรือออกเอกสารของการชำระเงิน](th/orders/papers.md)
+- [ดูเอกสารทั้งหมดและส่งให้นักบัญชี](th/orders/see-all-papers.md)
 - [เชิญคนเข้าทีม](th/team/invite-someone.md)
 - [แต่ละตำแหน่งทำอะไรได้บ้าง](th/team/what-each-role-can-do.md)
 - [เปลี่ยนตำแหน่งของคนในทีม](th/team/change-a-role.md)
@@ -230,6 +235,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เปิดยอดวันนี้ใหม่](th/cash/reopen-todays-close.md)
 - [ดูการปิดยอดที่ผ่านมา](th/cash/past-closes.md)
 - [ตั้งรายการเช็กระยะและเวลาที่เริ่มเตือน](th/shop-settings/set-up-fleet-care.md)
+- [ตั้งค่าเอกสารของร้าน](th/shop-settings/papers.md)
 - [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
 - [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
 - [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)

@@ -1,4 +1,4 @@
-# Migration 20270101003300: the functions it makes again
+# Migration 20270101003660: the functions it makes again
 
 Each starts from its newest body. The md5 is of the body (`pg_proc.prosrc`); the migration's guard compares the first one. Owner, settings and rights are unchanged.
 

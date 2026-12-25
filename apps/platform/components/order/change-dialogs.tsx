@@ -8,11 +8,13 @@ import {
   addProducts,
   assignOptions,
   assignUnit,
+  cancelRental,
   changeDates,
   changeLateCharge,
   editReturnTime,
   extendRental,
   previewAdd,
+  previewCancelRental,
   previewChangeDates,
   previewCoupon,
   previewChangeLate,
@@ -40,7 +42,10 @@ import {
   checksToSend,
   swapRefusalFor,
 } from "@/lib/handover-checks";
+import type { ShownCancel } from "@/lib/cancel-figures";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import type { ShownDraft } from "@/lib/reserve-at-once";
+import { seenChanges, type ReserveSeen } from "@/lib/reserve-seen";
 import type { ActionResult } from "@/lib/order-calls";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type {
@@ -85,12 +90,14 @@ import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
+import { CancelRentalView } from "./cancel-rental";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
 import { DepositSentence } from "./deposit-sentence";
 import type { DepositAfter } from "@/lib/deposit-rule";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
+import { NextPickup } from "./next-pickup";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
 
@@ -100,9 +107,7 @@ import { OrderSheet } from "./sheet";
  * products and the coupon. Each is priced on the server
  * (lib/order-changes.ts, through app/[tenant]/orders/[id]/change-actions.ts)
  * and sent through the order functions; the dialog shows the server's
- * figures and the database's refusal in words. "cancel_rental" is the
- * page's CancelDialog (its rental path calls cancelRental()), so it opens
- * nothing here. "reserve" and "hold" are a draft's Reserve and Hold, priced
+ * figures and the database's refusal in words. "reserve" and "hold" are a draft's Reserve and Hold, priced
  * again (issue 119); the page opens "reserve" only (no Hold button, Mark
  * 17 Dec 2026).
  */
@@ -129,7 +134,12 @@ export type ChangeOpen = {
    * (Extend, Change dates) or the vehicle (Change bike, Swap). The dialog
    * starts from it and is otherwise the order page's own.
    */
-  initial?: { endsAt?: string; unitId?: string };
+  initial?: {
+    endsAt?: string;
+    unitId?: string;
+    /** Reserve: what staff saw on the page when they pressed it. */
+    shown?: ShownDraft;
+  };
 };
 
 export type ChangeDialogsProps = {
@@ -139,6 +149,8 @@ export type ChangeDialogsProps = {
   onDone: (sentFrom: ChangeOpen) => void;
   /** A Confirm is on its way, from this dialog. */
   onSent?: (sentFrom: ChangeOpen) => void;
+  /** A refusal, or no answer: the page may be old. It reads itself again once the dialog is closed. */
+  onRefused?: () => void;
   /** A refusal, or no answer, that came after its dialog was closed. */
   onRefusedClosed?: (
     refused: Refusal & Pick<RefusalContext, "action">,
@@ -149,6 +161,8 @@ export type ChangeDialogsProps = {
   read: OrderViewRead;
   timeStepMinutes: number;
   now: Date;
+  /** Another call of the page is on its way: Cancel rental waits for it. */
+  pending?: boolean;
 };
 
 export type Refusal = { refusal: RefusalAnswer; overlap?: Overlap | null };
@@ -163,7 +177,7 @@ type Inner = ChangeDialogsProps & {
   busy: boolean;
 };
 
-const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
+const titleKey: Record<ChangeKind, string> = {
   return: "return.title",
   extend: "extend.title",
   swap: "swap.title",
@@ -171,6 +185,7 @@ const titleKey: Record<Exclude<ChangeKind, "cancel_rental">, string> = {
   edit_return_time: "editReturn.title",
   change_late_charge: "changeLate.title",
   change_dates: "dates.title",
+  cancel_rental: "cancelRental.title",
   add_products: "add.title",
   coupon: "coupon.title",
   assign_unit: "assign.title",
@@ -207,10 +222,14 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
       openNow.current = null;
     };
   });
-  if (!props.open || kind === "cancel_rental" || !kind) return null;
+  if (!props.open || !kind) return null;
   const sentFrom = props.open;
   const action: RefusalContext["action"] =
-    kind === "coupon" ? "swap_coupon" : kind === "change_dates" ? "change_dates" : undefined;
+    kind === "coupon"
+      ? "swap_coupon"
+      : kind === "change_dates" || kind === "cancel_rental"
+        ? kind
+        : undefined;
 
   const submit: Inner["submit"] = (run, after) => {
     if (!gate.take()) return;
@@ -224,6 +243,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
         props.onDone(sentFrom);
       } else {
         const refused = { refusal: result.refusal, overlap: result.overlap };
+        props.onRefused?.();
         if (openNow.current === sentFrom || !props.onRefusedClosed) setRefusal(refused);
         else props.onRefusedClosed({ ...refused, action }, sentFrom);
       }
@@ -258,6 +278,9 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
           <ChangeLateBody {...inner} rental={rental} />
         )}
         {kind === "change_dates" && <DatesBody {...inner} />}
+        {kind === "cancel_rental" && props.open.rentalId && (
+          <CancelRentalBody {...inner} rentalId={props.open.rentalId} />
+        )}
         {kind === "add_products" && <AddBody {...inner} />}
         {kind === "coupon" && !isPilotHidden("coupons") && <CouponBody {...inner} />}
         {kind === "assign_unit" && rental && <AssignBody {...inner} rental={rental} />}
@@ -828,7 +851,7 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
   // Issue 234: a Confirm refused total_changed (a price, season or setting
   // changed since the preview) previews again.
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ preview: ExtensionPreview }>(
+  const preview = usePreview<{ preview: ExtensionPreview; nextPickup: string | null }>(
     later ? () => previewExtend(p.slug, p.order.id, p.rental.id, end) : null,
     [end, round],
   );
@@ -864,6 +887,7 @@ function ExtendBody(p: Inner & { rental: RentalView }) {
           )}
         </div>
       )}
+      <NextPickup at={preview.value?.nextPickup} timeZone={p.order.timeZone} />
       <PreviewRefusal p={preview} order={p.order} />
       <Footer
         label={t("extend.confirm")}
@@ -1806,6 +1830,7 @@ function DatesBody(p: Inner) {
     couponDropped: boolean;
     special: SpecialPrice[];
     pricedAs: PricedAs;
+    nextPickups: Record<string, string | null>;
   }>(
     asked.length > 0 && valid && specialsValid
       ? () => previewChangeDates(p.slug, p.order.id, asked, sentSpecials)
@@ -1840,6 +1865,7 @@ function DatesBody(p: Inner) {
               }
             />
           </div>
+          <NextPickup at={x?.nextPickups[r.id]} timeZone={p.order.timeZone} />
           {i === 0 && editable.length > 1 && (
             <Button
               type="button"
@@ -1909,6 +1935,48 @@ function DatesBody(p: Inner) {
         }
       />
     </>
+  );
+}
+
+// ------------------------------------------------------------ cancel rental
+
+/** Cancel rental: its figures (components/order/cancel-rental.tsx), sent back with Confirm. */
+function CancelRentalBody(p: Inner & { rentalId: string }) {
+  // A Confirm refused status_changed or total_changed prices again, and so
+  // does Price again.
+  const [round, setRound] = useState(0);
+  const preview = usePreview<{ shown: ShownCancel; extras: string[] }>(
+    () => previewCancelRental(p.slug, p.order.id, p.rentalId),
+    [round],
+  );
+  const shown = preview.value?.shown ?? null;
+  return (
+    <CancelRentalView
+      order={p.order}
+      shown={shown}
+      extras={preview.value?.extras ?? []}
+      refused={preview.refusal?.refusal ?? null}
+      said={p.refusal?.refusal ?? null}
+      holdOpen={p.order.deposits.some(
+        (d) => d.rentalId === p.rentalId && d.events.at(-1)?.type === "held",
+      )}
+      busy={p.busy}
+      pending={p.pending ?? false}
+      onPriceAgain={() => {
+        p.setRefusal(null);
+        setRound((n) => n + 1);
+      }}
+      onBack={p.onClose}
+      onConfirm={() =>
+        shown &&
+        p.submit(() =>
+          confirmOnce(
+            () => cancelRental(p.slug, p.order.id, p.rentalId, shown),
+            () => setRound((n) => n + 1),
+          ),
+        )
+      }
+    />
   );
 }
 
@@ -2270,34 +2338,46 @@ function CouponBody(p: Inner) {
 
 /**
  * Reserve or Hold of a draft (issue 119): the draft priced again, its
- * discounts decided again, shown before anything is saved, even when the
- * price is unchanged (Mark, 17 Dec 2026). Confirm sends the figures shown;
- * refused status_changed or total_changed, it previews again and waits for
- * staff's next Confirm.
+ * discounts decided again. The page opens this only when that changed
+ * something (lib/reserve-at-once.ts; Mark, 25 Dec 2026). Confirm sends the
+ * figures shown; refused status_changed or total_changed, it previews again
+ * and waits for staff's next Confirm.
  */
 function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
   const t = useTranslations("OrderChanges");
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>(
+  const preview = usePreview<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    pricedAs: PricedAs;
+    seenWas: ReserveSeen;
+    seen: ReserveSeen;
+  }>(
     () => previewReserve(p.slug, p.order.id),
     [p.how, round],
   );
   const x = preview.value;
   return (
     <>
-      <p className="text-sm text-muted-foreground">{t("reserve.intro")}</p>
       {x && (
-        <div data-testid="reserve-preview" className="flex flex-col gap-1 rounded-lg border p-3">
-          <Row label={t("dates.was")} value={p.f.money(x.was)} />
-          <Row label={t("dates.now")} value={p.f.money(x.total)} strong />
-          {x.couponOff && (
-            <p className="text-xs text-muted-foreground">{t("reserve.couponOff")}</p>
-          )}
-        </div>
+        <PriceNow
+          f={p.f}
+          now={x.total}
+          was={p.open?.initial?.shown?.total ?? x.was}
+          couponOff={x.couponOff}
+          seen={{ was: p.open?.initial?.shown?.seen ?? x.seenWas, now: x.seen }}
+        />
       )}
       <PreviewRefusal p={preview} order={p.order} />
       <Footer
-        label={p.how === "hold" ? t("reserve.holdConfirm") : t("reserve.confirm")}
+        label={
+          x
+            ? t(p.how === "hold" ? "reserve.holdConfirm" : "reserve.confirm", {
+                amount: p.f.money(x.total),
+              })
+            : t(p.how === "hold" ? "reserve.holdTitle" : "reserve.title")
+        }
         busy={p.busy}
         disabled={!x}
         testId="reserve-confirm"
@@ -2311,6 +2391,7 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
                   total: x.total,
                   was: x.was,
                   couponOff: x.couponOff,
+                  seen: x.seen,
                 }),
               () => setRound((n) => n + 1),
             ),
@@ -2318,5 +2399,47 @@ function ReserveBody(p: Inner & { how: "hold" | "reserve" }) {
         }
       />
     </>
+  );
+}
+
+/** What changed since the draft was saved: the price, a bike's part of it, the deposit, the VAT, the coupon. */
+export function PriceNow({
+  f,
+  now,
+  was,
+  couponOff,
+  seen,
+}: {
+  f: OrderFormat;
+  now: number;
+  was: number;
+  couponOff: boolean;
+  seen: { was: ReserveSeen; now: ReserveSeen };
+}) {
+  const t = useTranslations("OrderChanges");
+  const { deposit, lines, vat } = seenChanges(seen.was, seen.now);
+  // The one bike that moved with the total is said by the total.
+  const named = now !== was && lines.length === 1 ? [] : lines;
+  return (
+    <div data-testid="reserve-preview" className="flex flex-col gap-1">
+      {now !== was && (
+        <p>{t("reserve.priceNow", { now: f.money(now), was: f.money(was) })}</p>
+      )}
+      {named.map((l) => (
+        <p key={`${l.name}${l.at}${l.was}${l.now}`} className="text-sm">
+          {t(l.at === null ? "reserve.lineNow" : "reserve.periodNow", {
+            name: l.name,
+            date: l.at === null ? "" : f.date(new Date(l.at).toISOString()),
+            now: f.money(l.now),
+            was: f.money(l.was),
+          })}
+        </p>
+      ))}
+      {deposit && (
+        <p>{t("reserve.depositNow", { now: f.money(deposit.now), was: f.money(deposit.was) })}</p>
+      )}
+      {vat && <p>{t("reserve.vatChanged")}</p>}
+      {couponOff && <p className="text-sm text-muted-foreground">{t("reserve.couponOff")}</p>}
+    </div>
   );
 }

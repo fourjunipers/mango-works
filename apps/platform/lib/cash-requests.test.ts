@@ -252,6 +252,62 @@ describe("recording cash collected", () => {
   });
 });
 
+describe("an entry sent again after its answer was lost", () => {
+  /** The database as the real functions answer: a known key only for the very same entry. */
+  const ledger = () => {
+    const rows = new Map<string, string>();
+    const db: CashDb = {
+      rpc: async (fn, args) => {
+        if (!fn.startsWith("record_")) return { data: preview(false), error: null };
+        const sent = (args.p_expense ?? args.p_collection) as { idempotency_key: string };
+        const known = rows.get(sent.idempotency_key);
+        const same = known === JSON.stringify(sent);
+        if (known === undefined) rows.set(sent.idempotency_key, JSON.stringify(sent));
+        return {
+          data:
+            known === undefined || same
+              ? { ok: true, repeat: same, at: "x", expense_id: "e", collection_id: "c" }
+              : { ok: false, reason: "key_reused" },
+          error: null,
+        };
+      },
+    };
+    return { db, rows };
+  };
+  const expense = {
+    kind: "expense" as const,
+    request: {
+      location_id: "l",
+      amount: 100_000,
+      category: "fuel",
+      description: "Van fuel",
+      paid_by: "o",
+      idempotency_key: "k",
+    },
+  };
+  const notVoided = async () => false;
+
+  for (const entry of [expense, collection(true)])
+    it(`${entry.kind}: the same one is a repeat and is there once; another amount typed over it is refused, never said to be saved`, async () => {
+      const { db, rows } = ledger();
+      // Stored, and its answer lost on the way.
+      await recordEntry(db, "t", entry, notVoided);
+      const typedOver = {
+        ...entry,
+        request: { ...entry.request, amount: 50_000 },
+      } as typeof entry;
+      expect(await recordEntry(db, "t", typedOver, notVoided)).toEqual({
+        ok: false,
+        reason: "key_reused",
+      });
+      expect(await recordEntry(db, "t", entry, notVoided)).toMatchObject({
+        ok: true,
+        repeat: true,
+      });
+      expect([...rows.values()]).toEqual([JSON.stringify(entry.request)]);
+    });
+});
+
 describe("what the page does with an answer", () => {
   it("reads the list again whenever something may be on it already", () => {
     expect(
@@ -276,7 +332,6 @@ describe("what the page does with an answer", () => {
       notice: "repeatVoided",
     });
     for (const reason of [
-      "no_answer",
       "key_reused",
       "closed_since",
       "collected_since",
@@ -287,12 +342,13 @@ describe("what the page does with an answer", () => {
         notice: null,
       });
   });
-  it("only keeps the form open on 'please try again'", () => {
-    expect(outcomeOf({ ok: false, reason: "try_again" })).toEqual({
-      close: false,
-      refresh: false,
-      notice: null,
-    });
+  it("only keeps the form open on 'please try again', and after a lost answer: the form has the key", () => {
+    for (const reason of ["try_again", "no_answer"])
+      expect(outcomeOf({ ok: false, reason })).toEqual({
+        close: false,
+        refresh: false,
+        notice: null,
+      });
   });
 });
 

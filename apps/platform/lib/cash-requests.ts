@@ -134,7 +134,9 @@ export type Notice = "recorded" | "repeat" | "repeatVoided";
 /**
  * After an answer: whether the form closes, and whether the page is read
  * again. It is, whenever the entry may be on the list already, so that one
- * voided since is seen as voided.
+ * voided since is seen as voided. Not after a lost answer: without a
+ * connection the form would be gone, and its key with it; the page is then
+ * read once the form is closed.
  */
 export function outcomeOf(answer: RecordAnswer): {
   close: boolean;
@@ -153,12 +155,9 @@ export function outcomeOf(answer: RecordAnswer): {
     };
   return {
     close: false,
-    refresh: [
-      "no_answer",
-      "key_reused",
-      "closed_since",
-      "collected_since",
-    ].includes(answer.reason),
+    refresh: ["key_reused", "closed_since", "collected_since"].includes(
+      answer.reason,
+    ),
     notice: null,
   };
 }

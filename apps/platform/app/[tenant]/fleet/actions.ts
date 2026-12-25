@@ -106,20 +106,16 @@ export async function saveModel(
     min_age: raw.min_age,
     licence_class: raw.licence_class,
   });
-  // Typed in hours, stored in minutes.
-  const bufferBefore = hoursToMinutes(field(formData, "buffer_before_hours"));
+  // The time between online bookings: typed in hours, stored in minutes.
+  // Blank is the shop's own.
   const bufferAfter = hoursToMinutes(field(formData, "buffer_after_hours"));
   if (
     !parsed.success ||
-    bufferBefore === "invalid" ||
     bufferAfter === "invalid"
   ) {
     return {
       errors: {
         ...(parsed.success ? {} : fieldErrors(parsed.error)),
-        ...(bufferBefore === "invalid"
-          ? { buffer_before_hours: "invalidHours" }
-          : {}),
         ...(bufferAfter === "invalid"
           ? { buffer_after_hours: "invalidHours" }
           : {}),
@@ -140,7 +136,6 @@ export async function saveModel(
 
   const common = {
     ...parsed.data,
-    buffer_before_minutes: bufferBefore,
     buffer_after_minutes: bufferAfter,
     categories: checked.categories,
   };

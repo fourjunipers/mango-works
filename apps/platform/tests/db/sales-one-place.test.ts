@@ -158,6 +158,8 @@ const REVIEWED: Record<string, string> = {
 
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
+  "platform.take_order_money":
+    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). No sum.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
@@ -355,7 +357,7 @@ const CHECKS: Record<string, string> = {
   payments_refunds_kind_check: "8a40ce718ed13c0d60a505eef28503ef",
   payments_reverses_kind_check: "4a659b515c4e217471e5371b436600e1",
   payments_source_check: "29559ecf91a4f066c8b8f2378672f6eb",
-  // Credit card (20270101003740): no deposit row by the bank's terminal. A
+  // Credit card (20270101003700): no deposit row by the bank's terminal. A
   // payment or refund by it moves money as any other way does.
   payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
   // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts

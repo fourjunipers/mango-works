@@ -1,4 +1,5 @@
 import { saveStation, setStationActive } from "@/app/admin/actions";
+import { AdminActionForm } from "@/components/admin-action-form";
 import { Button } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth/session";
 import { createAdminClient } from "@mango/db/admin";
@@ -58,7 +59,7 @@ export default async function AdminStationsPage() {
                   action={saveStation.bind(null, s.id)}
                   station={s}
                 />
-                <form action={setStationActive}>
+                <AdminActionForm action={setStationActive}>
                   <input type="hidden" name="id" value={s.id} />
                   <input
                     type="hidden"
@@ -68,7 +69,7 @@ export default async function AdminStationsPage() {
                   <Button type="submit" variant="outline" className="h-11">
                     {s.active ? "Switch off" : "Switch on"}
                   </Button>
-                </form>
+                </AdminActionForm>
               </div>
             </details>
           </li>

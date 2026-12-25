@@ -22,6 +22,12 @@
 // - `mango-entries/supabase-only-in-db`: `@supabase/*` is refused in every
 //   file of every app and package; packages/db, which owns the clients,
 //   turns it off (root CLAUDE.md, the Neon rules; step 5.5).
+// - `mango-entries/payment-provider-only`: a payment provider's own code
+//   (`stripe` and its like, and anything inside packages/payments) is
+//   refused in every file of every app and package, tests included:
+//   `paymentsFor()` of `@mango/payments` is the only way to one. The pretend
+//   provider (`@mango/payments/pretend`) is for TEST_FILES. packages/payments
+//   turns it off.
 //
 // Each checks an import (a type import too), an export-from, a dynamic
 // import and a require, by the module's source text; scripts-only and
@@ -41,6 +47,12 @@ const TESTING_ENTRIES = /^@mango\/db\/testing(\/.*)?$/;
 /** A relative path into packages/db/testing. */
 const TESTING_PATHS = /^\.{1,2}\/(.*\/)?db\/testing(\/|$)/;
 const SUPABASE = /^@supabase\//;
+/** A payment provider's own library; a new provider's is added here. */
+const PAYMENT_LIBRARIES = /^(stripe|omise)(\/|$)|^@stripe\//;
+/** Into packages/payments past its entries, by name or by path. */
+const PAYMENT_PATHS =
+  /^(@mango\/|(\.\.\/)+(packages\/)?)payments\/(src|tests)(\/|$)/;
+const PRETEND_PAYMENTS = /^@mango\/payments\/pretend\/?$/;
 
 /**
  * Tests, e2e helpers and the test runners' configs, from a workspace's
@@ -202,6 +214,38 @@ const supabaseOnlyInDb = {
   },
 };
 
+const paymentProviderOnly = {
+  meta: {
+    type: "problem",
+    docs: {
+      description: "Keep a payment provider's code in packages/payments",
+    },
+    messages: {
+      provider:
+        "{{source}}: a payment provider's code stays in packages/payments. Call paymentsFor() from @mango/payments.",
+      pretend:
+        "{{source}}: the pretend payment provider is for tests. Runtime code calls paymentsFor() from @mango/payments.",
+    },
+    schema: [
+      {
+        type: "object",
+        properties: { pretend: { type: "boolean" } },
+        additionalProperties: false,
+      },
+    ],
+  },
+  create(context) {
+    const { pretend = false } = context.options[0] ?? {};
+    return sources((node, source) => {
+      if (typeof source !== "string") return;
+      if (PAYMENT_LIBRARIES.test(source) || PAYMENT_PATHS.test(source))
+        context.report({ node, messageId: "provider", data: { source } });
+      else if (!pretend && PRETEND_PAYMENTS.test(source))
+        context.report({ node, messageId: "pretend", data: { source } });
+    });
+  },
+};
+
 export const entriesPlugin = {
   meta: { name: "mango-entries" },
   rules: {
@@ -209,6 +253,7 @@ export const entriesPlugin = {
     "scripts-only": scriptsOnly,
     "testing-only": testingOnly,
     "supabase-only-in-db": supabaseOnlyInDb,
+    "payment-provider-only": paymentProviderOnly,
   },
 };
 
@@ -217,7 +262,9 @@ export const entriesPlugin = {
  * `allowed` (paths from the workspace's folder) the files that may import
  * it; `supabase-only-in-db` on everywhere; `scripts-only` everywhere but
  * SCRIPT_FILES; `testing-only` everywhere but TEST_FILES. packages/db
- * turns the last three off (its eslint.config.mjs).
+ * turns those three off (its eslint.config.mjs). `payment-provider-only` on
+ * everywhere, TEST_FILES allowed the pretend provider; packages/payments
+ * turns it off.
  */
 export function entriesRuleBlocks({ allowed = [] } = {}) {
   return [
@@ -226,6 +273,13 @@ export function entriesRuleBlocks({ allowed = [] } = {}) {
       rules: {
         "mango-entries/price-writer-only": ["error", { allowed }],
         "mango-entries/supabase-only-in-db": "error",
+        "mango-entries/payment-provider-only": "error",
+      },
+    },
+    {
+      files: TEST_FILES,
+      rules: {
+        "mango-entries/payment-provider-only": ["error", { pretend: true }],
       },
     },
     { ignores: SCRIPT_FILES, rules: { "mango-entries/scripts-only": "error" } },

@@ -132,6 +132,7 @@ describe("the CSV", () => {
       method: (method) => en.Reports.method[method],
       extra: en.OrderPage.chargeName.staff_charge,
       reason: (reason) => en.StaffCharges.reason[reason],
+      noName: en.Team.noName,
     }).trimEnd().split("\r\n");
     expect(lines).toHaveLength(ROWS + 1);
     // By hand: 1,000 x 1,070.00 - 645 x 107.00, and 700 x 3,000.00.

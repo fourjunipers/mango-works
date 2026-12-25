@@ -716,7 +716,7 @@ test("Settings › Orders: the time step saved here is followed by every picker"
       "Edit a recorded return time",
       "Undo the last step of an order",
       "Refund money",
-      "Write off a credit",
+      "Keep the money",
     ])
       await expect(page.getByRole("checkbox", { name })).toBeVisible();
 
@@ -794,7 +794,7 @@ test("Settings › Orders: a staff permission switches the order page, and the d
   );
   const plate = isPhone(info.project.name) ? "DEMO-017" : "DEMO-018";
   await price("Honda NX500", 600);
-  // The owner, in a browser of their own, switches "Write off a credit".
+  // The owner, in a browser of their own, switches "Keep the money".
   const ownerContext = await browser.newContext({
     baseURL: info.project.use.baseURL,
   });
@@ -802,7 +802,7 @@ test("Settings › Orders: a staff permission switches the order page, and the d
   const setWriteOff = async (on: boolean) => {
     await ownerPage.goto(`/${BSR}/settings/orders`);
     await ownerPage
-      .getByRole("checkbox", { name: "Write off a credit" })
+      .getByRole("checkbox", { name: "Keep the money" })
       .setChecked(on);
     await ownerPage
       .getByRole("button", { name: "Save staff permissions" })
@@ -833,35 +833,44 @@ test("Settings › Orders: a staff permission switches the order page, and the d
       { date: day, time: "10:00" },
       { date: dayAfter(day), time: "10:00" },
     );
-    const more = page.getByRole("button", { name: "More actions" });
-    const item = page
-      .getByRole("menu")
-      .getByRole("menuitem", { name: /Write off credit/ });
+    // ฿1 is paid, so Cancel order asks what happens to it.
+    const paid = await staff.db.rpc("record_payment", {
+      p_tenant_id: staff.tenantId,
+      p_payment: {
+        order_id: orderIdOf(url),
+        kind: "payment",
+        amount: 100,
+        method: "cash",
+        idempotency_key: crypto.randomUUID(),
+      },
+    } as never);
+    if (paid.error) throw paid.error;
+    expect((paid.data as { ok: boolean }).ok).toBe(true);
+    const window = page.getByRole("dialog");
+    const keep = window.getByRole("radio", { name: /Keep the money/ });
+    /** Cancel order, opened and left again: is Keep the money offered? */
+    const offered = async (yes: boolean) => {
+      await page.reload();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Cancel order" }).click();
+      await expect(window).toContainText("is paid on this order");
+      await expect(keep).toHaveCount(yes ? 1 : 0);
+      await window.getByRole("button", { name: "Back" }).click();
+    };
 
     // Off: not offered, and the database refuses.
-    await more.click();
-    await expect(
-      page.getByRole("menu").getByRole("menuitem", { name: "Take payment" }),
-    ).toBeVisible();
-    await expect(item).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await offered(false);
     expect(await writeOff(url)).toBe("not_allowed");
 
-    // On: offered (greyed while there is no credit), and the database
-    // gets past the permission to the order itself.
+    // On: offered, and the database gets past the permission to the order
+    // itself, where nothing is paid too much yet.
     await setWriteOff(true);
-    await page.reload();
-    await more.click();
-    await expect(item).toBeVisible();
-    await page.keyboard.press("Escape");
+    await offered(true);
     expect(await writeOff(url)).not.toBe("not_allowed");
 
     // Off again: gone from the page, refused again.
     await setWriteOff(false);
-    await page.reload();
-    await more.click();
-    await expect(item).toHaveCount(0);
-    await page.keyboard.press("Escape");
+    await offered(false);
     expect(await writeOff(url)).toBe("not_allowed");
 
     // And staff can't open Settings › Orders at all.
@@ -872,6 +881,20 @@ test("Settings › Orders: a staff permission switches the order page, and the d
   } finally {
     try {
       const owner = await ownerClient(demo.bsrOwner, BSR);
+      // The ฿1 goes back, so the demo shop's sales stay as they were.
+      if (url) {
+        const back = await owner.db.rpc("record_refund", {
+          p_tenant_id: owner.tenantId,
+          p_refund: {
+            order_id: orderIdOf(url),
+            amount: 100,
+            method: "cash",
+            idempotency_key: crypto.randomUUID(),
+            owed_again: 100,
+          },
+        } as never);
+        if (back.error) throw back.error;
+      }
       const { error } = await owner.db.rpc("save_staff_permissions", {
         p_tenant_id: owner.tenantId,
         p_permissions: { staff_can_write_off_credit: false },

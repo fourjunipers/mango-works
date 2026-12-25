@@ -1,4 +1,5 @@
 import { isPilotHidden } from "./pilot-hide";
+import { canPapers } from "./papers-permissions";
 import { adminAreas, canSeeArea, type AdminArea, type Role } from "./roles";
 
 /**
@@ -23,7 +24,10 @@ export const settingsSections = [
   "extras",
   "bookingRules",
   "orders",
+  "agreement",
+  "papers",
   "fleetCare",
+  "files",
 ] as const;
 export type SettingsSection = (typeof settingsSections)[number];
 
@@ -55,15 +59,25 @@ export function menuAreasFor(
   );
 }
 
-/** The sections a role sees in Settings' own menu. */
-export function settingsSectionsFor(role: Role): readonly SettingsSection[] {
+/**
+ * The sections a role sees in Settings' own menu. Papers is the owner's
+ * alone. File storage is one only
+ * while it is switched on (`files`: every FILES_ setting is there): "With a
+ * setting missing, no file field and no Settings page is shown."
+ */
+export function settingsSectionsFor(
+  role: Role,
+  { files = false }: { files?: boolean } = {},
+): readonly SettingsSection[] {
   // The pilot switch hides Coupons and Booking rules (lib/pilot-hide.ts).
   if (canSeeArea(role, "settings"))
     return settingsSections.filter(
       (section) =>
         !(
+          (section === "papers" && !canPapers(role, "settings")) ||
           (section === "coupons" && isPilotHidden("coupons")) ||
-          (section === "bookingRules" && isPilotHidden("booking-rules"))
+          (section === "bookingRules" && isPilotHidden("booking-rules")) ||
+          (section === "files" && !files)
         ),
     );
   return canSeeExtrasSettings(role) ? ["extras"] : [];

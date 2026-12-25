@@ -1,6 +1,6 @@
 /**
  * "Credit card": a payment taken on the bank's terminal on the counter, and
- * its refund (migration 20270101003740; card-payments.md, chapter 15).
+ * its refund (migration 20270101003700; card-payments.md, chapter 15).
  *
  * A way of its own, `terminal`. Not `card`, which stays what a provider has
  * confirmed and what staff can't record. Three rules, all in the database:

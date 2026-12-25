@@ -214,19 +214,25 @@ describe("stage 2a (20261124000100_platform_orders): nothing new reads auth.*, a
  * result | settings | owner | grants | comment | body md5.
  */
 const FUNCTIONS = [
-  'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 0c8d3fca05a700591669d85e30ac4c97',
+  // 20270101003640 gave it a body of its own: the time between online bookings.
+  'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 8ce225b1593d630aa339c484184eb13c',
   'platform.booking_inputs(uuid, uuid, uuid[]) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 11d9e0edbbcfe47e43592b51ee33f304',
-  'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 55dd3a1487d203ccd231f3b1acbe0644',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 9d4b34a088f75787c3aaa68fc1371eac',
   // 20270101001650 gave it a body of its own: who counts as the server.
   'platform_private.audit(uuid, text, text, text, jsonb, jsonb) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca29fdb4abd9c799742cc96f489e0f55',
   'platform_private.audit_row() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 030a2c9854d2d6f4e1ab5c9be90e943e',
   // 20270101001650 gave it a body of its own: named zones only.
   'platform_private.check_timezone() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body eb4048e222a3fd21b216754024811b9e',
-  'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body f3eb4bf4474fa6d59142fa31e23182d9',
-  'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 83c7fb13a2499b93745b2a3133091fe8',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.has_role(uuid, platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 51715f182efe82ce2397565fb46a4646',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.is_member(uuid) | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 46262fce5fa37467d298615bc658c56d',
   'platform_private.is_platform_admin() | sql s definer called not-leakproof u 100 0 | boolean | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body ca657fa115c45cc8086b115a9e175a03',
-  'platform_private.my_role(uuid) | sql s definer called not-leakproof u 100 0 | platform.platform_role | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 1268db8e0d491581100a0bb7768ac11c',
-  'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 18ba8c44cf6a59ae2a9a43e512242641',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.my_role(uuid) | sql s definer called not-leakproof u 100 0 | platform.platform_role | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body c869524e4d2fa5a065e569344fe5c75e',
+  // 20270101003670 gave it a body of its own: a disabled person is on no team.
+  'platform_private.my_tenant_ids(platform.platform_role[]) | sql s definer called not-leakproof u 100 0 | uuid[] | search_path="" | postgres | {postgres=X/postgres,authenticated=X/postgres} | - | body 5613fd0686a9528df622dce33485d62c',
   'platform_private.platform_admins_audit() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2d22154a50c116eac9e14643515a3ffe',
   'platform_private.product_listings_switch_event() | plpgsql v definer called not-leakproof u 100 0 | trigger | search_path="" | postgres | {postgres=X/postgres} | - | body 2cb3efaf879fbd6129f28c453bd4cdde',
   // 20270101001650 gave it a body of its own: the caller, the product and the place first.
@@ -858,6 +864,42 @@ const DENIED_BEFORE = [
   "function repair_conflicts(uuid,date) [shop] => 42501 permission denied for function units_in_repair",
 ];
 
+/**
+ * File storage's seven functions for our server alone (20270101003600, 3610,
+ * 3620): anon may execute them, and without the server's secret each answers
+ * "not allowed" and nothing else, whatever it is sent.
+ */
+const DENIED_WITHOUT_SECRET = [
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [model] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [nulls] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [random] => 42501 files_not_allowed",
+  "function drive_checked(text,uuid,text,text,text,text,jsonb,text) [shop] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [model] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [nulls] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [random] => 42501 files_not_allowed",
+  "function finish_delete(text,uuid,text,text,text) [shop] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [model] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [nulls] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [random] => 42501 files_not_allowed",
+  "function finish_upload(text,uuid,text,bigint,text,jsonb,text,boolean,text) [shop] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [model] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [nulls] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [random] => 42501 files_not_allowed",
+  "function next_drive_check(text,uuid) [shop] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [model] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [nulls] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [random] => 42501 files_not_allowed",
+  "function next_file_work(text,uuid,text,uuid,uuid[],boolean) [shop] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [model] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [nulls] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [random] => 42501 files_not_allowed",
+  "function rekey_passport_numbers(text,text,jsonb,uuid,integer) [shop] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [model] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [nulls] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [random] => 42501 files_not_allowed",
+  "function set_drive_id(text,uuid,text) [shop] => 42501 files_not_allowed",
+];
+
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {
   let answers: string[];
   beforeAll(() => {
@@ -888,10 +930,10 @@ describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 
       ).toBe(true);
   });
 
-  it("no answer is 42501 except the ones that were 42501 before", () => {
-    expect(answers.filter((line) => line.includes(" => 42501 "))).toEqual(
-      DENIED_BEFORE,
-    );
+  it("no answer is 42501 except the ones that were 42501 before and file storage's without its secret", () => {
+    expect(
+      answers.filter((line) => line.includes(" => 42501 ")).sort(),
+    ).toEqual([...DENIED_BEFORE, ...DENIED_WITHOUT_SECRET].sort());
   });
 
   it("no answer names app_uid(), app_role() or platform_private", () => {

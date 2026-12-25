@@ -3,8 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
+import { Button } from "@/components/ui/button";
 import type {
-  CancelView,
   ChargeView,
   MainAction,
   MoreActionKey,
@@ -13,12 +13,9 @@ import type {
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
+import { isOnlineHold } from "@/lib/order-refusals";
 import { OrderCard } from "./bits";
-import {
-  CancelDialog,
-  type CancelChoice,
-  type CancelTarget,
-} from "./cancel-dialog";
+import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
 import { DepositSum } from "./deposit-sum";
@@ -26,37 +23,71 @@ import { useOrderFormat } from "./format";
 import { OrderHeader } from "./order-header";
 import { OrderLines, type LineDateEdit } from "./order-lines";
 import { OtherOrdersHoverCard } from "./other-orders";
+import { PaidTooMuch } from "./paid-too-much";
 import { ChargesCard, PaymentsCard } from "./payments-card";
 import { TotalsCard } from "./totals-card";
 
-/** The line under the header on a canceled order: who, when, why, and the credit left. */
-export function CanceledNotice({
+/**
+ * Under the header of a canceled order: when and by whom, and the customer's
+ * money that is still with the shop, with what to do about it. "Shop request"
+ * is what the database writes when staff say nothing: no reason, so it isn't
+ * shown as one.
+ */
+function CanceledNotice({
   cancel,
   currency,
   timeZone,
+  depositHeld,
+  onRefund,
+  onKeep,
+  onGiveBack,
 }: {
-  cancel: CancelView;
+  cancel: NonNullable<OrderView["cancel"]>;
   currency: string;
   timeZone: string;
+  depositHeld: number;
+  onRefund?: () => void;
+  onKeep?: () => void;
+  onGiveBack?: () => void;
 }) {
   const t = useTranslations("OrderPage.canceled");
   const recordedBy = usePersonName()(cancel.recordedBy);
   const f = useOrderFormat(currency, timeZone);
   return (
-    <p
-      role="status"
-      className="mb-4 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-    >
-      {t("banner", {
-        time: f.when(cancel.at),
-        who: t(`who.${cancel.by}`),
-        reason: t(`reason.${cancel.reason}`),
-      })}
-      {cancel.note && ` (${cancel.note})`}
-      {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
-      {cancel.credit > 0 &&
-        ` ${t("credit", { amount: f.money(cancel.credit) })}`}
-    </p>
+    <div className="mb-4 flex flex-col gap-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm">
+      <p role="status" className="text-destructive">
+        {cancel.by === "shop" && cancel.reason === "shop_request"
+          ? t("plain", { time: f.when(cancel.at) })
+          : t("banner", {
+              time: f.when(cancel.at),
+              who: t(`who.${cancel.by}`),
+              reason: t(`reason.${cancel.reason}`),
+            })}
+        {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
+      </p>
+      {cancel.note && (
+        <p data-testid="cancel-note" className="break-words whitespace-pre-line">
+          {t("note", { note: cancel.note })}
+        </p>
+      )}
+      <PaidTooMuch
+        amount={cancel.credit}
+        currency={currency}
+        timeZone={timeZone}
+        onRefund={onRefund}
+        onKeep={onKeep}
+      />
+      {depositHeld > 0 && (
+        <div data-testid="canceled-deposit">
+          <p>{t("deposit", { amount: f.money(depositHeld) })}</p>
+          {onGiveBack && (
+            <Button variant="outline" className="mt-2 h-11 sm:h-9" onClick={onGiveBack}>
+              {t("giveBack")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -65,15 +96,14 @@ export type OrderPageHandlers = {
   onMoreAction?: (action: Exclude<MoreActionKey, "cancel_order">) => void;
   onRentalAction?: (
     rentalId: string,
-    action: Exclude<RentalActionKey, "cancel_rental">,
+    action: RentalActionKey,
   ) => void;
-  onCancel?: (
-    target: { rentalId: string | null },
-    choice: CancelChoice | null,
-    /** False: not sent (another call is on its way); the dialog stays. */
-  ) => boolean;
+  /** Cancel order. False: not sent (another call is on its way); the dialog stays. */
+  onCancel?: (choice: CancelChoice) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
+  /** Keep what was paid too much. */
+  onKeep?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
   onTakeDepositTopUp?: (rentalId: string) => void;
   onSettleDeposit?: (rentalId: string) => void;
@@ -93,7 +123,7 @@ export type OrderPageHandlers = {
  * lines with the totals under them, and the sidebar (Payments, Charges,
  * Security deposit, Notes) on the right; one column below 56 rem of the
  * page's width, stacking in the §9.1 order. Presentational: everything comes
- * from `order`; the only state kept here is which cancel dialog is open.
+ * from `order`; the only state kept here is whether Cancel order is open.
  */
 export function OrderPageView({
   order,
@@ -103,15 +133,17 @@ export function OrderPageView({
   otherOrders,
   orderHref,
   customerProfile,
-  paidByRental,
+  depositHeld = 0,
   handlers = {},
   pending = false,
   banner,
   asideEnd,
   rentalBelow,
+  paperUnder,
+  depositPapers,
 }: {
   order: OrderView;
-  /** The shop's clock, for the Moto Mangos no-show rule. */
+  /** The shop's clock. */
   now: Date;
   timeStepMinutes?: number;
   dateEdit?: Omit<LineDateEdit, "stepMinutes">;
@@ -120,8 +152,8 @@ export function OrderPageView({
   orderHref?: (orderId: string) => string;
   /** The customer's profile: its address and "Do not rent"; none before it can be read. */
   customerProfile?: CustomerCardProfile | null;
-  /** What has been paid toward each rental, for "stays as credit" when one is canceled. */
-  paidByRental?: Record<string, number>;
+  /** Deposit money still with the shop. */
+  depositHeld?: number;
   handlers?: OrderPageHandlers;
   /** A call is on its way: the cancel dialog's button waits. */
   pending?: boolean;
@@ -131,40 +163,47 @@ export function OrderPageView({
   asideEnd?: ReactNode;
   /** Under each rental's lines: the Check-out / Check-in block. */
   rentalBelow?: (rental: RentalView) => ReactNode;
+  /** The papers (components/papers): under each payment, and the deposit slips. */
+  paperUnder?: (paymentId: string) => ReactNode;
+  depositPapers?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
-  const [cancelFor, setCancelFor] = useState<{
-    rentalId: string | null;
-  } | null>(null);
-  const cancelRental = cancelFor?.rentalId
-    ? order.rentals.find((r) => r.id === cancelFor.rentalId)
-    : undefined;
-  const cancelTarget: CancelTarget = cancelRental
-    ? { kind: "rental", name: cancelRental.productName }
-    : { kind: "order", number: order.number };
-  const heldHere = order.deposits.some(
-    (d) =>
-      (!cancelRental || d.rentalId === cancelRental.id) &&
-      d.events.at(-1)?.type === "held",
-  );
+  const [canceling, setCanceling] = useState(false);
+  const heldHere = order.deposits.some((d) => d.events.at(-1)?.type === "held");
 
   return (
     <div className="@container">
       <OrderHeader
         order={order}
+        now={now}
+        pending={pending}
         onMainAction={handlers.onMainAction}
         onMoreAction={(a) =>
           a === "cancel_order"
-            ? setCancelFor({ rentalId: null })
+            ? setCanceling(true)
             : handlers.onMoreAction?.(a)
         }
       />
       {banner}
+      {isOnlineHold(order) && (
+        <p
+          data-testid="online-hold"
+          className="mb-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("onlineHold")}
+        </p>
+      )}
       {order.cancel && (
         <CanceledNotice
           cancel={order.cancel}
           currency={order.currency}
           timeZone={order.timeZone}
+          depositHeld={depositHeld}
+          onRefund={handlers.onRefund}
+          onKeep={handlers.onKeep}
+          onGiveBack={
+            handlers.onSettleDeposit && (() => handlers.onSettleDeposit?.(""))
+          }
         />
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
@@ -185,11 +224,7 @@ export function OrderPageView({
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }
                 : undefined
             }
-            onRentalAction={(id, a) =>
-              a === "cancel_rental"
-                ? setCancelFor({ rentalId: id })
-                : handlers.onRentalAction?.(id, a)
-            }
+            onRentalAction={(id, a) => handlers.onRentalAction?.(id, a)}
             productAside={
               otherOrders
                 ? (r) => (
@@ -233,6 +268,9 @@ export function OrderPageView({
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}
             onRefund={handlers.onRefund}
+            paperUnder={paperUnder}
+            onKeep={handlers.onKeep}
+            tooMuchAbove={order.cancel !== null}
           />
           <ChargesCard
             charges={order.charges}
@@ -258,6 +296,7 @@ export function OrderPageView({
             onTake={handlers.onTakeDeposit}
             onTakeTopUp={handlers.onTakeDepositTopUp}
             onSettle={handlers.onSettleDeposit}
+            papers={depositPapers}
           />
           {order.notes && (
             <OrderCard title={t("notes.title")}>
@@ -268,25 +307,21 @@ export function OrderPageView({
         </aside>
       </div>
       <CancelDialog
-        open={cancelFor !== null}
-        onClose={() => setCancelFor(null)}
-        target={cancelTarget}
-        channel={order.channel}
-        pickupAt={cancelRental?.pickupAt ?? order.firstPickupAt}
-        noShowWaitMinutes={order.noShowWaitMinutes}
-        now={now}
+        open={canceling}
+        onClose={() => setCanceling(false)}
+        number={order.number}
+        freesBikes={order.rentals.some((r) => r.stage === "held" || r.stage === "reserved")}
         currency={order.currency}
         timeZone={order.timeZone}
-        paidStaysAsCredit={
-          cancelRental
-            ? (paidByRental?.[cancelRental.id] ?? 0)
-            : order.payments.paid
-        }
-        releasesHold={heldHere}
+        paid={order.payments.paid}
+        deposit={depositHeld}
+        holdOpen={heldHere}
+        mayRefund={handlers.onRefund !== undefined}
+        mayKeep={handlers.onKeep !== undefined}
         pending={pending}
         onConfirm={(choice) => {
-          if (cancelFor && handlers.onCancel?.(cancelFor, choice) === false) return;
-          setCancelFor(null);
+          if (handlers.onCancel?.(choice) === false) return;
+          setCanceling(false);
         }}
       />
     </div>

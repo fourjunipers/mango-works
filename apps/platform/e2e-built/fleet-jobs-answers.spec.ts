@@ -11,7 +11,7 @@ import { test, type Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { careShop, expect, fitsThePhone } from "./care-shop";
 
-const { SHOP, UNIT, open, close, role } = careShop("answers");
+const { SHOP, UNIT, open, close, role, trackCosts } = careShop("answers");
 
 let page: Page;
 let unit: string;
@@ -24,6 +24,7 @@ const sql = <T>(query: string, ...values: unknown[]) =>
 test.beforeAll(async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   page = await open(browser, baseURL);
+  await trackCosts(true);
   page.on("dialog", (dialog) => void asked.push(dialog.message()));
 });
 test.afterAll(close);
@@ -267,7 +268,7 @@ test("the shop stops tracking costs while one is being changed: the rest is save
   const form = sheet("Edit this job");
   await form.getByLabel("Note").fill("Chain and cable");
   await form.getByLabel("Parts (SGD)").fill("600");
-  await sql("update platform.tenants set track_maintenance_costs = false where id = $1", SHOP.id);
+  await trackCosts(false);
   try {
     await form.getByRole("button", { name: "Save changes" }).click();
     await expect(form.getByRole("alert")).toHaveText(
@@ -278,7 +279,7 @@ test("the shop stops tracking costs while one is being changed: the rest is save
     await expect(form).toBeHidden();
     await expect(log()).toContainText("Chain and cable");
   } finally {
-    await sql("update platform.tenants set track_maintenance_costs = true where id = $1", SHOP.id);
+    await trackCosts(true);
   }
   // The cost that was there is kept as it was.
   expect(await jobs()).toMatchObject([{ parts: 50_000 }]);

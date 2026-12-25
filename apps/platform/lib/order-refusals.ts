@@ -19,6 +19,8 @@ import { asksAboutReadings } from "./handover-checks";
 export const refusalReasons = [
   // Every function
   "not_allowed",
+  // A booking of the shop's own page still held: cancel only (20270101003640)
+  "online_hold",
   "not_found",
   "try_again",
   "not_booked",
@@ -77,6 +79,9 @@ export const refusalReasons = [
   "not_editable",
   "not_cancellable",
   "last_rental",
+  // Cancel rental pressed again after its answer was lost: the app knows the
+  // rental is canceled already, and nothing is sent
+  "rental_canceled",
   "not_canceled",
   "not_restorable",
   "picked_up",
@@ -114,6 +119,8 @@ export const refusalReasons = [
   "already_reversed",
   "chargeback_exceeds_payment",
   "write_off_not_kept",
+  // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
+  "keep_changed",
   "credit_refunded",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,
@@ -134,6 +141,9 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // The price typed was per day and the line is priced per month now, or
+  // the other way round (New order's pencil; nothing sent)
+  "price_unit_changed",
   // Return early recalculated on a rental billed at two VAT rates: its
   // price isn't built yet (issue 259 items 1 and 2; the app refuses it,
   // nothing sent): staff can keep the special price
@@ -268,6 +278,8 @@ export type RefusalContext = {
     | "add_charge"
     | "void_charge"
     | "unit_charge"
+    // A payment, a refund or a deposit, in its own dialog (lib/lost-answer.ts)
+    | "money"
     // Take payment, Take deposit
     | "take_money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
@@ -284,6 +296,15 @@ export type RefusalContext = {
 export function isOnlineChannel(channel: string): boolean {
   return ["booking_page", "marketplace", "api"].includes(channel);
 }
+
+/**
+ * A booking from the shop's own booking page that is not paid or confirmed
+ * yet: the team may cancel it and nothing else (Mark, 25 Dec 2026), so that
+ * the customer pays the price the page showed. platform_private.online_hold()
+ * refuses the rest.
+ */
+export const isOnlineHold = (order: { channel: string; status: string }) =>
+  order.channel === "booking_page" && order.status === "held";
 
 /**
  * The message key a refusal is shown under: its reason's own, or the one for
@@ -304,6 +325,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // Its figures hold what is owed too: a payment moves them, not only a price.
+  if (reason === "total_changed" && action === "cancel_rental") return "total_changed_cancel";
   // Issue 267: Change dates refuses the order's own coupon that no longer
   // applies, and says what to do first: take it off with Change coupon,
   // which only a draft or a held order can (swap_order_coupon()). A booked
@@ -318,6 +341,9 @@ export function refusalMessageKey(
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
     if (action === "unit_charge") return "no_answer_unit_charge";
+    if (action === "money") return "no_answer_money";
+    // Safe to press again as well: canceled already, and nothing is stored.
+    if (action === "cancel_rental" && !closed) return "no_answer_money";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.

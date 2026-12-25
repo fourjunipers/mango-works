@@ -18,6 +18,9 @@ declare module "pdfkit" {
     readonly _font: {
       font: { hasGlyphForCodePoint(codePoint: number): boolean };
     };
+    /** The file's own catalogue, for "Print" (sheet.ts); pdfkit writes it at the end. */
+    readonly _root: { data: Record<string, unknown> };
+    ref(data: Record<string, unknown>): { end(): void };
     readonly page: { width: number; height: number };
     addPage(): this;
     registerFont(name: string, data: Buffer): this;

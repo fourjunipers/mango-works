@@ -734,9 +734,9 @@ describe("reserve(): what a booking writes", () => {
     });
   });
 
-  it("the window is widened by the product's buffers, so the gap between two rentals is the first one's after plus the second one's before", async () => {
-    // One hour before, two hours after. Returned 10:00: next pickup 13:00.
-    const bike = await vehicle(1, { before: 60, after: 120 });
+  it("the time between is kept online on both sides and stored in no block; staff book inside it", async () => {
+    // Three hours between online bookings. Returned 10:00: next pickup 13:00.
+    const bike = await vehicle(1, { after: 180 });
     const first = await staffBook("owner", [
       { product_id: bike.id, starts_at: at(1, 10), ends_at: at(2, 10) },
     ]);
@@ -744,7 +744,7 @@ describe("reserve(): what a booking writes", () => {
     const [row] = await reservationsOf(bike.id);
     expect(
       sql(
-        `select lower(block_period) = '${at(1, 9).toISOString()}' and upper(block_period) = '${at(2, 12).toISOString()}' from platform.reservations where id = '${row.id}';`,
+        `select lower(block_period) = '${at(1, 10).toISOString()}' and upper(block_period) = '${at(2, 10).toISOString()}' from platform.reservations where id = '${row.id}';`,
       ).out,
     ).toBe("t");
 
@@ -760,9 +760,18 @@ describe("reserve(): what a booking writes", () => {
       { product_id: bike.id, starts_at: at(2, 13), ends_at: at(3, 10) },
     ]);
     expect(outcome(onTime)).toBe("ok");
-    // And before the first one: must be back three hours before its pickup.
+    // And before the first one: online it must be back three hours before
+    // its pickup; staff may have it back at the very moment.
+    const late = await onlineBook([
+      {
+        product_id: bike.id,
+        starts_at: at(0, 10),
+        ends_at: new Date(at(1, 7).getTime() + 60_000),
+      },
+    ]);
+    expect(late.data).toEqual({ ok: false, reason: "unavailable", line: 0 });
     const before = await staffBook("staff", [
-      { product_id: bike.id, starts_at: at(0, 10), ends_at: at(1, 7) },
+      { product_id: bike.id, starts_at: at(0, 10), ends_at: at(1, 10) },
     ]);
     expect(outcome(before)).toBe("ok");
     expect(await blocksOf(bike.id)).toHaveLength(3);

@@ -397,7 +397,7 @@ describe("save_product_pricing", () => {
     const allowed: Record<ProductType, string[]> = {
       vehicle: ["tiered", "per_period"],
       gear: ["tiered", "per_period", "fixed"],
-      service: ["per_period", "fixed", "free"],
+      service: ["tiered", "per_period", "fixed", "free"],
       sale_item: ["fixed"],
     };
     const template = await sharedList();
@@ -425,6 +425,86 @@ describe("save_product_pricing", () => {
         }
       }
     }
+  });
+
+  it("a service's own list is saved, read and priced as a vehicle's is", async () => {
+    // BSR's cover for older and smaller bikes: 50 a day, 100 a week, 200 a month.
+    const cover = await addProduct("service");
+    await savePricing("owner", cover, {
+      pricing_method: "tiered",
+      own_list: {
+        hourly: null,
+        days: Array.from({ length: 30 }, (_, i) => ({
+          day: i + 1,
+          value: i === 0 ? 5_000 : i < 7 ? 10_000 : i === 7 ? 15_000 : 20_000,
+          source: "manual",
+        })),
+      },
+      long_stay_day: 2_000,
+    }).throwOnError();
+    const { data } = await db("staff")
+      .rpc("pricing_inputs", {
+        p_tenant_id: shop.id,
+        p_product_ids: [cover],
+      })
+      .throwOnError();
+    const inputs = data as unknown as PricingInputs;
+    const start = new Date("2027-11-01T03:00:00Z");
+    const total = (length: number) => {
+      const answer = quote(
+        quoteInputFor(inputs, [
+          {
+            id: "cover",
+            productId: cover,
+            quantity: 1,
+            span: {
+              start,
+              end: new Date(start.getTime() + length * 86_400_000),
+              timeZone: "Asia/Bangkok",
+            },
+          },
+        ]),
+      );
+      if (!answer.ok) throw new Error("expected a price");
+      return Number(answer.lines[0].listPrice);
+    };
+    expect([1, 3, 5, 10, 30, 45].map(total)).toEqual([
+      5_000, 10_000, 10_000, 20_000, 20_000, 40_000,
+    ]);
+    // Back to a price per day: the list goes, and the price is the old one.
+    await savePricing("owner", cover, {
+      pricing_method: "per_period",
+      price_amount: 5_000,
+      price_period: "day",
+    }).throwOnError();
+    expect(await ownList(cover)).toBeNull();
+  });
+
+  it("only a service can be ticked as damage cover, by owners and managers", async () => {
+    const tick = (client: ReturnType<typeof db>, id: string, on: boolean) =>
+      client
+        .from("products")
+        .update({ damage_cover: on })
+        .eq("id", id)
+        .select("damage_cover");
+    const cover = await addProduct("service");
+    for (const role of roles) {
+      const { data } = await tick(db(role), cover, true);
+      const may = role === "owner" || role === "manager";
+      expect(data ?? [], role).toEqual(may ? [{ damage_cover: true }] : []);
+    }
+    for (const type of ["vehicle", "gear", "sale_item"] as const) {
+      const { error } = await tick(service, await addProduct(type), true);
+      expect(error?.message, type).toContain("products_damage_cover_check");
+    }
+    // Nothing is cover until somebody ticks it.
+    const { data } = await exactlyOne(
+      service
+        .from("products")
+        .select("damage_cover")
+        .eq("id", await addProduct("service")),
+    );
+    expect(data?.damage_cover).toBe(false);
   });
 
   it("holds the same rule in the table, whoever writes", async () => {

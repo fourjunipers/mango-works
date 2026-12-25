@@ -40,6 +40,7 @@ import {
   blocksOf,
   closeJob,
   costOf,
+  costSettings,
   jobRow,
   logJob,
   NEW_YORK_SHOP,
@@ -53,6 +54,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   deadlocks,
@@ -289,6 +291,7 @@ describe("a hold against a booking", () => {
       const o = await order(shop, [
         { product: v.id, unit, from: span.start, to: span.end },
       ]);
+      asBookedBefore(o.orderId, { after: 30 });
       expect(await answer(pickUp(staff().db, shop, o.orderId))).toMatchObject({
         ok: true,
       });
@@ -598,6 +601,7 @@ describe("the vehicle", () => {
 describe("a cost and the shop's currency", () => {
   it("the currency changes while the cost is on its way: try_again, never an amount in another currency", async () => {
     const small = await createTenant("save-race-currency", BANGKOK_SHOP);
+    costSettings(small.id, true, true);
     try {
       const who = small.members.mechanic.db;
       const made = await ok(

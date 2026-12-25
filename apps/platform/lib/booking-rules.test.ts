@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   bookingRulesErrorKey,
+  filledIn,
   readBookingRulesForm,
   ruleField,
   ruleText,
@@ -35,8 +36,7 @@ const form = (values: Record<string, string>) => (name: string) =>
 const filled = {
   hold_minutes: "15",
   allow_overbooking: "on",
-  buffer_before_hours: "0.5",
-  buffer_after_hours: "1",
+  buffer_after_hours: "1.5",
   [ruleField.location(loc, "min_notice_hours")]: "24",
   [ruleField.location(loc, "booking_cutoff_minutes")]: "60",
   [ruleField.location(loc, "min_days_advance")]: "2",
@@ -53,8 +53,9 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
         shop: {
           allow_overbooking: true,
           hold_minutes: 15,
-          buffer_before_minutes: 30,
-          buffer_after_minutes: 60,
+          // The old "time free before" is never sent again.
+          buffer_before_minutes: null,
+          buffer_after_minutes: 90,
         },
         locations: [
           {
@@ -70,8 +71,15 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
     });
   });
 
-  it("blank is no rule of its own (null), and overbooking unticked is off", () => {
-    const answer = readBookingRulesForm(form({ hold_minutes: "60" }), read);
+  it("blank is no rule of its own (null), a typed 0 is kept, and overbooking unticked is off", () => {
+    const answer = readBookingRulesForm(
+      form({
+        hold_minutes: "60",
+        buffer_after_hours: "0",
+        [ruleField.location(loc, "min_notice_hours")]: "0",
+      }),
+      read,
+    );
     expect(answer).toEqual({
       ok: true,
       payload: {
@@ -79,12 +87,12 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
           allow_overbooking: false,
           hold_minutes: 60,
           buffer_before_minutes: null,
-          buffer_after_minutes: null,
+          buffer_after_minutes: 0,
         },
         locations: [
           {
             id: loc,
-            min_notice_hours: null,
+            min_notice_hours: 0,
             booking_cutoff_minutes: null,
             min_days_advance: null,
             min_days_walkin: null,
@@ -104,9 +112,13 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
       ["hold_minutes", "4", false],
       ["hold_minutes", "61", false],
       ["hold_minutes", "", false],
-      ["buffer_before_hours", "168", true],
-      ["buffer_before_hours", "168.01", false],
-      ["buffer_before_hours", "0,5", false],
+      ["buffer_after_hours", "0", true],
+      ["buffer_after_hours", "168", true],
+      ["buffer_after_hours", "168.01", false],
+      ["buffer_after_hours", "0,5", false],
+      // Left empty is no answer: none is typed as 0.
+      ["buffer_after_hours", "", false],
+      [ruleField.location(loc, "min_notice_hours"), "", false],
       [ruleField.location(loc, "min_notice_hours"), "0", true],
       [ruleField.location(loc, "min_notice_hours"), "720", true],
       [ruleField.location(loc, "min_notice_hours"), "721", false],
@@ -145,6 +157,34 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
         [ruleField.vehicle(bike, "min_days_walkin")]: "bookingRulesMinDays",
       },
     });
+  });
+
+  it("the time between and the notice left empty say to type 0 for none", () => {
+    expect(
+      readBookingRulesForm(
+        form({
+          ...filled,
+          buffer_after_hours: "",
+          [ruleField.location(loc, "min_notice_hours")]: "",
+        }),
+        read,
+      ),
+    ).toEqual({
+      ok: false,
+      errors: {
+        buffer_after_hours: "bookingRulesTimeBetween",
+        [ruleField.location(loc, "min_notice_hours")]: "bookingRulesNotice",
+      },
+    });
+  });
+
+  it("24 hours are filled in where nothing is stored, and said to be; a stored value stays, 0 too", () => {
+    expect(filledIn.timeBetween(null)).toEqual({ text: "24", suggested: true });
+    expect(filledIn.timeBetween(0)).toEqual({ text: "0", suggested: false });
+    expect(filledIn.timeBetween(90)).toEqual({ text: "1.5", suggested: false });
+    expect(filledIn.notice(null)).toEqual({ text: "24", suggested: true });
+    expect(filledIn.notice(0)).toEqual({ text: "0", suggested: false });
+    expect(filledIn.notice(48)).toEqual({ text: "48", suggested: false });
   });
 
   it("reads only the locations and vehicles of the page, never ids the browser added", () => {

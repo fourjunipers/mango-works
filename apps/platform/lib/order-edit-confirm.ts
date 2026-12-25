@@ -2,6 +2,9 @@ import "server-only";
 import type { Answer } from "./order-calls";
 import type { LeftoverChoice } from "@mango/core/rental-period";
 import { QuoteError } from "@mango/core/quote";
+import { sameFigures, type ShownCancel } from "./cancel-figures";
+import { sameSeen, seenAfter, type ReserveSeen } from "./reserve-seen";
+import { cancelFor } from "./cancel-rental";
 import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
   additionFor,
@@ -26,6 +29,7 @@ import type { RefusalAnswer } from "./order-refusals";
 /**
  * The Confirm of the order edits that show a preview first: Change dates
  * (change_rental_dates) and the coupon (swap_order_coupon), issue 230;
+ * Cancel rental (cancel_rental);
  * Extend, Add products, Edit return time and Change late charge, issue
  * 234 (extend_rental, add_to_order or save_order, edit_return_time,
  * change_late_charge). Each
@@ -57,6 +61,7 @@ export type Confirmed =
 export type ConfirmSend = (
   fn:
     | "change_rental_dates"
+    | "cancel_rental"
     | "swap_order_coupon"
     | "extend_rental"
     | "add_to_order"
@@ -188,18 +193,61 @@ export async function confirmCoupon(
   return { sent: true, answer };
 }
 
+/**
+ * Cancel rental: cancel_rental() with what stays priced again and every
+ * figure the dialog showed compared (lib/cancel-figures.ts): the whole
+ * order's total before and after, the price of each bike that stays, the
+ * coupon, the deposit asked, and what is owed or left as credit, so a
+ * payment that came meanwhile is total_changed too, with nothing sent.
+ */
+export async function confirmCancel(
+  ctx: ChangeContext,
+  rentalId: string,
+  shown: ShownCancel,
+  send: ConfirmSend,
+): Promise<Confirmed> {
+  const built = await cancelFor(ctx, rentalId);
+  if (!built.ok) {
+    // Known without a price, whatever the order's status is now.
+    if (["rental_canceled", "last_rental", "not_cancellable", "not_found"].includes(built.reason))
+      return { sent: false, answer: built };
+    // A payment came between the pricing and the read of the order.
+    if (built.reason === "charges_changed") return notSent("total_changed");
+    return refusedAfterStatus(ctx, shown.pricedAs, built);
+  }
+  if (built.shown.pricedAs !== shown.pricedAs) return notSent("status_changed");
+  if (!sameFigures(shown, built.shown)) return notSent("total_changed");
+  const { replace, charges, couponAmount, pricedAs } = built.repriced;
+  const answer = await send("cancel_rental", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_request: {
+      replace,
+      charges,
+      ...(couponAmount !== undefined ? { coupon_amount: couponAmount } : {}),
+      priced_as: pricedAs,
+    },
+  });
+  return { sent: true, answer };
+}
+
 // ------------------------------------------------------------ issue 119
 
 /** What the Reserve (or Hold) dialog showed: as the dates', whether the coupon comes off. */
-export type ShownReserve = ShownTotals & { couponOff: boolean };
+export type ShownReserve = ShownTotals & {
+  couponOff: boolean;
+  /** The deposit and each line shown (lib/reserve-seen.ts); the page's action always sends them. */
+  seen?: ReserveSeen;
+};
 
 /**
  * Reserve or Hold of a draft (issue 119; Mark, 16-17 Dec 2026): the draft
  * priced again now (repriceBooking() with `reserve`), its discounts decided
  * again, checked against what the dialog showed: status_changed when it is
  * no longer priced as a draft (reserved, held or cancelled meanwhile), then
- * total_changed when the total, what the charges it replaces came to, or
- * whether the coupon comes off differ. Then hold_order() or reserve_order()
+ * total_changed when the total, what the charges it replaces came to,
+ * whether the coupon comes off, the deposit or a line differ. Then hold_order() or reserve_order()
  * with the charges, the charges they replace, "priced_as": "draft", and the
  * order's coupon with what it takes now or "coupon_off" (on every Reserve
  * and Hold, Q5: the database checks the status and the charges again under
@@ -222,6 +270,8 @@ export async function confirmReserve(
   const { replace, charges, coupon, couponOff, pricedAs, total, was } = built.repriced;
   if (pricedAs !== "draft" || shown.pricedAs !== "draft") return notSent("status_changed");
   if (total !== shown.total || was !== shown.was || Boolean(couponOff) !== shown.couponOff)
+    return notSent("total_changed");
+  if (shown.seen && !sameSeen(shown.seen, seenAfter(ctx.read, replace, charges, ctx.rentals)))
     return notSent("total_changed");
   const answer = await send(how === "hold" ? "hold_order" : "reserve_order", {
     p_tenant_id: ctx.tenantId,

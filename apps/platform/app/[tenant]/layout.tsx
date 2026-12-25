@@ -8,6 +8,7 @@ import type { NavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/sign-out-button";
 import { canCash } from "@/lib/cash-permissions";
 import { canSeeCustomers } from "@/lib/customers";
+import { canPapers } from "@/lib/papers-permissions";
 import { ownLabel } from "@/lib/own-label";
 import { parseTabBar, tabBarCookie } from "@/lib/preferences";
 import { tabsFor } from "@/lib/roles";
@@ -29,12 +30,13 @@ export default async function TenantLayout({
   params,
 }: LayoutProps<"/[tenant]">) {
   const { tenant: slug } = await params;
-  const [{ user, membership, memberships }, cookieStore, t, tReports] =
+  const [{ user, membership, memberships }, cookieStore, t, tReports, tPapers] =
     await Promise.all([
       requireMembership(slug),
       cookies(),
       getTranslations("Nav"),
       getTranslations("Reports"),
+      getTranslations("Papers"),
     ]);
   const { tenant, role } = membership;
   const own = await ownLabel(user, tenant.id);
@@ -74,6 +76,11 @@ export default async function TenantLayout({
   // Reports (lib/report-permissions.ts): on Me on a phone.
   const reports: NavItem | null = canReport(role)
     ? { key: "reports", href: `${base}/reports`, label: tReports("menu") }
+    : null;
+
+  // Papers (lib/papers-permissions.ts): on Me on a phone.
+  const papers: NavItem | null = canPapers(role, "list")
+    ? { key: "papers", href: `${base}/papers`, label: tPapers("title") }
     : null;
 
   const tabBarNav = (
@@ -123,6 +130,7 @@ export default async function TenantLayout({
               {customers && <SidebarLink item={customers} />}
               {cash && <SidebarLink item={cash} />}
               {reports && <SidebarLink item={reports} />}
+              {papers && <SidebarLink item={papers} />}
             </div>
             {areas.length > 0 && (
               <div className="flex flex-col gap-1">

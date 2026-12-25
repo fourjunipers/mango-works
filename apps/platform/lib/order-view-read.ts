@@ -27,12 +27,11 @@
  * Fields the read cannot supply are named in docs/PROGRESS.md (stage 7):
  * CustomerView.depositWaived (no such column: always false), DepositView.topUp
  * (a swap's deposit difference is not stored: always null), MoreAction and
- * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
- * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
+ * RentalAction reasons beyond the ones below, PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
-import { defaultNoShowWaitMinutes } from "./order-settings";
+import { isOnlineChannel, isOnlineHold } from "./order-refusals";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
@@ -98,6 +97,8 @@ export type OrderViewRead = {
     coupon_amount: number | null;
     canceled_at: string | null;
     cancelled_by: "customer" | "shop" | "system" | null;
+    /** Not from order_view(): read beside it (readCancelNote()). */
+    cancel_note?: string | null;
     cancel_reason:
       | "expired"
       | "customer_request"
@@ -160,6 +161,9 @@ export type OrderViewRead = {
     quantity: number;
     list_price: number | null;
     amount: number;
+    discount_total?: number;
+    deposit?: number;
+    tax_rate_bp?: number | null;
     tax_inclusive: boolean | null;
     override_reason: string | null;
     /** A staff price change, with or without its reason (override_by set). */
@@ -181,6 +185,7 @@ export type OrderViewRead = {
     priced_at: string;
     created_at: string;
     total: number;
+    deposit?: number;
     rate_groups: { rate_bp?: number | null; vat?: number | string }[];
   }[];
   money: {
@@ -640,13 +645,15 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   ].includes(status);
   const anyOut = live.some((r) => r.stage === "out");
 
+  // Still the customer's to pay or confirm: the team is offered the cancel alone.
+  const onlineHold = isOnlineHold({ channel: o.channel, status });
   const rentals: RentalView[] = top.map((r) => {
     const lines = oneLineForChange(
       read.lines.filter((l) => topOf(l.rental_id) === r.id),
       r.id,
     ).map(lineView);
     const actions: RentalAction[] = [];
-    if (status !== "archived" && status !== "canceled") {
+    if (status !== "archived" && status !== "canceled" && !onlineHold) {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });
       if (r.stage === "out") {
         actions.push({ action: "return" }, { action: "extend" });
@@ -904,7 +911,11 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const reserved = live.find((r) => r.stage === "reserved");
   const out = live.find((r) => r.stage === "out");
   if (status === "held")
-    main = { action: "confirm", rentalId: null, productName: null };
+    // A customer's unpaid online hold is not the team's to confirm: the
+    // payment does it (order_caller() refuses it too).
+    main = isOnlineChannel(o.channel)
+      ? null
+      : { action: "confirm", rentalId: null, productName: null };
   else if (status === "draft")
     main = { action: "reserve", rentalId: null, productName: null };
   else if (status === "canceled")
@@ -925,20 +936,15 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     main = { action: "archive", rentalId: null, productName: null };
 
   const more: MoreAction[] = [];
-  if (status !== "canceled" && status !== "archived")
+  if (status !== "canceled" && status !== "archived" && !onlineHold)
     more.push({ action: "take_payment" });
   // An archived order takes no refund: it is unarchived first.
-  if (read.may.refund && read.money.paid > 0 && status !== "archived")
+  if (read.may.refund && read.money.credit > 0 && status !== "archived")
     more.push({ action: "refund" });
-  if (read.may.write_off_credit)
-    more.push(
-      read.money.credit > 0
-        ? { action: "write_off" }
-        : { action: "write_off", disabledReason: "no_credit" },
-    );
-  if (openOrder) more.push({ action: "add_products" });
+  if (openOrder && !onlineHold) more.push({ action: "add_products" });
   // The coupon changes only on a held or draft order (swap_order_coupon).
-  if (status === "held" || status === "draft") more.push({ action: "coupon" });
+  if ((status === "held" && !onlineHold) || status === "draft")
+    more.push({ action: "coupon" });
   if (status === "archived" && read.may.archive)
     more.push({ action: "unarchive" });
   if (status === "reserved") more.push({ action: "unreserve" });
@@ -1031,7 +1037,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             at: o.canceled_at,
             by: o.cancelled_by,
             reason: o.cancel_reason,
-            note: null,
+            note: o.cancel_note ?? null,
             recordedBy: personIn(
               o.cancel_recorded_by_name,
               o.cancelled_by !== "system",
@@ -1039,7 +1045,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             credit: read.money.credit,
           }
         : null,
-    noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
     // The rules the order was made with, never the shop's of today (CR4).
     chargeRules: rulesFromStored(read.order.charge_rules),
     main,

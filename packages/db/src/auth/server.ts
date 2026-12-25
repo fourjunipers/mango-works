@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
 import type { EmailOtpType, User } from "@supabase/supabase-js";
 import { supabaseUrl } from "../env";
@@ -138,6 +139,57 @@ export async function requireFreshSession(): Promise<CheckedSession> {
     : new FreshSessionRequired();
 }
 
+/** Thrown by requireRecentSignIn() when the sign-in is older than asked. */
+export class RecentSignInRequired extends Error {
+  constructor() {
+    super("A recent sign-in is required");
+    this.name = "RecentSignInRequired";
+  }
+}
+
+/**
+ * A fresh session whose sign-in is at most `minutes` old, or refuse: what
+ * requireFreshSession() throws, and RecentSignInRequired when the person
+ * signed in longer ago or no time can be read. The time is when the person
+ * signed in, never when the session or its token was renewed. Better Auth:
+ * the session's createdAt, read from the database. Supabase: the sign-in's
+ * time in the checked token (`amr`).
+ */
+export async function requireRecentSignIn(minutes: number): Promise<CheckedSession> {
+  const user = await requireFreshSession();
+  const at = onBetterAuth()
+    ? await (await betterAuth()).sessionBegan(user.id)
+    : await supabaseSignInTime(user.id);
+  const age = at === null ? NaN : Date.now() - at;
+  // A little ahead is two clocks; more is no time to go by.
+  if (age >= -CLOCKS_APART && age <= minutes * 60_000) return user;
+  throw new RecentSignInRequired();
+}
+
+const CLOCKS_APART = 60_000;
+
+/**
+ * When this session's user last signed in, in ms, from the token's list of
+ * sign-ins (`amr`: a method and its time in seconds each), or null. A
+ * renewal is no sign-in.
+ */
+async function supabaseSignInTime(userId: string): Promise<number | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (claims?.sub !== userId || !Array.isArray(claims.amr)) return null;
+  const times = (claims.amr as unknown[]).flatMap((entry) => {
+    const { method, timestamp } = (entry ?? {}) as { method?: unknown; timestamp?: unknown };
+    return typeof method === "string" &&
+      method !== "token_refresh" &&
+      typeof timestamp === "number" &&
+      Number.isFinite(timestamp)
+      ? [timestamp * 1000]
+      : [];
+  });
+  return times.length > 0 ? Math.max(...times) : null;
+}
+
 /** Google, LINE and Apple come back to /auth/callback with a PKCE `code`. */
 export async function completeProviderSignIn(
   params: URLSearchParams,
@@ -167,7 +219,13 @@ function emailLinkType(value: string | null) {
  * - `token_hash` + `type`, from a custom email template. Verified on the
  *   server, so it works in any browser.
  * - `code`, from Supabase's default template. A PKCE code, so it only works
- *   in the browser that asked for it.
+ *   in the browser that asked for it. Supabase confirms the address on its
+ *   own side then, before this runs.
+ *
+ * The link that confirms an address for the first time also ends whatever
+ * password the account had: the person who reads the mail is the owner, and
+ * sets a password of their own later. Better Auth does the same in its own
+ * hook (instance.ts).
  */
 export async function completeEmailLink(
   params: URLSearchParams,
@@ -183,14 +241,58 @@ export async function completeEmailLink(
       type,
       token_hash: tokenHash,
     });
-    return outcome(error, data?.user);
+    return emailLinkOutcome(supabase, error, data?.user);
   }
   if (code) {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-    return outcome(error, data?.user);
+    return emailLinkOutcome(supabase, error, data?.user);
   }
   return failed;
+}
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+async function emailLinkOutcome(
+  supabase: Supabase,
+  error: unknown,
+  user: Partial<User> | null | undefined,
+): Promise<SignInOutcome> {
+  if (error || !user?.id || !firstConfirmation(user)) return outcome(error, user);
+  if (await endPassword(supabase)) return outcome(null, user);
+  // Not without it: the person asks for a new link.
+  await signOut({ thisDeviceOnly: true });
+  return failed;
+}
+
+const SAME_MOMENT = 10_000;
+
+/**
+ * Was the address confirmed by this very sign-in: Supabase's two times, both
+ * by its clock, at most 10 seconds apart. A time that can't be read counts as
+ * a first confirmation.
+ */
+function firstConfirmation(user: Partial<User>): boolean {
+  const apart = Math.abs(
+    Date.parse(user.last_sign_in_at ?? "") -
+      Date.parse(user.email_confirmed_at ?? ""),
+  );
+  return !(apart > SAME_MOMENT);
+}
+
+/** Sets a random password of 48 characters in the session just made; tried twice. */
+async function endPassword(supabase: Supabase): Promise<boolean> {
+  // The first four: one of each kind of character a project may ask for.
+  const password = `aA1-${randomBytes(33).toString("base64url")}`;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (!error) return true;
+    } catch {
+      // Out of reach: once more, then no.
+    }
+  }
+  return false;
 }
 
 /**

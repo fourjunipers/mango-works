@@ -45,7 +45,7 @@ const allowed: Record<BookingAction, readonly Role[]> = {
   assign: ["owner", "manager", "staff"],
   /**
    * Booking rules: a location's notice, cut-off and minimum days, a vehicle's
-   * minimum days, the shop's default buffers, hold length and overbooking.
+   * minimum days, the time between online bookings, hold length and overbooking.
    */
   rules: ["owner", "manager"],
   /** See and work with orders, rentals and customers. */

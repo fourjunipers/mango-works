@@ -4,7 +4,7 @@ summary: Move the pickup and return of a rental that is not picked up yet, and s
 roles: [owner, manager, staff]
 keywords: [change dates, change rental dates, move booking, reschedule, change pickup, change return, later date, earlier date, new total, เปลี่ยนวันที่, เลื่อนการจอง, เลื่อนวันรับรถ, เลื่อนวันคืนรถ, ยอดรวมใหม่]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Change the dates of a rental
@@ -26,7 +26,8 @@ Who can do this: owners, managers and staff. The choice **Set a new price** (bel
 1. Open the order and find the rental.
 2. Press **Change dates** on its line.
 3. Set **Pickup** and **Return**: each has a **Date** and a **Time**. Times follow the shop's time step ([Order settings](../shop-settings/order-settings.md)).
-4. Read the price. **Before** is what the rental came to, **New total** is what it comes to on the new dates. The prices are the shop's prices of today; a staff price change on the rental carries on with the same percentage off.
+4. Read the price. **Before** is what the rental came to, **New total** is what it comes to on the new dates. A rental that only gets longer keeps its booked price, and the added time costs today's price. Dates that move or get shorter are priced at today's prices. The other rentals on the order keep their booked price, and a draft always uses today's prices; a staff price change on the rental carries on with the same percentage off.
+   The app may say "Next pickup of this bike: Tuesday 09:00.": the vehicle goes out again soon after the new return. It is only for you to know: you can go on.
 5. Press **Save dates**. Press **Back** to leave without changing anything. The History shows **Dates changed**.
 
 ## If the rental has a special price and gets shorter
@@ -41,7 +42,7 @@ With the same number of days or more, the price carries on without asking.
 
 ## What it does to money
 
-Charges with nothing paid on them are cancelled and issued again at the new price. A charge with money on it stays, and the difference is stored beside it: more to pay if the new total is higher, credit if it is lower. See [Take a payment on an order](take-a-payment.md) and [Refund or write off an order's credit](refund-or-write-off-credit.md).
+Charges with nothing paid on them are cancelled and issued again at the new price. A charge with money on it stays, and the difference is stored beside it: more to pay if the new total is higher, credit if it is lower. See [Take a payment on an order](take-a-payment.md) and [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 
 ## Common problems
 

@@ -74,6 +74,8 @@
  *     refusePlaceholderRecipients (mail.ts), so none is ever sent to one.
  *     Every LINE sign-in that makes an account makes one, whether or not LINE
  *     names an address.
+ *   - Tries are limited per address and per email, counted in the database
+ *     (tries.ts); Better Auth's own limiter stays beside it.
  *   - Google's and LINE's tokens are not stored (withoutTokens, below):
  *     nothing reads them after the sign-in.
  */
@@ -92,6 +94,8 @@ import { passwordOptions } from "./password";
 import { isPlaceholderEmail } from "./placeholder";
 import { socialProviders, type ProviderSecrets } from "./providers";
 import { adminRoleSyncHook } from "./role-sync";
+import { takeTry } from "./tries";
+import { CLIENT_ADDRESS_HEADER } from "@mango/core/client-address";
 
 /** The cookie cache's age, in seconds (K6). */
 export const COOKIE_CACHE_SECONDS = 300;
@@ -171,7 +175,7 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
       },
     },
     hooks: {
-      before: beforeRoutes(brand.baseURL, deps.secret),
+      before: beforeRoutes(brand.baseURL, deps.secret, deps.checkPool),
     },
     session: {
       cookieCache: { enabled: true, maxAge: COOKIE_CACHE_SECONDS },
@@ -179,6 +183,9 @@ export function createInstance(brandIn: SignInBrand, deps: InstanceDeps) {
     advanced: {
       ...schema.advanced,
       cookiePrefix: brand.cookiePrefix,
+      // Better Auth's own limiter (one server's memory, over seconds) counts
+      // by the address Netlify saw, as our limits do (tries.ts).
+      ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
     },
     databaseHooks: {
       account: {
@@ -462,12 +469,16 @@ function refusePlaceholderAddresses(ctx: { path: string; body?: unknown }) {
     });
 }
 
-/** The instance's one before-hook: both checks, in this order. */
-function beforeRoutes(baseURL: string, secret: string) {
+/**
+ * The instance's one before-hook: the checks, in this order. A try is counted
+ * last (tries.ts): what is refused before it costs nobody a try.
+ */
+function beforeRoutes(baseURL: string, secret: string, checkPool: Pool) {
   const verifyLink = verifyLinkNeedsOwnSession(baseURL, secret);
   return createAuthMiddleware(async (ctx) => {
     refusePlaceholderAddresses(ctx);
     await verifyLink(ctx);
+    await takeTry(checkPool, ctx);
   });
 }
 

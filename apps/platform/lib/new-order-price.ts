@@ -1,4 +1,5 @@
 import type { PickedCustomer } from "./customers";
+import type { LineUnit } from "@mango/core/line-price";
 import type { PricedDraft } from "./new-order-draft";
 
 /**
@@ -21,9 +22,16 @@ import type { PricedDraft } from "./new-order-draft";
  * Save waits for that price.
  */
 export type PriceAnswer =
-  | { ok: true; priced: PricedDraft }
-  /** With customer_merged: the customer the picked one became. */
-  | { ok: false; reason: string; mergedInto?: PickedCustomer };
+  | { ok: true; priced: PricedDraft; units?: (LineUnit | null)[] }
+  | {
+      ok: false;
+      reason: string;
+      line?: number | null;
+      /** With a price typed refused: what each line's price is for. */
+      units?: (LineUnit | null)[];
+      /** With customer_merged: the customer the picked one became. */
+      mergedInto?: PickedCustomer;
+    };
 
 /** The answer held, and the key (draft and round) it priced. */
 export type PriceShown = { key: string; answer: PriceAnswer } | null;

@@ -44,7 +44,7 @@ import { confirmCoupon, confirmDates, confirmReserve, type ConfirmSend } from "@
 import { readStoredCharges } from "@/lib/order-data";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, sqlValue, type TestTenant } from "./helpers";
-import { customer, minutes, runOut, vehicle } from "./order-status";
+import { customer, minutes, runOut, vehicle, withoutPriceCopy } from "./order-status";
 import { gear } from "./rental-changes";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 180_000 });
@@ -1178,6 +1178,8 @@ describe("swap_order_coupon(): no coupon discount on an added rental's charge (2
   async function withB(o: Made & { c: Coupon }, n: Coupon) {
     const a = requestOf(await previewSwap(o.orderId, n.code));
     const b = await sqlRental(o.b);
+    // B's months as charges of their own: on today's list, not as booked.
+    withoutPriceCopy(o.orderId);
     const own = await repriceBooking(await ctxOf(o.orderId), { dates: dates([o.b, b.start, b.end]), priceChoice: new Map() });
     if (!own.ok) throw new Error(JSON.stringify(own));
     expect(own.repriced.couponUntouched, "B's own change leaves the coupon").toBe(true);

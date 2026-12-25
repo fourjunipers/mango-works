@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ export function DepositCard({
   onTake,
   onTakeTopUp,
   onSettle,
+  papers,
 }: {
   deposits: DepositView[];
   currency: string;
@@ -49,6 +51,8 @@ export function DepositCard({
   onTakeTopUp?: (rentalId: string) => void;
   /** A deposit taken as money: give it back or keep it (stage 9). */
   onSettle?: (rentalId: string) => void;
+  /** The deposits' slips (components/papers). */
+  papers?: ReactNode;
 }) {
   const t = useTranslations("OrderPage.deposit");
   const f = useOrderFormat(currency, timeZone);
@@ -57,30 +61,28 @@ export function DepositCard({
       {deposits.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (
-        <>
-          <ul>
-            {deposits.map((d, i) => (
-              <DepositRow
-                // The order's own deposit is listed with its first rental,
-                // which may ask for its own too: the id alone may repeat,
-                // so a repeat gets its place in the list (review of PR 110).
-                key={`${d.rentalId}-${i}`}
-                testId={
-                  deposits.findIndex((x) => x.rentalId === d.rentalId) === i
-                    ? `deposit-${d.rentalId}`
-                    : `deposit-${d.rentalId}-${i}`
-                }
-                d={d}
-                f={f}
-                onTake={onTake}
-                onTakeTopUp={onTakeTopUp}
-                onSettle={onSettle}
-              />
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted-foreground">{t("apart")}</p>
-        </>
+        <ul>
+          {deposits.map((d, i) => (
+            <DepositRow
+              // The order's own deposit is listed with its first rental,
+              // which may ask for its own too: the id alone may repeat,
+              // so a repeat gets its place in the list (review of PR 110).
+              key={`${d.rentalId}-${i}`}
+              testId={
+                deposits.findIndex((x) => x.rentalId === d.rentalId) === i
+                  ? `deposit-${d.rentalId}`
+                  : `deposit-${d.rentalId}-${i}`
+              }
+              d={d}
+              f={f}
+              onTake={onTake}
+              onTakeTopUp={onTakeTopUp}
+              onSettle={onSettle}
+            />
+          ))}
+        </ul>
       )}
+      {papers}
     </OrderCard>
   );
 }

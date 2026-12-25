@@ -48,6 +48,7 @@ import {
   blocksOf,
   closeJob,
   costOf,
+  costSettings,
   jobRow,
   key,
   kmOf,
@@ -63,6 +64,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   deadlocks,
@@ -274,6 +276,7 @@ describe("open_job() with a hold", () => {
     const o = await order(shop, [
       { product: v.id, unit, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after: 30 });
     expect(
       await answer(pickUp(staff().db, shop, o.orderId)),
     ).toMatchObject({ ok: true });
@@ -808,6 +811,7 @@ describe("job functions against each other", () => {
       const o = await order(shop, [
         { product: v.id, unit, from: span.start, to: span.end },
       ]);
+      asBookedBefore(o.orderId, { after: 30 });
       await answer(pickUp(staff().db, shop, o.orderId));
       await answer(
         returnRental(staff().db, shop, o.orderId, o.rentalIds[0]!),
@@ -836,6 +840,7 @@ describe("job functions against each other", () => {
 describe("a cost and the shop's currency", () => {
   it("the currency changes while the cost is on its way: try_again, never an amount in another currency; the other way round the change is refused", async () => {
     const small = await createTenant("job-race-currency", BANGKOK_SHOP);
+    costSettings(small.id, true, true);
     try {
       const model2 = await addModel(small);
       const unit = await bike(small, model2);

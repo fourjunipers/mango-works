@@ -65,6 +65,19 @@ function bad(message: string): never {
 
 // ------------------------------------------------------------------- inputs
 
+/**
+ * A part of a line at the price it was booked at (docs/PROGRESS.md, "the
+ * booked price for what stays"): read from the order's own copy, never from
+ * a price list. `listPrice` and the seasons are for all its charged units.
+ */
+export type BookedPart = {
+  start: Date;
+  end: Date;
+  unit: UnitPrice;
+  listPrice: bigint;
+  seasons: readonly (SeasonAdjustment & { name: string; adjustBp: number })[];
+};
+
 export type QuoteLineInput = {
   id: string;
   productId: string;
@@ -72,6 +85,13 @@ export type QuoteLineInput = {
   pricing: Pricing | null;
   quantity: number;
   span: RentalSpan;
+  /**
+   * The line's booked price, in time order with no gap: `quote()` then takes
+   * the parts inside `span`, whole, in place of steps 1 to 3 and 5. The
+   * discounts, the VAT and the deposit are worked out on it as on any line.
+   * `pricing` still says how the line is priced (by time, or one flat fee).
+   */
+  booked?: readonly BookedPart[] | null;
   /**
    * The line's tax rate in basis points (7% = 700), from its tax profile or
    * the shop's default. Null: not taxable, or the shop charges no tax.
@@ -521,6 +541,69 @@ function latePoints(lines: readonly QuoteLineInput[]): Map<string, LatePoint> {
   return points;
 }
 
+/**
+ * The booked parts a line bills, or null when it is priced from its pricing.
+ * They fill the line's span exactly: a part cut in two has no price.
+ */
+export function bookedParts(line: QuoteLineInput): readonly BookedPart[] | null {
+  if (!line.booked) return null;
+  const from = line.span.start.getTime();
+  const to = line.span.end.getTime();
+  const parts = line.booked.filter((p) => p.start.getTime() >= from && p.end.getTime() <= to);
+  let at = from;
+  for (const part of parts) {
+    if (part.start.getTime() !== at) bad(`Line ${line.id}: its booked parts leave a gap`);
+    at = part.end.getTime();
+  }
+  if (at !== to) bad(`Line ${line.id}: its booked parts do not fill its dates`);
+  return parts;
+}
+
+/** Several parts as one unit price: each later part added to the ones before. */
+export function bookedUnit(parts: readonly BookedPart[]): UnitPrice {
+  return parts.slice(1).reduce<UnitPrice>(
+    (booked, part) => ({
+      amount: booked.amount + part.unit.amount,
+      basis: { kind: "booked_and_added", booked, added: part.unit, addedFrom: part.start },
+    }),
+    parts[0].unit,
+  );
+}
+
+/**
+ * One bike's share of a line's season adjustments, when the line was booked
+ * for several bikes: they add up to `own`, the bike's stored season total,
+ * the last one taking what rounding leaves.
+ */
+export function sharedSeasons(
+  seasons: BookedPart["seasons"],
+  whole: bigint,
+  own: bigint,
+): BookedPart["seasons"][number][] {
+  let left = own;
+  return seasons.map((season, index) => {
+    const last = index === seasons.length - 1;
+    const amount = last || whole === ZERO ? left : (season.amount * own) / whole;
+    left -= amount;
+    return { ...season, amount };
+  });
+}
+
+/** The parts' season adjustments, one per rule. */
+export function mergedSeasons(parts: readonly BookedPart[]): BookedPart["seasons"][number][] {
+  const merged = new Map<string, BookedPart["seasons"][number]>();
+  for (const each of parts.flatMap((part) => part.seasons)) {
+    const was = merged.get(each.ruleId);
+    merged.set(
+      each.ruleId,
+      was
+        ? { ...was, periodsInside: was.periodsInside + each.periodsInside, amount: was.amount + each.amount }
+        : { ...each },
+    );
+  }
+  return [...merged.values()];
+}
+
 // ------------------------------------------------------------------ quote()
 
 export function quote(input: QuoteInput): Quote {
@@ -580,6 +663,30 @@ export function quote(input: QuoteInput): Quote {
 
   // Steps 1 to 5: length, unit price, charged quantity, seasons.
   const lines: QuotedLine[] = input.lines.map((line, index) => {
+    const booked = bookedParts(line);
+    if (booked) {
+      const { parentLineId, included, charged } = quantities[index];
+      const listPrice = booked.reduce((sum, part) => sum + part.listPrice, ZERO);
+      const seasons = mergedSeasons(booked);
+      const seasonPrice = seasons.reduce((sum, s) => sum + s.amount, listPrice);
+      if (seasonPrice < ZERO) bad(`Line ${line.id}: a booked price is below 0`);
+      return {
+        id: line.id,
+        productId: line.productId,
+        quantity: line.quantity,
+        parentLineId,
+        includedQuantity: included,
+        chargedQuantity: charged,
+        unit: bookedUnit(booked),
+        listPrice,
+        seasons,
+        seasonPrice,
+        discounts: [],
+        discount: ZERO,
+        amount: seasonPrice,
+        taxRateBp: line.taxRateBp,
+      };
+    }
     const unit = line.lateReturn
       ? lateReturnPrice(
           line.pricing!,

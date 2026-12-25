@@ -125,6 +125,25 @@ describe("runCli(): what the script prints", () => {
     expect(o.lines).toEqual([`disabled ${ID}`, `wiped ${ID}`]);
   });
 
+  it("a disable that a shop kept a membership through: the lock stands, and each shop is named with what to do", async () => {
+    const [last, busy, market] = ["1", "2", "3"].map((n) => `${n.repeat(8)}-0000-4000-8000-000000000000`);
+    const answer = { ok: true, last_owner: [last], kept: [busy], market_shops: [market] };
+    const c = { query: async () => ({ rows: [{ disable_user: answer }] }) };
+    expect(await removeUser(c, "disable", ID)).toEqual({
+      ok: true,
+      action: "disable",
+      id: ID,
+      kept: { lastOwner: [last], busy: [busy], marketShops: [market] },
+    });
+    const o = output();
+    expect(await runCli(["--disable", ID], env, o.out, async () => c)).toBe(0);
+    expect(o.lines).toHaveLength(4);
+    expect(o.lines[0]).toBe(`disabled ${ID}`);
+    expect(o.lines[1]).toMatch(new RegExp(`last owner of shop ${last}`));
+    expect(o.lines[2]).toMatch(new RegExp(`shop ${busy} was busy`));
+    expect(o.lines[3]).toBe(`Moto Mangos shop ${market} has no owner now`);
+  });
+
   it("refuses no action, both actions, and an unknown flag, before connecting", async () => {
     for (const argv of [[ID], ["--disable", ID, "--wipe", ID], ["--delete", ID], ["--disable"]]) {
       const o = output();

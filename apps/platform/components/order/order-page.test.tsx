@@ -22,7 +22,7 @@ import {
   reservedOrder,
   returnedOrder,
 } from "@/lib/order-view-fixtures";
-import { CancelForm, type CancelFormProps } from "./cancel-dialog";
+import { CancelRentalView } from "./cancel-rental";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DateTimePicker } from "./date-time-picker";
 import { DepositCard } from "./deposit-card";
@@ -177,16 +177,16 @@ describe("paid and due, once", () => {
     expect(t).toContain("THB 42.42");
   });
 
-  it("a canceled order: why, by whom, and the credit left", () => {
+  it("a canceled order: why, by whom, and what was paid too much", () => {
     const html = render(
       <OrderPageView order={canceledOrder} now={FIXTURE_NOW} />,
     );
     const t = text(html);
     expect(t).toContain("by the customer: customer request");
     expect(t).toContain("Recorded by Ploy.");
-    expect(t).toContain("THB 600.00 paid stays on the order as credit.");
+    expect(t).toContain("Paid too much THB 600.00");
     expect(text(part(html, "order-status"))).toContain("Canceled");
-    expect(text(part(html, "payments-summary"))).toContain("Credit THB 600.00");
+    expect(text(part(html, "payments-summary"))).not.toContain("Credit");
     expect(t).toContain("Restore as draft");
   });
 });
@@ -260,136 +260,59 @@ describe("the deposit card", () => {
       <OrderPageView order={longRentalOrder} now={FIXTURE_NOW} />,
     );
     expect(text(part(html, "totals-deposit"))).toContain(
-      "Security deposit, not in the total or what is due THB 5,000.00",
+      "Security deposit THB 5,000.00",
     );
   });
 });
 
-describe("the cancel dialog", () => {
-  const form = (change: Partial<CancelFormProps>, locale: "en" | "th" = "en") =>
-    render(
-      <CancelForm
-        target={{ kind: "order", number: 1 }}
-        channel="walk_in"
-        pickupAt={reservedOrder.firstPickupAt}
-        noShowWaitMinutes={60}
-        now={FIXTURE_NOW}
-        currency="THB"
-        timeZone="Asia/Bangkok"
-        paidStaysAsCredit={0}
-        releasesHold={false}
-        onConfirm={() => {}}
-        onBack={() => {}}
-        {...change}
-      />,
-      locale,
-    );
-  const reasons = (html: string) =>
-    [...html.matchAll(/data-reason="(\w+)" data-available="(\w+)"/g)].map(
-      (m) => [m[1], m[2] === "true"],
-    );
-
-  it("offers customer or shop, never the system; never 'expired'", () => {
-    const html = form({});
-    expect([...html.matchAll(/data-by="(\w+)"/g)].map((m) => m[1])).toEqual([
-      "customer",
-      "shop",
-    ]);
-    expect(html).not.toContain('data-by="system"');
-    expect(html).not.toContain('data-reason="expired"');
-  });
-
-  for (const channel of ["walk_in", "phone", "booking_page", "api"] as const) {
-    it(`${channel}: no-show at any time, also two days before pickup`, () => {
-      const html = form({ channel });
-      expect(reasons(html)).toEqual([
-        ["customer_request", true],
-        ["shop_request", true],
-        ["no_show", true],
-        ["other", true],
-      ]);
-      expect(text(html)).toContain("Can be marked at any time");
-    });
-  }
-
-  it("Moto Mangos: no-show greyed out until pickup plus grace, then offered", () => {
-    const before = form({
-      channel: "marketplace",
-      pickupAt: motoMangosOrder.firstPickupAt,
-    });
-    expect(reasons(before)).toEqual([
-      ["customer_request", true],
-      ["shop_request", true],
-      ["no_show", false],
-      ["other", true],
-    ]);
-    expect(text(before)).toContain("10:30");
-    // The no-show wait is its own setting from charge rules CR2 (Q3): the
-    // words say "wait", not "grace" (CR4).
-    expect(text(before)).toContain("60 minutes' wait");
-    expect(text(before)).not.toContain("grace");
-    const after = form({
-      channel: "marketplace",
-      pickupAt: motoMangosOrder.firstPickupAt,
-      now: new Date("2026-11-26T03:30:00Z"),
-    });
-    expect(reasons(after)).toContainEqual(["no_show", true]);
-  });
-
-  it("says what paid money becomes and that a card hold is released", () => {
-    const t = text(form({ paidStaysAsCredit: 130000, releasesHold: true }));
-    expect(t).toContain(
-      "THB 1,300.00 already paid stays on the order as credit",
-    );
-    expect(t).toContain("The card hold is released.");
-  });
-
-  it("renders in Thai", () => {
-    const html = render(
-      <CancelForm
-        target={{ kind: "order", number: 1 }}
-        channel="marketplace"
-        pickupAt={motoMangosOrder.firstPickupAt}
-        noShowWaitMinutes={60}
-        now={FIXTURE_NOW}
-        currency="THB"
-        timeZone="Asia/Bangkok"
-        paidStaysAsCredit={0}
-        releasesHold={false}
-        onConfirm={() => {}}
-        onBack={() => {}}
-      />,
-      "th",
-    );
-    expect(text(html)).toContain("ลูกค้าไม่มา");
-  });
-
+// Cancel order's own window: cancel-order.test.tsx.
+describe("the cancel dialogs", () => {
   // Issue 331 (a), Mark, 20 Dec 2026: cancel_rental() saves no reason, no
   // "Cancelled by" and no note, so its dialog stops asking for them; and
   // "What happened" is saved by neither function, so neither dialog asks.
   describe("what is asked is what is saved", () => {
-    const rental = { kind: "rental", name: "Honda Click 125i" } as const;
+    /** Cancel rental's dialog, with figures to confirm (cancel-rental.test.tsx has the figures). */
+    const rentalDialog = (locale: "en" | "th") =>
+      render(
+        <CancelRentalView
+          order={reservedOrder}
+          shown={{
+            pricedAs: "booked",
+            before: 180000,
+            total: 90000,
+            balance: 90000,
+            changed: [],
+            couponOff: null,
+            taxChanged: false,
+            deposit: { before: 0, after: 0 },
+          }}
+          extras={[]}
+          refused={null}
+          said={null}
+          holdOpen={false}
+          busy={false}
+          pending={false}
+          onPriceAgain={() => {}}
+          onConfirm={() => {}}
+          onBack={() => {}}
+        />,
+        locale,
+      );
 
     for (const locale of ["en", "th"] as const) {
       it(`Cancel rental (${locale}): no reason and no "Cancelled by", and the button works at once`, () => {
-        const html = form({ target: rental, channel: "marketplace" }, locale);
+        const html = rentalDialog(locale);
         expect(html).not.toContain("data-reason=");
         expect(html).not.toContain("data-by=");
         expect(html).not.toContain('type="radio"');
         expect(html).not.toMatch(/<legend/);
-        expect(html).not.toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
+        expect(html).toContain('data-testid="cancel-rental-confirm"');
+        expect(html).not.toMatch(/<button[^>]* disabled=""/);
         const t = text(html);
         for (const word of locale === "en"
           ? ["Reason", "Cancelled by", "No-show"]
           : ["เหตุผล", "ผู้ยกเลิก", "ลูกค้าไม่มา"])
           expect(t).not.toContain(word);
-      });
-
-      it(`Cancel order (${locale}): still asks who cancelled and why`, () => {
-        const html = form({ target: { kind: "order", number: 1 } }, locale);
-        expect(html).toContain("data-by=");
-        expect(html).toContain("data-reason=");
-        expect(html).toMatch(/<button[^>]*type="submit"[^>]* disabled=""/);
       });
     }
 
@@ -403,14 +326,13 @@ describe("the cancel dialog", () => {
       }
     });
 
-    it("neither dialog has a \"What happened\" field, whichever reason is picked", () => {
-      for (const target of [rental, { kind: "order", number: 1 } as const])
-        for (const locale of ["en", "th"] as const) {
-          const html = form({ target }, locale);
-          expect(html).not.toContain("What happened");
-          expect(html).not.toContain("เกิดอะไรขึ้น");
-          expect(html).not.toContain('type="text"');
-        }
+    it("Cancel rental has no \"What happened\" field", () => {
+      for (const locale of ["en", "th"] as const) {
+        const html = rentalDialog(locale);
+        expect(html).not.toContain("What happened");
+        expect(html).not.toContain("เกิดอะไรขึ้น");
+        expect(html).not.toContain('type="text"');
+      }
     });
   });
 });

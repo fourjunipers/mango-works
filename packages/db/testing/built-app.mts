@@ -48,6 +48,12 @@ const NEXT = join(REPO, "node_modules", "next", "dist", "bin", "next");
 const MAIL_PRELOAD = join(import.meta.dirname, "built-app-mail.mjs");
 /** Fake Google and LINE token endpoints, loaded into `next start` only (step 4.7). */
 export const PROVIDERS_PRELOAD = join(import.meta.dirname, "built-app-providers.mjs");
+/**
+ * The pretend Google Drive (file storage part 1), loaded into `next start`
+ * only, and only when a test asks for it: it comes alive with both of its
+ * switches and a site on http://localhost (pretend-drive-guard.test.mts).
+ */
+export const PRETEND_DRIVE_PRELOAD = join(import.meta.dirname, "pretend-drive.mjs");
 
 /**
  * Made-up Google and LINE pairs for a built app whose providers are faked
@@ -96,10 +102,17 @@ const BLANKED = [
   "NEXT_PUBLIC_GOOGLE_MAPS_API_KEY",
   "NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID",
   "DEMO_PASSWORD",
+  "DEMO_ADMIN_PASSWORD",
   "STAGING_DB_URL",
   "STAGING_SUPABASE_URL",
   "STAGING_SUPABASE_SECRET_KEY",
   "STAGING_ANON_KEY",
+  // File storage: a developer's own Google client and keys never reach a
+  // built app under test. A test gives made-up ones at `next start`.
+  "FILES_GOOGLE_CLIENT_ID",
+  "FILES_GOOGLE_CLIENT_SECRET",
+  "FILES_KEYS",
+  "FILES_DB_SECRET",
 ] as const;
 
 /**
@@ -283,14 +296,30 @@ export async function startBuiltApp(
   env: NodeJS.ProcessEnv,
   mailFile?: string,
   echo?: (chunk: string) => void,
-  { fakeProviders = false }: { fakeProviders?: boolean } = {},
+  {
+    fakeProviders = false,
+    pretendDrive,
+    more = {},
+  }: {
+    fakeProviders?: boolean;
+    /** The pretend Drive, with its state in this file. Not with fakeProviders: both answer Google's token address. */
+    pretendDrive?: string;
+    /** Made-up settings for this start only (FILES_*), over `env`. */
+    more?: Record<string, string>;
+  } = {},
 ): Promise<RunningApp> {
   const origin = servedOrigin(port);
+  if (fakeProviders && pretendDrive)
+    throw new Error("fakeProviders and pretendDrive both answer Google's token address: one per app");
   if (env.MW_SITE_URL !== origin)
     throw new Error(`${app}: built for ${env.MW_SITE_URL}, served on ${origin}`);
   const dir = mailFile ? null : mkdtempSync(join(tmpdir(), `mw-built-${app}-`));
   const file = mailFile ?? join(dir!, "mail.jsonl");
-  const preloads = [MAIL_PRELOAD, ...(fakeProviders ? [PROVIDERS_PRELOAD] : [])].map(
+  const preloads = [
+    MAIL_PRELOAD,
+    ...(fakeProviders ? [PROVIDERS_PRELOAD] : []),
+    ...(pretendDrive ? [PRETEND_DRIVE_PRELOAD] : []),
+  ].map(
     (file) => `--import=${pathToFileURL(file).href}`,
   );
   let log = "";
@@ -302,7 +331,9 @@ export async function startBuiltApp(
       env: {
         ...env,
         MW_BUILT_APP_MAIL_FILE: file,
+        ...more,
         ...(fakeProviders && { MW_BUILT_APP_FAKE_PROVIDERS: "1" }),
+        ...(pretendDrive && { MW_BUILT_APP_PRETEND_DRIVE: "1", MW_PRETEND_DRIVE_FILE: pretendDrive }),
         NODE_OPTIONS: [env.NODE_OPTIONS, ...preloads].filter(Boolean).join(" "),
       },
       stdio: ["ignore", "pipe", "pipe"],

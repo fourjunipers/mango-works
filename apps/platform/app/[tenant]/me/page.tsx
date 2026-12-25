@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page";
 import { SignOutButton } from "@/components/sign-out-button";
 import { localeNames, locales } from "@/i18n/config";
 import { canSeeCustomers } from "@/lib/customers";
+import { canPapers } from "@/lib/papers-permissions";
 import { ownLabel } from "@/lib/own-label";
 import {
   parseTabBar,
@@ -84,7 +85,7 @@ function Choice({
 
 export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
   const { tenant: slug } = await params;
-  const [{ user, membership }, cookieStore, locale, t, tNav, tRoles, tReports] =
+  const [{ user, membership }, cookieStore, locale, t, tNav, tRoles, tReports, tPapers] =
     await Promise.all([
       requireMembership(slug),
       cookies(),
@@ -93,11 +94,12 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
       getTranslations("Nav"),
       getTranslations("Roles"),
       getTranslations("Reports"),
+      getTranslations("Papers"),
     ]);
   const own = await ownLabel(user, membership.tenant.id);
   const theme = parseTheme(cookieStore.get(themeCookie)?.value);
   const tabBar = parseTabBar(cookieStore.get(tabBarCookie)?.value);
-  // Customers and Reports first: no tab on a phone, and used more than the
+  // Customers, Reports and Papers first: no tab on a phone, and used more than the
   // shop areas.
   const links = [
     ...(canSeeCustomers(membership.role)
@@ -105,6 +107,9 @@ export default async function MePage({ params }: PageProps<"/[tenant]/me">) {
       : []),
     ...(canReport(membership.role)
       ? [{ path: "reports", label: tReports("menu") }]
+      : []),
+    ...(canPapers(membership.role, "list")
+      ? [{ path: "papers", label: tPapers("title") }]
       : []),
     ...menuAreasFor(membership.role).map(({ area, path }) => ({
       path,

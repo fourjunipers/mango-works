@@ -7,7 +7,7 @@
  * mechanics and drivers are answered "Page not found". Every rule is put
  * back afterwards (e2e/booking-rules.ts). The two tests that save rules carry
  * the SHOP_SETTINGS tag (issue 305 b): they run in the shop-settings projects,
- * after the others, because the buffers, overbooking and minimum days they
+ * after the others, because the time between, overbooking and minimum days they
  * set are read by every test that books on BSR.
  */
 import { expect, test } from "@playwright/test";
@@ -39,15 +39,13 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
     const firstAhead = vehicle.first().getByLabel("Booked ahead (days)");
     const firstWalkin = vehicle.first().getByLabel("Walk-in (days)");
     const overbooking = page.getByLabel("Allow overbooking");
-    const before = page.getByLabel("Time free before (hours)");
-    const after = page.getByLabel("Time free after (hours)");
+    const between = page.getByLabel("Time between online bookings (hours)");
     const cutoff = page.getByLabel("Cut-off before closing (minutes)").first();
     const ahead = page.getByLabel("Minimum days, booked ahead").first();
     const walkin = page.getByLabel("Minimum days, walk-in").first();
 
     await hold.fill("20");
-    await before.fill("0.5");
-    await after.fill("1.25");
+    await between.fill("1.25");
     await notice.fill("24");
     await cutoff.fill("90");
     await ahead.fill("2");
@@ -61,8 +59,7 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
 
     await page.reload();
     await expect(hold).toHaveValue("20");
-    await expect(before).toHaveValue("0.5");
-    await expect(after).toHaveValue("1.25");
+    await expect(between).toHaveValue("1.25");
     await expect(notice).toHaveValue("24");
     await expect(cutoff).toHaveValue("90");
     await expect(ahead).toHaveValue("2");
@@ -85,18 +82,21 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
     );
     await expect(hold).toBeFocused();
     await expect(
-      page.getByText("Enter whole hours from 0 to 720, or leave it blank."),
+      page.getByText("Enter whole hours from 0 to 720. 0 is no notice."),
     ).toBeVisible();
     await page.reload();
     await expect(hold).toHaveValue("20");
 
-    // Blank is no rule of its own.
-    await notice.fill("");
+    // Blank is no rule of its own; none is typed as 0 for the time between
+    // and the notice.
+    await between.fill("0");
+    await notice.fill("0");
     await firstAhead.fill("");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Saved");
     await page.reload();
-    await expect(notice).toHaveValue("");
+    await expect(between).toHaveValue("0");
+    await expect(notice).toHaveValue("0");
     await expect(firstAhead).toHaveValue("");
   });
 });

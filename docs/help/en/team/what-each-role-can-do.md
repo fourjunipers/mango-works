@@ -26,6 +26,7 @@ Everyone can read this page. Only owners and managers change roles.
 | **Customers** (see [Find a customer](../customers/find-a-customer.md)) | Yes | Yes | Yes | No | No |
 | **Cash** (the cash drawer) | Yes | Yes | Yes | No | No |
 | **Reports** (see [Read the Sales page](../reports/read-the-sales-page.md)), and **Sales** on the Dashboard | Yes | Yes | No | No | No |
+| **Papers** (see [See all papers](../orders/see-all-papers.md)) | Yes | Yes | No | No | No |
 | **Price check** | With prices | With prices | With prices | What is free, no prices | What is free, no prices |
 | **Maintenance** | Yes | Yes | Yes | Yes (opens here) | No |
 | **Products** and **Fleet** | Yes | Yes | Yes | Yes | Yes (read only) |
@@ -46,6 +47,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | [Merge two customers](../customers/merge-two-customers.md) | Yes | Yes | No | No | No |
 | [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
 | Add or remove an [extra charge](../orders/add-an-extra-charge.md) on an order | Yes | Yes | Yes | No | No |
+| [Show, print or make a payment's paper](../orders/papers.md) | Yes | Yes | Yes | No | No |
 | See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
 | Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 
@@ -107,6 +109,7 @@ Changing the quantity of an item for sale is for owners and managers too.
 | Add, change or delete locations, hours and closures | Yes | Yes | No | No | No |
 | Change a location's time zone | Yes | No | No | No | No |
 | Shop details and tax and insurance reminders | Yes | Yes | No | No | No |
+| [Papers and their switch](../shop-settings/papers.md) (**Settings › Papers**) | Yes | No | No | No | No |
 | Service tasks and warnings (**Settings › Fleet care**) | Yes | Yes | No | No | No |
 | Change roles and remove people | Anyone | Staff, mechanics and drivers only | No | No | No |
 | Make someone an owner or a manager | Yes | No | No | No | No |

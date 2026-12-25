@@ -261,6 +261,8 @@ export class Sheet {
   /** The foot, page numbers and marks, once every page is there; the file. */
   async finish(marks: {
     test: boolean;
+    /** Ask the reader to open its print window (a named action of PDF itself). */
+    print?: boolean;
     across: string | null;
   }): Promise<Uint8Array> {
     const { count } = this.doc.bufferedPageRange();
@@ -290,6 +292,11 @@ export class Sheet {
       if (marks.test) this.across("TEST", 170, "#7A7A7A", 0.17, 0);
       if (marks.across)
         this.across(marks.across, 62, "#C00000", 0.45, marks.test ? -190 : 0);
+    }
+    if (marks.print) {
+      const action = this.doc.ref({ S: "Named", N: "Print" });
+      action.end();
+      this.doc._root.data.OpenAction = action;
     }
     const chunks: Buffer[] = [];
     return new Promise((resolve, reject) => {

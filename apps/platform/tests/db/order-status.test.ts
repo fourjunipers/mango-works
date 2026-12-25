@@ -37,6 +37,7 @@ import {
   taken,
 } from "./ledger";
 import {
+  asBookedBefore,
   answer,
   archiveOrder,
   blockOf,
@@ -121,6 +122,7 @@ async function outScene(
     ],
     { charge: options.charge },
   );
+  if (options.after) asBookedBefore(booked.orderId, { after: options.after });
   const picked = await answer(pickUp(staff(shop), shop, booked.orderId));
   expect(picked.ok, JSON.stringify(picked)).toBe(true);
   // Picked up when the rental began, not a moment ago: a return can then be
@@ -621,6 +623,7 @@ describe("pickup blockers (§3.5)", () => {
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(b.orderId, { before: 30 });
     expect(
       (await answer(pickUp(staff(bangkok), bangkok, b.orderId))).reason,
     ).toBe("before_pickup_time");
@@ -635,6 +638,7 @@ describe("pickup blockers (§3.5)", () => {
         unit: other.units[0],
       },
     ]);
+    asBookedBefore(soon.orderId, { before: 30 });
     expect(
       (await answer(pickUp(staff(bangkok), bangkok, soon.orderId))).ok,
     ).toBe(true);
@@ -885,6 +889,7 @@ describe("a late return: clipped, never refused; the late charge after the grace
         unit: bike.units[0],
       },
     ]);
+    asBookedBefore(late.orderId, { after: 60 });
     // The next booking of the same bike starts 30 minutes ago: its block
     // starts there.
     const next = await order(newYork, [

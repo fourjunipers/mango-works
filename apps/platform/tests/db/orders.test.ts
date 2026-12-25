@@ -568,16 +568,16 @@ describe("save_customer(): owners, managers and staff", () => {
     expect(found.data).toEqual([{ id }]);
   });
 
-  // The body 20270101001600 wrote (customer profiles: local_address, tags,
-  // merged and anonymised answered before stale), pinned on both stacks. It
-  // was 20261220000200's (f346947de143f7d730c09d91f7e584a4) until then. A
-  // later change to save_customer() updates this pin on purpose.
-  it("is the body 20270101001600 wrote (md5 of prosrc)", () => {
+  // The body 20270101003620 wrote (file storage: the locked passport number),
+  // pinned on both stacks. It was 20270101001600's
+  // (2039afc65ae2763eb85e4817ac6d5712) until then. A later change to
+  // save_customer() updates this pin on purpose.
+  it("is the body 20270101003620 wrote (md5 of prosrc)", () => {
     const { out, failed } = sql(
       "select md5(prosrc) from pg_proc where oid = 'platform.save_customer(uuid,jsonb)'::regprocedure;",
     );
     expect(failed).toBe("");
-    expect(out).toBe("2039afc65ae2763eb85e4817ac6d5712");
+    expect(out).toBe("b9c94ad529797b983d2c9826bd4215b0");
   });
 
   // [[:space:]] matches different characters under each locale provider

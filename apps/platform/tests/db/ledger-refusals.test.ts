@@ -1,5 +1,5 @@
 /**
- * What the ledger's functions refuse and flag (20270101003300):
+ * What the ledger's functions refuse and flag (20270101003660):
  *   - an archived order takes no refund and no deposit from staff; what the
  *     server reports is recorded, the order unarchived and flagged;
  *   - an idempotency key is a repeat only of the same money (amount, method,

@@ -212,7 +212,7 @@ describe("the platform app, built with the switch on, against the new stack", ()
 // Neon step 4.7: stage 4's "done when" proved again with the switch on, in
 // the built app (neon-move-plan.md §7.5 row 4; §8b.9 row 4.7).
 describe("4.7: the platform, built with the switch on: stage 4's done-when", () => {
-  const { post, get, lastMail, providerSignIn } = steps(() => app);
+  const { post, get, pressButton, lastMail, providerSignIn } = steps(() => app);
   const email = (what: string) => `built-p47-${what}-${run}@example.test`;
   const sub = (what: string) => `U${run.replaceAll("-", "")}${what}`;
 
@@ -263,8 +263,22 @@ describe("4.7: the platform, built with the switch on: stage 4's done-when", () 
     await get(lastMail(address).url);
     expect((await post("/auth/api/sign-in/email", { email: address, password: PASSWORD }, jar)).status).toBe(401);
     expect((await post("/auth/api/sign-in/magic-link", { email: address, callbackURL: "/auth/confirm" }, jar)).status).toBe(200);
-    await get(lastMail(address).url, jar);
+    const link = lastMail(address).url;
+    // Opened as often as a mail scanner likes: nobody is signed in, and the link still works.
+    for (let i = 0; i < 3; i++) {
+      const opened = await get(link, jar);
+      expect(opened.status).toBe(200);
+      expect(opened.setCookies).toEqual([]);
+      expect(opened.headers.get("referrer-policy")).toBe("same-origin");
+      expect(opened.headers.get("cache-control")).toContain("no-store");
+      expect(opened.headers.get("x-robots-tag")).toContain("noindex");
+    }
+    expect(jar.names().filter((n) => n.endsWith("session_token"))).toEqual([]);
+    await pressButton(link, jar);
     expect(jar.names()).toContain("mw-platform.session_token");
+    // Pressed again: the link is used up.
+    const again = await pressButton(link, new Jar());
+    expect(new URL(again.location!, app.origin).searchParams.get("error")).toBe("link");
   });
 
   it("Google: a new user signs in through the app's callback (the provider faked)", async () => {
