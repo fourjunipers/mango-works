@@ -90,7 +90,7 @@ begin
   return new;
 end;
 $function$;
-revoke all on function platform_private.order_lines_once() from public, anon, authenticated;
+revoke all on function platform_private.order_lines_once() from public, anon, authenticated, service_role;
 
 create trigger order_lines_once
 before insert on platform.order_lines
@@ -356,7 +356,7 @@ as $function$
       where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = p_rental_id
         and l.kind in ('period', 'extra') and not platform_private.line_taken_back(l.id)));
 $function$;
-revoke all on function platform_private.line_price_rest(uuid, uuid, uuid) from public, anon, authenticated;
+revoke all on function platform_private.line_price_rest(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
 -- 5. History -----------------------------------------------------------------------------------------
 create or replace function platform.order_history(p_tenant_id uuid, p_order_id uuid)

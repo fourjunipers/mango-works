@@ -32,6 +32,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-1`)
+
+Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, and `supabase/neon-only/20270101003795` for its grant.
+
+- **The price of a bike or gear line of a reserved or running order** can be typed on the order page, paid or not. Nothing is priced again: `changeLinePrice()` (`apps/platform/lib/line-price-change.ts`) works the line out from the price typed and what is stored; every other line, the coupon's part, the seasons and the deposit stay. A charge with no money is written again, any other stays with a difference beside it.
+- **`platform.change_line_price()`** stores it; `store_charges()` is as it was. The page's figures are compared before the store (`total_changed`), every live charge and its money under the lock (`charges_changed`).
+- **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried). With a pencil on it the page shows such a rental's months one by one.
+- **The part on the line** is `components/order/line-price-saved.tsx`, for the order sheet too.
+- **Known limits.** Someone without the permission to change prices can't change the dates of another bike on a charge that also holds a month with a price of its own (`price_change_not_allowed`). A rental whose own dates change takes the rental's price, not a one-month price. No pencil on services, fees, a late charge or a single future month.
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.
