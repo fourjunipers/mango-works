@@ -3831,3 +3831,60 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. For a payment, a
 | Where | English | ไทย |
 | --- | --- | --- |
 | `OrderActions.refusal.key_reused_money` | This was saved already with another amount. Look at the list below. | รายการนี้บันทึกไปแล้วด้วยจำนวนเงินอื่น โปรดดูรายการด้านล่าง |
+
+## Money rules, sign-in, and the customer's documents: lines that had no place here yet (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn, found missing from this list when the parts were put together.
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `Login.tooManyTries` | Too many tries. Wait 15 minutes, or sign in another way. | ลองหลายครั้งเกินไป โปรดรอ 15 นาที หรือเข้าสู่ระบบด้วยวิธีอื่น |
+| `Login.confirmTitle` | Sign in to Mango Works | เข้าสู่ระบบ Mango Works |
+| `Login.confirmIntro` | Press the button to finish signing in. | กดปุ่มเพื่อเข้าสู่ระบบให้เสร็จ |
+| `Team.errorRecentSignIn` | To change a role, sign in again first (your sign-in is older than 10 minutes). | หากต้องการเปลี่ยนบทบาท โปรดเข้าสู่ระบบอีกครั้งก่อน (คุณเข้าสู่ระบบมานานกว่า 10 นาทีแล้ว) |
+| `FormErrors.invalid_renewal` | This record couldn’t be saved. Check its type and its dates. | บันทึกรายการนี้ไม่ได้ กรุณาตรวจประเภทและวันที่ |
+| `FleetCare.refusal.invalid_renewal` | This record can't be saved like this. Check its kind and dates. | บันทึกแบบนี้ไม่ได้ ตรวจสอบประเภทและวันที่ |
+| `OrderActions.refusal.hold_expired_money` | The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it. | การกันรถหมดเวลาแล้ว จึงยังไม่ได้บันทึกเงินนี้ โปรดกันรถหรือจองอีกครั้งก่อน แล้วค่อยบันทึกเงิน |
+| `OrderActions.refusal.hold_expired_money_online` | The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there. | การกันรถหมดเวลาแล้ว จึงยังไม่ได้บันทึกเงินนี้ คำสั่งซื้อออนไลน์นี้กันรถอีกครั้งไม่ได้ โปรดสร้างคำสั่งซื้อใหม่ แล้วบันทึกเงินที่นั่น |
+| `OrderActions.hold.moneyAfter` | Money came in after the hold ran out. Check that the vehicle is still free. | มีเงินเข้าหลังจากการกันรถหมดเวลา โปรดตรวจสอบว่ารถยังว่างอยู่ |
+| `OrderActions.money.nothingReserved` | No vehicle is reserved. Reserve the order first. | ยังไม่ได้จองรถ โปรดจองคำสั่งซื้อก่อน |
+| `Customers.field.passport_number` | Passport number | เลขหนังสือเดินทาง |
+| `Customers.form.problem.numberLetters` | Use only the letters A to Z, digits, spaces, / and -. | ใช้ได้เฉพาะตัวอักษร A ถึง Z ตัวเลข เว้นวรรค / และ - |
+| `Customers.merge.photos` | {count, plural, one {# document photo moves} other {# document photos move}}. | {count, plural, other {ย้ายรูปเอกสาร # รูป}} |
+| `Customers.merge.whichNumber` | Which passport number stays? | จะเก็บเลขหนังสือเดินทางไหนไว้ |
+| `Customers.merge.numberOf` | {number}, {name} | {number}, {name} |
+| `Customers.merge.numberUnreadable` | {name}: this number can't be read any more | {name}: อ่านเลขนี้ไม่ได้แล้ว |
+| `Customers.merge.numberOther` | The other number will be lost. | อีกเลขหนึ่งจะหายไป |
+| `Customers.merge.numberNeeded` | Choose which passport number stays. | โปรดเลือกว่าจะเก็บเลขหนังสือเดินทางไหนไว้ |
+| `Customers.merge.notShown` | can't be shown here | แสดงที่นี่ไม่ได้ |
+| `Customers.merge.numberChanged` | {name}'s passport number was changed. Check it. | เลขหนังสือเดินทางของ {name} ถูกเปลี่ยนไปแล้ว โปรดตรวจสอบ |
+| `Customers.delete.erased.number` | The passport number | เลขหนังสือเดินทาง |
+| `Customers.delete.erased.photos` | {count, plural, one {# document photo} other {# document photos}}, from Google Drive too | รูปเอกสาร {count, plural, other {# รูป}} รวมถึงใน Google Drive |
+| `Customers.delete.filesLeft` | {count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive. | กำลังลบรูปออกจาก Google Drive อีก {count, plural, other {# รูป}} |
+| `Customers.delete.filesLeftLink` | See what is left in Settings | ดูรูปที่ยังเหลือในการตั้งค่า |
+| `Customers.delete.filesLeftUnknown` | We couldn't check whether photos are still in Google Drive. | ตรวจสอบไม่ได้ว่ายังมีรูปเหลืออยู่ใน Google Drive หรือไม่ |
+| `Customers.number.unreadable` | Can't be read, type it again. | อ่านเลขนี้ไม่ได้ โปรดพิมพ์ใหม่ |
+| `Customers.number.failed` | The passport number couldn't be read. Refresh the page. | อ่านเลขหนังสือเดินทางไม่สำเร็จ โปรดโหลดหน้าใหม่ |
+| `Customers.number.help` | As printed in the passport. You can leave it empty. | ตามที่พิมพ์ในหนังสือเดินทาง ไม่ใส่ก็ได้ |
+| `Files.photos.take` | Take photo | ถ่ายรูป |
+| `Files.photos.choose` | Choose from phone | เลือกจากโทรศัพท์ |
+| `Files.photos.chooseFile` | Choose a file | เลือกไฟล์ |
+| `Files.photos.count` | {count, plural, one {# photo} other {# photos}} | {count, plural, other {# รูป}} |
+| `Files.photos.waiting` | They are sent when you save the customer. | รูปจะถูกส่งเมื่อบันทึกลูกค้า |
+| `Files.photos.removeOne` | Remove {type} | นำ{type}ออก |
+| `Files.photos.sending` | Customer saved. Sending photo {number} of {count}… | บันทึกลูกค้าแล้ว กำลังส่งรูปที่ {number} จาก {count}… |
+| `Files.photos.notArrived` | {count, plural, one {The customer is saved, but # photo didn't arrive. Add it again on their page.} other {The customer is saved, but # photos didn't arrive. Add them again on their page.}} | บันทึกลูกค้าแล้ว แต่มี {count, plural, other {# รูป}}ที่ส่งไม่ถึง โปรดเพิ่มอีกครั้งในหน้าของลูกค้า |
+| `Files.photos.notArrivedOne` | {type}: {why} | {type} สาเหตุ: {why} |
+| `Files.photos.openCustomer` | Open the customer | เปิดหน้าลูกค้า |
+| `Files.photos.listFailed` | The photos couldn't be read. Refresh the page. | อ่านรูปไม่ได้ โปรดโหลดหน้าใหม่ |
+| `Reports.holding.title` | Canceled orders that still hold money | คำสั่งซื้อที่ยกเลิกแล้วแต่ยังมีเงินค้างอยู่ |
+| `Reports.cashOut.note` | Only cash from the drawer, so never take this off a profit. | เฉพาะเงินสดจากลิ้นชักเท่านั้น อย่านำยอดนี้ไปหักจากกำไร |
+
+Moto Mangos, `apps/marketplace/messages/th.json`:
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `Login.tooManyTries` | Too many tries. Wait 15 minutes, or sign in another way. | ลองหลายครั้งเกินไป โปรดรอ 15 นาที หรือเข้าสู่ระบบด้วยวิธีอื่น |
+| `Login.confirmTitle` | Sign in to Moto Mangos | เข้าสู่ระบบ Moto Mangos |
+| `Login.confirmIntro` | Press the button to finish signing in. | กดปุ่มเพื่อเข้าสู่ระบบให้เสร็จ |
+| `Login.confirmButton` | Sign in | เข้าสู่ระบบ |
