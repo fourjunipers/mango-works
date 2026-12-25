@@ -34,7 +34,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
 
-On `d38b6ef7` (booking-page-3). Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
+On `1d97be3` (booking-page-4). Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
 
 - **"Booked", to the customer, by itself:** queued in the booking's own transaction when an order of the page becomes `booked` (trigger `orders_booking_mails`), in the language booked in, with the shop as sender and its address as reply-to. Never for an order made at the counter: no confirmation existed for those, and none was added.
 - **"New online booking", to the shop,** in the same step, to where the shop's other mails go: who, what, when, phone, hotel, a link to the order (needs `MW_SITE_URL`).
@@ -43,7 +43,7 @@ On `d38b6ef7` (booking-page-3). Migration `20270101003910`. Sending is still off
 - **What is true when it leaves:** the outbox holds the order's id and the language; all else is read at sending. Canceled first: neither goes. Moved: the new time. Merged: the kept customer. Deleted: none, and the shop's mail forgets who it was. A day late, or after the pickup: not sent.
 - **A mail never stops a booking:** the trigger works in an inner block; a failure there leaves a warning and no mail.
 - **The sender runs every minute** (was every five): one line in `netlify/functions/send-messages.mts`.
-- **571 functions, aggregate `fa549b9bc5a8a6fd89906d3daff8d66d`** (the standard check); 564, `9dc05cdcb8996255836c33252473e167` before. 7 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
+- **571 functions, aggregate `96995d8e8f181c3d61feadfc64180fba`** (the standard check); 564, `6229b5f2b87d3ea41a5f6e66826334c1` before. 7 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
 - **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing). Nobody is told that a "Booked" didn't arrive. An online order can't be restored by staff.
 - **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
 
