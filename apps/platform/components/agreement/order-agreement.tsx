@@ -237,7 +237,7 @@ function Give({ slug, orderId, timeZone, agreements, onAddCustomer, pickedUp, se
         )}
       </div>
       {sends && sending > 0 && (
-        <SendLink key={sending} slug={slug} orderId={orderId} timeZone={timeZone} current={agreements.link?.id ?? null} />
+        <SendLink key={sending} slug={slug} orderId={orderId} timeZone={timeZone} current={agreements.link?.state === "open" ? agreements.link.id : null} />
       )}
     </>
   );

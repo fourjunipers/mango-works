@@ -297,7 +297,7 @@ test("another link opened in the same browser: the first page signs nothing and 
   await expect(end(page)).toContainText("Signed. Thank you");
   expect([await signedOn(one), await signedOn(two)]).toEqual([1, 0]);
   await openOrder(one);
-  await expect(card().getByTestId("signed-by")).toHaveText(`Signed by ${ORDERED}`);
+  await expect(card().getByTestId("signed-by")).toHaveText(`Signed by ${ORDERED} To check`);
 });
 
 test("the answer is lost: never called not signed, and sent again it is signed once; the order changed: it is read again", async ({ browser }) => {

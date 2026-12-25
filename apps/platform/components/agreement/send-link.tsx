@@ -40,7 +40,7 @@ function Told({ problem }: { problem: Problem }) {
   );
 }
 
-/** Makes a link as it appears, once, and offers it to the device's own share list. */
+/** Makes a link as it appears, once, and offers it to the device's own share list. `current`: the order's open link. */
 export function SendLink({ slug, orderId, timeZone, current }: About & { timeZone: string; current: string | null }) {
   const t = useTranslations("Agreements.link");
   const [answer, setAnswer] = useState<{ made: MadeAgreementLink } | { problem: Problem } | null>(null);
@@ -74,7 +74,7 @@ export function Made({ made, timeZone, current }: { made: MadeAgreementLink; tim
   const box = useRef<HTMLInputElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const sharing = useRef(false);
-  // Once the order was read with this link on it, another one there means that this one is over.
+  // Once the order was read with this link open on it, anything else there means that this one is over.
   const [seen, setSeen] = useState(false);
   if (!seen && current === made.id) setSeen(true);
   useEffect(() => top.current?.focus(), []);

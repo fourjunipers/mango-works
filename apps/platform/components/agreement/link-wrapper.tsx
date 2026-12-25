@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { sendSign } from "@/lib/agreement/answer";
 import { LINK_PATH, LINK_SIGN_PATH, READ_PATH } from "@/lib/agreement/link";
 import { signedPart } from "@/lib/agreement/page-state";
+import { tokenInAddress } from "@/lib/join-address";
 import { CustomerPage, type CustomerPageProps, type End } from "./customer-page";
 
 /**
@@ -45,6 +46,15 @@ export function LinkEnding({ end }: { end: End["kind"] }) {
   // As on the shop's device: the filled page's own data goes from the document too.
   useEffect(() => {
     for (const script of document.querySelectorAll("script:not([src])")) script.remove();
+  }, []);
+  // After signing the address is the start page's, so a link opened in this tab
+  // changes only the part after the #: the start page has to take it from there.
+  useEffect(() => {
+    const again = () => {
+      if (tokenInAddress(window.location)) window.location.reload();
+    };
+    window.addEventListener("hashchange", again);
+    return () => window.removeEventListener("hashchange", again);
   }, []);
   return (
     <div data-testid="agreement-end" data-end={end} className="flex min-h-[80svh] flex-col items-center justify-center gap-6 text-center">
