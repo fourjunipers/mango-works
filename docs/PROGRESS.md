@@ -34,7 +34,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
-One branch and one PR for the next three sections: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`) and the papers' screens (`292f982`), on top of lost answers, the agreement text and file storage (`01e8b76`), which merge first. Nothing new is built here.
+One branch and one PR for the next three sections: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`) and the papers' screens (`292f982`), on top of lost answers and the agreement text (merged, PR 388 and PR 385) and file storage (PR 387, `91c79ad`, files-16), which merges first. Nothing new is built here.
 
 - **Numbers:** `platform_cover_prices` is `20270101003630` and `platform_time_between` is `20270101003640` (they were `3400`, the agreement's number, and `3410`). Their text is the same but for their own number in two column comments.
 - **Settings' menu:** Agreement, Papers (the owner alone), Fleet care, File storage (only while it is switched on). A manager sees all but Papers.
