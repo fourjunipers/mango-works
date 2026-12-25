@@ -277,7 +277,7 @@ export async function getModel(tenantId: string, id: string) {
     supabase
       .from("products")
       .select(
-        "id, name, type, catalog_id, make, model, vehicle_type, cc, transmission, description, bookable_online, buffer_before_minutes, buffer_after_minutes, min_age, licence_class, categories, catalog_rejected_at, catalog_reject_reason, catalog_approved_at, retired_at, product_listings(enabled, instant_units, request_units, ready_now, lead_time_hours)",
+        "id, name, type, catalog_id, make, model, vehicle_type, cc, transmission, description, bookable_online, buffer_after_minutes, min_age, licence_class, categories, catalog_rejected_at, catalog_reject_reason, catalog_approved_at, retired_at, product_listings(enabled, instant_units, request_units, ready_now, lead_time_hours)",
       )
       .eq("tenant_id", tenantId)
       .eq("id", id)
@@ -580,7 +580,7 @@ export async function getProduct(tenantId: string, id: string) {
   const { data, error } = await atMostOne(
     supabase
       .from("products")
-      .select("id, name, type, tracking, description, retired_at")
+      .select("id, name, type, tracking, description, retired_at, damage_cover")
       .eq("tenant_id", tenantId)
       .eq("id", id),
   );

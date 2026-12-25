@@ -65,6 +65,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   order,
@@ -1042,6 +1043,7 @@ describe("the hold", () => {
     const o = await order(shop, [
       { product: v.id, unit: v.units[0]!, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after: 30 });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });
@@ -1074,6 +1076,7 @@ describe("the hold", () => {
     const o = await order(shop, [
       { product: v.id, unit, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after: 30 });
     const done = async (called: Parameters<typeof answer>[0]) =>
       expect(await answer(called)).toMatchObject({ ok: true });
     await done(pickUp(db("staff"), shop, o.orderId));
@@ -1351,6 +1354,7 @@ describe("after a replaced hold", () => {
     const o = await order(shop, [
       { product: v.id, unit, from: span.start, to: span.end },
     ]);
+    asBookedBefore(o.orderId, { after: 30 });
     expect(await answer(pickUp(db("staff"), shop, o.orderId))).toMatchObject({
       ok: true,
     });

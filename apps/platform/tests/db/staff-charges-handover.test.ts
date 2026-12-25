@@ -12,6 +12,7 @@ import { readOrderView } from "@/lib/order-data";
 import { readStaffCharges } from "@/lib/staff-charges-data";
 import { createTenant, deleteTenant, sqlValue, type Db, type TestTenant } from "./helpers";
 import {
+  asBookedBefore,
   answer,
   between,
   order,
@@ -298,7 +299,6 @@ describe("the order page and the database name the same hand-over", () => {
 
   it("handed out in the time kept free before its booked start, and back; then the late one: the late one", async () => {
     const bike = await vehicle(shop);
-    run(`update platform.products set buffer_before_minutes = 60 where id = '${bike.id}';`);
     const early = between(-300, -240);
     const soon = between(30, 600);
     setGrace(shop, 600);
@@ -306,6 +306,8 @@ describe("the order page and the database name the same hand-over", () => {
       { product: bike.id, from: early.start, to: early.end, unit: bike.units[0] },
       { product: bike.id, from: soon.start, to: soon.end },
     ]);
+    // Booked before 20270101003410: an hour kept free before the start.
+    asBookedBefore(o.orderId, { before: 60 });
     const [a, b] = o.rentalIds.map((rentalId) => ({ orderId: o.orderId, rentalId }));
     await goOut(b);
     await comeBack(b);

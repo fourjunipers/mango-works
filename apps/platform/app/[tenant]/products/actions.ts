@@ -122,7 +122,10 @@ export async function createGeneralProduct(
   redirect(`/${slug}/products/${data}?added=1`);
 }
 
-/** A general product's name and description, and whether gear is tracked unit by unit. */
+/**
+ * A general product's name and description, whether gear is tracked unit by
+ * unit, and whether a service is damage cover.
+ */
 export async function saveGeneralProduct(
   _prev: FormState,
   formData: FormData,
@@ -135,6 +138,7 @@ export async function saveGeneralProduct(
     name: raw.name,
     description: raw.description,
     track_units: raw.track_units,
+    damage_cover: raw.damage_cover,
   });
   if (!parsed.success) return { errors: fieldErrors(parsed.error) };
   const { data, error } = await supabase
@@ -144,6 +148,9 @@ export async function saveGeneralProduct(
       description: parsed.data.description,
       ...(parsed.data.type === "gear"
         ? { tracking: parsed.data.track_units ? "unit" : "bulk" }
+        : {}),
+      ...(parsed.data.type === "service"
+        ? { damage_cover: parsed.data.damage_cover }
         : {}),
     })
     .eq("tenant_id", tenant.id)

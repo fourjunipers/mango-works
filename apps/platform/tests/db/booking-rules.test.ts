@@ -1099,16 +1099,16 @@ describe("booking_inputs(): the read", () => {
   });
 });
 
-describe("the shop's default buffers", () => {
-  it("widen a vehicle's window when it has none of its own, each side on its own; gear is not widened; a later change moves no block", async () => {
+describe("the shop's time between online bookings", () => {
+  it("counts for a vehicle that has none of its own, 0 of its own is none, and gear has none; no booking stores it, so a later change counts at once", async () => {
     const tenant = await createTenant("rules-buffers");
     try {
       await rulesAs(tenant, {
-        shop: { buffer_before_minutes: 60, buffer_after_minutes: 120 },
+        shop: { buffer_after_minutes: 180 },
       });
       const plain = await vehicle(1, { tenant });
-      const own = await vehicle(1, { tenant, before: 30 });
-      const none = await vehicle(1, { tenant, before: 0, after: 0 });
+      const own = await vehicle(1, { tenant, after: 30 });
+      const none = await vehicle(1, { tenant, after: 0 });
       const helmet = await general("gear", 2, tenant);
       const window = { starts_at: at(10, 10), ends_at: at(11, 10) };
       booked(
@@ -1132,21 +1132,12 @@ describe("the shop's default buffers", () => {
       };
       const iso = (d: number, h: number, m = 0) =>
         new Date(at(d, h).getTime() + m * 60_000).toISOString();
-      // The shop's hour before and two hours after.
-      expect(await periodOf(plain.id)).toBe(`${iso(10, 9)} to ${iso(11, 12)}`);
-      // Its own half hour before; the shop's two hours after.
-      expect(await periodOf(own.id)).toBe(
-        `${iso(10, 9, 30)} to ${iso(11, 12)}`,
-      );
-      // "No buffer" said on the product is its own choice.
-      expect(await periodOf(none.id)).toBe(`${iso(10, 10)} to ${iso(11, 10)}`);
-      expect(await periodOf(helmet.id)).toBe(
-        `${iso(10, 10)} to ${iso(11, 10)}`,
-      );
+      // Every one stores its own time only.
+      for (const p of [plain, own, none, helmet])
+        expect(await periodOf(p.id)).toBe(`${iso(10, 10)} to ${iso(11, 10)}`);
 
-      // The availability read widens the same way: a rental that starts
-      // inside the two hours after the return finds nothing free; one that
-      // starts after the buffers of both (2 hours after, 1 before) does.
+      // The availability read keeps the distance: the shop's three hours,
+      // the vehicle's own half hour, and none where it says 0.
       const free = async (productId: string, from: Date, to: Date) => {
         const { data, error } = await service.rpc("availability", {
           p_tenant_id: tenant.id,
@@ -1164,6 +1155,8 @@ describe("the shop's default buffers", () => {
       };
       expect(await free(plain.id, at(11, 12), at(12, 12))).toBe(0);
       expect(await free(plain.id, at(11, 13), at(12, 12))).toBe(1);
+      expect(await free(own.id, at(11, 10), at(12, 12))).toBe(0);
+      expect(await free(own.id, new Date(at(11, 10).getTime() + 30 * 60_000), at(12, 12))).toBe(1);
       expect(await free(none.id, at(11, 10), at(12, 12))).toBe(1);
       // And create_order() agrees with the read.
       expect(
@@ -1175,13 +1168,13 @@ describe("the shop's default buffers", () => {
         ),
       ).toBe("unavailable");
 
-      // The buffers were copied onto the reservation: a new default moves nothing.
+      // A new time moves no booking.
       const before = await periodOf(plain.id);
       await rulesAs(tenant, {
-        shop: { buffer_before_minutes: null, buffer_after_minutes: 600 },
+        shop: { buffer_after_minutes: 120 },
       });
       expect(await periodOf(plain.id)).toBe(before);
-      // But the next rental is asked with the new ones: no hour before now.
+      // But the next rental is asked with the new one.
       expect(await free(plain.id, at(11, 12), at(12, 12))).toBe(1);
     } finally {
       await deleteTenant(tenant);

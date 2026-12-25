@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { CustomerPicker } from "@/components/order/customer-picker";
 import { DateTimePicker } from "@/components/order/date-time-picker";
+import { NextPickup } from "@/components/order/next-pickup";
 import { useOrderFormat } from "@/components/order/format";
 import { RefusalMessage } from "@/components/order/refusal";
 import type { ActionResult } from "@/lib/order-calls";
@@ -37,6 +38,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   freeCounts,
+  nextPickupsOf,
   placeOrder,
   priceDraft,
   type CustomerHit,
@@ -154,6 +156,41 @@ export function NewOrderForm({
       clearTimeout(id);
     };
   }, [slug, draft, lines.length, round]);
+
+  // "Next pickup of this bike", asked again when a line's bike or dates
+  // change, and shown only for the lines it was asked for.
+  const asksKey = JSON.stringify([
+    locationId,
+    lines.map((l) => [l.productId, l.unitId, l.pickupAt, l.returnAt]),
+  ]);
+  const [pickups, setPickups] = useState<{ key: string; at: (string | null)[] } | null>(null);
+  useEffect(() => {
+    if (lines.length === 0) return;
+    let live = true;
+    const id = setTimeout(() => {
+      void answered(
+        () =>
+          nextPickupsOf(
+            slug,
+            locationId,
+            lines.map(({ productId, unitId, pickupAt, returnAt }) => ({
+              productId,
+              unitId,
+              pickupAt,
+              returnAt,
+            })),
+            products.filter((p) => p.type === "vehicle").map((p) => p.id),
+          ),
+        [],
+      ).then((at) => live && setPickups({ key: asksKey, at }));
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(id);
+    };
+    // asksKey holds what of `lines` is asked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, products, asksKey]);
 
   // While the draft as it stands is being priced, the last figures stay on
   // screen, dimmed, and Save waits: Reserve, Hold and Save as draft send
@@ -466,6 +503,10 @@ export function NewOrderForm({
                           </Button>
                         </div>
                       </div>
+                      <NextPickup
+                        at={pickups?.key === asksKey ? pickups.at[i] : null}
+                        timeZone={timeZone}
+                      />
                       {mayChangePrice && (
                         <PriceChange
                           index={i}

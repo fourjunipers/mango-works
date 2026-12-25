@@ -86,6 +86,8 @@ export async function getPriceCheckReads(
   locationId: string,
   productIds: readonly string[],
   span: { start: Date; end: Date },
+  /** Counted as an online customer would find it: with the time between online bookings. */
+  online = false,
 ): Promise<{ inputs: BookingInputs; rows: AvailabilityRow[] } | null> {
   if (productIds.length === 0) return null;
   const supabase = await createClient();
@@ -107,6 +109,7 @@ export async function getPriceCheckReads(
           location_id: locationId,
           starts_at: span.start.toISOString(),
           ends_at: span.end.toISOString(),
+          ...(online ? { online } : {}),
         })),
       }),
     ]);

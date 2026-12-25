@@ -168,7 +168,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 ### Booking rules (`en/booking-rules`)
 
-- [Set your booking rules](en/booking-rules/set-booking-rules.md): notice, cut-off, minimum days, time free, hold length, overbooking
+- [Set your booking rules](en/booking-rules/set-booking-rules.md): notice, cut-off, minimum days, time between online bookings, hold length, overbooking
 
 ### Price check (`en/price-check`)
 

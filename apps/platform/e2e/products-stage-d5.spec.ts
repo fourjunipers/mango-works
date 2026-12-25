@@ -402,9 +402,10 @@ test("general products get only their ways of pricing; a free service on the lis
   const service = `Wash ${stamp()}`;
   const serviceAddress = await addGeneral(page, "Service or extra", service);
   await productTabs(page).getByRole("link", { name: "Pricing" }).click();
+  // A service may use a price list since 24 Dec 2026 (damage cover).
   await expect(
     page.getByRole("radio", { name: /^By rental length/ }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   await expect(
     page.getByRole("radio", { name: /^Flat fee per period/ }),
   ).toBeVisible();

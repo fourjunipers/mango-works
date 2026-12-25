@@ -793,6 +793,38 @@ describe("the people an order names", () => {
 });
 
 describe("stage 9: the menu's coupon and unarchive entries", () => {
+  it("offers Confirm on the team's own hold, never on a customer's unpaid online one (order_caller() refuses it)", () => {
+    const held = (channel: string) =>
+      orderViewFrom(
+        read({
+          order: { ...read().order, status: "new", display_status: "new", channel } as OrderViewRead["order"],
+        }),
+        NOW,
+      ).main;
+    expect(held("walk_in")).toMatchObject({ action: "confirm" });
+    for (const channel of ["booking_page", "marketplace", "api"])
+      expect(held(channel), channel).toBeNull();
+  });
+
+  it("a booking of the shop's own page that is still held offers the cancel and nothing else; confirmed, it is an order like any other", () => {
+    const of = (status: "new" | "booked", channel: string) => {
+      const view = orderViewFrom(
+        read({
+          order: { ...read().order, status, state: "reserved", channel } as OrderViewRead["order"],
+          rentals: [rental("1", { stage: status === "new" ? "held" : "reserved" })],
+        }),
+        NOW,
+      );
+      return {
+        more: view.more.map((m) => m.action),
+        rental: view.rentals[0].actions.map((a) => a.action),
+      };
+    };
+    expect(of("new", "booking_page")).toEqual({ more: ["cancel_order"], rental: [] });
+    expect(of("new", "walk_in").rental).toEqual(["assign_unit", "change_dates", "cancel_rental"]);
+    expect(of("booked", "booking_page")).toEqual(of("booked", "walk_in"));
+  });
+
   it("offers the coupon only on a held or draft order", () => {
     const of = (status: string) =>
       orderViewFrom(read({ order: { ...read().order, status, state: "reserved" } }), NOW)

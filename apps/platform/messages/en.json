@@ -657,7 +657,7 @@
     },
     "bookingRules": {
       "title": "Booking rules",
-      "intro": "How far ahead bookings must be made, how short a rental can be, the time kept free around a rental, and how long a booking is held while someone pays.",
+      "intro": "How far ahead bookings must be made, how short a rental can be, the time between online bookings, and how long a booking is held while someone pays.",
       "shop": {
         "title": "The whole shop",
         "intro": "These apply at every location.",
@@ -665,16 +665,15 @@
         "overbookingHelp": "On: when every vehicle is taken, staff can still save a booking. It is saved as a shortage, waiting for a vehicle to be assigned, and you must find one before pickup. Bookings made online are never overbooked.",
         "hold": "Hold length (minutes)",
         "holdHelp": "How long a booking keeps its vehicle while the customer pays: 5 to 60 minutes.",
-        "bufferBefore": "Time free before (hours)",
-        "bufferAfter": "Time free after (hours)",
-        "bufferHelp": "For vehicles that have no time of their own. Blank is none; up to 168 hours."
+        "timeBetween": "Time between online bookings (hours)",
+        "timeBetweenHelp": "A customer can book a vehicle online only this long after its return, and must bring it back this long before its next pickup. 0 is none; up to 168 hours. Your team is not bound by it. A vehicle product can have its own."
       },
       "location": {
         "title": "Your location",
         "titleNamed": "Location: {name}",
         "intro": "Blank is no rule. Bookings staff make in the app need no notice.",
         "notice": "Minimum notice (hours)",
-        "noticeHelp": "How long before pickup an online booking must be made: 0 to 720 hours.",
+        "noticeHelp": "How long before pickup an online booking must be made: 0 to 720 hours. 0 is none.",
         "cutoff": "Cut-off before closing (minutes)",
         "cutoffHelp": "For “Ride today” on Moto Mangos: no new same-day booking this long before you close. 0 to 1,440 minutes.",
         "minDaysAdvance": "Minimum days, booked ahead",
@@ -688,7 +687,8 @@
         "none": "No vehicle products yet.",
         "advance": "Booked ahead (days)",
         "walkin": "Walk-in (days)"
-      }
+      },
+      "filledIn": "Filled in for you. It counts once you press Save."
     },
     "orders": {
       "title": "Orders",
@@ -1015,7 +1015,8 @@
     "coupon_used_up": "This coupon has been used as many times as it allows, so nothing was booked. Send the booking again without the code.",
     "couponAmountTooLong": "That amount is too long: 18 digits at most.",
     "bookingRulesHold": "Enter a hold length from 5 to 60 minutes.",
-    "bookingRulesNotice": "Enter whole hours from 0 to 720, or leave it blank.",
+    "bookingRulesNotice": "Enter whole hours from 0 to 720. 0 is no notice.",
+    "bookingRulesTimeBetween": "Enter the hours, or 0 for no time between.",
     "bookingRulesCutoff": "Enter whole minutes from 0 to 1,440, or leave it blank.",
     "bookingRulesMinDays": "Enter whole days from 1 to 365, or leave it blank.",
     "bookingRulesOwnerOrManager": "Only an owner or a manager can change the booking rules.",
@@ -1107,9 +1108,8 @@
       "nameHelp": "What you call it. Put the make, model and years in the name if you want them. No two products can have the same name.",
       "description": "Description",
       "bookableOnline": "Can be booked online",
-      "bufferBefore": "Buffer before pickup (hours)",
-      "bufferAfter": "Buffer after return (hours)",
-      "bufferHelp": "Decimals are fine: 0.5 is half an hour. Blank uses the shop default.",
+      "timeBetween": "Time between online bookings (hours)",
+      "timeBetweenHelp": "Blank uses the shop's time. 0 is none. Your team is not bound by it. Decimals are fine: 0.5 is half an hour.",
       "minAge": "Minimum age",
       "licenceClass": "Licence class",
       "instantUnits": "Instant units",
@@ -1849,6 +1849,7 @@
         "categories": "Categories",
         "deposit": "Deposit (minor units)",
         "bookable_online": "Can be booked online",
+        "damage_cover": "Damage cover",
         "marketplace_listed": "Listed on Moto Mangos",
         "instant_units": "Instant units",
         "request_units": "Request units",
@@ -2009,6 +2010,8 @@
       "description": "Description",
       "trackUnits": "Track each unit on its own",
       "trackUnitsHelp": "Each unit gets its own line, and a label if you want one. Leave it off to count them only.",
+      "damageCover": "This is damage cover",
+      "damageCoverHelp": "Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service.",
       "quantity": "Quantity",
       "quantityAt": "Quantity at {location}",
       "quantityHelp": "How many you have. You can change it later on the Stock tab.",
@@ -2495,6 +2498,7 @@
     }
   },
   "OrderPage": {
+    "onlineHold": "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
     "status": {
       "held": "Held",
       "draft": "Draft",
@@ -2823,6 +2827,7 @@
       "unknown": "The database refused this ({reason}). Nothing was changed.",
       "look_at_readings": "Nothing was saved: an odometer reading needs a look. Open the dialog again and check it.",
       "not_allowed": "Your role or the shop's staff permissions don't allow this.",
+      "online_hold": "The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed.",
       "not_found": "This order, or something on it, no longer exists.",
       "try_again": "Someone else was changing this order. Nothing was saved: try again.",
       "not_booked": "The order isn't booked (its hold may have run out), so this wasn't done.",
@@ -4449,5 +4454,8 @@
     "noAnswer": "No answer came back. The customer may have been added: look at the order. Pressing again never adds them twice.",
     "couponUsedUp": "This customer has already used this order's coupon as often as it allows. Nothing was saved. Pick another customer, or change the coupon first: “Change coupon” on a draft, after “Back to draft” on a reserved order.",
     "holdExpired": "The hold ran out, so the customer wasn't added. The order is a draft now: press the button again to add the customer."
+  },
+  "NextPickup": {
+    "line": "Next pickup of this bike: {when}."
   }
 }

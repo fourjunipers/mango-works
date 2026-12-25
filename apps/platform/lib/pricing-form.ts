@@ -36,14 +36,14 @@ export type ListKind = "amounts" | "multipliers";
 export const periods = ["hour", "day", "week", "month"] as const;
 
 /**
- * The ways of pricing each type may use (decision 29), in the order they
- * are offered. The database holds the same rule
+ * The ways of pricing each type may use (decision 29; a service on a price
+ * list, for damage cover: Mark, 24 Dec 2026), in the order they are offered. The database holds the same rule
  * (product_pricing_method_by_type_check, pricing_method_not_allowed).
  */
 export const methodsFor: Record<ProductType, readonly Method[]> = {
   vehicle: ["tiered", "per_period"],
   gear: ["tiered", "per_period", "fixed"],
-  service: ["per_period", "fixed", "free"],
+  service: ["tiered", "per_period", "fixed", "free"],
   sale_item: ["fixed"],
 };
 

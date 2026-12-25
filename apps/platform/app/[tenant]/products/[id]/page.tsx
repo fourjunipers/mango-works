@@ -392,7 +392,6 @@ async function DetailsTab({
             name: model.name,
             description: model.description ?? "",
             bookable_online: model.bookable_online,
-            buffer_before_hours: minutesToHours(model.buffer_before_minutes),
             buffer_after_hours: minutesToHours(model.buffer_after_minutes),
             min_age: text(model.min_age),
             licence_class: model.licence_class ?? "",
