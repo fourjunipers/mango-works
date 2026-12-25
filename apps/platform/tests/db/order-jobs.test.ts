@@ -21,7 +21,7 @@ import {
   outbox,
   outOrder,
   outUntil,
-  queueDue,
+  queueAndPress as queueDue,
   service,
   setShop,
   ts,

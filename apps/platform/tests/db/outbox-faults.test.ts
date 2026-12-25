@@ -47,7 +47,7 @@ import {
   outbox,
   outOrder,
   outUntil,
-  queueDue,
+  queueAndPress as queueDue,
   setShop,
   sweep,
   ts,

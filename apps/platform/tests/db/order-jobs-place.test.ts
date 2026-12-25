@@ -16,7 +16,7 @@ import {
   customerWith,
   outbox,
   outOrder,
-  queueDue,
+  queueAndPress as queueDue,
   setShop,
 } from "./order-jobs";
 import { deadlocks } from "./order-status";

@@ -38,7 +38,7 @@ import {
   type TestTenant,
 } from "./helpers";
 import { money, serverPays } from "./ledger";
-import { outbox, outUntil, queueDue, ts } from "./order-jobs";
+import { outbox, outUntil, queueAndPress as queueDue, ts } from "./order-jobs";
 import {
   answer,
   deadlocks,

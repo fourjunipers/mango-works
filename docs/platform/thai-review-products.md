@@ -4371,3 +4371,88 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `OrderActions.refusal.nothing_to_send` | There is no email to send for this order now. | ตอนนี้ไม่มีอีเมลที่ต้องส่งสำหรับออเดอร์นี้ |
 | `OrderActions.refusal.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
 | `OrderActions.refusal.may_have_been_sent` | The last email may have arrived. Look at the order again before you send another. | อีเมลครั้งก่อนอาจส่งถึงแล้ว กรุณาดูออเดอร์อีกครั้งก่อนส่งซ้ำ |
+
+## Papers and late rentals by email, Messages (26 Dec 2026)
+
+`Emails.paper.*` is what a customer reads; the rest is for staff. The four words of Settings › Orders are changed ones.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderMail.send` | Send by email | ส่งทางอีเมล |
+| `OrderMail.sendNow` | Send | ส่ง |
+| `OrderMail.again` | Send again | ส่งอีกครั้ง |
+| `OrderMail.sending` | Sending… | กำลังส่ง… |
+| `OrderMail.to` | This email goes to | อีเมลนี้จะส่งถึง |
+| `OrderMail.noEmail` | The customer has no email address. Add it to the customer first. | ลูกค้าไม่มีอีเมล กรุณาเพิ่มอีเมลให้ลูกค้าก่อน |
+| `OrderMail.noReply` | Your shop has no email address for the customer's answer, so nothing can be sent. | ร้านของคุณยังไม่มีอีเมลสำหรับรับคำตอบจากลูกค้า จึงยังส่งไม่ได้ |
+| `OrderMail.toLocations` | Add it in Locations | เพิ่มได้ที่ สาขา |
+| `OrderMail.passport` | The customer's passport number is in the agreement. Check the address well. | ในสัญญามีเลขหนังสือเดินทางของลูกค้า กรุณาตรวจอีเมลให้ดี |
+| `OrderMail.state.waiting` | Email waiting to be sent. | อีเมลกำลังรอส่ง |
+| `OrderMail.state.sent` | Emailed {time}. | ส่งอีเมลแล้ว {time} |
+| `OrderMail.state.returned` | The email came back. | อีเมลถูกตีกลับ |
+| `OrderMail.state.unclear` | We don't know if the email arrived. | ไม่แน่ใจว่าอีเมลถึงลูกค้าหรือไม่ |
+| `OrderMail.state.not_sent` | The email wasn't sent. | อีเมลไม่ได้ถูกส่ง |
+| `OrderMail.refused.other_customer` | Made for another customer, so it can't be emailed. | ออกให้ลูกค้าคนอื่น จึงส่งทางอีเมลไม่ได้ |
+| `OrderMail.refused.to_check` | Check it first, then it can be emailed. | ตรวจสอบก่อน แล้วจึงส่งทางอีเมลได้ |
+| `OrderMail.address.returned` | An email to this address came back. Is it right? | อีเมลที่ส่งไปที่อยู่นี้เคยถูกตีกลับ ที่อยู่ถูกต้องหรือไม่ |
+| `OrderMail.address.complained` | This address reported an email from you as spam. | ที่อยู่นี้เคยแจ้งว่าอีเมลของร้านเป็นสแปม |
+| `OrderMail.ask.sent` | It was emailed already, {time}. Send it once more? | ส่งทางอีเมลไปแล้ว {time} ต้องการส่งอีกครั้งหรือไม่ |
+| `OrderMail.ask.unclear` | We don't know if the last one arrived. The customer may get it twice. | ไม่แน่ใจว่าอีเมลครั้งก่อนถึงหรือไม่ ลูกค้าอาจได้รับซ้ำ |
+| `OrderMail.refusal.email_changed` | The customer's address has changed. Look at it again, then press Send. | อีเมลของลูกค้าเปลี่ยนแล้ว ตรวจดูอีกครั้งแล้วกดส่ง |
+| `OrderMail.refusal.nothing_to_send` | This can't be sent any more: the order has changed. Nothing was sent. | ส่งไม่ได้แล้ว เพราะออเดอร์เปลี่ยนไป ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.already_sent` | It was sent already. Look at it again before you send it once more. | ส่งไปแล้ว กรุณาตรวจดูก่อนส่งอีกครั้ง |
+| `OrderMail.refusal.may_have_been_sent` | The last one may have arrived. Look at it again before you send it once more. | อีเมลครั้งก่อนอาจถึงแล้ว กรุณาตรวจดูก่อนส่งอีกครั้ง |
+| `OrderMail.refusal.not_allowed` | Your role can't send emails to customers. | สิทธิ์ของคุณส่งอีเมลถึงลูกค้าไม่ได้ |
+| `OrderMail.refusal.try_again` | Someone else is working on this order. Nothing was sent: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ส่ง ลองอีกครั้ง |
+| `OrderMail.refusal.no_answer` | No answer came back. Press Send again: the customer still gets it only once. | ไม่ได้รับคำตอบ กดส่งอีกครั้งได้ ลูกค้าจะได้รับเพียงครั้งเดียว |
+| `OrderMail.refusal.sending_off` | Emails are switched off now. Nothing was sent. | ตอนนี้ปิดการส่งอีเมลอยู่ ยังไม่ได้ส่ง |
+| `OrderMail.refusal.other` | It could not be sent. Nothing was sent. | ส่งไม่ได้ ยังไม่ได้ส่งอะไร |
+| `OrderMail.top.returned` | An email to {email} came back. Ask the customer for the right address. Until it is changed, no email goes there by itself. | อีเมลที่ส่งถึง {email} ถูกตีกลับ กรุณาถามอีเมลที่ถูกต้องจากลูกค้า ระบบจะไม่ส่งอีเมลอัตโนมัติไปที่นี่จนกว่าจะเปลี่ยน |
+| `OrderMail.top.complained` | {email} reported an email from you as spam. Until the address is changed, no email goes there by itself. | {email} แจ้งว่าอีเมลของร้านเป็นสแปม ระบบจะไม่ส่งอีเมลอัตโนมัติไปที่นี่จนกว่าจะเปลี่ยนอีเมล |
+| `OrderMail.late.end_of_rental` | The rental has ended. | การเช่าสิ้นสุดแล้ว |
+| `OrderMail.late.overdue_customer` | The rental is overdue. | การเช่าเกินกำหนดคืนแล้ว |
+| `OrderMail.lateList.title` | Remind customers by email | เตือนลูกค้าทางอีเมล |
+| `OrderMail.lateList.ended` | Rental ended | การเช่าสิ้นสุดแล้ว |
+| `OrderMail.lateList.days` | {days, plural, one {# day late} other {# days late}} | {days, plural, other {เกินกำหนด # วัน}} |
+| `OrderMail.lateList.order` | Order #{number} | ออเดอร์ #{number} |
+| `OrderMail.messages` | {count, plural, one {Messages (#)} other {Messages (#)}} | {count, plural, other {ข้อความ (#)}} |
+| `OrderMail.kind.booking_confirmed` | Booked | ยืนยันการจอง |
+| `OrderMail.kind.booking_new` | New online booking | การจองออนไลน์ใหม่ |
+| `OrderMail.kind.booking_canceled` | Booking canceled | ยกเลิกการจอง |
+| `OrderMail.kind.end_of_rental` | Rental ended | การเช่าสิ้นสุด |
+| `OrderMail.kind.overdue_customer` | Rental overdue | เกินกำหนดคืน |
+| `OrderMail.kind.overdue_staff` | Overdue alert | แจ้งเตือนเกินกำหนด |
+| `OrderMail.kind.paper` | Paper | เอกสาร |
+| `OrderMail.kind.agreement` | Signed agreement | สัญญาที่ลงนามแล้ว |
+| `OrderMail.toShop` | Your shop | ร้านของคุณ |
+| `OrderMail.toDeleted` | A deleted customer | ลูกค้าที่ถูกลบแล้ว |
+| `OrderMail.toEarlier` | {name}, at an earlier address | {name} ที่อีเมลเดิม |
+| `OrderMail.stands.waiting` | Waiting to be sent | กำลังรอส่ง |
+| `OrderMail.stands.sent` | Sent | ส่งแล้ว |
+| `OrderMail.stands.unclear` | May have been sent | อาจส่งแล้ว |
+| `OrderMail.stands.not_sent` | Not sent | ไม่ได้ส่ง |
+| `OrderMail.came.returned` | Came back | ถูกตีกลับ |
+| `OrderMail.came.complained` | Reported as spam | ถูกแจ้งว่าเป็นสแปม |
+| `OrderMail.why.address_changed` | The customer's address changed before it went. | อีเมลของลูกค้าเปลี่ยนก่อนส่ง |
+| `OrderMail.why.address_returned` | This address sent an earlier email back. | ที่อยู่นี้เคยตีกลับอีเมล |
+| `OrderMail.text` | Show the text | ดูข้อความ |
+| `Emails.paper.TI.subject` | Your tax invoice {number} from {shop} | ใบกำกับภาษีเลขที่ {number} จาก {shop} |
+| `Emails.paper.TI.body` | Thank you for your payment of {amount} on {date}. Your tax invoice is attached. | ขอบคุณสำหรับการชำระเงิน {amount} เมื่อวันที่ {date} ใบกำกับภาษีอยู่ในไฟล์แนบ |
+| `Emails.paper.RC.subject` | Your receipt {number} from {shop} | ใบเสร็จรับเงินเลขที่ {number} จาก {shop} |
+| `Emails.paper.RC.body` | Thank you for your payment of {amount} on {date}. Your receipt is attached. | ขอบคุณสำหรับการชำระเงิน {amount} เมื่อวันที่ {date} ใบเสร็จรับเงินอยู่ในไฟล์แนบ |
+| `Emails.paper.CN.subject` | Your credit note {number} from {shop} | ใบลดหนี้เลขที่ {number} จาก {shop} |
+| `Emails.paper.CN.body` | We gave you back {amount} on {date}. Your credit note is attached. | ทางร้านคืนเงิน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบลดหนี้อยู่ในไฟล์แนบ |
+| `Emails.paper.RF.subject` | Your refund receipt {number} from {shop} | ใบรับเงินคืนเลขที่ {number} จาก {shop} |
+| `Emails.paper.RF.body` | We gave you back {amount} on {date}. Your refund receipt is attached. | ทางร้านคืนเงิน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบรับเงินคืนอยู่ในไฟล์แนบ |
+| `Emails.paper.DP.subject` | Your deposit slip {number} from {shop} | ใบรับเงินประกันความเสียหายเลขที่ {number} จาก {shop} |
+| `Emails.paper.DP.body` | We received your deposit of {amount} on {date}. Your deposit slip is attached. | ทางร้านได้รับเงินประกัน {amount} แล้วเมื่อวันที่ {date} ใบรับเงินประกันความเสียหายอยู่ในไฟล์แนบ |
+| `Emails.paper.DR.subject` | Your deposit return slip {number} from {shop} | ใบคืนเงินประกันความเสียหายเลขที่ {number} จาก {shop} |
+| `Emails.paper.DR.body` | We gave you back {amount} of your deposit on {date}. Your deposit return slip is attached. | ทางร้านคืนเงินประกัน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบคืนเงินประกันความเสียหายอยู่ในไฟล์แนบ |
+| `Emails.paper.INV.subject` | Your invoice {number} from {shop} | ใบแจ้งหนี้เลขที่ {number} จาก {shop} |
+| `Emails.paper.INV.body` | Your invoice of {date} for {amount} is attached. | ใบแจ้งหนี้วันที่ {date} จำนวน {amount} อยู่ในไฟล์แนบ |
+| `Emails.paper.agreement.subject` | Your rental agreement with {shop} | สัญญาเช่าของคุณกับ {shop} |
+| `Emails.paper.agreement.body` | Your signed rental agreement is attached. | สัญญาเช่าที่คุณลงนามแล้วอยู่ในไฟล์แนบ |
+| `Settings.orders.alerts.customerDays` | Remind staff to email the customer after (days) | เตือนพนักงานให้ส่งอีเมลถึงลูกค้าหลังจาก (วัน) |
+| `Settings.orders.alerts.customerDaysHelp` | Optional, in the same way. Blank: no reminders to email. | ไม่บังคับ ใส่แบบเดียวกัน เว้นว่าง: ไม่เตือนให้ส่งอีเมล |
+| `Settings.orders.alerts.endOfRental` | Remind staff to send an email when a rental ends and the vehicle is not back | เตือนพนักงานให้ส่งอีเมลเมื่อหมดเวลาเช่าแต่ยังไม่คืนรถ |
+| `Settings.orders.alerts.endOfRentalHelp` | It goes only when someone presses Send, on the order or on the Dashboard under Late. | อีเมลจะส่งเมื่อมีคนกดส่งเท่านั้น ที่ออเดอร์หรือที่แดชบอร์ดในแท็บล่าช้า |

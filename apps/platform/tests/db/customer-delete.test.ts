@@ -28,7 +28,7 @@ import {
 import { baht, type Fields, mergeInto, person, rowOf, THAILAND } from "./customer-merge";
 import { anonClient, createTenant, type Db, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { makeOrder, serverPays } from "./ledger";
-import { outUntil, queueDue } from "./order-jobs";
+import { outUntil, queueAndPress as queueDue } from "./order-jobs";
 import { answer, cancel, minutes, order, returnRental, revertReturn, service, stateOf, unarchiveOrder, vehicle } from "./order-status";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";

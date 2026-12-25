@@ -226,6 +226,9 @@ const REVIEWED: Record<string, string> = {
     "The trigger of the customer's delete, which holds the customer's row `for update`: then outbox rows alone, in id order. The sender takes customers before outbox rows and never waits for either (root CLAUDE.md, the booking mails).",
   "platform.send_booking_canceled":
     "The order's row `for no key update`, with nothing in hand; then the insert of one outbox row (3.9).",
+  // ---- The order's mails (20270101003930).
+  "platform.send_order_mail":
+    "The order's row `for no key update`, with nothing in hand; everything is read under it; then the insert of one outbox row (3.9), whose key takes the customer's row `for key share` (root CLAUDE.md, the order's mails).",
   "platform.save_document_settings":
     "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
   "platform.save_location_hours":
