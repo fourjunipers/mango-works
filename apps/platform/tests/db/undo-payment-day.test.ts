@@ -1,0 +1,163 @@
+/**
+ * platform.undo_payment(), the day and the cash close (20270101003810).
+ * MONEY. "Its own business day at its place" and "before the cash close", on
+ * fixed days in one transaction that is rolled back (cash-clock.ts), with the
+ * real close_cash(). The first test is one day of a shop worked out by hand.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  type CloseAnswer,
+  type FixedDay,
+  jan,
+  onFixedDay,
+  type Role,
+  thb,
+} from "./cash-clock";
+import { deleteTenant, type TestTenant } from "./helpers";
+import { salesShop } from "./sales";
+
+let shop: TestTenant;
+
+beforeAll(async () => {
+  shop = await salesShop("undo-day");
+}, 60_000);
+afterAll(() => deleteTenant(shop));
+
+const undoOn = async (day: FixedDay, id: string, who: Role = "owner") => {
+  const { answer, raised } = await day.call<CloseAnswer>(
+    who,
+    `platform.undo_payment('${shop.id}', '${JSON.stringify({
+      payment_id: id,
+      idempotency_key: randomUUID(),
+    })}'::jsonb)`,
+  );
+  if (raised) throw new Error(`${raised.code} ${raised.message}`);
+  return answer!;
+};
+const REFUSED = (reason: string) => ({ ok: false, reason });
+
+/** Sales of the day and deposits of the day, as every report adds them up. */
+const salesOn = async (day: FixedDay, date: string) =>
+  JSON.parse(
+    await day.run(`
+      select jsonb_build_object('sales', coalesce(sum(m.sales), 0), 'deposits', coalesce(sum(m.deposits), 0))
+      from platform_private.sales_moves('${shop.id}', '-infinity', 'infinity', null) m
+      where m.day = '${date}';`),
+  ) as { sales: number; deposits: number };
+
+describe("one day by hand", () => {
+  it("cash 1,200; 5,000 typed for 500 and a deposit of 20,000 typed for 2,000; transfer 800: undone and typed right, the drawer and the sales are what the shop has", async () => {
+    await onFixedDay(shop, jan(4, "20:00"), async (day) => {
+      // The evening before: 1,000 left in the drawer.
+      await day.close(thb(1000), { opening_float: thb(1000) });
+      await day.clock(jan(5, "14:00"));
+      await day.paid(thb(1200), jan(5, "09:10"));
+      await day.paid(thb(800), jan(5, "10:00"), "transfer");
+      const wrong = await day.paid(thb(5000), jan(5, "14:02"));
+      const wrongDeposit = await day.depositIn(thb(20_000), jan(5, "14:02"));
+
+      // Before: the drawer should hold 1,000 + 1,200 + 5,000 + 20,000.
+      expect((await day.preview()).drawer_now).toBe(thb(27_200));
+      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(7000), deposits: thb(20_000) });
+
+      await day.clock(jan(5, "14:05"));
+      expect(await undoOn(day, wrong)).toMatchObject({ ok: true, amount: thb(5000) });
+      expect(await undoOn(day, wrongDeposit, "manager")).toMatchObject({ ok: true, amount: thb(20_000) });
+      // As if never typed: 1,000 + 1,200.
+      expect((await day.preview()).drawer_now).toBe(thb(2200));
+      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(2000), deposits: 0 });
+
+      await day.paid(thb(500), jan(5, "14:06"));
+      await day.depositIn(thb(2000), jan(5, "14:06"));
+      const shown = await day.preview();
+      expect(shown.drawer_now).toBe(thb(4700));
+      expect(shown.figures).toMatchObject({
+        cash_in: thb(6700),
+        cash_refunds: thb(5000),
+        deposit_cash_in: thb(22_000),
+        deposit_cash_out: thb(20_000),
+      });
+      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(2500), deposits: thb(2000) });
+      // Staff count 4,700 and the close finds no difference.
+      await day.clock(jan(5, "20:00"));
+      const { answer } = await day.close(thb(4700));
+      expect(answer).toMatchObject({ ok: true, expected_cash: thb(4700), difference: 0 });
+    });
+  });
+});
+
+describe("its own business day, at its place", () => {
+  it("up to the last second before midnight, and not one second after it", async () => {
+    await onFixedDay(shop, jan(4, "23:59:59"), async (day) => {
+      const first = await day.paid(thb(5000), jan(4, "23:50"));
+      const second = await day.paid(thb(5000), jan(4, "23:51"));
+      const deposit = await day.depositIn(thb(2000), jan(4, "00:00"));
+      expect(await undoOn(day, first)).toMatchObject({ ok: true });
+      await day.clock(jan(5, "00:00:00"));
+      expect(await undoOn(day, second)).toEqual(REFUSED("undo_day_over"));
+      expect(await undoOn(day, deposit)).toEqual(REFUSED("undo_day_over"));
+    });
+  });
+
+  it("the day of the place, not the server's: 03:00 UTC on the 5th is still the 4th in Honolulu", async () => {
+    await onFixedDay(shop, "2038-01-05T03:00:00Z", async (day) => {
+      const wrong = await day.paid(thb(5000), "2038-01-04T22:00:00Z");
+      const bangkok = await day.paid(thb(5000), "2038-01-04T16:00:00Z");
+      // In Bangkok the second one was yesterday, 23:00.
+      expect(await undoOn(day, bangkok)).toEqual(REFUSED("undo_day_over"));
+      await day.zone("Pacific/Honolulu");
+      expect(await undoOn(day, wrong)).toMatchObject({ ok: true });
+    });
+  });
+
+  it("a payment dated the day before is of the day before", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const late = await day.paid(thb(5000), jan(4, "18:00"), "cash", { created_at: jan(5, "08:59") });
+      expect(await undoOn(day, late)).toEqual(REFUSED("undo_day_over"));
+    });
+  });
+});
+
+describe("before the cash close", () => {
+  it("cash counted by a close is refused, a deposit too; the close reopened, it can be undone", async () => {
+    await onFixedDay(shop, jan(4, "18:00"), async (day) => {
+      const wrong = await day.paid(thb(5000), jan(4, "14:00"));
+      const deposit = await day.depositIn(thb(2000), jan(4, "14:00"));
+      const { answer } = await day.close(thb(7000), { opening_float: 0 });
+      expect(await undoOn(day, wrong)).toEqual(REFUSED("undo_cash_closed"));
+      expect(await undoOn(day, deposit)).toEqual(REFUSED("undo_cash_closed"));
+      await day.reopen(answer.close_id);
+      expect(await undoOn(day, wrong)).toMatchObject({ ok: true });
+      expect((await day.preview()).drawer_now).toBe(thb(2000));
+    });
+  });
+
+  it("a transfer or a card is refused after the day's close as well; one typed after that close can be undone", async () => {
+    await onFixedDay(shop, jan(4, "18:00"), async (day) => {
+      const transfer = await day.paid(thb(5000), jan(4, "14:00"), "transfer");
+      const card = await day.paid(thb(5000), jan(4, "14:00"), "terminal");
+      await day.close(0, { opening_float: 0 });
+      expect(await undoOn(day, transfer)).toEqual(REFUSED("undo_cash_closed"));
+      expect(await undoOn(day, card)).toEqual(REFUSED("undo_cash_closed"));
+      await day.clock(jan(4, "19:00"));
+      const at = jan(4, "18:30");
+      const later = await day.paid(thb(5000), at, "transfer", { created_at: at });
+      const cash = await day.paid(thb(300), at, "cash", { created_at: at });
+      expect(await undoOn(day, later)).toMatchObject({ ok: true });
+      // Cash typed after the close is counted by no close: the next one
+      // finds both rows and nothing.
+      expect(await undoOn(day, cash)).toMatchObject({ ok: true });
+      expect((await day.preview()).drawer_now).toBe(0);
+    });
+  });
+
+  it("the close of the day before does not matter", async () => {
+    await onFixedDay(shop, jan(4, "18:00"), async (day) => {
+      await day.close(0, { opening_float: 0 });
+      await day.clock(jan(5, "10:00"));
+      const wrong = await day.paid(thb(5000), jan(5, "09:00"));
+      expect(await undoOn(day, wrong)).toMatchObject({ ok: true });
+    });
+  });
+});
