@@ -2920,7 +2920,41 @@
       "intro": "These records expire in {month}:",
       "line": "{plate}: {kind}, {date}"
     },
-    "noPlate": "no plate"
+    "noPlate": "no plate",
+    "booking": {
+      "code": "Your code",
+      "pickup": "Pickup: {when}",
+      "return": "Return: {when}",
+      "shopTime": "Times are the shop's local time.",
+      "extras": "Extras",
+      "total": "Total: {amount}",
+      "deposit": "Deposit, given back at return: {amount}",
+      "bring": "Bring with you: {amount}",
+      "where": "Where",
+      "map": "Map",
+      "phone": "Phone",
+      "canceling": "Canceling",
+      "notYou": "You didn't book this? Then somebody typed your address by mistake, and you can ignore this email.",
+      "reply": "Questions? Reply to this email.",
+      "footer": "Sent on behalf of {shop}.",
+      "confirmed": {
+        "subject": "Booked at {shop}: {code}",
+        "title": "Booked at {shop}"
+      },
+      "canceled": {
+        "subject": "Canceled: your booking at {shop}, {code}",
+        "title": "Your booking at {shop} is canceled",
+        "questions": "The shop has canceled this booking. If you didn't ask for that, please contact the shop."
+      },
+      "new": {
+        "subject": "New online booking: {bike}, {when}",
+        "title": "New online booking",
+        "code": "Code",
+        "customer": "Customer",
+        "hotel": "Hotel",
+        "order": "Order #{number}"
+      }
+    }
   },
   "OrderActions": {
     "refusal": {

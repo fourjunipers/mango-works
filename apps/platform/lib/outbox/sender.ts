@@ -31,6 +31,7 @@
  * A run is short: Netlify's timer, which calls the route, has 30 seconds.
  */
 import { retryAt } from "./backoff";
+import { isBookingMail, senderName } from "./booking-mail";
 import { outboxKey, type SenderConfig } from "./config";
 import { KeyUsedError } from "./transport";
 import type {
@@ -72,8 +73,8 @@ const CLAIM_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 5_000;
 /**
  * How long a claim holds a message before another run may take it: well past
- * the end of its run, and well before the next (every 5 minutes), which so
- * finds what this one left.
+ * the end of its run. The next runs, a minute apart, leave a held message
+ * alone; the first after the lease finds what this one left.
  */
 export const LEASE_SECONDS = 120;
 
@@ -162,9 +163,13 @@ export async function sendDueMessages(
       else {
         try {
           words = {
-            from,
+            // A customer who booked sees the shop as the sender.
+            from:
+              message.recipient === "customer" && isBookingMail(message)
+                ? senderName(message.shop_name, from)
+                : from,
             reply_to: message.reply_to,
-            ...wordMessage(message),
+            ...wordMessage(message, options.config.site),
           };
         } catch (cause) {
           // It reached nobody, so no try counts it. Its claims do: else it

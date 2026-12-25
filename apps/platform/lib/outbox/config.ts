@@ -1,3 +1,5 @@
+import { siteAddress } from "@mango/db/site-address";
+
 /**
  * The sender's switch and settings, read from server config (never from a
  * shop's settings: decision 28, plan §3.6).
@@ -15,11 +17,15 @@
  *                    could match another environment's message (re-check of
  *                    PR 105). Letters, digits and dashes; required when
  *                    sending is on.
+ * MW_SITE_URL        The app's own address, for the link to the order in the
+ *                    shop's mail. Unset or no address: that mail names the
+ *                    order by its number, without a link.
  */
 export type SenderConfig = {
   enabled: boolean;
   from: string | null;
   environment: string | null;
+  site?: string | null;
 };
 
 export function senderConfig(
@@ -32,7 +38,16 @@ export function senderConfig(
     environment: /^[a-z0-9][a-z0-9-]{0,30}$/i.test(environment)
       ? environment
       : null,
+    site: siteOf(env),
   };
+}
+
+function siteOf(env: Record<string, string | undefined>): string | null {
+  try {
+    return siteAddress(env as NodeJS.ProcessEnv);
+  } catch {
+    return null;
+  }
 }
 
 /** The idempotency key of an outbox message in an environment. */

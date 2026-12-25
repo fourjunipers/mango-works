@@ -16,6 +16,9 @@ export const outboxKinds = [
   "renewal_reminder",
   "renewal_expired",
   "renewal_digest",
+  "booking_confirmed",
+  "booking_new",
+  "booking_canceled",
 ] as const;
 export type OutboxKind = (typeof outboxKinds)[number];
 
