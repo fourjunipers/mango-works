@@ -14,13 +14,15 @@ import {
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
-import { mayCorrectReading } from "@/lib/roles";
+import { mayCorrectReading, mayUndoPayment } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
+import { withUndone } from "@/lib/undo-payment";
+import { readUndoable } from "@/lib/undo-payment-data";
 import { readSavedCounts } from "@/lib/saved-counts-data";
 import { OrderPageClient } from "./order-page-client";
 
@@ -82,7 +84,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, savedCounts, agreements] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, savedCounts, agreements, undoable] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -94,7 +96,9 @@ export default async function OrderPage({
     // Of a draft's lines, and of an order saved short: what is free now.
     readSavedCounts(tenantId, read),
     readOrderAgreements(tenantId, id),
+    mayUndoPayment(membership.role) ? readUndoable(tenantId, id) : [],
   ]);
+  order.payments.entries = withUndone(order.payments.entries, rows);
   return (
     <OrderPageClient
       slug={slug}
@@ -113,6 +117,7 @@ export default async function OrderPage({
       depositSources={depositSourcesOf(rows)}
       papers={papers}
       payments={refundablePayments(rows)}
+      undoable={undoable}
       justReserved={(await searchParams).reserved === "1"}
     />
   );

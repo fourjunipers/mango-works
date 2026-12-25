@@ -202,6 +202,9 @@ export function HistoryCard({
                               ? // The one save that carries a customer is
                                 // "Add customer" (none is ever changed).
                                 t("customerAdded")
+                            : e.detail.typed_wrong === true
+                              ? // undo_payment(): no money was given back.
+                                t(e.event === "deposit_out" ? "depositUndone" : "paymentUndone")
                             : isEvent(e.event)
                               ? t(`event.${e.event}`)
                             : e.event}

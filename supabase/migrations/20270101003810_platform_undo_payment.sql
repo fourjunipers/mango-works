@@ -691,7 +691,7 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
   perform 1 from platform.orders o
-  where o.tenant_id = p_tenant_id and o.id = v_order_id
+  where o.id = v_order_id and o.tenant_id = p_tenant_id
   for no key update;
 
   -- 3. The same press sent again: its first answer, whatever has happened

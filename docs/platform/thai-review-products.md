@@ -4174,3 +4174,35 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## Undo payment (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn: "Undo" on a payment typed wrong, on the same day before the cash close, its one question, and why it is refused.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.payments.undone` | Undone | ย้อนแล้ว |
+| `OrderActions.history.paymentUndone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `OrderActions.history.depositUndone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `OrderActions.undo.undo` | Undo | ย้อน |
+| `OrderActions.undo.ask` | Take back {amount}, {way}, {time}? | ย้อนรายการ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.askDeposit` | Take back the deposit {amount}, {way}, {time}? | ย้อนรายการเงินมัดจำ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.what` | Undo payment | ย้อนรายการชำระเงิน |
+| `OrderActions.undo.whatDeposit` | Undo deposit | ย้อนรายการรับเงินมัดจำ |
+| `OrderActions.undo.way.cash` | cash | เงินสด |
+| `OrderActions.undo.way.transfer` | transfer | โอนเงิน |
+| `OrderActions.undo.way.card` | card (online) | บัตร (ออนไลน์) |
+| `OrderActions.undo.way.promptpay` | PromptPay | พร้อมเพย์ |
+| `OrderActions.undo.way.terminal` | credit card | บัตรเครดิต |
+| `OrderActions.undo.way.deposit` | from the deposit | หักจากเงินมัดจำ |
+| `OrderActions.undo.way.other` | other | วิธีอื่น |
+| `OrderActions.refusal.undo_not_possible` | Only a payment or a deposit taken can be undone. | ย้อนได้เฉพาะรายการชำระเงินหรือรายการรับเงินมัดจำ |
+| `OrderActions.refusal.undo_provider` | This payment was confirmed online. It can't be undone: refund it. | รายการนี้ยืนยันผ่านระบบออนไลน์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_from_deposit` | This was kept from the deposit. It can't be undone: refund it. | รายการนี้หักจากเงินมัดจำ ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_already` | It was undone already. | รายการนี้ถูกย้อนไปแล้ว |
+| `OrderActions.refusal.undo_has_refund` | Money was already given back, kept or charged back from this payment. It can't be undone. | มีการคืนเงิน เก็บเงินไว้ หรือปฏิเสธการชำระจากรายการนี้แล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_deposit_used` | Part of this deposit was given back or kept already. It can't be undone. | เงินมัดจำนี้ถูกคืนหรือหักไปบางส่วนแล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_credit_used` | Money of this payment pays for something else on the order now. It can't be undone: refund it. | เงินของรายการนี้ถูกใช้ชำระรายการอื่นในออเดอร์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_day_over` | A payment can be undone only on its own day. Refund it instead. | ย้อนรายการได้เฉพาะในวันเดียวกับที่รับเงิน ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_cash_closed` | The day's cash is closed. Reopen the cash close first, or refund it. | ปิดยอดเงินสดของวันนี้แล้ว โปรดเปิดยอดอีกครั้งก่อน หรือคืนเงินแทน |
+| `OrderActions.refusal.undo_vat_mismatch` | The VAT of this payment doesn't come out even. Nothing was undone: refund it. | ยอด VAT ของรายการนี้ไม่ลงตัว ยังไม่ได้ย้อนรายการ ให้คืนเงินแทน |

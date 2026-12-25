@@ -122,6 +122,17 @@ export const refusalReasons = [
   // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
   "keep_changed",
   "credit_refunded",
+  // "Undo" on a payment or a deposit (undo_payment(), 20270101003810)
+  "undo_not_possible",
+  "undo_provider",
+  "undo_from_deposit",
+  "undo_already",
+  "undo_has_refund",
+  "undo_deposit_used",
+  "undo_credit_used",
+  "undo_day_over",
+  "undo_cash_closed",
+  "undo_vat_mismatch",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,
   // 20261231000100)

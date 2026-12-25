@@ -2444,6 +2444,30 @@ describe("the rental and its deposit in one call (20270101003690)", () => {
   });
 });
 
+describe("undo a payment (20270101003810)", () => {
+  it("undo_payment() and undoable_payments() are signed-in members' only (each checks for an owner or a manager itself), never the server's, a visitor's or PUBLIC's; the rule behind them is nobody's", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce((select string_agg(c, ',' order by c) from unnest(p.proconfig) c), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('undo_payment', 'undoable_payments', 'undo_refusal')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.undo_payment false true false false | true v lock_timeout=6s,search_path=""',
+      'platform.undoable_payments false true false false | true s search_path=""',
+      'platform_private.undo_refusal false false false false | true s search_path=""',
+    ]);
+  });
+});
+
 describe("the bike list (20270101003710)", () => {
   it("unit_choices() is signed-in members' only (it checks the role itself), never the server's, a visitor's or PUBLIC's; it is stable, runs as its owner and takes no setting but an empty search path", () => {
     expect(

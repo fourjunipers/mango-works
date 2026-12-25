@@ -172,6 +172,12 @@ const REVIEWED: Record<string, string> = {
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform.refund_order":
     "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
+  "platform.undo_payment":
+    "Writes one refund or deposit_out of an entry's whole amount, which sales_moves() counts as any other: the two add up to nothing. undo-payment.test.ts and undo-payment-day.test.ts.",
+  "platform_private.undo_refusal":
+    "Whether an entry may be undone: a reason, no sum in any figure.",
+  "platform.undoable_payments":
+    "Which of an order's entries can be undone now, each with its own amount. No sum.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
   "platform_private.record_chargeback":
@@ -388,8 +394,8 @@ const CHECKS: Record<string, string> = {
   // Credit card (20270101003700): no deposit row by the bank's terminal. A
   // payment or refund by it moves money as any other way does.
   payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
-  // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts
-  // as any refund does. Nothing writes it yet.
+  // The mark "typed wrong", only on a refund's or a deposit_out's row, which
+  // counts as any other does. undo_payment() (20270101003810) writes it.
   payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",
 };
 
@@ -567,6 +573,8 @@ describe("every kind of ledger row is decided", () => {
     ).toEqual([
       // A refund in one step (20270101003750): credit_applied rows only.
       "platform.refund_order",
+      // A payment or deposit typed wrong (20270101003810): refund, deposit_out.
+      "platform.undo_payment",
       ...[
         "apply_order_credit",
         "keep_written_off_credit",

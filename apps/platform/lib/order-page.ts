@@ -17,6 +17,8 @@ export type LedgerRow = {
   deposit_source_id: string | null;
   refunds_payment_id: string | null;
   received_at: string;
+  /** The row that undid the payment or the deposit it names. */
+  typed_wrong?: boolean;
 };
 
 /** A deposit taken as money, with what is left of it to give back or keep. */

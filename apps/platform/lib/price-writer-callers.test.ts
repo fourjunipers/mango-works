@@ -132,6 +132,7 @@ const ORDER_FUNCTIONS = Object.keys({
   record_refund: 1,
   record_deposit: 1,
   write_off_credit: 1,
+  undo_payment: 1,
   save_customer: 1,
 } satisfies Record<OrderFunction, 1>) as OrderFunction[];
 

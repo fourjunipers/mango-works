@@ -2760,7 +2760,8 @@
         "terminal": "Credit card",
         "deposit": "From the deposit",
         "other": "Other"
-      }
+      },
+      "undone": "Undone"
     },
     "charges": {
       "title": "Charges"
@@ -3104,7 +3105,17 @@
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet.",
       "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
-      "figures_changed": "The order changed. Look again."
+      "figures_changed": "The order changed. Look again.",
+      "undo_not_possible": "Only a payment or a deposit taken can be undone.",
+      "undo_provider": "This payment was confirmed online. It can't be undone: refund it.",
+      "undo_from_deposit": "This was kept from the deposit. It can't be undone: refund it.",
+      "undo_already": "It was undone already.",
+      "undo_has_refund": "Money was already given back, kept or charged back from this payment. It can't be undone.",
+      "undo_deposit_used": "Part of this deposit was given back or kept already. It can't be undone.",
+      "undo_credit_used": "Money of this payment pays for something else on the order now. It can't be undone: refund it.",
+      "undo_day_over": "A payment can be undone only on its own day. Refund it instead.",
+      "undo_cash_closed": "The day's cash is closed. Reopen the cash close first, or refund it.",
+      "undo_vat_mismatch": "The VAT of this payment doesn't come out even. Nothing was undone: refund it."
     },
     "working": "Working…",
     "back": "Back",
@@ -3301,7 +3312,25 @@
       "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
       "customerAdded": "Customer added",
       "depositSet": "Deposit set to {amount}",
-      "depositSetNone": "Deposit set to: no deposit"
+      "depositSetNone": "Deposit set to: no deposit",
+      "paymentUndone": "Payment undone",
+      "depositUndone": "Deposit undone"
+    },
+    "undo": {
+      "undo": "Undo",
+      "ask": "Take back {amount}, {way}, {time}?",
+      "askDeposit": "Take back the deposit {amount}, {way}, {time}?",
+      "what": "Undo payment",
+      "whatDeposit": "Undo deposit",
+      "way": {
+        "cash": "cash",
+        "transfer": "transfer",
+        "card": "card (online)",
+        "promptpay": "PromptPay",
+        "terminal": "credit card",
+        "deposit": "from the deposit",
+        "other": "other"
+      }
     }
   },
   "NewOrderForm": {
