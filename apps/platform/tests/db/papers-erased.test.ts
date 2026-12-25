@@ -1,5 +1,5 @@
 /**
- * Papers, part 1.3 (migration 20270101003230; documents-and-emails.md §8):
+ * Papers, part 1.3 (migration 20270101003650; documents-and-emails.md §8):
  * what "Delete customer" erases from an order's buyer and from its papers,
  * and what the law makes the shop keep; the same through two merges, and
  * when the order has gone to somebody else since.

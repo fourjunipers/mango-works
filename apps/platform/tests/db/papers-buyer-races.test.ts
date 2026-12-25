@@ -1,5 +1,5 @@
 /**
- * Papers, part 1.3 (migration 20270101003230; documents-and-emails.md §5 and
+ * Papers, part 1.3 (migration 20270101003650; documents-and-emails.md §5 and
  * §8): two at the same moment. Staged with gates, never with a clock: the
  * first holds its locks open, the second is seen waiting, then the first
  * commits. The order of the locks: the order's row, the customer's, the

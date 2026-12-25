@@ -392,7 +392,7 @@ export function nextNumber(
   return out === "" ? null : Number(out);
 }
 
-// ------------------------------------------------ the buyer (part 1.3, 20270101003230)
+// ------------------------------------------------ the buyer (part 1.3, 20270101003650)
 
 export type BuyerTexts = {
   name: string | null;
