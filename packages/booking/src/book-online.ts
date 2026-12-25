@@ -39,8 +39,10 @@ import {
   orderLinesOf,
   type FoldedLine,
   type MadeLine,
+  type SentLines,
 } from "./order-lines";
 import { readShopChargeRules, type RulesDb } from "./charge-rules";
+import type { FullChargeRules } from "@mango/core/rental-days";
 import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
 
 /**
@@ -75,7 +77,9 @@ import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
  * as N), the coupon, and the booking charge, which is the quote's snapshot
  * (snapshotQuote() in @mango/core, through ./charges.ts).
  *
- * Phase 8's booking page and 3M's `marketplace_api` call this. Staff book as
+ * 3M's `marketplace_api` calls this. The shop's own booking page asks the same
+ * decision, decideOnline() below, and writes through its own two doors:
+ * bookFromPage() in ./booking-page.ts, the only other way. Staff book as
  * themselves, never through here.
  */
 
@@ -310,10 +314,35 @@ export async function bookOnline(
 
 const RULES_CHANGED = Symbol("charge_rules_changed");
 
-async function bookOnce(
-  request: OnlineBookingRequest,
-  deps: OnlineDeps,
-): Promise<OnlineBookingAnswer | typeof RULES_CHANGED> {
+/** Everything the decision needs, read in one go before it: no lock is taken. */
+export type OnlineReads = {
+  inputs: BookingInputs;
+  /** availability()'s answers, one for each of the request's lines, in order. */
+  availability: AvailabilityRow[];
+  pricing: PricingInputs;
+  /** The coupon the code finds, and its uses so far: only when one was typed. */
+  coupon: CouponInputs | null;
+  /** The customer's completed rentals, from real orders (stage 12). */
+  completedRentals: number;
+  /** The shop's charge rules (charge-rules-plan.md §2.2). */
+  rules: FullChargeRules;
+};
+
+/** What the booking is, once the rules, the stock as read and the price said yes. */
+export type OnlineDecision = {
+  ok: true;
+  mode: BookingMode;
+  quote: Extract<Quote, { ok: true }>;
+  /** What became of the code. Null: no code was given. */
+  coupon: CouponOutcome | null;
+  sent: SentLines;
+  /** The rest of the order: its lines, the coupon's use, the charge. */
+  order: Record<string, unknown>;
+};
+type Refused = Extract<OnlineBookingAnswer, { ok: false }>;
+
+/** Throws for a request no caller of ours may make. */
+function assertOnline(request: OnlineBookingRequest): void {
   if (!ONLINE.includes(request.channel)) {
     throw new RangeError("bookOnline() is for online channels only");
   }
@@ -342,46 +371,19 @@ async function bookOnce(
       );
     }
   });
+}
 
-  const db: OnlineDb =
-    deps.db ?? (createAdminClient().schema("platform") as unknown as OnlineDb);
-  const now = (deps.now ?? (() => new Date()))();
-  const productIds = [...new Set(request.lines.map((line) => line.productId))];
-
-  // The reads. None takes a lock; create_order() checks stock again under its own.
-  const [inputs, availability, pricing, coupon, completedRentals, rules] = await Promise.all([
-    read<BookingInputs>(db, "booking_inputs", {
-      p_tenant_id: request.tenantId,
-      p_location_id: request.locationId,
-      p_product_ids: productIds,
-    }),
-    read<AvailabilityRow[]>(db, "availability", {
-      p_tenant_id: request.tenantId,
-      p_items: request.lines.map((line) => ({
-        product_id: line.productId,
-        location_id: request.locationId,
-        starts_at: line.start.toISOString(),
-        ends_at: line.end.toISOString(),
-      })),
-    }),
-    read<PricingInputs>(db, "pricing_inputs", {
-      p_tenant_id: request.tenantId,
-      p_product_ids: productIds,
-    }),
-    // The coupon the code finds, and its uses so far: only when one was typed.
-    codeGiven(request.couponCode)
-      ? readCoupon(db, request.tenantId, request.couponCode, {
-          customerId: request.customerId,
-        })
-      : Promise.resolve<CouponInputs | null>(null),
-    // The customer's completed rentals, from real orders (stage 12).
-    completedRentalsOf(db, request.tenantId, request.customerId),
-    // The shop's charge rules (charge-rules-plan.md §2.2): a new booking is
-    // priced with them, and the order keeps them (the database copies the
-    // same rules onto it and checks the charge against them).
-    readShopChargeRules(db, request.tenantId),
-  ]);
-
+/**
+ * May it be booked, is there stock, and what does it cost: one answer for
+ * what is shown and for what is booked. It writes nothing and reads nothing;
+ * bookOnline() below and the shop's own page (./booking-page.ts) both ask it.
+ */
+export function decideOnline(
+  request: OnlineBookingRequest,
+  { inputs, availability, pricing, coupon, completedRentals, rules }: OnlineReads,
+  now: Date,
+): OnlineDecision | Refused {
+  assertOnline(request);
   // The most per vehicle (product_extras.max_quantity), before anything
   // else is weighed: online channels only, so here and not in quote() or
   // create_order(), which staff use too (plan Q16).
@@ -498,6 +500,77 @@ async function bookOnce(
       ),
   );
 
+  return {
+    ok: true,
+    mode: answer.mode,
+    quote: answer.quote,
+    coupon: couponOutcomeOf(discounts.decision),
+    sent,
+    order: {
+      lines: sent.lines,
+      ...(use ? { coupon: couponRequestOf(use) } : {}),
+      charges: [charge],
+    },
+  };
+}
+
+async function bookOnce(
+  request: OnlineBookingRequest,
+  deps: OnlineDeps,
+): Promise<OnlineBookingAnswer | typeof RULES_CHANGED> {
+  assertOnline(request);
+  // The shop's own page has two doors of its own and no master key
+  // (./booking-page.ts, bookFromPage()): never with the client made here.
+  if (request.channel === "booking_page" && !deps.db) {
+    throw new RangeError("The booking page books through bookFromPage()");
+  }
+  const db: OnlineDb =
+    deps.db ?? (createAdminClient().schema("platform") as unknown as OnlineDb);
+  const now = (deps.now ?? (() => new Date()))();
+  const productIds = [...new Set(request.lines.map((line) => line.productId))];
+
+  // The reads. None takes a lock; create_order() checks stock again under its own.
+  const [inputs, availability, pricing, coupon, completedRentals, rules] = await Promise.all([
+    read<BookingInputs>(db, "booking_inputs", {
+      p_tenant_id: request.tenantId,
+      p_location_id: request.locationId,
+      p_product_ids: productIds,
+    }),
+    read<AvailabilityRow[]>(db, "availability", {
+      p_tenant_id: request.tenantId,
+      p_items: request.lines.map((line) => ({
+        product_id: line.productId,
+        location_id: request.locationId,
+        starts_at: line.start.toISOString(),
+        ends_at: line.end.toISOString(),
+      })),
+    }),
+    read<PricingInputs>(db, "pricing_inputs", {
+      p_tenant_id: request.tenantId,
+      p_product_ids: productIds,
+    }),
+    // The coupon the code finds, and its uses so far: only when one was typed.
+    codeGiven(request.couponCode)
+      ? readCoupon(db, request.tenantId, request.couponCode, {
+          customerId: request.customerId,
+        })
+      : Promise.resolve<CouponInputs | null>(null),
+    // The customer's completed rentals, from real orders (stage 12).
+    completedRentalsOf(db, request.tenantId, request.customerId),
+    // The shop's charge rules (charge-rules-plan.md §2.2): a new booking is
+    // priced with them, and the order keeps them (the database copies the
+    // same rules onto it and checks the charge against them).
+    readShopChargeRules(db, request.tenantId),
+  ]);
+
+  const decided = decideOnline(
+    request,
+    { inputs, availability, pricing, coupon, completedRentals, rules },
+    now,
+  );
+  if (!decided.ok) return decided;
+  const { sent } = decided;
+
   const { data, error } = await db.rpc("create_order", {
     p_tenant_id: request.tenantId,
     p_order: {
@@ -508,9 +581,7 @@ async function bookOnce(
       ...(request.idempotencyKey
         ? { idempotency_key: request.idempotencyKey }
         : {}),
-      lines: sent.lines,
-      ...(use ? { coupon: couponRequestOf(use) } : {}),
-      charges: [charge],
+      ...decided.order,
     },
   });
   if (error) {
@@ -537,10 +608,10 @@ async function bookOnce(
     bookingId: made.order_id,
     orderNumber: made.number,
     orderCode: made.code,
-    mode: answer.mode,
+    mode: decided.mode,
     lines: foldOrderLines(made.lines, sent),
     holdExpiresAt: made.hold_expires_at ?? null,
-    quote: answer.quote,
-    coupon: couponOutcomeOf(discounts.decision),
+    quote: decided.quote,
+    coupon: decided.coupon,
   };
 }
