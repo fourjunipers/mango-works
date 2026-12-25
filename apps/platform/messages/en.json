@@ -2578,6 +2578,22 @@
       }
     }
   },
+  "OrderSheet": {
+    "pickUpNotPaid": "Pick up, {amount} not paid",
+    "pickUpNamedNotPaid": "Pick up {name}, {amount} not paid",
+    "addDiscount": "Add a discount",
+    "undoPickup": "Undo pickup",
+    "undoReturn": "Undo return",
+    "extend": "Extend",
+    "swap": "Swap",
+    "months": "Months {list}",
+    "partPaid": "{paid} paid · {open} not yet",
+    "inAll": "In all {amount}",
+    "next": "next {date}",
+    "keepDeposit": "Keep {amount} from the deposit",
+    "toGiveBack": "To give back",
+    "sumPaid": "{amount} paid"
+  },
   "OrderPage": {
     "onlineHold": "A customer is still making this booking online. Until it is confirmed you can only cancel it.",
     "status": {

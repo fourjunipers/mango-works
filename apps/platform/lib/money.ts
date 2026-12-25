@@ -55,6 +55,20 @@ export function formatMoney(
   );
 }
 
+/**
+ * The short form: the currency's own sign, and decimals only where there are
+ * some ("฿2,750", "฿49.07"). For the order page's sheet, where amounts stand
+ * in buttons and all are the shop's one currency.
+ */
+export function formatMoneyShort(minor: number, currency: string, locale: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    trailingZeroDisplay: "stripIfInteger",
+  }).format(minor / 10 ** minorExponent(currency));
+}
+
 // Prices (stage D5) ------------------------------------------------------------------
 // Prices are `bigint` minor units, worked out by quote() in @mango/core.
 // These helpers only turn them into text and back, digit by digit: no

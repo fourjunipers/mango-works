@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { FocusedAlert } from "@/components/focused-alert";
 import { inputClass } from "@/components/form";
 import { isPilotHidden } from "@/lib/pilot-hide";
@@ -15,7 +15,8 @@ import { CustomerPicker } from "@/components/order/customer-picker";
 import { DateTimePicker } from "@/components/order/date-time-picker";
 import { NextPickup } from "@/components/order/next-pickup";
 import { useOrderFormat } from "@/components/order/format";
-import { FreeNumber, LineCount } from "@/components/order/line-count";
+import { LineCount } from "@/components/order/line-count";
+import { ProductSearch, type SearchProduct } from "@/components/order/product-search";
 import { RefusalMessage } from "@/components/order/refusal";
 import type { ActionResult } from "@/lib/order-calls";
 import {
@@ -29,7 +30,6 @@ import {
 import { keptOf, unitsOnOtherLines } from "@/lib/bike-list";
 import { holdUntil, saveState } from "@/lib/free-count";
 import type { CountAnswer } from "@/lib/free-count-data";
-import { searchKeys } from "@/lib/list-keys";
 import { recountWhileShort } from "@/lib/recount";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import {
@@ -44,7 +44,6 @@ import { BikeWindow, LineBike, useBikeLists } from "./line-bike";
 import { LinePrice, RefusedLine, withUnread } from "./line-price";
 import { SaveButtons } from "./save-buttons";
 import {
-  freeCounts,
   freeForLines,
   nextPickupsOf,
   placeOrder,
@@ -53,11 +52,7 @@ import {
   type PriceAnswer,
 } from "./actions";
 
-export type NewOrderProduct = {
-  id: string;
-  name: string;
-  type: "vehicle" | "gear" | "service";
-};
+export type NewOrderProduct = SearchProduct;
 
 type Failed = Extract<ActionResult, { ok: false }>;
 
@@ -813,102 +808,4 @@ function useNow(nowIso: string): Date {
     };
   }, []);
   return now;
-}
-
-// ------------------------------------------------------------ search to add
-
-function ProductSearch({
-  slug,
-  products,
-  locationId,
-  dates,
-  left,
-  onPick,
-}: {
-  slug: string;
-  products: NewOrderProduct[];
-  locationId: string;
-  dates: { pickupAt: string; returnAt: string };
-  /** Of models already on this order: what its lines leave free. */
-  left: Record<string, number | null>;
-  onPick: (p: NewOrderProduct) => void;
-}) {
-  const t = useTranslations("NewOrderForm");
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [free, setFree] = useState<Record<string, number | null>>({});
-  const input = useRef<HTMLInputElement>(null);
-  const productKeys = searchKeys("product-results");
-
-  useEffect(() => {
-    let live = true;
-    void answered(() => freeCounts(slug, locationId, dates.pickupAt, dates.returnAt), {}).then(
-      (counts) => live && setFree(counts),
-    );
-    return () => {
-      live = false;
-    };
-  }, [slug, locationId, dates.pickupAt, dates.returnAt]);
-
-  const q = query.trim().toLocaleLowerCase();
-  const shown = products
-    .filter((p) => (q ? p.name.toLocaleLowerCase().includes(q) : true))
-    .slice(0, 12);
-
-  return (
-    <div className="relative">
-      <label htmlFor="product-search" className="sr-only">
-        {t("searchProducts")}
-      </label>
-      <div className="relative">
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <input
-          ref={input}
-          id="product-search"
-          type="search"
-          autoComplete="off"
-          className={cn(field, "pl-9")}
-          placeholder={t("searchProducts")}
-          value={query}
-          onFocus={() => setOpen(true)}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setOpen(true);
-          }}
-          onKeyDown={productKeys.onInputKeyDown}
-        />
-      </div>
-      {open && shown.length > 0 && (
-        <ul
-          id="product-results"
-          aria-label={t("results")}
-          onKeyDown={(e) => productKeys.onListKeyDown(e, input.current)}
-          className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
-        >
-          {shown.map((p) => {
-            const count = p.id in left ? left[p.id] : free[p.id];
-            return (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-sm hover:bg-muted"
-                  onClick={() => {
-                    onPick(p);
-                    setQuery("");
-                    setOpen(false);
-                  }}
-                >
-                  <span className="min-w-0 break-words">{p.name}</span>
-                  <FreeNumber count={count} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
 }

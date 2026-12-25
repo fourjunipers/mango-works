@@ -4174,3 +4174,24 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The order page's sheet (25 Dec 2026)
+
+The parts of the new order page; no page shows them yet. The rest of its words are today's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderSheet.pickUpNotPaid` | Pick up, {amount} not paid | รับรถ ยังไม่ได้ชำระ {amount} |
+| `OrderSheet.pickUpNamedNotPaid` | Pick up {name}, {amount} not paid | รับรถ {name} ยังไม่ได้ชำระ {amount} |
+| `OrderSheet.addDiscount` | Add a discount | เพิ่มส่วนลด |
+| `OrderSheet.undoPickup` | Undo pickup | ย้อนการรับรถ |
+| `OrderSheet.undoReturn` | Undo return | ย้อนการคืนรถ |
+| `OrderSheet.extend` | Extend | ต่อเวลา |
+| `OrderSheet.swap` | Swap | เปลี่ยนรถ |
+| `OrderSheet.months` | Months {list} | เดือนที่ {list} |
+| `OrderSheet.partPaid` | {paid} paid · {open} not yet | ชำระแล้ว {paid} · ค้าง {open} |
+| `OrderSheet.inAll` | In all {amount} | รวมทั้งหมด {amount} |
+| `OrderSheet.next` | next {date} | ครั้งถัดไป {date} |
+| `OrderSheet.keepDeposit` | Keep {amount} from the deposit | หัก {amount} จากเงินมัดจำ |
+| `OrderSheet.toGiveBack` | To give back | ต้องคืนลูกค้า |
+| `OrderSheet.sumPaid` | {amount} paid | ชำระแล้ว {amount} |

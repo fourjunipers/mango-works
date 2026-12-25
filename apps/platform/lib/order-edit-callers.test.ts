@@ -53,6 +53,9 @@ describe("the five priced order edits' names outside the tests", () => {
       "apps/platform/components/order/change-dialogs.tsx",
       // UI only: History's event names.
       "apps/platform/components/order/history-card.tsx",
+      // Sample data only: invented orders for the sheet's tests and pictures,
+      // with the actions order_view offers a rental; it calls nothing.
+      "apps/platform/components/order/sheet/sheet-samples.ts",
       // Type only: OrderFunction, the names orderCall() takes.
       "apps/platform/lib/order-calls.ts",
       // The one sender (confirmExtend(), confirmAdd(), confirmEditReturn(),
