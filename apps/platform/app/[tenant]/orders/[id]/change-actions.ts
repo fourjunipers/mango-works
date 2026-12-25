@@ -2,6 +2,7 @@
 
 import type { ShownCancel } from "@/lib/cancel-figures";
 import { cancelFor } from "@/lib/cancel-rental";
+import type { RemovalPreview } from "@/lib/remove-line";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
@@ -1070,13 +1071,13 @@ export async function previewCancelRental(
   slug: string,
   orderId: string,
   rentalId: string,
-): Promise<ActionResult<{ shown: ShownCancel; extras: string[] }>> {
+): Promise<ActionResult<RemovalPreview>> {
   if (!UUID.test(rentalId)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await cancelFor(o.ctx, rentalId);
   if (!built.ok) return refused(built);
-  return { ok: true, shown: built.shown, extras: built.extras };
+  return { ok: true, shown: built.shown, extras: built.extras, atOnce: built.atOnce };
 }
 
 /** cancel_rental(), priced again and compared with what the dialog showed (confirmCancel()). */
@@ -1086,12 +1087,20 @@ export async function cancelRental(
   rentalId: string,
   /** What the preview showed. */
   shown: ShownCancel,
+  /** By the X, with no window (lib/remove-line.ts). */
+  unasked = false,
 ): Promise<ActionResult> {
   const figures = cancelShownOf(shown);
   if (!UUID.test(rentalId) || !figures) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const confirmed = await confirmCancel(o.ctx, rentalId, figures, (fn, args) => orderCall(o.db, fn, args));
+  const confirmed = await confirmCancel(
+    o.ctx,
+    rentalId,
+    figures,
+    (fn, args) => orderCall(o.db, fn, args),
+    unasked === true,
+  );
   // Canceled already (a second press after a lost answer): the page still
   // shows the rental, so it is read again.
   if (confirmed.sent || confirmed.answer.reason === "rental_canceled")
