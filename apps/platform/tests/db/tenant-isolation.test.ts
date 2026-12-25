@@ -260,6 +260,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
       default_tax_profile_id: taxProfile.id,
     }),
   );
+  // The booking page's settings: the server role reads them and never writes.
+  sqlValue(`insert into platform.online_booking_settings (tenant_id, cancel_text)
+    values ('${tenant.id}', 'Fixture');`);
   const template = ok(
     await exactlyOne(
       service
@@ -900,6 +903,7 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
   }),
   tax_profiles: (t) => ({ tenant_id: t.id, name: "Forged", rate_bp: 700 }),
   pricing_settings: (t) => ({ tenant_id: t.id, currency: t.currency }),
+  online_booking_settings: (t) => ({ tenant_id: t.id, enabled: true }),
   price_templates: (t) => ({
     tenant_id: t.id,
     name: "Forged",
@@ -1138,6 +1142,7 @@ const changes: Record<string, Row> = {
   reservations: { state: "cancelled" },
   tax_profiles: { rate_bp: 0 },
   pricing_settings: { coupons_enabled: true },
+  online_booking_settings: { enabled: true },
   price_templates: { name: "Hijacked" },
   price_template_days: { value: 1 },
   product_pricing: { deposit: 0 },
@@ -1249,6 +1254,7 @@ describe("every tenant table", () => {
       "memberships",
       "notification_outbox",
       "odometer_readings",
+      "online_booking_settings",
       "order_buyers",
       "order_charges",
       "order_counters",

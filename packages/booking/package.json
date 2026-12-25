@@ -6,6 +6,7 @@
   "sideEffects": false,
   "exports": {
     "./book-online": "./src/book-online.ts",
+    "./booking-page": "./src/booking-page.ts",
     "./booking-inputs": "./src/booking-inputs.ts",
     "./charge-rules": "./src/charge-rules.ts",
     "./charges": "./src/charges.ts",

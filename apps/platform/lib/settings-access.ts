@@ -23,6 +23,7 @@ export const settingsSections = [
   "coupons",
   "extras",
   "bookingRules",
+  "onlineBooking",
   "orders",
   "agreement",
   "papers",

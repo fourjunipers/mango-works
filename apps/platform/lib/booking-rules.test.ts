@@ -36,8 +36,6 @@ const form = (values: Record<string, string>) => (name: string) =>
 const filled = {
   hold_minutes: "15",
   allow_overbooking: "on",
-  buffer_after_hours: "1.5",
-  [ruleField.location(loc, "min_notice_hours")]: "24",
   [ruleField.location(loc, "booking_cutoff_minutes")]: "60",
   [ruleField.location(loc, "min_days_advance")]: "2",
   [ruleField.location(loc, "min_days_walkin")]: "1",
@@ -55,12 +53,10 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
           hold_minutes: 15,
           // The old "time free before" is never sent again.
           buffer_before_minutes: null,
-          buffer_after_minutes: 90,
         },
         locations: [
           {
             id: loc,
-            min_notice_hours: 24,
             booking_cutoff_minutes: 60,
             min_days_advance: 2,
             min_days_walkin: 1,
@@ -71,12 +67,10 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
     });
   });
 
-  it("blank is no rule of its own (null), a typed 0 is kept, and overbooking unticked is off", () => {
+  it("blank is no rule of its own (null), and overbooking unticked is off", () => {
     const answer = readBookingRulesForm(
       form({
         hold_minutes: "60",
-        buffer_after_hours: "0",
-        [ruleField.location(loc, "min_notice_hours")]: "0",
       }),
       read,
     );
@@ -87,12 +81,10 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
           allow_overbooking: false,
           hold_minutes: 60,
           buffer_before_minutes: null,
-          buffer_after_minutes: 0,
         },
         locations: [
           {
             id: loc,
-            min_notice_hours: 0,
             booking_cutoff_minutes: null,
             min_days_advance: null,
             min_days_walkin: null,
@@ -112,17 +104,6 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
       ["hold_minutes", "4", false],
       ["hold_minutes", "61", false],
       ["hold_minutes", "", false],
-      ["buffer_after_hours", "0", true],
-      ["buffer_after_hours", "168", true],
-      ["buffer_after_hours", "168.01", false],
-      ["buffer_after_hours", "0,5", false],
-      // Left empty is no answer: none is typed as 0.
-      ["buffer_after_hours", "", false],
-      [ruleField.location(loc, "min_notice_hours"), "", false],
-      [ruleField.location(loc, "min_notice_hours"), "0", true],
-      [ruleField.location(loc, "min_notice_hours"), "720", true],
-      [ruleField.location(loc, "min_notice_hours"), "721", false],
-      [ruleField.location(loc, "min_notice_hours"), "1.5", false],
       [ruleField.location(loc, "booking_cutoff_minutes"), "1,440", true],
       [ruleField.location(loc, "booking_cutoff_minutes"), "1441", false],
       [ruleField.location(loc, "min_days_advance"), "0", false],
@@ -139,8 +120,6 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
       form({
         ...filled,
         hold_minutes: "90",
-        buffer_after_hours: "abc",
-        [ruleField.location(loc, "min_notice_hours")]: "1000",
         [ruleField.location(loc, "booking_cutoff_minutes")]: "2000",
         [ruleField.vehicle(bike, "min_days_walkin")]: "0",
       }),
@@ -150,8 +129,6 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
       ok: false,
       errors: {
         hold_minutes: "bookingRulesHold",
-        buffer_after_hours: "invalidHours",
-        [ruleField.location(loc, "min_notice_hours")]: "bookingRulesNotice",
         [ruleField.location(loc, "booking_cutoff_minutes")]:
           "bookingRulesCutoff",
         [ruleField.vehicle(bike, "min_days_walkin")]: "bookingRulesMinDays",
@@ -159,23 +136,12 @@ describe("Booking rules: the form read into save_booking_rules()' payload", () =
     });
   });
 
-  it("the time between and the notice left empty say to type 0 for none", () => {
-    expect(
-      readBookingRulesForm(
-        form({
-          ...filled,
-          buffer_after_hours: "",
-          [ruleField.location(loc, "min_notice_hours")]: "",
-        }),
-        read,
-      ),
-    ).toEqual({
-      ok: false,
-      errors: {
-        buffer_after_hours: "bookingRulesTimeBetween",
-        [ruleField.location(loc, "min_notice_hours")]: "bookingRulesNotice",
-      },
-    });
+  it("never sends the time between or the notice: they are Settings › Online booking's, and stay as they are", () => {
+    const answer = readBookingRulesForm(
+      form({ ...filled, buffer_after_hours: "5", [ruleField.location(loc, "min_notice_hours")]: "5" }),
+      read,
+    );
+    expect(JSON.stringify(answer)).not.toMatch(/buffer_after|min_notice/);
   });
 
   it("24 hours are filled in where nothing is stored, and said to be; a stored value stays, 0 too", () => {

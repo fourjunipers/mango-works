@@ -213,6 +213,21 @@ Migration `20270101003660`; `docs/platform/money-fixes-functions.md` lists each 
 - Dashboard, owners and managers: "Canceled orders that still hold money" (`canceled_orders_holding()`, the figures of `money_owed()`).
 - The service role can't delete a charge. An order function's error is logged by its code and the function's name.
 
+## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)
+
+On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where a shop's customers book by themselves, `/book/<shop>`. Nothing is paid in this part: confirmed at once, and only where a server setting says it is not the real site.
+
+- **The two doors worked as the plan advised** (`20270101003900`): `public.show_booking_page()` and `public.book_from_page()`, granted to anon, volatile, refusing a GET, with the secret (`server_secrets`, name `booking`) checked first. "I am the service role" holds around the one inner call and is put back, after a failure too. No master key in the page's code.
+- **One decision for shown and booked:** `decideOnline()` in `packages/booking/src/book-online.ts`, asked by `bookOnline()` and by the page (`booking-page.ts`). `bookOnline()` refuses the page's channel when it would have to use the master key. A static test holds the doors' names to that one file.
+- **Limits while nothing is paid** (`booking_page_limits()`): 2 bikes, 14 days, 6 months ahead, 2 open bookings per phone, 5 a day per internet address, 10 a day per shop. A refusal by a limit reads like any other: "Ask on WhatsApp".
+- **Settings › Online booking** (owner, manager) has the switch, the address, the time between, the notice and the text for canceling. The time between and the notice are no longer on Booking rules.
+- **Words sent to the browser:** the root layout sends none any more. A shop's pages always had their own provider, so every page carried all words twice. A new part of the app outside `[tenant]` needs a layout that is `Words` (`components/words.tsx`).
+- **Server settings:** `BOOKING_ENVIRONMENT` (local, test, preview or staging; missing means closed) and `BOOKING_DB_SECRET` (64 hex characters; its SHA-256 goes into `platform_private.server_secrets`).
+- **564 functions, aggregate `6229b5f2b87d3ea41a5f6e66826334c1`** (the standard check); 550, `1cc07dbaa5bef495bc238924fc8a568a` before. 14 new, none changed; `reserve_core()` untouched.
+- **After the review (Fable: merge for the test site):** an open booking of a phone is one that still waits to be picked up; after "no answer" the boxes are locked and exactly the same goes again (`useUnanswered()`); at most 5 extras to tick (32 sums); the first look at a page is kept on the server for a minute (`lib/booking-page-first.ts`), and old request rows go with the next booking, not with a look; P0001 and 22023 from the booking door read "ask"; the last pickup day is a whole day, and both sides add months alike. What a real shop's page still needs: `docs/platform/online-booking-go-live.md`.
+- **Left for later parts:** photos, emails, paying, the customer's own link. No tick says "delivery", so every service that isn't damage cover asks for the hotel.
+- **Decided by Mark (25 Dec 2026):** a service gets its own tick "Ask where to bring it", with the photos (part 4). 14 days stay the longest while nothing is paid, 30 come with payment. 10 bookings a day per shop are enough.
+
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
 One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.

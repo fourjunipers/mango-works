@@ -185,20 +185,20 @@ async function booked(product: string, from: string, to: string, how: { channel:
 const status = async (orderId: string) =>
   (await rows<{ status: string }>("select status from platform.orders where id = $1", [orderId]))[0].status;
 
-test("booking rules: one time between, 24 filled in and said to count once saved; 0 is kept; empty is refused", async ({
+test("online booking: one time between, 24 filled in and said to count once saved; 0 is kept; empty is refused", async ({
   page,
 }) => {
   test.setTimeout(120_000);
   await signIn(page);
-  await page.goto(`/${SHOP.slug}/settings/booking-rules`);
+  await page.goto(`/${SHOP.slug}/settings/online-booking`);
   const between = page.getByLabel("Time between online bookings (hours)");
   const notice = page.getByLabel("Minimum notice (hours)");
   await expect(between).toHaveValue("24");
   await expect(notice).toHaveValue("24");
   await expect(page.getByText("Filled in for you. It counts once you press Save.")).toHaveCount(2);
   await expect(page.getByText(/Time free (before|after)/)).toHaveCount(0);
-  await look(page, "1-booking-rules");
-  await inThai(page, "1-booking-rules");
+  await look(page, "1-online-booking");
+  await inThai(page, "1-online-booking");
 
   const save = page.getByRole("button", { name: "Save", exact: true });
   await save.click();

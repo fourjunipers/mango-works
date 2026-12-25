@@ -8,6 +8,8 @@ import "./lib/auth/sign-in";
  * Pages anyone can open. Everything else needs a signed-in user.
  * /join is an invitation to a shop's team: signed out, it shows how to sign
  * in and nothing of the shop. So no shop's address can be "join".
+ * /book/<shop> is a shop's own booking page, for its customers: it reads no
+ * session. No shop's address can be "book" (the database refuses it).
  * /auth covers Better Auth's own route too (/auth/api, its basePath; step
  * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
@@ -28,7 +30,7 @@ import "./lib/auth/sign-in";
  * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

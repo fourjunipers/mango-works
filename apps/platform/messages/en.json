@@ -376,6 +376,7 @@
       "extras": "Extras",
       "coupons": "Coupons",
       "bookingRules": "Booking rules",
+      "onlineBooking": "Online booking",
       "orders": "Orders",
       "fleetCare": "Fleet care",
       "files": "File storage",
@@ -664,23 +665,19 @@
     },
     "bookingRules": {
       "title": "Booking rules",
-      "intro": "How far ahead bookings must be made, how short a rental can be, the time between online bookings, and how long a booking is held while someone pays.",
+      "intro": "How short a rental can be, how long a booking is held while someone pays, and same-day bookings on Moto Mangos.",
       "shop": {
         "title": "The whole shop",
         "intro": "These apply at every location.",
         "overbooking": "Allow overbooking",
         "overbookingHelp": "On: when every vehicle is taken, staff can still save a booking. It is saved as a shortage, waiting for a vehicle to be assigned, and you must find one before pickup. Bookings made online are never overbooked.",
         "hold": "Hold length (minutes)",
-        "holdHelp": "How long a booking keeps its vehicle while the customer pays: 5 to 60 minutes.",
-        "timeBetween": "Time between online bookings (hours)",
-        "timeBetweenHelp": "A customer can book a vehicle online only this long after its return, and must bring it back this long before its next pickup. 0 is none; up to 168 hours. Your team is not bound by it. A vehicle product can have its own."
+        "holdHelp": "How long a booking keeps its vehicle while the customer pays: 5 to 60 minutes."
       },
       "location": {
         "title": "Your location",
         "titleNamed": "Location: {name}",
-        "intro": "Blank is no rule. Bookings staff make in the app need no notice.",
-        "notice": "Minimum notice (hours)",
-        "noticeHelp": "How long before pickup an online booking must be made: 0 to 720 hours. 0 is none.",
+        "intro": "Blank is no rule.",
         "cutoff": "Cut-off before closing (minutes)",
         "cutoffHelp": "For “Ride today” on Moto Mangos: no new same-day booking this long before you close. 0 to 1,440 minutes.",
         "minDaysAdvance": "Minimum days, booked ahead",
@@ -694,8 +691,38 @@
         "none": "No vehicle products yet.",
         "advance": "Booked ahead (days)",
         "walkin": "Walk-in (days)"
+      }
+    },
+    "onlineBooking": {
+      "title": "Online booking",
+      "intro": "Your own page, where customers book a bike by themselves.",
+      "filledIn": "Filled in for you. It counts once you press Save.",
+      "page": {
+        "title": "Your booking page",
+        "on": "Take bookings online",
+        "onHelp": "A booking is confirmed at once when a bike is free. You confirm nothing.",
+        "notOpen": "Booking pages aren't open here yet. You can already fill in the rest.",
+        "address": "Address of the page",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "Couldn't copy. The address is selected: copy it yourself.",
+        "payNow": "Paid when booking",
+        "payNothing": "Nothing. The customer pays at pickup."
       },
-      "filledIn": "Filled in for you. It counts once you press Save."
+      "when": {
+        "title": "Time",
+        "intro": "For online bookings only. Your team can always book.",
+        "timeBetween": "Time between online bookings (hours)",
+        "timeBetweenHelp": "Between one rental and the next on the same bike. 0 is none; up to 168. A model can have its own.",
+        "notice": "Minimum notice (hours)",
+        "noticeAt": "Minimum notice, {name} (hours)",
+        "noticeHelp": "How long before pickup a customer must book. 0 is none; up to 720."
+      },
+      "cancel": {
+        "title": "Canceling",
+        "text": "What your page says about canceling",
+        "help": "Customers can't cancel by themselves: they write to you, and you cancel the order. Leave it blank to say nothing."
+      }
     },
     "orders": {
       "title": "Orders",
@@ -1103,7 +1130,10 @@
     "bookingRulesOwnerOrManager": "Only an owner or a manager can change the booking rules.",
     "bookingRulesInvalid": "These rules couldn't be saved as they were sent. Reload the page and try again.",
     "bookingRulesVehicleGone": "One of these vehicles no longer exists. Reload the page.",
-    "bookingRulesTryAgain": "Someone is saving a booking right now, so nothing was saved. Please save again."
+    "bookingRulesTryAgain": "Someone is saving a booking right now, so nothing was saved. Please save again.",
+    "onlineBookingNotOpen": "Booking pages aren't open here yet.",
+    "onlineBookingTextLong": "Keep it under 1,000 characters.",
+    "onlineBookingBothNeeded": "Fill in the time between and the notice first. 0 is allowed."
   },
   "Fleet": {
     "title": "Fleet",
@@ -5124,5 +5154,72 @@
       "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
       "other": "Something about this payment needs a look."
     }
+  },
+  "Book": {
+    "title": "Book at {shop}",
+    "pickup": "Pickup",
+    "return": "Return",
+    "time": "Time",
+    "howMany": "How many bikes",
+    "shopTime": "Times are the shop's local time.",
+    "looking": "Looking…",
+    "longer": "Longer than {days} days, or more bikes?",
+    "ask": "Ask on WhatsApp",
+    "shorter": "Return by {time} and pay {days, plural, one {# day} other {# days}} instead of {now}.",
+    "bikes": "Bikes",
+    "for": "{bikes, plural, one {} other {# bikes, }}{days, plural, one {# day} other {# days}}",
+    "fromDays": "Only for {days} days or longer",
+    "notFree": "Not free",
+    "noBikes": "No bikes for this time. Try another day.",
+    "nothing": "Online booking isn't possible right now. Please ask us.",
+    "gone": "This bike isn't free for this time any more. Choose another one.",
+    "back": "Other bikes and times",
+    "included": "Included: {list}",
+    "extras": "Extras",
+    "eachBike": "With each bike.",
+    "boxes": {
+      "hotel": "Hotel name and address",
+      "name": "Name",
+      "phone": "Phone",
+      "phoneHelp": "With your country code, for example +49",
+      "email": "Email"
+    },
+    "errors": {
+      "hotel": "Write the hotel's name and address.",
+      "name": "Write your name.",
+      "phone": "Start with + and your country code, for example +49 171 1234567.",
+      "email": "Check your email address."
+    },
+    "sums": {
+      "total": "Total",
+      "deposit": "Deposit, given back at return",
+      "bring": "Bring with you"
+    },
+    "payNothing": "You pay nothing now. You pay at pickup.",
+    "book": "Book",
+    "booking": "Booking…",
+    "others": "See other bikes and times",
+    "trouble": {
+      "taken": "Just taken. Somebody was faster.",
+      "dates": "This time can't be booked any more.",
+      "price": "The price is now {total}. Nothing is booked yet. Press Book to take it.",
+      "try_again": "Nothing is booked yet. Please press Book again.",
+      "no_answer": "We don't know yet whether your booking arrived. Press Book again: you won't book twice.",
+      "ask": "This can't be booked online. Please ask us."
+    },
+    "done": {
+      "title": "Booked",
+      "code": "Your code is",
+      "picture": "Take a picture of this.",
+      "from": "Pickup: {when}",
+      "to": "Return: {when}",
+      "map": "Map"
+    },
+    "notFound": {
+      "title": "Page not found",
+      "body": "There is no booking page here."
+    },
+    "broken": "Something went wrong. Please try again.",
+    "again": "Try again"
   }
 }

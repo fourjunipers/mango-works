@@ -951,6 +951,26 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"online_booking_settings": {
+                  Row: {
+                    "cancel_text": string | null,"created_at": string,"enabled": boolean,"pay_now": string,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "online_booking_settings_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"order_buyers": {
                   Row: {
                     "address": string | null,"branch": string | null,"created_at": string,"customer_id": string | null,"name": string | null,"order_id": string,"tax_id": string | null,"tenant_id": string,"updated_at": string,"updated_by": string | null,"withholds_tax": boolean
@@ -2488,6 +2508,9 @@ isOneToOne: false
 "save_location_hours":
 { Args: { "p_hours": Json,"p_location_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"save_online_booking":
+{ Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -3194,6 +3217,9 @@ isOneToOne: true
 "bike_model_shop_id":
 { Args: { "p_bike_model_id": string }; Returns: string
                            },
+"book_from_page":
+{ Args: { "p_booking": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
 "can_use_catalog":
 { Args: { "p_catalog_id": string,"p_shop_id": string }; Returns: boolean
                            },
@@ -3326,6 +3352,9 @@ isOneToOne: true
 { Args: { "p_shop_id": string }; Returns: {
               "cancellation_rate": number,"rating": number,"response_rate": number,"review_count": number
             }[]
+                           },
+"show_booking_page":
+{ Args: { "p_ask": Json,"p_secret": string,"p_shop": string }; Returns: Json
                            },
 "slugify":
 { Args: { "value": string }; Returns: string
