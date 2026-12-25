@@ -165,9 +165,16 @@ export const generalSchema = z
     track_units: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
     // A service only: "This is damage cover" (products_damage_cover_check).
     damage_cover: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+    // A service only, and not cover: "Ask where to bring it"
+    // (products_asks_where_to_check).
+    asks_where_to: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
   })
   .strict()
-  .refine((p) => p.type === "service" || !p.damage_cover, "saveFailed");
+  .refine((p) => p.type === "service" || (!p.damage_cover && !p.asks_where_to), "saveFailed")
+  .refine((p) => p.type !== "service" || !(p.damage_cover && p.asks_where_to), {
+    path: ["asks_where_to"],
+    error: "whereOrCover",
+  });
 
 /** The most of one gear product in one place (the database holds the same). */
 export const maxGearQuantity = 1000;

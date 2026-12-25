@@ -108,7 +108,21 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
   // A PDF is never drawn.
   if (mime === "application/pdf")
     return original.length <= MAX_FILE_BYTES ? { ok: true, bytes: original, fingerprint } : { ok: false, reason: "too_big" };
+  const drawn = await redraw(original, decode, STEPS, MAX_FILE_BYTES);
+  return drawn.ok ? { ...drawn, fingerprint } : drawn;
+}
 
+/**
+ * A picture drawn again as a JPEG of our own, at the first of `steps` that
+ * weighs no more than `most`. The customers' documents and the models'
+ * photos (product-photo.ts) are both made by this and nothing else.
+ */
+export async function redraw(
+  original: Uint8Array,
+  decode: (bytes: Uint8Array) => Promise<Picture>,
+  steps: readonly (readonly [longest: number, quality: number])[],
+  most: number,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; reason: "too_big" | "cant_redraw" }> {
   // EVERY picture is redrawn, a small JPEG too: what is sent is the canvas's
   // own JPEG, never the file as it was chosen, so the place where it was
   // taken (EXIF) and everything else a camera writes into a photo never
@@ -122,7 +136,7 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
   }
   if (!(picture.width > 0) || !(picture.height > 0)) return { ok: false, reason: "cant_redraw" };
 
-  for (const [longest, quality] of STEPS) {
+  for (const [longest, quality] of steps) {
     const { width, height } = targetSize(picture.width, picture.height, longest);
     let bytes: Uint8Array;
     try {
@@ -144,7 +158,7 @@ export async function shrinkPhoto(original: Uint8Array, decode: (bytes: Uint8Arr
     if (!clean || (clean.turn !== null && clean.turn !== 1) || carriesCameraData(clean.bytes, "image/jpeg"))
       return { ok: false, reason: "cant_redraw" };
     bytes = clean.bytes;
-    if (bytes.length <= MAX_FILE_BYTES) return { ok: true, bytes, fingerprint };
+    if (bytes.length <= most) return { ok: true, bytes };
   }
   return { ok: false, reason: "too_big" };
 }

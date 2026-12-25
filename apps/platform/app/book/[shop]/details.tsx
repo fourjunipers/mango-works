@@ -21,6 +21,7 @@ type Trouble = Exclude<Extract<PageAnswer, { ok: false }>["reason"], "hotel"> | 
 export function Details({
   shop,
   choice,
+  photo,
   bikes,
   times,
   back,
@@ -30,6 +31,8 @@ export function Details({
 }: {
   shop: string;
   choice: PageChoice;
+  /** The address of the bike's photo; null: none, and nothing in its place. */
+  photo: string | null;
   bikes: number;
   times: WallTimes;
   back: string;
@@ -134,6 +137,10 @@ export function Details({
           {bikes > 1 && `${bikes} × `}
           {choice.name}
         </h2>
+        {photo && (
+          // eslint-disable-next-line @next/next/no-img-element -- made small already; nothing for the optimiser to do
+          <img src={photo} alt={choice.name} className="my-3 aspect-[4/3] w-full rounded-lg object-contain" />
+        )}
         <p>
           {pageTime(times.from, locale)} – {pageTime(times.to, locale)}
         </p>
@@ -159,12 +166,18 @@ export function Details({
                     setTicked(event.target.checked ? [...ticked, extra.id] : ticked.filter((id) => id !== extra.id))
                   }
                 />
-                <span className="min-w-0 flex-1 break-words">{extra.name}</span>
+                <span className="min-w-0 flex-1 break-words">
+                  {extra.name}
+                  {bikes > 1 && (
+                    <span className="block text-sm text-muted-foreground">
+                      {t(extra.hotel ? "onceForAll" : "eachBike")}
+                    </span>
+                  )}
+                </span>
                 <span>{money(extra.adds)}</span>
               </label>
             ))}
           </div>
-          {bikes > 1 && <p className="mt-1 text-sm text-muted-foreground">{t("eachBike")}</p>}
         </fieldset>
       )}
 

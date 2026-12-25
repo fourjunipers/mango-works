@@ -14,6 +14,7 @@ import {
   type PageRead,
   type WallTimes,
 } from "@mango/booking/booking-page";
+import { photoAddress } from "@mango/db/product-photos";
 import { bookingPageConfig } from "@/lib/booking-page-config";
 import { isShop } from "@/lib/booking-page-form";
 import { pageMoney, pageTime } from "@/lib/booking-page-words";
@@ -85,6 +86,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
           key={`${times.from} ${times.to} ${bikes} ${wanted}`}
           shop={shop}
           choice={choice}
+          photo={choice.photo && photoAddress(shop, choice.photo, "large")}
           bikes={bikes}
           times={times}
           back={at({})}
@@ -96,6 +98,20 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
     );
 
   const listed = bikesOf(priced, time, bikes, now);
+  // A bike without a photo has nothing in its place.
+  const picture = (photo: string | null) =>
+    photo && (
+      // eslint-disable-next-line @next/next/no-img-element -- made small already; nothing for the optimiser to do
+      <img
+        src={photoAddress(shop, photo, "small")}
+        alt=""
+        width={96}
+        height={72}
+        loading="lazy"
+        decoding="async"
+        className="h-18 w-24 shrink-0 rounded-md object-cover"
+      />
+    );
   return (
     <div className="space-y-6">
       {heading}
@@ -136,6 +152,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
             <li key={bike.id}>
               {bike.total !== null ? (
                 <Link href={at({ bike: bike.id })} className="flex min-h-16 items-center gap-3 p-4 hover:bg-muted">
+                  {picture(bike.photo)}
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium break-words">{bike.name}</span>
                     <span className="block text-sm text-muted-foreground">
@@ -147,6 +164,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/boo
                 </Link>
               ) : (
                 <div className="flex min-h-16 items-center gap-3 p-4">
+                  {picture(bike.photo)}
                   <span className="min-w-0 flex-1 text-muted-foreground">
                     <span className="block break-words">{bike.name}</span>
                     <span className="block text-sm">

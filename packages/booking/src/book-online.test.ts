@@ -1709,6 +1709,15 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     ).rejects.toThrow("bookFromPage()");
   });
 
+  it("the models' photos are read and written in one file, so that their store can be changed later", () => {
+    const names = /["'`](?:product_photos|save_product_photo|booking_page_photo)["'`]/;
+    expect(
+      [...sourceFiles()]
+        .filter(([path, source]) => path !== GENERATED_TYPES && names.test(withoutComments(source)))
+        .map(([path]) => path),
+    ).toEqual(["packages/db/src/product-photos.ts"]);
+  });
+
   it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only", () => {
     const listed = execFileSync(
       "git",
