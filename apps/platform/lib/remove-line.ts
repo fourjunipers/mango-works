@@ -7,6 +7,8 @@ export type RemovalFacts = {
   figures: CancelFigures;
   /** Money is on the order or was: a payment, a deposit, a card hold, credit. */
   hadMoney: boolean;
+  /** Staff typed an extra charge for the line, which stays when it goes. */
+  staffCharge: boolean;
   /** The deposit the line itself asks for, its extras' included. */
   ownDeposit: number;
   /** What the charges priced again hold on no bike. */
@@ -19,9 +21,10 @@ export type RemovalFacts = {
  * deposit asked may fall by the line's own and by no more. In doubt: false,
  * and the window says what happens.
  */
-export function goesAtOnce({ figures: f, hadMoney, ownDeposit, loose }: RemovalFacts): boolean {
+export function goesAtOnce({ figures: f, hadMoney, staffCharge, ownDeposit, loose }: RemovalFacts): boolean {
   return (
     !hadMoney &&
+    !staffCharge &&
     f.balance === f.total &&
     f.total <= f.before &&
     f.changed.length === 0 &&
@@ -43,8 +46,37 @@ export function hadMoney(read: Pick<OrderViewRead, "money" | "payments" | "depos
   );
 }
 
+/** What the removal leaves to do, in the window's words. */
+export type LeftBehind = {
+  /** Charges typed by staff for the line: they stay. `removable`: no money is on them. */
+  staffCharge: { count: number; amount: number; removable: boolean } | null;
+  /** Of the deposit taken as money, what is more than is asked afterwards. */
+  depositBack: number;
+};
+
+/** `gone`: the line and its extras; `asked`: the deposit asked once they are off. */
+export function leftBehind(
+  read: Pick<OrderViewRead, "charges" | "lines" | "money" | "deposits">,
+  gone: readonly string[],
+  asked: number,
+): LeftBehind {
+  const typed = new Set(read.charges.filter((c) => c.kind === "staff_charge").map((c) => c.id));
+  const own = read.lines.filter((l) => !l.void && typed.has(l.charge_id) && l.rental_id && gone.includes(l.rental_id));
+  // As Charges has it: what only the order's credit paid is freed by the removal.
+  const paid = read.money.charges.some(
+    (c) => own.some((l) => l.charge_id === c.charge_id) && Number(c.allocated) !== Number(c.from_credit),
+  );
+  const held = read.deposits.taken.reduce((sum, t) => sum + (t.mode === "charge" ? Number(t.left) : 0), 0);
+  return {
+    staffCharge: own.length
+      ? { count: own.length, amount: own.reduce((sum, l) => sum + Number(l.amount), 0), removable: !paid }
+      : null,
+    depositBack: Math.max(0, held - asked),
+  };
+}
+
 /** What the server answers before a line goes. */
-export type RemovalPreview = { shown: ShownCancel; extras: string[]; atOnce: boolean };
+export type RemovalPreview = { shown: ShownCancel; extras: string[]; atOnce: boolean } & LeftBehind;
 
 /** New figures can't help: said on the page, not in the window. */
 const NO_WINDOW = ["not_cancellable", "last_rental", "not_found", "not_allowed", "no_answer"];

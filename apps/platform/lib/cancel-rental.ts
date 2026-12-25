@@ -1,7 +1,7 @@
 import "server-only";
 import { cancelFigures, type ShownCancel } from "./cancel-figures";
 import { readOrderView } from "./order-data";
-import { goesAtOnce, hadMoney } from "./remove-line";
+import { goesAtOnce, hadMoney, leftBehind, type LeftBehind } from "./remove-line";
 import {
   chargeBatches,
   repriceBooking,
@@ -37,7 +37,7 @@ export async function cancelFor(
       extras: string[];
       /** It may go without a window (lib/remove-line.ts). */
       atOnce: boolean;
-    }>
+    } & LeftBehind>
   | BuildRefused
 > {
   const rental = ctx.rentals.find((r) => r.id === rentalId);
@@ -84,9 +84,11 @@ export async function cancelFor(
   const replaced = new Set(repriced.replace.map((r) => r.charge_id));
   const kept = read.lines.filter((l) => !l.void);
   const sum = (amounts: unknown[]) => amounts.reduce<number>((s, a) => s + Number(a ?? 0), 0);
+  const left = leftBehind(read, cancel, figures.deposit.after);
   const atOnce = goesAtOnce({
     figures,
     hadMoney: hadMoney(read),
+    staffCharge: left.staffCharge !== null,
     ownDeposit: sum(kept.filter((l) => l.rental_id && cancel.includes(l.rental_id)).map((l) => l.deposit)),
     loose: {
       before: sum(kept.filter((l) => l.rental_id === null && replaced.has(l.charge_id)).map((l) => l.amount)),
@@ -105,5 +107,6 @@ export async function cancelFor(
     repriced,
     extras: cancel.filter((id) => id !== rentalId).flatMap((id) => named.get(id) ?? []),
     atOnce,
+    ...left,
   };
 }

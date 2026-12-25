@@ -88,6 +88,7 @@ import {
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
+import type { RemovalPreview } from "@/lib/remove-line";
 import { cn } from "@/lib/utils";
 import { Plate } from "./bits";
 import { CancelRentalView } from "./cancel-rental";
@@ -1936,7 +1937,7 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
   // A Confirm refused status_changed or total_changed prices again, and so
   // does Price again.
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ shown: ShownCancel; extras: string[] }>(
+  const preview = usePreview<RemovalPreview>(
     () => previewCancelRental(p.slug, p.order.id, p.rentalId),
     [round],
   );
@@ -1946,6 +1947,8 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
       order={p.order}
       shown={shown}
       extras={preview.value?.extras ?? []}
+      staffCharge={preview.value?.staffCharge ?? null}
+      depositBack={preview.value?.depositBack ?? 0}
       refused={preview.refusal?.refusal ?? null}
       said={p.refusal?.refusal ?? null}
       // Several deposits are one entry, on the first bike: then what is asked says it.

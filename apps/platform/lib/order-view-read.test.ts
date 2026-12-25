@@ -1902,6 +1902,11 @@ describe("the X that removes a line", () => {
     expect(bike.lines[1].remove).toEqual({ rentalId: "h1", name: "Helmet", plate: null });
   });
 
+  it("a helmet that is free with the bike (฿0) has its X", () => {
+    const [l1, l2, l3] = two().lines;
+    expect(of(two({ lines: [l1, { ...l2, amount: 0 }, l3] })).extras).toEqual(["h1"]);
+  });
+
   it("row 9: the only bike has none, whatever extras it has; the extra still has its own", () => {
     expect(of(two({ rentals: [rental("r1"), helmet()] }))).toEqual({ bikes: [], extras: ["h1"] });
     // A bike removed before doesn't count as another line.
@@ -2061,6 +2066,33 @@ describe("old lines, made void by a new price, are not listed under Lines (Mark,
       ],
     });
     expect(listed(v)).toEqual({ r1: ["a1"], r2: ["b2"] });
+  });
+
+  it("a bike removed with an extra charge typed for it: the charge stands under Other lines, so lines and total fit", () => {
+    const all = [...charges, charge("s0", 200, { kind: "staff_charge", status: "void" }), charge("s1", 50000, { kind: "staff_charge" })];
+    const typed = (id: string, chargeId: string, on: string, more = {}) =>
+      line(id, chargeId, on, { kind: "manual", product_id: null, product_name: null, amount: 50000, ...more });
+    const v = view({
+      charges: all,
+      rentals: [rental("r1", gone), rental("r2")],
+      lines: [old("a1", "c0", "r1"), typed("t0", "s0", "r1", { void: true }), typed("t1", "s1", "r1"), line("b2", "c1", "r2", { amount: 100000 })],
+    });
+    expect(listed(v)).toEqual({ r2: ["b2"] });
+    expect(v.looseLines.map((l) => l.id)).toEqual(["t1"]);
+    const sum = (of: { amount: number }[]) => of.reduce((s, l) => s + l.amount, 0);
+    expect(sum([...v.rentals.flatMap((r) => r.lines), ...v.looseLines])).toBe(v.totals.total);
+    // Typed for the helmet that was removed: with its bike, which counts it.
+    const h = view({
+      charges: all,
+      rentals: [rental("r1"), { ...helmet, ...gone }],
+      lines: [line("b1", "c1", "r1", { amount: 100000 }), typed("t1", "s1", "h1")],
+    });
+    expect(listed(h)).toEqual({ r1: ["b1", "t1"] });
+    expect(h.looseLines).toEqual([]);
+    expect(h.rentals[0].total).toBe(150000);
+    // A canceled order keeps it with its bike.
+    const c = view({ charges: all, order: canceled, rentals: [rental("r1", gone)], lines: [typed("t1", "s1", "r1")] });
+    expect([listed(c), c.looseLines]).toEqual([{ r1: ["t1"] }, []]);
   });
 
   it("extra charges typed by staff and lines on no bike stay as they are; a staff charge alone is no line in force", () => {

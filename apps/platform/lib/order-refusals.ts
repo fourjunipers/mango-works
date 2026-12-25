@@ -310,6 +310,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // Cancel order answers it too, and keeps the reason's own words.
+  if (reason === "not_cancellable" && action === "cancel_rental") return "not_cancellable_line";
   // Its figures hold what is owed too: a payment moves them, not only a price.
   if (reason === "total_changed" && action === "cancel_rental") return "total_changed_cancel";
   // Issue 267: Change dates refuses the order's own coupon that no longer

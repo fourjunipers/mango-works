@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import type { ShownCancel } from "@/lib/cancel-figures";
 import { isOnlineChannel, type RefusalAnswer } from "@/lib/order-refusals";
 import type { OrderView } from "@/lib/order-view";
+import type { LeftBehind } from "@/lib/remove-line";
 import { Plate } from "./bits";
 import { useOrderFormat } from "./format";
 import { RefusalMessage } from "./refusal";
@@ -22,7 +23,7 @@ export type CancelRentalViewProps = {
   refused: RefusalAnswer | null;
   /** Confirm's refusal: its words are the dialog's (ChangeDialogs). */
   said: RefusalAnswer | null;
-  /** A card hold for this rental's deposit is released. */
+  /** A card hold for this rental's deposit stays open. */
   holdOpen: boolean;
   busy: boolean;
   /** Another call of the page is on its way: Confirm waits for it. */
@@ -30,7 +31,7 @@ export type CancelRentalViewProps = {
   onPriceAgain: () => void;
   onConfirm: () => void;
   onBack: () => void;
-};
+} & LeftBehind;
 
 /**
  * Cancel rental, shown before it is stored (24 Dec 2026): the whole order's
@@ -117,8 +118,26 @@ export function CancelRentalView(p: CancelRentalViewProps) {
           )}
         </div>
       )}
-      {p.holdOpen && !over && (
-        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm">{words("holdOpen")}</p>
+      {x && p.staffCharge && (
+        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm" data-testid="cancel-staff-charge">
+          {t("cancelRental.staffCharge", {
+            count: p.staffCharge.count,
+            amount: f.money(p.staffCharge.amount),
+          })}
+          {p.staffCharge.removable && ` ${t("cancelRental.staffChargeRemove", { count: p.staffCharge.count })}`}
+        </p>
+      )}
+      {x && p.depositBack > 0 && (
+        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm" data-testid="cancel-deposit-back">
+          {t("cancelRental.depositBack", { amount: f.money(p.depositBack) })}
+        </p>
+      )}
+      {x && p.holdOpen && (
+        <p className="rounded-lg bg-muted px-3 py-2.5 text-sm">
+          {x.deposit.after > 0
+            ? t("cancelRental.holdStays", { amount: f.money(x.deposit.after) })
+            : words("holdOpen")}
+        </p>
       )}
       {p.refused &&
         (p.refused.reason === "no_answer" ? (

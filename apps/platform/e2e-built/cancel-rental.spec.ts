@@ -322,7 +322,7 @@ test("the answer is lost: pressed again, it says the rental is canceled already 
   expect(was).toMatchObject({ states: ["booked", "canceled"], total: thb(900) });
   await confirm(page).click();
   await expect(refusal).toHaveAttribute("data-reason", "rental_canceled");
-  await expect(refusal).toContainText("This rental is canceled already.");
+  await expect(refusal).toContainText("This line is removed already.");
   await expect(confirm(page)).toBeDisabled();
   expect(await stored(orderId)).toEqual(was);
   // The page behind it has read the order again: one bike is left, and the

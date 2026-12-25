@@ -2013,7 +2013,7 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
 
   it("the preview: the figures, and nothing is sent; Confirm with them is sent", async () => {
     const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
-    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [], atOnce: true });
+    expect(got).toEqual({ ok: true, shown: SHOWN_CANCEL, extras: [], staffCharge: null, depositBack: 0, atOnce: true });
     expect(state.call).not.toHaveBeenCalled();
     expect(await cancel()).toEqual({ ok: true });
     expect(state.call.mock.lastCall?.[1]).toBe("cancel_rental");
@@ -2054,11 +2054,40 @@ describe("Cancel rental: shown first, and compared on Confirm", () => {
     expect(await unasked()).toEqual({ ok: true });
     expect(state.call).toHaveBeenCalledTimes(1);
     state.view = { ...viewOf(), deposits: { taken: [{ mode: "charge", left: 200000, events: [] }] } };
-    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({ ok: true, atOnce: false });
+    expect(await actions.previewCancelRental("bsr", ORDER, RENTAL)).toMatchObject({
+      ok: true,
+      atOnce: false,
+      depositBack: 200000,
+    });
     expect(await unasked()).toMatchObject(refusedWith("total_changed"));
     expect(state.call).toHaveBeenCalledTimes(1);
     // From the window it goes: staff read what it says.
     expect(await cancel()).toEqual({ ok: true });
+  });
+
+  it("an extra charge typed by staff for the bike that goes: never at once, and the window says it stays", async () => {
+    const was = viewOf();
+    state.view = {
+      ...was,
+      lines: [...was.lines, { ...viewLine(RENTAL, 50000), id: "typed", charge_id: "staff", kind: "manual" }],
+      charges: [...was.charges, { id: "staff", kind: "staff_charge", status: "open", total: 50000, deposit: 0 }],
+      money: {
+        ...was.money,
+        open: 230000,
+        charges: [...was.money.charges, { charge_id: "staff", status: "open", total: 50000, allocated: 0, from_credit: 0 }],
+      },
+    };
+    const got = await actions.previewCancelRental("bsr", ORDER, RENTAL);
+    expect(got).toMatchObject({
+      ok: true,
+      atOnce: false,
+      staffCharge: { count: 1, amount: 50000, removable: true },
+      shown: { before: 230000, total: 140000, balance: 140000 },
+    });
+    if (!got.ok) return;
+    expect(await actions.cancelRental("bsr", ORDER, RENTAL, got.shown, true)).toMatchObject(refusedWith("total_changed"));
+    expect(state.call).not.toHaveBeenCalled();
+    expect(await cancel(got.shown)).toEqual({ ok: true });
   });
 
   it("trap 3: a second press after a lost answer: canceled already, nothing priced or sent, and the page is read again", async () => {

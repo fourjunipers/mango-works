@@ -15,6 +15,8 @@ const SHOP = { id: randomUUID(), slug: `line-${run}` };
 const CLICK = `Honda Click ${run}`;
 const CB = `Honda CB500X ${run}`;
 const HELMET = `Helmet ${run}`;
+/** Free with the Click. */
+const FREE = `Free helmet ${run}`;
 const EMAIL = address("line");
 const PASSWORD = `correct horse battery staple ${run}`;
 const WIDTHS = [375, 1280];
@@ -44,10 +46,12 @@ test.beforeAll(async () => {
       [SHOP.id],
     );
     // Three days: ฿750, ฿3,300 and ฿150 for one helmet.
+    const ids = new Map<string, string>();
     for (const [name, type, day, deposit] of [
       [CLICK, "vehicle", 250, 2000],
       [CB, "vehicle", 1100, 5000],
       [HELMET, "gear", 50, null],
+      [FREE, "gear", 50, null],
     ] as const) {
       const [{ id }] = (
         await c.query<{ id: string }>(
@@ -56,6 +60,7 @@ test.beforeAll(async () => {
           [SHOP.id, name, type, type === "vehicle" ? "motorbike" : null],
         )
       ).rows;
+      ids.set(name, id);
       for (let n = 1; n <= 24; n++)
         await c.query(
           `insert into platform.units (tenant_id, product_id, location_id, product_type, ${type === "vehicle" ? "plate" : "label"})
@@ -69,6 +74,11 @@ test.beforeAll(async () => {
         [id, SHOP.id, type, thb(day), deposit === null ? null : thb(deposit)],
       );
     }
+    await c.query(
+      `insert into platform.product_extras (tenant_id, product_id, extra_product_id, extra_product_type, included_quantity)
+       values ($1, $2, $3, 'gear', 1)`,
+      [SHOP.id, ids.get(CLICK), ids.get(FREE)],
+    );
     await c.query(
       `insert into platform.pricing_settings (tenant_id, currency, deposit_mode, deposit_amount)
        values ($1, 'THB', 'per_product', $2)
@@ -136,7 +146,7 @@ async function make(page: Page, products: string[], { press = "Reserve", helmets
     await page.getByRole("list", { name: "Products to add" }).getByRole("button", { name: new RegExp(name) }).click();
   }
   if (helmets > 1) await page.getByLabel("Quantity", { exact: true }).fill(String(helmets));
-  const bikes = products.filter((p) => p !== HELMET).length;
+  const bikes = products.filter((p) => p !== HELMET && p !== FREE).length;
   await page.getByLabel("Pickup: Date").first().fill(dayFromNow(from));
   await page.getByLabel("Pickup: Time").first().selectOption("10:00");
   await page.getByLabel("Return: Date").first().fill(dayFromNow(from + 3));
@@ -149,14 +159,18 @@ async function make(page: Page, products: string[], { press = "Reserve", helmets
   return page.url().split("/").at(-1)!;
 }
 
-/** A database call as this shop's member, as another screen would send it. */
-const call = (fn: string, args: unknown[]) =>
+type Role = "authenticated" | "platform_server" | "service_role";
+/**
+ * A database call as this shop's member, as another screen would send it; the
+ * app's server sends a typed charge in the member's name, and holds are its own.
+ */
+const call = (fn: string, args: unknown[], role: Role = "authenticated") =>
   withLocalStackDb(async (c) => {
     await c.query("begin");
     await c.query("select set_config('request.jwt.claims', $1, true)", [
-      JSON.stringify({ sub: userId, role: "authenticated" }),
+      JSON.stringify(role === "service_role" ? { role } : { sub: userId, role: "authenticated" }),
     ]);
-    await c.query("set local role authenticated");
+    await c.query(`set local role ${role}`);
     const { rows: answered } = await c.query<{ a: { ok: boolean } }>(
       `select platform.${fn}(${args.map((_, i) => `$${i + 1}`).join(", ")}) a`,
       args,
@@ -253,7 +267,7 @@ for (const width of WIDTHS) {
     });
     // The note is there for a few seconds. History keeps it.
     await expect(page.getByTestId("line-removed")).toHaveText("");
-    await expect(page.getByTestId("history")).toContainText("Rental canceled");
+    await expect(page.getByTestId("history")).toContainText("Removed from the order");
     // Row 9: the only bike left has no X; the whole order is canceled from the dots.
     await expect(x(page, CB)).toHaveCount(0);
     // One line of ฿3,300, not the old one struck through beside it: that is under Charges.
@@ -416,6 +430,9 @@ test("row 5: deposits of ฿7,000 taken: the window says what is asked, and noth
   await page.reload();
   await x(page, CLICK).click();
   await expect(sheet(page).getByTestId("cancel-deposit")).toContainText(/7,000\.00 → .*5,000\.00/);
+  await expect(sheet(page)).toContainText(
+    /2,000\.00 of the deposit goes back to the customer\. Give it back under Security deposit\./,
+  );
   await look(page, "row-5-window");
   await sheet(page).getByRole("button", { name: "Remove", exact: true }).click();
   await expect(bike(page, CLICK)).toHaveCount(0);
@@ -449,4 +466,55 @@ test("in Thai, the button and the note", async ({ page }) => {
   await page.reload();
   await x(page, CLICK).click();
   await expect(page.getByTestId("line-removed")).toHaveText(`ลบ ${CLICK} แล้ว`);
+});
+
+test("row 6: one card hold of ฿7,000 for both: it stays open, and ฿5,000 is still asked", async ({ page }) => {
+  const order = await make(page, [CLICK, CB]);
+  const hold = { order_id: order, amount: thb(7000), kind: "deposit_hold", method: "card", source: "system", received_at: new Date().toISOString() };
+  await call("record_deposit", [SHOP.id, JSON.stringify(hold)], "service_role");
+  await page.reload();
+  await x(page, CLICK).click();
+  await expect(sheet(page)).toContainText(/The card hold stays open\. .*5,000\.00 is still asked\./);
+  await expect(sheet(page)).not.toContainText("has to be released");
+  await expect(sheet(page)).not.toContainText("goes back to the customer");
+  await look(page, "row-6-window");
+});
+
+test("an extra charge of ฿500 typed for the Click, its pickup undone: the window says it stays, then it is under Other lines", async ({
+  page,
+}) => {
+  const order = await make(page, [CLICK, CB], { from: -1 });
+  const [{ id, unit }] = await rows<{ id: string; unit: string }>(
+    `select n.id, b.unit_id unit from platform.rentals n join platform.products p on p.id = n.product_id
+       join platform.reservations v on v.rental_id = n.id join platform.unit_blocks b on b.reservation_id = v.id
+      where n.order_id = $1 and p.name = $2`,
+    [order, CLICK],
+  );
+  await call("pick_up", [SHOP.id, order, JSON.stringify({ rental_ids: [id] })]);
+  await call("add_staff_charge", [
+    SHOP.id,
+    JSON.stringify({ order_id: order, unit_id: unit, amount: thb(500), reason: "damage", note: "Scratched mirror", idempotency_key: randomUUID() }),
+  ], "platform_server");
+  await call("revert_pickup", [SHOP.id, order]);
+  await page.reload();
+  await x(page, CLICK).click();
+  await expect(sheet(page)).toContainText(/An extra charge of .*500\.00 for it stays\. You can remove it under Charges\./);
+  await look(page, "staff-charge-window");
+  await sheet(page).getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(bike(page, CLICK)).toHaveCount(0);
+  await expect(total(page)).toContainText("3,800.00");
+  await expect(page.getByLabel("Other lines")).toContainText(/Damage.*500\.00/);
+  await expect(charges(page)).toContainText("Scratched mirror");
+  await expect(charges(page).getByRole("button", { name: "Remove this charge" })).toBeVisible();
+  await look(page, "staff-charge-after");
+});
+
+test("a helmet that is free with the Click has its X, and goes at once", async ({ page }) => {
+  const order = await make(page, [CLICK, FREE]);
+  expect((await stored(order)).total).toBe(750);
+  await x(page, FREE).click();
+  await expect(page.getByTestId("line-removed")).toHaveText(`${FREE} removed.`);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(bike(page, CLICK)).not.toContainText(FREE);
+  expect(await stored(order)).toEqual({ states: [`${CLICK}: booked`, `${FREE}: canceled`], total: 750, holding: [CLICK] });
 });

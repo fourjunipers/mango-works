@@ -1,7 +1,7 @@
 /** The X at the end of a line: when it asks and when it doesn't (one-order-page.md, 19.2 and 19.3). */
 import { describe, expect, it, vi } from "vitest";
 import type { ShownCancel } from "./cancel-figures";
-import { goesAtOnce, removeAtOnce, type RemovalFacts } from "./remove-line";
+import { goesAtOnce, leftBehind, removeAtOnce, type RemovalFacts } from "./remove-line";
 
 const thb = (baht: number) => baht * 100;
 
@@ -10,6 +10,7 @@ const facts = (
   over: Partial<Omit<RemovalFacts, "figures">> & { figures?: Partial<ShownCancel> } = {},
 ): RemovalFacts => ({
   hadMoney: false,
+  staffCharge: false,
   ownDeposit: thb(2000),
   loose: { before: 0, after: 0 },
   ...over,
@@ -60,6 +61,14 @@ describe("goesAtOnce: no money on the order, and nothing changes for what stays"
     ],
     ["10: another bike is out, nothing paid", facts(), true],
     ["12: a draft", facts(), true],
+    [
+      "a helmet that is free with the bike: no price and no deposit change",
+      facts({
+        ownDeposit: 0,
+        figures: { total: thb(4050), balance: thb(4050), deposit: { before: thb(7000), after: thb(7000) } },
+      }),
+      true,
+    ],
     ["14: money came in between", facts({ hadMoney: true, figures: { balance: thb(2300) } }), false],
   ])("row %s", (_, f, atOnce) => {
     expect(goesAtOnce(f)).toBe(atOnce);
@@ -67,6 +76,7 @@ describe("goesAtOnce: no money on the order, and nothing changes for what stays"
 
   it.each<[string, RemovalFacts]>([
     ["money was there and is refunded", facts({ hadMoney: true })],
+    ["staff typed an extra charge for it, which stays", facts({ staffCharge: true })],
     ["what is owed isn't the whole total", facts({ figures: { balance: thb(3299) } })],
     [
       "the bike that stays gets cheaper",
@@ -86,7 +96,7 @@ describe("goesAtOnce: no money on the order, and nothing changes for what stays"
 
 describe("removeAtOnce", () => {
   const shown = { pricedAs: "booked", ...facts().figures } as ShownCancel;
-  const preview = (atOnce: boolean) => async () => ({ ok: true as const, shown, extras: [], atOnce });
+  const preview = (atOnce: boolean) => async () => ({ ok: true as const, shown, extras: [], staffCharge: null, depositBack: 0, atOnce });
   const refusal = (reason: string) => ({ ok: false as const, refusal: { ok: false as const, reason } });
 
   it("nothing to ask: sent once, with the very figures the server priced", async () => {
@@ -121,5 +131,50 @@ describe("removeAtOnce", () => {
       expect(await removeAtOnce(async () => refusal(reason), vi.fn()), reason).toEqual(refusal(reason));
     for (const reason of ["not_cancellable", "hold_expired", "try_again", "no_answer"])
       expect(await removeAtOnce(preview(true), async () => refusal(reason)), reason).toEqual(refusal(reason));
+  });
+});
+
+describe("leftBehind: what stays of the line, and what the window says about it", () => {
+  type Read = Parameters<typeof leftBehind>[0];
+  const line = (charge_id: string, rental_id: string | null, more = {}) => ({ charge_id, rental_id, amount: thb(500), void: false, ...more });
+  const money = (charge_id: string, allocated = 0, from_credit = 0) => ({ charge_id, allocated, from_credit });
+  const read = (over: object = {}) =>
+    ({
+      charges: [{ id: "c1", kind: "booking" }, { id: "s1", kind: "staff_charge" }, { id: "s2", kind: "staff_charge" }],
+      lines: [line("c1", "click"), line("s1", "click")],
+      money: { charges: [money("c1"), money("s1"), money("s2")] },
+      deposits: { taken: [] },
+      ...over,
+    }) as unknown as Read;
+  const taken = (mode: "hold" | "charge", baht: number) => ({ mode, left: thb(baht), events: [] });
+  const charge = (over: object) => leftBehind(read(over), ["click", "helmet"], 0).staffCharge;
+
+  it("an extra charge typed by staff for the bike that goes, or its helmet; never one that was removed or is another bike's", () => {
+    expect(charge({})).toEqual({ count: 1, amount: thb(500), removable: true });
+    expect(charge({ lines: [line("s1", "click"), line("s2", "helmet", { amount: thb(200) })] })).toEqual({
+      count: 2,
+      amount: thb(700),
+      removable: true,
+    });
+    for (const lines of [[line("c1", "click")], [line("s1", "click", { void: true })], [line("s1", "cb500x")], [line("s1", null)]])
+      expect(charge({ lines })).toBeNull();
+  });
+
+  it("paid already, it can't be removed under Charges; what only the order's credit paid can", () => {
+    expect(charge({ money: { charges: [money("s1", 100)] } })).toMatchObject({ removable: false });
+    expect(charge({ money: { charges: [money("s1", 100, 100)] } })).toMatchObject({ removable: true });
+  });
+
+  it("a deposit taken as money, more than is asked afterwards: the rest goes back; 0 or less, or a card hold: nothing", () => {
+    for (const [entries, asked, back] of [
+      [[taken("charge", 7000)], 5000, 2000],
+      [[taken("charge", 3000), taken("charge", 4000)], 5000, 2000],
+      [[taken("charge", 2000)], 0, 2000],
+      [[taken("charge", 5000)], 5000, 0],
+      [[taken("charge", 1000)], 5000, 0],
+      [[taken("hold", 7000)], 5000, 0],
+      [[], 5000, 0],
+    ] as const)
+      expect(leftBehind(read({ deposits: { taken: entries } }), ["click"], thb(asked)).depositBack).toBe(thb(back));
   });
 });

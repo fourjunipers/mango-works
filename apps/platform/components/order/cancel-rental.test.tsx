@@ -38,6 +38,8 @@ const view = (over: Partial<CancelRentalViewProps> = {}, locale: "en" | "th" = "
         refused={null}
         said={null}
         holdOpen={false}
+        staffCharge={null}
+        depositBack={0}
         busy={false}
         pending={false}
         onPriceAgain={vi.fn()}
@@ -119,11 +121,43 @@ describe("what is shown before Confirm", () => {
     expect(t).toContain("the returning-customer discount is bigger");
   });
 
+  it("a card hold: what is still asked is said; only when nothing is asked any more, that it has to be released", () => {
+    const released = "It has to be released.";
+    const some = text(view({ holdOpen: true, shown: { ...plain, deposit: { before: thb(7000), after: thb(5000) } } }));
+    expect(some).toContain("The card hold stays open. THB 5,000.00 is still asked.");
+    expect(some).not.toContain(released);
+    const none = text(view({ holdOpen: true, shown: { ...plain, deposit: { before: thb(7000), after: 0 } } }));
+    expect(none).toContain(released);
+    expect(none).not.toContain("still asked");
+    // Without the figures neither can be said.
+    expect(text(view({ holdOpen: true, shown: null }))).not.toMatch(/hold/i);
+  });
+
+  it("an extra charge typed by staff stays, and where to remove it; paid, only that it stays", () => {
+    const say = (count: number, removable: boolean) =>
+      text(view({ staffCharge: { count, amount: thb(500), removable } }));
+    expect(say(1, true)).toContain("An extra charge of THB 500.00 for it stays. You can remove it under Charges.");
+    expect(say(2, true)).toContain("Extra charges of THB 500.00 for it stay. You can remove them under Charges.");
+    expect(say(1, false)).toContain("An extra charge of THB 500.00 for it stays.");
+    expect(say(1, false)).not.toContain("under Charges");
+    expect(text(view())).not.toContain("extra charge");
+  });
+
+  it("a deposit taken as money: how much goes back, and where; at 0 nothing", () => {
+    expect(text(view({ depositBack: thb(2000) }))).toContain(
+      "THB 2,000.00 of the deposit goes back to the customer. Give it back under Security deposit.",
+    );
+    expect(text(view())).not.toContain("goes back");
+  });
+
   it("in Thai every line has its words", () => {
     const t = text(
       view(
         {
           extras: ["Helmet"],
+          holdOpen: true,
+          staffCharge: { count: 1, amount: thb(500), removable: true },
+          depositBack: thb(2000),
           shown: {
             ...plain,
             total: thb(2000),
@@ -142,6 +176,8 @@ describe("what is shown before Confirm", () => {
     );
     expect(t).toContain("ร้านเปลี่ยนราคา");
     expect(t).toContain("ชำระเกิน");
+    expect(t).toContain("500.00");
+    expect(t).toContain("2,000.00");
     expect(t).not.toContain("เครดิต");
     expect(t).not.toMatch(/OrderChanges|OrderPage/);
   });

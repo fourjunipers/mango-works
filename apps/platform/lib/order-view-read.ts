@@ -636,9 +636,10 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const hidesRemoved = status !== "canceled" && live.length > 0;
   // Nor is a line that a new price made void, while its bike has one in force
   // (Mark, 25 Dec 2026): Charges keeps it. What staff typed is no price of the bike.
+  const typed = (l: OrderViewRead["lines"][number]) => chargeKindOf.get(l.charge_id) === "staff_charge";
   const withoutOld = (own: OrderViewRead["lines"]) => {
-    const kept = own.filter((l) => byId.get(l.rental_id!)?.stage !== "canceled");
-    const typed = (l: OrderViewRead["lines"][number]) => chargeKindOf.get(l.charge_id) === "staff_charge";
+    // Typed for an extra that was removed: the bike's sum counts it.
+    const kept = own.filter((l) => byId.get(l.rental_id!)?.stage !== "canceled" || (typed(l) && !l.void));
     return kept.some((l) => !l.void && !typed(l)) ? kept.filter((l) => !l.void || typed(l)) : kept;
   };
 
@@ -966,7 +967,14 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       depositWaived: false,
     },
     rentals,
-    looseLines: read.lines.filter((l) => l.rental_id === null).map(lineView),
+    // With what staff typed for a bike that was removed since: it is still charged.
+    looseLines: read.lines
+      .filter(
+        (l) =>
+          l.rental_id === null ||
+          (hidesRemoved && typed(l) && !l.void && byId.get(topOf(l.rental_id) ?? "")?.stage === "canceled"),
+      )
+      .map(lineView),
     charges,
     totals: {
       listTotal,

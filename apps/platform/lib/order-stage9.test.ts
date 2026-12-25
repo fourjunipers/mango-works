@@ -143,6 +143,26 @@ describe("refusals in words", () => {
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });
 
+  it("after the X the words say removed, not canceled; Cancel order keeps its own", () => {
+    const x = { action: "cancel_rental" as const };
+    const reasons = ["not_cancellable", "rental_canceled", "total_changed", "status_changed", "hold_expired"] as const;
+    for (const reason of reasons) {
+      const key = refusalMessageKey(reason, x);
+      const words = (m: typeof en) => (m.OrderActions.refusal as Record<string, string>)[key];
+      expect(words(en), reason).toContain("remove");
+      expect(words(en), reason).not.toMatch(/cancel/i);
+      expect(words(th as unknown as typeof en), reason).toContain("ลบ");
+      expect(words(th as unknown as typeof en), reason).not.toContain("ยกเลิก");
+    }
+    // Cancel order answers it too.
+    expect(refusalMessageKey("not_cancellable")).toBe("not_cancellable");
+    expect(en.OrderActions.refusal.not_cancellable).toBe(
+      "This rental can't be canceled: it is out or returned, or the order is closed.",
+    );
+    expect(en.OrderActions.history.event).toMatchObject({ cancel_rental: "Removed from the order", cancel: "Order canceled" });
+    expect(th.OrderActions.history.event.cancel_rental).toBe("ลบออกจากคำสั่งซื้อ");
+  });
+
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
     expect(refusalMessageKey("hold_expired")).toBe("hold_expired");
     expect(refusalMessageKey("hold_expired", { online: true })).toBe("hold_expired_online");

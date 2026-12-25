@@ -1077,7 +1077,8 @@ export async function previewCancelRental(
   if (isRefusal(o)) return o;
   const built = await cancelFor(o.ctx, rentalId);
   if (!built.ok) return refused(built);
-  return { ok: true, shown: built.shown, extras: built.extras, atOnce: built.atOnce };
+  const { shown, extras, atOnce, staffCharge, depositBack } = built;
+  return { ok: true, shown, extras, atOnce, staffCharge, depositBack };
 }
 
 /** cancel_rental(), priced again and compared with what the dialog showed (confirmCancel()). */
