@@ -148,9 +148,11 @@ for (const width of WIDTHS) {
 test("Thai, on a phone", async ({ browser }) => {
   const { orderId, pageId } = await orderWithPage();
   await redLine(orderId, pageId, "heard_too_late", 1_050);
+  await redLine(orderId, pageId, "not_understood", 10_500);
   const page = await openOrder(browser, "owner", orderId, 375, "th");
   await expect(box(page)).toContainText("กำลังตรวจสอบ");
-  await expect(box(page).getByRole("button", { name: "จัดการแล้ว" })).toBeVisible();
+  await expect(box(page).getByRole("button", { name: "จัดการแล้ว" })).toHaveCount(2);
+  await expect(box(page)).toContainText("อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้");
   await fits(page);
   await shot(page, "thai");
 });

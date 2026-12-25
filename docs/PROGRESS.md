@@ -120,6 +120,7 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **An answer that can't be read** (`not_understood`, our own word in `lib/payments/not-understood.ts` until `@mango/payments` has it): one red line at once, one error mail for each page, and the page rests for an hour (`payment_not_understood()`). An answer that can be read levels the books as always; the red line stays until a person settles it.
 - **On the order**: `<OrderPayments>` (`components/payments/order-payments.tsx`), one line in today's order page.
 - **Database** (`20270101003950`; the last number comes at the join): ten new functions, no old one created again. New columns on `payment_pages` keep what was sent (a page whose answer was lost is opened again with the same words and key) and when it was last looked at.
+- **Functions** in `public`, `platform` and `platform_private` on a database made from nothing: 560, together `ed145178b6f89aae2ad09755a47ab6f0` (527 before the payment books, 23 of theirs, 10 of these).
 - The lock rules are in the root `CLAUDE.md` ("The payment engine").
 - **For part 4:** a hold's row is opened with `kind: "hold", part: "deposit"`; after taking or letting go call `lookAtPage()`. The timer looks at a hold every hour.
 - **For part 6:** give the hold on the vehicle 42 minutes or more; call `lookAtPage()` when the customer comes back; put nothing secret into `returnPath`. `already_paid` and `being_paid` mean look, never open again; `no_answer` means "still checking, please don't pay again".
