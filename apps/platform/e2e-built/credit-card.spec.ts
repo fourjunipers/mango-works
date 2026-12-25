@@ -87,12 +87,13 @@ for (const width of [375, 1280])
     await expect(dialog.getByTestId("refund-terminal-first")).toHaveText(words.terminalFirst);
     await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toContainText(card);
     await look(page, `refund-${width}`);
-    // No payment named: the terminal can't be used. Cash can.
-    const confirm = dialog.getByRole("button", { name: words.refundConfirm, exact: true });
-    await dialog.getByLabel(words.refundOf).selectOption("");
-    if (await dialog.getByTestId("refund-terminal-first").count()) await expect(confirm).toBeDisabled();
+    // By card only its own payments can be chosen; by cash, Automatically.
+    const confirm = dialog.getByRole("button", { name: /^Refund .*500\.00$/ });
+    const listed = dialog.getByLabel(words.refundOf).locator("option");
+    await expect(listed).toHaveCount(1);
     await way(en.OrderPage.payments.method.cash).click();
     await expect(dialog.getByTestId("refund-terminal-first")).toHaveCount(0);
+    await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toHaveText(words.refundAuto);
     await expect(confirm).toBeEnabled();
     await way(card).click();
     await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toContainText(card);
@@ -164,35 +165,26 @@ for (const width of [375, 1280])
     await more(page, en.OrderPage.more.refund);
     await expect(way(card)).toBeChecked();
     const list = dialog.getByLabel(words.refundOf);
-    await expect(list.locator("option:checked")).toHaveText(/^THB\s600\.00 left of THB\s600\.00 · Credit card/);
-    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s3,000\.00 left of THB\s3,000\.00 · Cash/);
+    await expect(list.locator("option")).toHaveText([/^Credit card THB\s600\.00/]);
 
-    // The credit is the cash payment's: said, and nothing is switched.
-    const confirm = dialog.getByRole("button", { name: words.refundConfirm, exact: true });
-    await confirm.click();
-    const notice = dialog.getByTestId("refund-not-by-card");
-    await expect(notice).toHaveText(
-      "What was paid too much belongs to a payment made in cash. Credit card can't be noted for it: give it back in cash or by transfer.",
+    // What was paid too much is the cash payment's: said, and nothing is switched.
+    await dialog.getByRole("button", { name: /^Refund .*500\.00$/ }).click();
+    await expect(dialog.getByTestId("refusal")).toHaveText(
+      /^Give back the THB\s500\.00 paid too much first, in cash or by transfer\. Then the card\.$/,
     );
     await expect(way(card)).toBeChecked();
     await look(page, `mixed-${width}`);
-    // The same, chosen from the list: the way stays, and it can't be sent.
-    await list.selectOption({ index: await list.locator("option").evaluateAll((all) => all.findIndex((o) => /3,000/.test(o.textContent ?? ""))) });
-    await expect(way(card)).toBeChecked();
-    await expect(confirm).toBeDisabled();
     expect((await rows(order.id)).filter((r) => r.kind === "refund")).toEqual([]);
 
-    // Staff choose transfer themselves, and give back a part: the page offers
-    // a refund only while something is still paid too much.
+    // Staff choose transfer themselves, and give back a part.
     await dialog.getByLabel(words.amount, { exact: true }).fill("200");
     await way(en.OrderPage.payments.method.transfer).check();
-    await expect(notice).toHaveCount(0);
-    await confirm.click();
+    await expect(dialog.getByTestId("refusal")).toHaveCount(0);
+    await dialog.getByRole("button", { name: /^Refund .*200\.00$/ }).click();
     await expect
       .poll(async () => (await rows(order.id)).filter((r) => r.kind === "refund"))
       .toEqual([{ kind: "refund", method: "transfer", amount: thb(200), named: true }]);
-    await openOrder(page, order.id);
-    await more(page, en.OrderPage.more.refund);
-    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s2,800\.00 left of THB\s3,000\.00 · Cash/);
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("paid-too-much")).toContainText("300.00");
     expect(errors).toEqual([]);
   });

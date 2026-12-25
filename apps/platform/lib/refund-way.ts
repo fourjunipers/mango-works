@@ -81,13 +81,19 @@ export function choosePayment(
   return { paymentId, method: chosen?.method === "terminal" ? "terminal" : method };
 }
 
-/** A way is chosen: the card names the one card payment; of several, staff do. */
+/**
+ * A way is chosen: the card names the one card payment; of several, staff do.
+ * The card left again, its payment is no longer named.
+ */
 export function chooseWay(
   method: RefundWay,
   paymentId: string,
   payments: readonly RefundablePayment[],
 ): RefundChoice {
-  if (method !== "terminal") return { paymentId, method };
+  if (method !== "terminal") {
+    const chosen = payments.find((p) => p.id === paymentId);
+    return { paymentId: chosen?.method === "terminal" ? "" : paymentId, method };
+  }
   const cards = byCard(payments);
   if (cards.some((p) => p.id === paymentId)) return { paymentId, method };
   return { paymentId: cards.length === 1 ? cards[0].id : "", method };

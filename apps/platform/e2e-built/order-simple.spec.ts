@@ -280,7 +280,7 @@ for (const width of WIDTHS)
     expect(await books(order)).toEqual([]);
     await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^750(\.00)?$/);
     await look(page, "cancel-then-refund");
-    await button(page, "Record refund").click();
+    await button(page, /^Refund .*750\.00$/).click();
 
     await expect(sheet(page)).toContainText(/2,000\.00 held since/);
     await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^2,?000(\.00)?$/);

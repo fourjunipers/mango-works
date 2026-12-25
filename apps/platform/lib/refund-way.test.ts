@@ -65,8 +65,12 @@ describe("the payment and the way follow each other", () => {
     expect(chooseWay("terminal", "cash", two)).toEqual({ paymentId: "", method: "terminal" });
     expect(chooseWay("terminal", "card2", two)).toEqual({ paymentId: "card2", method: "terminal" });
   });
-  it("cash back for a card payment stays possible", () => {
-    expect(chooseWay("cash", "card", list)).toEqual({ paymentId: "card", method: "cash" });
+  it("the card left again: Automatically, so nobody is asked about a payment they didn't choose", () => {
+    expect(chooseWay("cash", "card", list)).toEqual({ paymentId: "", method: "cash" });
+  });
+  it("another payment stays chosen when the way changes", () => {
+    const deposit = pay("deposit", "deposit", 1);
+    expect(chooseWay("transfer", "deposit", [deposit, card])).toEqual({ paymentId: "deposit", method: "transfer" });
   });
   it("by card with no payment named can't be sent", () => {
     expect(refundNeedsPayment("terminal", "", list)).toBe(true);

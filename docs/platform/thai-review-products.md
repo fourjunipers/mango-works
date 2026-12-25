@@ -4174,3 +4174,27 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The refund window (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The window opens with "Refund" (คืนเงิน) on an order: money goes back and the order costs that much less.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.money.refundSum` | Refund {amount} | คืนเงิน {amount} |
+| `OrderActions.money.reason` | Reason (if you want) | เหตุผล (ไม่บังคับ) |
+| `OrderActions.money.refundAuto` | Automatically | อัตโนมัติ |
+| `OrderActions.money.fromDeposit` | From the deposit {amount} · {date} | จากเงินมัดจำ {amount} · {date} |
+| `OrderActions.money.creditFirst` | {amount} was paid too much and goes first. | เงินที่ชำระเกิน {amount} จะคืนก่อน |
+| `OrderActions.money.thenCosts` | The order then costs {then} (now {now}). | หลังคืนเงิน ออเดอร์นี้มีราคา {then} (ตอนนี้ {now}) |
+| `OrderActions.money.toPayStays` | To pay stays {amount}. | ยอดที่ต้องชำระยังเป็น {amount} |
+| `OrderActions.money.refundSplit` | {deposit} from the deposit, {rental} from the rental's payments. | {deposit} จากเงินมัดจำ และ {rental} จากเงินที่ชำระค่าเช่า |
+| `OrderActions.money.refundAtMost` | At most {amount}. | ไม่เกิน {amount} |
+| `OrderActions.refusal.credit_changed` | The order changed. Look again. | ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง |
+| `OrderActions.refusal.refund_other_payment` | What was paid too much belongs to another payment. Nothing was refunded: choose "Automatically". | เงินที่ชำระเกินเป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเลือก "อัตโนมัติ" |
+| `OrderActions.refusal.terminal_credit_elsewhere` | Give back the {credit} paid too much first, in cash or by transfer. Then the card. | คืนเงินที่ชำระเกิน {credit} ก่อน เป็นเงินสดหรือโอนเงิน แล้วจึงคืนเข้าบัตร |
+| `OrderActions.refusal.open_changed` | Someone else was changing this order. Nothing was saved: try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้อยู่ ยังไม่มีการบันทึก โปรดลองอีกครั้ง |
+
+Gone with the old window: `OrderActions.money.refundConfirm`, `refundAny`, `cardNotForCredit`, `cardNotForPayment`, `refundOwedWarning`, `refundOwedConfirm`, and `OrderActions.paidBy`.
+
+Help, `docs/help/th/orders/refund-or-write-off-credit.md`: the part "คืนเงิน" (new) and four lines under "ปัญหาที่พบบ่อย".
