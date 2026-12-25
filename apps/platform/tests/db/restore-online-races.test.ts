@@ -28,6 +28,7 @@ import {
   statusOf,
   vehicle,
 } from "./order-status";
+import { restoreOrder } from "./order-edits";
 import { online } from "./restore-online";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 300_000 });
@@ -152,7 +153,11 @@ describe("the last bike", () => {
         { as: shop.members.owner.id, call: restore(o.orderId) },
       ]);
       expect(got.filter((g) => g.ok)).toHaveLength(1);
-      expect(got.find((g) => !g.ok)!.reason).toBe("not_canceled");
+      // As two presses of Reserve: the second is told, or asked to try again.
+      expect(["not_canceled", "try_again"]).toContain(got.find((g) => !g.ok)!.reason);
+      expect(
+        await answer(restoreOrder(shop.members.staff.db, shop, o.orderId)),
+      ).toMatchObject({ ok: false, reason: "not_canceled" });
       expect(
         sqlValue(
           `select count(*) from platform.reservations where booking_id = '${o.orderId}' and state = 'reserved';`,

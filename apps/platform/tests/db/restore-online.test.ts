@@ -6,6 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
+import { deleteCustomer } from "./customer-delete";
 import { brokenInvariants, money, serverPays } from "./ledger";
 import {
   blockWith,
@@ -129,33 +130,43 @@ describe("its bikes are free", () => {
     expect(await money(shop, o.orderId)).toMatchObject({ credit: 0, open: 40_000 });
   });
 
-  it("two bikes, gear and a service come back together; a line taken off before the cancel stays off", async () => {
+  it("a bike with its helmets and a service come back together; a line taken off before the cancel stays off", async () => {
     const a = await vehicle(shop, 2);
-    const helmet = await service
+    const lesson = await service
       .from("products")
-      .insert({ tenant_id: shop.id, name: name("Lesson"), type: "service" } as never)
+      .insert({ tenant_id: shop.id, name: name("Lesson"), type: "service", tracking: "none" } as never)
       .select("id")
       .throwOnError();
+    const helmet = await shop.members.owner.db.rpc("create_general_product", {
+      p_tenant_id: shop.id,
+      p_type: "gear",
+      p_name: name("Helmet"),
+      p_track_units: false,
+      p_quantities: [{ location_id: shop.locationId, quantity: 2 }],
+    } as never);
+    expect(helmet.error).toBeNull();
     const at = { from: day(12), to: day(13) };
     const o = await online(shop, [
       { product: a.id, ...at },
-      { product: helmet.data![0].id, type: "service", parent: 0, ...at },
+      { product: helmet.data as unknown as string, type: "gear", parent: 0, quantity: 2, ...at },
+      { product: lesson.data![0].id, type: "service", parent: 0, ...at },
       { product: a.id, ...at },
     ]);
     expect(
-      (await answer(cancelRental(staff(), shop, o.orderId, o.rentalIds[2]))).ok,
+      (await answer(cancelRental(staff(), shop, o.orderId, o.rentalIds[3], { priced_as: "booked" }))).ok,
     ).toBe(true);
     await staffCancel(o.orderId);
     expect(await answer(restoreOrder(staff(), shop, o.orderId))).toMatchObject({
       ok: true,
-      rental_ids: o.rentalIds.slice(0, 2),
+      rental_ids: o.rentalIds.slice(0, 3),
     });
-    expect(o.rentalIds.map(rentalStatus)).toEqual(["booked", "booked", "canceled"]);
+    expect(o.rentalIds.map(rentalStatus)).toEqual(["booked", "booked", "booked", "canceled"]);
     expect(
       sqlValue(
         `select count(*) from platform.reservations r join platform.reservations p on p.id = r.parent_id where r.booking_id = '${o.orderId}' and r.state = 'reserved' and p.state = 'reserved';`,
       ),
-    ).toBe("1");
+    ).toBe("2");
+    expect(unitsOf(liveReservation(o.rentalIds[1])).split(",").sort()).toEqual([...o.unitIds[1]].sort());
   });
 
   it("its own bike was given away and another of the model is free: that one", async () => {
@@ -351,17 +362,8 @@ describe("refused, and nothing is changed", () => {
     const bike = await vehicle(shop);
     const o = await online(shop, [{ product: bike.id, from: day(35), to: day(36) }]);
     await staffCancel(o.orderId);
-    sql(`update platform.customers set anonymised_at = now() where id = '${o.customerId}';`);
-    const gone = sqlValue(
-      `select anonymised_at is not null from platform.customers where id = '${o.customerId}';`,
-    );
-    if (gone !== "t") {
-      const deleted = await shop.members.owner.db.rpc("anonymise_customer", {
-        p_tenant_id: shop.id,
-        p_customer_id: o.customerId,
-      } as never);
-      expect(deleted.error).toBeNull();
-    }
+    const deleted = await deleteCustomer(shop, o.customerId);
+    expect(deleted).toMatchObject({ ok: true });
     expect(await answer(restoreOrder(staff(), shop, o.orderId))).toEqual({
       ok: false,
       reason: "customer_anonymised",
