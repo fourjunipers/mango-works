@@ -6,7 +6,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { lookAtPage } from "@/lib/payments/look";
-import { closeOrderPages } from "@/lib/payments/close";
 import { openPaymentPage } from "@/lib/payments/open";
 import { createTenant, deleteTenant, sql, sqlBackground, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, makeOrder, money, serverPays } from "./ledger";
@@ -241,75 +240,6 @@ describe("once, and never two at a time (row 1)", () => {
     await world.paymentsFor({ provider: "pretend", account }).closePage(refOf(page.pageId));
     const next = await opened(engine, all(shop, orderId));
     expect(next.pageId).not.toBe(page.pageId);
-  });
-});
-
-describe("close this order's open pages", () => {
-  const close = (orderId: string, tenant = shop) => closeOrderPages(engine, { tenantId: tenant.id, orderId });
-
-  it("the page is closed at the provider and nobody can pay there; nothing open: nothing to do", async () => {
-    const orderId = await booked(shop, 130_000);
-    expect(await close(orderId)).toEqual({ ok: true, closed: 0 });
-    const page = await opened(engine, all(shop, orderId));
-    expect(await close(orderId, other)).toEqual({ ok: true, closed: 0 });
-    expect(await close(orderId)).toEqual({ ok: true, closed: 1 });
-    expect((await standingOf(engine, account, refOf(page.pageId))).state).toBe("canceled");
-    expect(pagesOf(orderId).map((p) => p.state)).toEqual(["canceled"]);
-    expect(await close(orderId)).toEqual({ ok: true, closed: 0 });
-  });
-
-  it("paid in that moment: it says so, and the 1,300 are in the books", async () => {
-    const orderId = await booked(shop, 130_000);
-    const page = await opened(engine, all(shop, orderId));
-    world.customer.pays(refOf(page.pageId), { method: "card" });
-    expect(await close(orderId)).toEqual({ ok: false, reason: "already_paid", pageId: page.pageId });
-    expect(sumsOf(orderId)).toEqual([["payment", 130_000]]);
-  });
-
-  it("the bank is at it: being paid, and still open", async () => {
-    const orderId = await booked(shop, 130_000);
-    const page = await opened(engine, all(shop, orderId));
-    world.customer.paysSlowly(refOf(page.pageId), "promptpay");
-    expect(await close(orderId)).toEqual({ ok: false, reason: "being_paid", pageId: page.pageId });
-  });
-
-  it("no answer: we don't know, and say so; asked again: closed", async () => {
-    const orderId = await booked(shop, 130_000);
-    const page = await opened(engine, all(shop, orderId));
-    world.faults.next("closePage", "line_cut_before");
-    expect(await close(orderId)).toEqual({ ok: false, reason: "no_answer", pageId: page.pageId });
-    expect(await close(orderId)).toEqual({ ok: true, closed: 1 });
-  });
-
-  it.each([false, true])("a page whose answer was lost (paid: %s)", async (paid) => {
-    const orderId = await booked(shop, 130_000);
-    world.faults.next("openPage", "line_cut_after");
-    await open(all(shop, orderId));
-    const [{ id }] = pagesOf(orderId);
-    if (paid) {
-      // The customer had it all the same: the same key opens the same page.
-      const row = await engine.doors.look(id);
-      if (!row.ok) throw new Error("no page");
-      const same = await world.paymentsFor({ provider: "pretend", account }).openPage({
-        key: id, reference: id, kind: row.kind, amount: row.amount, currency: row.currency, closesAt: row.closes_at,
-        methods: row.sent!.methods, title: row.sent!.title, returnTo: row.sent!.return_to, backTo: row.sent!.back_to,
-        locale: row.sent!.locale,
-      });
-      if (!same.ok) throw new Error(same.code);
-      world.customer.pays(same.standing.ref, { method: "card" });
-    }
-    expect(await close(orderId)).toEqual(paid ? { ok: false, reason: "already_paid", pageId: id } : { ok: true, closed: 1 });
-    expect(sumsOf(orderId)).toEqual(paid ? [["payment", 130_000]] : []);
-  });
-
-  it("a hold that is held is no open page: it stays", async () => {
-    const orderId = await makeOrder(shop);
-    await addCharge(shop, orderId, { total: 1_050_000, deposit: 500_000 });
-    const page = await opened(engine, deposit(shop, orderId));
-    world.customer.pays(refOf(page.pageId), { method: "card" });
-    await lookAtPage(engine, page.pageId);
-    expect(await close(orderId)).toEqual({ ok: true, closed: 0 });
-    expect(pagesOf(orderId).map((p) => p.state)).toEqual(["held"]);
   });
 });
 

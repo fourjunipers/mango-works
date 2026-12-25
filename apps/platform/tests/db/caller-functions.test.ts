@@ -906,7 +906,7 @@ const DENIED_WITHOUT_SECRET = [
   "function start_payment_page(text,uuid,jsonb) [nulls] => 42501 payments_not_allowed",
   "function start_payment_page(text,uuid,jsonb) [random] => 42501 payments_not_allowed",
   "function start_payment_page(text,uuid,jsonb) [shop] => 42501 payments_not_allowed",
-  // The payment engine's eight (20270101003950), the same way.
+  // The payment engine's seven (20270101003950), the same way.
   "function open_payment_page(text,uuid,uuid,jsonb) [model] => 42501 payments_not_allowed",
   "function open_payment_page(text,uuid,uuid,jsonb) [nulls] => 42501 payments_not_allowed",
   "function open_payment_page(text,uuid,uuid,jsonb) [random] => 42501 payments_not_allowed",
@@ -931,10 +931,6 @@ const DENIED_WITHOUT_SECRET = [
   "function payment_not_understood(text,uuid,timestamp with time zone,text,text,text) [nulls] => 42501 payments_not_allowed",
   "function payment_not_understood(text,uuid,timestamp with time zone,text,text,text) [random] => 42501 payments_not_allowed",
   "function payment_not_understood(text,uuid,timestamp with time zone,text,text,text) [shop] => 42501 payments_not_allowed",
-  "function payment_open_pages(text,uuid,uuid) [model] => 42501 payments_not_allowed",
-  "function payment_open_pages(text,uuid,uuid) [nulls] => 42501 payments_not_allowed",
-  "function payment_open_pages(text,uuid,uuid) [random] => 42501 payments_not_allowed",
-  "function payment_open_pages(text,uuid,uuid) [shop] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [model] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [nulls] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [random] => 42501 payments_not_allowed",

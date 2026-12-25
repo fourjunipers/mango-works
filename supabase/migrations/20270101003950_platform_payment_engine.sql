@@ -14,7 +14,6 @@
 --       public.payment_accounts_to_ask(secret)
 --       public.payment_changes_heard(secret, account, refs, then, until)
 --       public.payment_not_understood(secret, page, asked_at, provider, account, ref)
---       public.payment_open_pages(secret, tenant, order)
 --  3. platform.order_payment_pages(): what the order page shows.
 --  4. Two triggers: a shop's account is not ended or changed while something is
 --     open there (payment_accounts_in_use), and money noted at the counter and
@@ -36,7 +35,7 @@
 -- open_payment_page() takes the account's row for share after the order's and
 -- before it inserts the page's: so an account is ended before a page is opened
 -- there or not at all, and whoever ends one holds that row and waits for no
--- other. payment_open_pages() and the two triggers take no lock of their own
+-- other. The two triggers take no lock of their own
 -- (the red line's keys, under the order's row, apart).
 --
 -- This migration's own locks: ACCESS EXCLUSIVE on the two tables for the new
@@ -308,35 +307,6 @@ $function$;
 revoke all on function public.open_payment_page(text, uuid, uuid, jsonb)
   from public, anon, authenticated, service_role;
 grant execute on function public.open_payment_page(text, uuid, uuid, jsonb) to anon;
-
--- The pages of an order a customer can still pay on, or whose answer was lost:
--- as payment_look() gives each, for our server to close. A hold that is held is
--- not one of them. { ok, pages }; an order that isn't the shop's has none.
-create function public.payment_open_pages(p_secret text, p_tenant_id uuid, p_order_id uuid)
-returns jsonb
-language plpgsql
-volatile
-security definer
-set search_path = ''
-set lock_timeout = '6s'
-as $function$
-begin
-  if current_setting('transaction_read_only') = 'on' then
-    raise exception 'use_post' using errcode = '25006';
-  end if;
-  perform platform_private.require_payments_secret(p_secret);
-  return jsonb_build_object('ok', true, 'pages', coalesce((
-    select jsonb_agg(public.payment_look(p_secret, g.id) order by g.created_at, g.id)
-    from platform_private.payment_pages g
-    where g.tenant_id = p_tenant_id and g.order_id = p_order_id
-      and (g.state in ('awaiting_customer', 'processing')
-        or platform_private.payment_page_is_lost(g))), '[]'::jsonb));
-end;
-$function$;
-
-revoke all on function public.payment_open_pages(text, uuid, uuid)
-  from public, anon, authenticated, service_role;
-grant execute on function public.payment_open_pages(text, uuid, uuid) to anon;
 
 -- The shop's account stays while a page is open there or an amount is held on a
 -- card: another account can't close the one or take the other. Whoever writes:
@@ -870,7 +840,6 @@ begin
         array['anon']),
       ('public.payment_not_understood(text,uuid,timestamptz,text,text,text)', true, 'v', true,
         array['anon']),
-      ('public.payment_open_pages(text,uuid,uuid)', true, 'v', true, array['anon']),
       ('platform_private.payment_account_in_use()', true, 'v', false, array[]::text[]),
       ('platform_private.payment_counter_paid_too()', true, 'v', false, array[]::text[]),
       ('platform_private.payment_page_shown(platform_private.payment_pages)', true, 's', false,

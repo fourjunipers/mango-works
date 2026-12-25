@@ -3177,9 +3177,6 @@ isOneToOne: true
 "payment_not_understood":
 { Args: { "p_account"?: string,"p_asked_at"?: string,"p_page_id"?: string,"p_provider"?: string,"p_ref"?: string,"p_secret": string }; Returns: Json
                            },
-"payment_open_pages":
-{ Args: { "p_order_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
-                           },
 "payment_page":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json
                            },

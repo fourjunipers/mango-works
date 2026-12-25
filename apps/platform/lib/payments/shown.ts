@@ -27,7 +27,7 @@ export type OrderPayments = {
   pages: OrderPage[];
   red_lines: RedLine[];
   /** There is a red line, and this member doesn't see it. */
-  ask_manager: boolean;
+  ask_manager?: boolean;
 };
 
 export type Stands = "waiting" | "checking" | "paid" | "refunded" | "charged_back" | "held" | "taken" | "ended";

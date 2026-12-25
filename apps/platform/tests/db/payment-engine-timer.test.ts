@@ -519,7 +519,6 @@ describe("the doors", () => {
   const calls: [string, object][] = [
     ["payment_look", { p_page_id: "00000000-0000-4000-8000-000000000000" }],
     ["open_payment_page", { p_tenant_id: "00000000-0000-4000-8000-000000000000", p_order_id: "00000000-0000-4000-8000-000000000000", p_ask: {} }],
-    ["payment_open_pages", { p_tenant_id: "00000000-0000-4000-8000-000000000000", p_order_id: "00000000-0000-4000-8000-000000000000" }],
     ["payment_looked", { p_page_id: "00000000-0000-4000-8000-000000000000", p_asked_at: "2026-12-01T00:00:00Z" }],
     ["payment_pages_to_look_at", {}],
     ["payment_accounts_to_ask", {}],
