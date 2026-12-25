@@ -44,6 +44,7 @@ On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where
 - **Server settings:** `BOOKING_ENVIRONMENT` (local, test, preview or staging; missing means closed) and `BOOKING_DB_SECRET` (64 hex characters; its SHA-256 goes into `platform_private.server_secrets`).
 - **564 functions, aggregate `9dc05cdcb8996255836c33252473e167`** (the standard check); 550, `1cc07dbaa5bef495bc238924fc8a568a` before. 14 new, none changed; `reserve_core()` untouched.
 - **Left for later parts:** photos, emails, paying, the customer's own link. No tick says "delivery", so every service that isn't damage cover asks for the hotel.
+- **Decided by Mark (25 Dec 2026):** a service gets its own tick "Ask where to bring it", with the photos (part 4). 14 days stay the longest while nothing is paid, 30 come with payment. 10 bookings a day per shop are enough.
 
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
