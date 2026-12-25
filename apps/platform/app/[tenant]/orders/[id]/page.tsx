@@ -41,6 +41,7 @@ export async function generateMetadata({
  */
 export default async function OrderPage({
   params,
+  searchParams,
 }: PageProps<"/[tenant]/orders/[id]">) {
   const { tenant: slug, id } = await params;
   const { membership } = await requireTab(slug, "orders");
@@ -112,6 +113,7 @@ export default async function OrderPage({
       depositSources={depositSourcesOf(rows)}
       papers={papers}
       payments={refundablePayments(rows)}
+      justReserved={(await searchParams).reserved === "1"}
     />
   );
 }

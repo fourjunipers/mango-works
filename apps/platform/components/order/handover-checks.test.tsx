@@ -75,6 +75,7 @@ const pickup = (c: HandoverChecks) =>
       now={FIXTURE_NOW}
       pending={false}
       checks={c}
+      toPay={0}
       onClose={vi.fn()}
       onConfirm={vi.fn()}
     />,

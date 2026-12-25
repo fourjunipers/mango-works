@@ -59,7 +59,7 @@ export type OrderFunction =
   | "return_early"
   | "edit_return_time"
   | "change_late_charge"
-  | "record_payment"
+  | "take_order_money"
   | "record_refund"
   | "record_deposit"
   | "write_off_credit"

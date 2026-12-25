@@ -105,8 +105,6 @@ export type OrderPageHandlers = {
   onRefund?: () => void;
   /** Keep what was paid too much. */
   onKeep?: () => void;
-  onTakeDeposit?: (rentalId: string) => void;
-  onTakeDepositTopUp?: (rentalId: string) => void;
   onSettleDeposit?: (rentalId: string) => void;
   /** The deposit's pencil; given only to those who may change a price. */
   onEditDeposit?: () => void;
@@ -277,6 +275,7 @@ export function OrderPageView({
         <aside className="flex flex-col gap-3 @4xl:col-start-3 @4xl:row-span-3 @4xl:row-start-1 @4xl:gap-4">
           <PaymentsCard
             payments={order.payments}
+            depositDue={order.depositSum?.due ?? 0}
             currency={order.currency}
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}
@@ -301,14 +300,13 @@ export function OrderPageView({
               currency={order.currency}
               timeZone={order.timeZone}
               onEdit={handlers.onEditDeposit}
+              onTake={handlers.onTakePayment}
             />
           )}
           <DepositCard
             deposits={order.deposits}
             currency={order.currency}
             timeZone={order.timeZone}
-            onTake={handlers.onTakeDeposit}
-            onTakeTopUp={handlers.onTakeDepositTopUp}
             onSettle={handlers.onSettleDeposit}
             papers={depositPapers}
           />

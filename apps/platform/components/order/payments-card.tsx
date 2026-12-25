@@ -30,6 +30,7 @@ const outgoing: PaymentKind[] = ["refund", "chargeback", "credit_write_off"];
  */
 export function PaymentsCard({
   payments,
+  depositDue = 0,
   currency,
   timeZone,
   onTakePayment,
@@ -40,6 +41,8 @@ export function PaymentsCard({
   archived = false,
 }: {
   payments: PaymentsView;
+  /** What is to pay for the deposit: "Take payment" takes it too. */
+  depositDue?: number;
   currency: string;
   timeZone: string;
   onTakePayment?: () => void;
@@ -55,7 +58,7 @@ export function PaymentsCard({
 }) {
   const t = useTranslations("OrderPage.payments");
   const f = useOrderFormat(currency, timeZone);
-  const open = payments.dueNow + payments.dueLater > 0;
+  const open = payments.dueNow + payments.dueLater + depositDue > 0;
   return (
     <OrderCard title={t("title")}>
       <dl

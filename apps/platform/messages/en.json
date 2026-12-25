@@ -2793,8 +2793,6 @@
       "charge": "Taken as money",
       "takenOnce": "Taken once for this rental. Later months and extensions don't ask for it again.",
       "topUp": "The new vehicle's deposit is {amount} higher. Staff take the difference; it is never charged on its own.",
-      "take": "Take deposit",
-      "takeTopUp": "Take top-up {amount}",
       "settle": "Give back or keep",
       "orderOwn": "This order's deposit",
       "toHandBack": "{amount} to hand back"
@@ -2912,7 +2910,9 @@
           "try_again": "Someone else was changing this order. Nothing was saved: try again.",
           "other": "The deposit was not changed. Close this and try again."
         }
-      }
+      },
+      "take": "Take deposit",
+      "takeMore": "Take {amount} more"
     },
     "paidTooMuch": {
       "label": "Paid too much",
@@ -3103,7 +3103,8 @@
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet.",
-      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again."
+      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
+      "figures_changed": "The order changed. Look again."
     },
     "working": "Working…",
     "back": "Back",
@@ -3130,12 +3131,10 @@
       "nothingReserved": "No vehicle is reserved. Reserve the order first.",
       "paymentTitle": "Take payment",
       "refundTitle": "Refund",
-      "depositTitle": "Take deposit",
       "amount": "Amount",
       "amountInvalid": "Type an amount above 0, with no more decimals than the currency has.",
       "method": "Paid by",
       "note": "Note (optional)",
-      "record": "Record",
       "refundConfirm": "Record refund",
       "refundOf": "Refund of",
       "refundAny": "Any payment with money paid too much",
@@ -3148,8 +3147,26 @@
       "refundOtherYes": "Refund that payment",
       "creditNow": "Paid too much: {amount}.",
       "refundOwedWarning": "This makes {amount} owed again.",
-      "refundOwedConfirm": "Refund and make {amount} owed again",
-      "dueNow": "Due now {now} · due later {later}."
+      "refundOwedConfirm": "Refund and make {amount} owed again"
+    },
+    "take": {
+      "order": "Order #{number}",
+      "reading": "Reading the order…",
+      "rental": "Rental",
+      "deposit": "Deposit",
+      "rentalPaid": "Rental paid",
+      "rentalLater": "Rental {amount} due later",
+      "depositTaken": "Deposit {amount} taken",
+      "depositHeld": "Deposit {amount} held on card",
+      "atMost": "At most {amount}",
+      "moreThanAsked": "{amount} more than asked.",
+      "noCard": "The deposit can't go on the terminal. Empty it to pay the rental by card.",
+      "credit": "{amount} paid too much is on this order. It does not pay the deposit.",
+      "addNote": "Add a note",
+      "note": "Note",
+      "none": "Take",
+      "sum": "Take {amount}",
+      "sumDeposit": "Take {amount} deposit"
     },
     "lost": {
       "sending": "This was sent, and no answer has come yet.",
@@ -3164,15 +3181,14 @@
     "pickUp": {
       "title": "Pick up",
       "booked": "Booked {from} → {to}",
-      "takeDeposit": "Take the deposit now ({amount})",
-      "depositApart": "Asked once for this rental, never with later months.",
-      "noDeposit": "No deposit is asked for.",
-      "depositNotRecorded": "The deposit is NOT recorded. If you took it, record it on the order with Take deposit.",
       "confirm": "Pick up",
       "warnings": {
         "title": "Before handing over",
         "renewalDuring": "{kind} expires during this rental"
-      }
+      },
+      "toPay": "To pay {amount}",
+      "takePayment": "Take payment",
+      "confirmUnpaid": "Pick up, {amount} not paid"
     },
     "deposit": {
       "title": "Security deposit",

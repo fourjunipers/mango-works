@@ -3,24 +3,14 @@
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useOrderFormat } from "@/components/order/format";
-import {
-  AmountField,
-  Footer,
-  MethodField,
-  type Money,
-} from "@/components/order/dialog-bits";
+import { Footer } from "@/components/order/dialog-bits";
+import { Button } from "@/components/ui/button";
 import {
   HandoverCheckFields,
   type HandoverChecks,
 } from "@/components/order/handover-check-fields";
 import { checksReady, checksToSend, type SentCheck } from "@/lib/handover-checks";
-import { parseMoney } from "@/lib/money";
-import { useSuggestedAmount } from "./use-suggested-amount";
-import {
-  depositStatus,
-  type OrderView,
-  type RentalView,
-} from "@/lib/order-view";
+import type { OrderView, RentalView } from "@/lib/order-view";
 import { handoverWarnings, type HandoverWarning, type Renewal } from "@/lib/renewals";
 
 /** Drawn only while the sheet is open, so it starts fresh each time. */
@@ -32,6 +22,8 @@ export function PickUpForm({
   pending,
   checks,
   agreement,
+  toPay,
+  onTakePayment,
   onClose,
   onConfirm,
 }: {
@@ -45,29 +37,22 @@ export function PickUpForm({
   checks: HandoverChecks;
   /** Whether an agreement is signed, first of all: a warning, never a block. */
   agreement?: ReactNode;
+  /** The rental due now and the deposit, in minor units: said, never a reason to refuse. */
+  toPay: number;
+  /** Opens the payment window over this form. */
+  onTakePayment?: () => void;
   onClose: () => void;
-  onConfirm: (
-    rentalIds: string[] | null,
-    deposit: Money | null,
-    checks: SentCheck[] | null,
-  ) => void;
+  onConfirm: (rentalIds: string[] | null, checks: SentCheck[] | null) => void;
 }) {
   const t = useTranslations("OrderActions.pickUp");
-  const tM = useTranslations("OrderActions.money");
   const f = useOrderFormat(order.currency, order.timeZone);
   const reserved = order.rentals.filter(
     (r) => r.stage === "reserved" && (!rentalId || r.id === rentalId),
   );
   // Those it opened with stay: after a lost answer the order read again may
-  // say they are out, and what was typed (the deposit too) is kept.
+  // say they are out, and what was typed is kept.
   const [first] = useState(() => reserved.map((r) => r.id));
   const rentals = order.rentals.filter((r) => reserved.includes(r) || first.includes(r.id));
-  const owed = order.deposits.filter((d) => {
-    if (!rentals.some((r) => r.id === d.rentalId)) return false;
-    const status = depositStatus(d);
-    return status.owed || (status.key === "notTaken" && first.includes(d.rentalId));
-  });
-  const depositTotal = owed.reduce((s, d) => s + d.amount, 0);
   // A warning only: nothing in it disables Confirm or changes what it sends.
   const warned = rentals
     .map((r) => ({
@@ -84,25 +69,13 @@ export function PickUpForm({
       ),
     }))
     .filter((w) => w.warnings.length > 0);
-  const [take, setTake] = useState(true);
-  const [amount, setAmount] = useSuggestedAmount(depositTotal, order.currency);
-  const [method, setMethod] = useState<Money["method"]>("cash");
-  const [key] = useState(() => crypto.randomUUID());
-  const minor = parseMoney(amount, order.currency);
-  const invalid = take && depositTotal > 0 && (minor === null || minor <= 0);
   const ready = checksReady(checks.state);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        if (invalid || !ready) return;
-        onConfirm(
-          rentalId ? [rentalId] : null,
-          take && depositTotal > 0 && minor
-            ? { amount: minor, method, note: null, idempotencyKey: key }
-            : null,
-          checksToSend(checks.state),
-        );
+        if (!ready) return;
+        onConfirm(rentalId ? [rentalId] : null, checksToSend(checks.state));
       }}
     >
       {agreement}
@@ -119,34 +92,28 @@ export function PickUpForm({
       </ul>
       <HandoverCheckFields kind="out" checks={checks} />
       {warned.length > 0 && <HandoverWarnings warned={warned} />}
-      {depositTotal > 0 ? (
-        <div className="mt-4 rounded-lg border p-3">
-          <label className="flex min-h-11 items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={take}
-              onChange={(e) => setTake(e.target.checked)}
-            />
-            {t("takeDeposit", { amount: f.money(depositTotal) })}
-          </label>
-          {take && (
-            <div className="mt-2">
-              <AmountField
-                id="pickup-deposit"
-                label={tM("amount")}
-                value={amount}
-                onChange={setAmount}
-                invalid={invalid}
-              />
-              <MethodField value={method} onChange={setMethod} />
-            </div>
+      {toPay > 0 && (
+        <p
+          data-testid="pickup-to-pay"
+          className="mt-4 flex flex-wrap items-center gap-x-1.5 rounded-lg bg-highlight px-3 text-sm text-highlight-foreground"
+        >
+          <span className="py-2.5">{t("toPay", { amount: f.money(toPay) })}</span>
+          {onTakePayment && (
+            <>
+              <span aria-hidden>·</span>
+              <Button
+                type="button"
+                variant="link"
+                className="h-11 px-0 font-semibold"
+                onClick={onTakePayment}
+              >
+                {t("takePayment")}
+              </Button>
+            </>
           )}
-          <p className="mt-2 text-xs text-muted-foreground">{t("depositApart")}</p>
-        </div>
-      ) : (
-        <p className="mt-3 text-sm text-muted-foreground">{t("noDeposit")}</p>
+        </p>
       )}
-      <Footer pending={pending} onClose={onClose} confirm={t("confirm")} disabled={invalid || !ready} />
+      <Footer pending={pending} onClose={onClose} confirm={toPay > 0 ? t("confirmUnpaid", { amount: f.money(toPay) }) : t("confirm")} disabled={!ready} />
     </form>
   );
 }

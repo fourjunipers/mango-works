@@ -781,8 +781,10 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   // Payments: due now and later from the open charges; never a deposit.
   let dueNow = 0;
   let dueLater = 0;
+  const dues: { at: string; open: number }[] = [];
   for (const m of read.money.charges)
     if (m.status !== "void" && m.total > 0 && m.open > 0) {
+      dues.push({ at: m.due, open: m.open });
       if (Date.parse(m.due) <= now.getTime()) dueNow += m.open;
       else dueLater += m.open;
     }
@@ -1064,6 +1066,8 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       dueNow,
       dueLater,
       credit: read.money.credit,
+      balance: read.money.balance,
+      dues,
       entries,
     },
     deposits,
