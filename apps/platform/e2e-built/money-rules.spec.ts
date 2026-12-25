@@ -85,7 +85,7 @@ for (const width of [375, 1280])
 
     test("an archived order offers no refund, by the menu or the payments; a booked one does", async ({ browser }) => {
       const { page, errors } = await shop.open(browser, "owner", width);
-      const refund = main(page).getByRole("button", { name: en.OrderPage.payments.refund, exact: true });
+      const refund = main(page).getByRole("button", { name: en.OrderPage.paidTooMuch.refund, exact: true });
       for (const status of ["booked", "archived"]) {
         const order = await shop.order("Ann Archive", status);
         await shop.row({ order: order.id, kind: "payment", method: "cash", baht: 900 });

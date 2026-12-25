@@ -15,6 +15,7 @@ import {
   type HistoryEntry,
 } from "@/components/order/history-card";
 import { AddChargeDialog, RemoveChargeDialog } from "@/components/order/staff-charge";
+import type { CancelChoice } from "@/components/order/cancel-dialog";
 import { CorrectReadingDialog } from "@/components/order/correct-reading";
 import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
@@ -22,6 +23,8 @@ import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
 import { DepositPapers, PapersOnTop, paperUnder, type OrderPapers } from "@/components/papers/order-papers";
+import { DraftNote, RentalCounts } from "@/components/order/rental-count";
+import type { SavedCount } from "@/lib/saved-counts-data";
 import {
   AmountField,
   field,
@@ -33,6 +36,7 @@ import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-
 import { PickUpForm } from "@/components/order/pickup-form";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { OrderSheet } from "@/components/order/sheet";
+import { nextAfterCancel, type AfterCancel } from "@/lib/after-cancel";
 import type { Renewal } from "@/lib/renewals";
 import { asksAboutReadings, type HandoverLine, type SentCheck } from "@/lib/handover-checks";
 import {
@@ -47,6 +51,8 @@ import {
 import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import { reserveAtOnce } from "@/lib/reserve-at-once";
+import { seenOf } from "@/lib/reserve-seen";
 import { useReadAgain } from "@/lib/use-read-again";
 import { useSuggestedAmount } from "@/components/order/use-suggested-amount";
 import {
@@ -97,6 +103,7 @@ import {
   voidStaffCharge,
   writeOffCredit,
 } from "./actions";
+import { previewReserve, reserveOrHold } from "./change-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -161,6 +168,7 @@ export function OrderPageClient({
   order,
   chargeBikes,
   archiveDays,
+  savedCounts,
   customerProfile,
   renewals,
   handovers,
@@ -178,6 +186,8 @@ export function OrderPageClient({
   chargeBikes: ChargeBike[];
   /** An archived order: after how many days a settled one is archived by itself. */
   archiveDays: number | null;
+  /** What is free now for a draft's lines, and for what an order saved short waits for. */
+  savedCounts: SavedCount[];
   /** The customer's profile and "Do not rent"; null when it can't be read. */
   customerProfile: CustomerCardProfile | null;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
@@ -203,7 +213,27 @@ export function OrderPageClient({
   const [refundOffer, setRefundOffer] = useState<string | null>(null);
   const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
   const [adding, setAdding] = useState<AddCustomerFrom | null>(null);
+  // What opens by itself once the canceled order was read again.
+  const [next, setNext] = useState<AfterCancel[]>([]);
   const base = { slug, orderId: order.id };
+  const depositHeld = depositSources.reduce((sum, d) => sum + d.left, 0);
+  const following =
+    dialog === null && change === null
+      ? nextAfterCancel(next, {
+          canceled: order.status === "canceled",
+          credit: order.payments.credit,
+          deposit: depositHeld,
+        })
+      : null;
+  if (following) {
+    setNext(following.rest);
+    if (following.open)
+      setDialog(
+        following.open === "refund"
+          ? { kind: "refund" }
+          : { kind: "deposit_settle", rentalId: "" },
+      );
+  }
   const timeStep = read.settings.time_step_minutes;
 
   // The shop's clock, ticking so a hold that runs out while the page is
@@ -282,6 +312,8 @@ export function OrderPageClient({
             late: sent && openNow.current !== sentFrom ? sent : undefined,
           };
           setFailed((all) => [...all, refused]);
+          // The refusal is read first: no window opens over it.
+          setNext([]);
           closeIt();
         }
       }
@@ -292,6 +324,44 @@ export function OrderPageClient({
       if (openNow.current === null && changeNow.current === null) readAgain.ifOld();
     });
     return true;
+  };
+
+  /** Reserve of a draft: at once, or its window when the price changed. */
+  const reserve = () => {
+    const shown = { total: order.totals.total, seen: seenOf(read) };
+    let ask = false;
+    send(
+      async () => {
+        const answer = await reserveAtOnce(
+          shown,
+          () => previewReserve(slug, order.id),
+          (pricedAs, figures) => reserveOrHold(slug, order.id, "reserve", pricedAs, figures),
+        );
+        ask = answer.ok && answer.ask === true;
+        return answer;
+      },
+      () => {
+        if (ask) setChange({ kind: "reserve", rentalId: null, initial: { shown } });
+      },
+      undefined,
+      undefined,
+      null,
+    );
+  };
+
+  /** Cancel order, then what was chosen for the money: calls of their own. */
+  const cancel = ({ money, giveBack, note }: CancelChoice) => {
+    const shown = order.payments.paid;
+    const deposit: AfterCancel[] = giveBack ? ["deposit"] : [];
+    setNext([]);
+    return send(
+      () => cancelOrder(base, note),
+      () => {
+        if (money === "keep")
+          send(() => writeOffCredit(base, shown, null), () => setNext(deposit), undefined, undefined, null);
+        else setNext(money === "refund" ? ["refund", ...deposit] : deposit);
+      },
+    );
   };
 
   /**
@@ -366,6 +436,7 @@ export function OrderPageClient({
         customerProfile={customerProfile}
         paperUnder={paperUnder(slug, papers)}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
+        depositHeld={depositHeld}
         banner={
           <>
             <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
@@ -412,6 +483,7 @@ export function OrderPageClient({
                 {t("hold.moneyAfter")}
               </p>
             )}
+            {read.order.status === "draft" && <DraftNote />}
             {pending && (
               <p role="status" className="sr-only">
                 {t("working")}
@@ -420,20 +492,24 @@ export function OrderPageClient({
           </>
         }
         rentalBelow={(rental) => (
-          <HandoverBlock
-            lines={handovers.filter((l) => l.rentalId === rental.id)}
-            currency={order.currency}
-            timeZone={order.timeZone}
-            onCorrect={
-              // A canceled or an archived order is left as it is, as the database has it.
-              mayCorrect && read.order.status === "booked"
-                ? (record) => setDialog({ kind: "correct", record })
-                : undefined
-            }
-          />
+          <>
+            <RentalCounts counts={savedCounts} rentalId={rental.id} timeZone={order.timeZone} />
+            <HandoverBlock
+              lines={handovers.filter((l) => l.rentalId === rental.id)}
+              currency={order.currency}
+              timeZone={order.timeZone}
+              onCorrect={
+                // A canceled or an archived order is left as it is, as the database has it.
+                mayCorrect && read.order.status === "booked"
+                  ? (record) => setDialog({ kind: "correct", record })
+                  : undefined
+              }
+            />
+          </>
         )}
         asideEnd={
           <HistoryCard
+            cancelNote={order.cancel?.note}
             events={history}
             currency={order.currency}
             timeZone={order.timeZone}
@@ -445,8 +521,7 @@ export function OrderPageClient({
               case "confirm":
                 return void send(() => confirmOrder(base));
               case "reserve":
-                // Issue 119: priced again and shown first, even unchanged.
-                return setChange({ kind: "reserve", rentalId: null });
+                return reserve();
               case "pick_up":
                 return openPickUp(main.rentalId);
               case "return": {
@@ -467,8 +542,6 @@ export function OrderPageClient({
                 return setDialog({ kind: "payment" });
               case "refund":
                 return setDialog({ kind: "refund" });
-              case "write_off":
-                return setDialog({ kind: "write_off" });
               case "add_products":
                 return setChange({ kind: "add_products", rentalId: null });
               case "coupon":
@@ -488,7 +561,7 @@ export function OrderPageClient({
             const kind = changeKinds[action];
             if (kind) setChange({ kind, rentalId });
           },
-          onCancel: (choice) => send(() => cancelOrder(base, choice)),
+          onCancel: cancel,
           onTakePayment:
             order.status === "canceled" || order.status === "archived" || isOnlineHold(order)
               ? undefined
@@ -498,6 +571,9 @@ export function OrderPageClient({
             read.may.refund && order.status !== "archived"
               ? () => setDialog({ kind: "refund" })
               : undefined,
+          onKeep: read.may.write_off_credit
+            ? () => setDialog({ kind: "write_off" })
+            : undefined,
           onTakeDeposit:
             order.status === "archived" || isOnlineHold(order)
               ? undefined
@@ -596,7 +672,12 @@ export function OrderPageClient({
         pending={pending}
         onClose={() => {
           setRefundOffer(null);
-          setDialog(null);
+          // The browser says "closed" a moment later: the deposit's window may be open by then.
+          setDialog((now) =>
+            now?.kind === "payment" || now?.kind === "refund" || now?.kind === "deposit_in"
+              ? null
+              : now,
+          );
         }}
         onConfirm={(money) =>
           sendMoney({
@@ -690,7 +771,7 @@ export function OrderPageClient({
                   ? unreserveOrder(base)
                   : step === "restore"
                     ? restoreOrder(base)
-                    : writeOffCredit(base, note),
+                    : writeOffCredit(base, order.payments.credit, note),
           )
         }
       />
@@ -945,16 +1026,16 @@ function MoneyForm({
         });
       }}
     >
-      <p className="mb-3 text-sm text-muted-foreground">
-        {kind === "refund"
-          ? t("creditNow", { amount: f.money(order.payments.credit) })
-          : kind === "deposit_in"
-            ? t("depositApart")
+      {kind !== "deposit_in" && (
+        <p className="mb-3 text-sm text-muted-foreground">
+          {kind === "refund"
+            ? t("creditNow", { amount: f.money(order.payments.credit) })
             : t("dueNow", {
                 now: f.money(order.payments.dueNow),
                 later: f.money(order.payments.dueLater),
               })}
-      </p>
+        </p>
+      )}
       {nothingReserved(order, kind) && (
         <p
           data-testid="nothing-reserved"
@@ -1195,7 +1276,8 @@ function StepForm({
           />
         </div>
       )}
-      <Footer pending={pending} onClose={onClose} confirm={t(`${step}.confirm`)} />
+      <Footer pending={pending} onClose={onClose} confirm={t(`${step}.confirm`, { amount: f.money(order.payments.credit) })}
+      />
     </form>
   );
 }

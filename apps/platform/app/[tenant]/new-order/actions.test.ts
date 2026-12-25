@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   booked: vi.fn(),
   planned: vi.fn(),
+  counted: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -96,7 +97,9 @@ vi.mock("@/lib/staff-booking", () => ({
   staffCaller: (db: object) => ({ staffCallerOf: db }),
 }));
 
-const { addCustomer, findCustomers, placeOrder, priceDraft } = await import("./actions");
+vi.mock("@/lib/free-count-data", () => ({ readFreeCounts: state.counted }));
+
+const { addCustomer, findCustomers, freeForLines, placeOrder, priceDraft } = await import("./actions");
 
 const KEY = "00000000-0000-4000-8000-0000000000aa";
 /**
@@ -145,6 +148,7 @@ beforeEach(() => {
   state.rpc.mockReset();
   state.booked.mockReset();
   state.planned.mockReset();
+  state.counted.mockReset();
   state.booked.mockResolvedValue({ ok: true, booking_id: "o1", number: 7, lines: [] });
 });
 
@@ -226,6 +230,58 @@ describe("placeOrder()", () => {
     expect(await placeOrder("bsr", draft(), "reserve", KEY, SHOWN)).toMatchObject({
       refusal: { reason: "server_error" },
     });
+    logged.mockRestore();
+  });
+});
+
+// A draft holds no bike: create_order() refuses one that names a plate
+// (invalid_request; tests/db/new-order-free-count.test.ts proves it).
+describe("placeOrder(): the bike chosen by its plate", () => {
+  const PLATE = "00000000-0000-4000-8000-0000000000b1";
+  const named = () => {
+    const d = draft();
+    d.lines[0].unitId = PLATE;
+    return d;
+  };
+
+  it("Save as draft sends no plate", async () => {
+    expect(await placeOrder("bsr", named(), "draft", KEY, SHOWN)).toMatchObject({ ok: true });
+    expect(state.booked.mock.calls[0][2].lines[0]).not.toHaveProperty("unitIds");
+  });
+
+  it("Reserve and Hold send it", async () => {
+    for (const how of ["reserve", "hold"] as const) {
+      await placeOrder("bsr", named(), how, KEY, SHOWN);
+      expect(state.booked.mock.lastCall?.[2].lines[0].unitIds).toEqual([PLATE]);
+    }
+  });
+});
+
+describe("freeForLines()", () => {
+  const dates = { pickupAt: "2026-12-05T03:00:00.000Z", returnAt: "2026-12-06T03:00:00.000Z" };
+
+  it("counts all lines in one call", async () => {
+    state.counted.mockResolvedValue({ overbooking: false, lines: [], next: {} });
+    const { locationId, lines } = draft();
+    expect(await freeForLines("bsr", locationId, [...lines, ...lines], dates)).toEqual({
+      overbooking: false,
+      lines: [],
+      next: {},
+    });
+    expect(state.counted).toHaveBeenCalledTimes(1);
+  });
+
+  it("a mechanic, another shape or a failed read: no count, never an error on the screen", async () => {
+    const { locationId, lines } = draft();
+    state.role = "mechanic";
+    expect(await freeForLines("bsr", locationId, lines, dates)).toBeNull();
+    state.role = "staff";
+    expect(await freeForLines("bsr", "x", lines, dates)).toBeNull();
+    expect(await freeForLines("bsr", locationId, [{ ...lines[0], quantity: 0 }], dates)).toBeNull();
+    expect(state.counted).not.toHaveBeenCalled();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    state.counted.mockRejectedValueOnce(Object.assign(new Error("boom"), { code: "57014" }));
+    expect(await freeForLines("bsr", locationId, lines, dates)).toBeNull();
     logged.mockRestore();
   });
 });
@@ -322,12 +378,12 @@ describe("a staff price change", () => {
     return d;
   };
 
-  it("is sent with its reason, trimmed, as the line's price change", async () => {
+  it("is sent as typed, per day, for its line; the total is never the browser's", async () => {
     expect(
-      await placeOrder("bsr", changed({ amount: 80000, reason: "  Long stay " }), "reserve", KEY, SHOWN),
+      await placeOrder("bsr", changed({ each: 22000, per: "day" }), "reserve", KEY, SHOWN),
     ).toMatchObject({ ok: true });
     expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
-      { line: 0, amount: BigInt(80000), reason: "Long stay" },
+      { line: 0, each: BigInt(22000), per: "day", reason: "" },
     ]);
     // None asked: none sent.
     await placeOrder("bsr", draft(), "reserve", KEY, SHOWN);
@@ -336,7 +392,7 @@ describe("a staff price change", () => {
 
   it("staff with staff_can_change_price off: refused, never priced or booked; owners and managers may", async () => {
     state.staffCanChangePrice = false;
-    const asked = changed({ amount: 80000, reason: "Price match" });
+    const asked = changed({ each: 22000, per: "day" });
     expect(await placeOrder("bsr", asked, "reserve", KEY, SHOWN)).toMatchObject({
       refusal: { reason: "price_change_not_allowed" },
     });
@@ -352,30 +408,18 @@ describe("a staff price change", () => {
     }
   });
 
-  it("the reason is optional (Mark, 4 Dec 2026): none or blank is sent as none", async () => {
-    for (const reason of ["", "   "]) {
-      state.booked.mockClear();
+  it("refuses a price that is not a whole, positive number of minor units, or is for no known unit", async () => {
+    for (const price of [
+      { each: 220.5, per: "day" },
+      { each: -1, per: "day" },
+      { each: 22000, per: "year" },
+      { each: 22000 },
+      { amount: 80000, reason: "A page opened before the pencil" },
+    ])
       expect(
-        await placeOrder("bsr", changed({ amount: 80000, reason }), "reserve", KEY, SHOWN),
-        JSON.stringify(reason),
-      ).toMatchObject({ ok: true });
-      expect(state.booked.mock.calls[0][2].priceChanges).toEqual([
-        { line: 0, amount: BigInt(80000), reason: "" },
-      ]);
-    }
-  });
-
-  it("refuses a reason over 500 characters or not text, and a price that is not a whole, positive number of minor units", async () => {
-    for (const [price, reason] of [
-      [{ amount: 80000, reason: "x".repeat(501) }, "invalid_request"],
-      [{ amount: 800.5, reason: "Long stay" }, "invalid_request"],
-      [{ amount: -1, reason: "Long stay" }, "invalid_request"],
-      [{ amount: 80000, reason: 42 }, "invalid_request"],
-    ] as const) {
-      expect(await placeOrder("bsr", changed(price), "reserve", KEY, SHOWN), JSON.stringify(price)).toMatchObject({
-        refusal: { reason },
-      });
-    }
+        await placeOrder("bsr", changed(price), "reserve", KEY, SHOWN),
+        JSON.stringify(price),
+      ).toMatchObject({ refusal: { reason: "invalid_request" } });
     expect(state.booked).not.toHaveBeenCalled();
   });
 });

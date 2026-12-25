@@ -9,11 +9,11 @@ updated: 2026-12-25
 
 # Take a payment on an order
 
-The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), any **Credit**, and what was **Paid**. Below are the payments recorded so far, each with how it was paid and who recorded it.
+The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), what was **Paid**, and **Paid too much** when the customer paid more than the order costs. Below are the payments recorded so far, each with what it was, how it was paid, when and how much. Who recorded it is in the **History**.
 
 Recording a payment writes down money you have received. It doesn't charge a card: for a credit card, take the payment on the bank's terminal first, then record it here. Online payments come in a later update.
 
-The security deposit is kept apart: it is never part of the total or what is due. Take it with **Take deposit** in the **Security deposit** box.
+The security deposit is not counted in these amounts. Take it with **Take deposit** in the **Security deposit** box.
 
 Who can do this: owners, managers and staff.
 
@@ -21,7 +21,7 @@ Who can do this: owners, managers and staff.
 
 1. Open the order.
 2. In **Payments**, press **Take payment**. (It is also under **More actions**.)
-3. The dialog shows **"Due now {now} · due later {later}. The deposit is never part of this."** The **Amount** starts at what is due now, or what is due later when nothing is due now. Change it if the customer pays a different amount.
+3. The dialog shows **"Due now {now} · due later {later}."** The **Amount** starts at what is due now, or what is due later when nothing is due now. Change it if the customer pays a different amount.
 4. Choose **Paid by**: **Cash**, **Transfer**, **Credit card** or **Other**. **Credit card** is a payment taken on the bank's terminal on the counter.
 5. Optional: type a **Note (optional)**, such as a transfer reference.
 6. Press **Record**.
@@ -43,4 +43,4 @@ You can't record more than the order owes. Give the change in cash and record wh
 - **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at the payments list before recording it again, so it isn't recorded twice.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 
-See also [Refund or write off an order's credit](refund-or-write-off-credit.md).
+See also [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).

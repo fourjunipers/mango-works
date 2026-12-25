@@ -3,6 +3,7 @@ import type { Answer } from "./order-calls";
 import type { LeftoverChoice } from "@mango/core/rental-period";
 import { QuoteError } from "@mango/core/quote";
 import { sameFigures, type ShownCancel } from "./cancel-figures";
+import { sameSeen, seenAfter, type ReserveSeen } from "./reserve-seen";
 import { cancelFor } from "./cancel-rental";
 import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
@@ -234,15 +235,19 @@ export async function confirmCancel(
 // ------------------------------------------------------------ issue 119
 
 /** What the Reserve (or Hold) dialog showed: as the dates', whether the coupon comes off. */
-export type ShownReserve = ShownTotals & { couponOff: boolean };
+export type ShownReserve = ShownTotals & {
+  couponOff: boolean;
+  /** The deposit and each line shown (lib/reserve-seen.ts); the page's action always sends them. */
+  seen?: ReserveSeen;
+};
 
 /**
  * Reserve or Hold of a draft (issue 119; Mark, 16-17 Dec 2026): the draft
  * priced again now (repriceBooking() with `reserve`), its discounts decided
  * again, checked against what the dialog showed: status_changed when it is
  * no longer priced as a draft (reserved, held or cancelled meanwhile), then
- * total_changed when the total, what the charges it replaces came to, or
- * whether the coupon comes off differ. Then hold_order() or reserve_order()
+ * total_changed when the total, what the charges it replaces came to,
+ * whether the coupon comes off, the deposit or a line differ. Then hold_order() or reserve_order()
  * with the charges, the charges they replace, "priced_as": "draft", and the
  * order's coupon with what it takes now or "coupon_off" (on every Reserve
  * and Hold, Q5: the database checks the status and the charges again under
@@ -265,6 +270,8 @@ export async function confirmReserve(
   const { replace, charges, coupon, couponOff, pricedAs, total, was } = built.repriced;
   if (pricedAs !== "draft" || shown.pricedAs !== "draft") return notSent("status_changed");
   if (total !== shown.total || was !== shown.was || Boolean(couponOff) !== shown.couponOff)
+    return notSent("total_changed");
+  if (shown.seen && !sameSeen(shown.seen, seenAfter(ctx.read, replace, charges, ctx.rentals)))
     return notSent("total_changed");
   const answer = await send(how === "hold" ? "hold_order" : "reserve_order", {
     p_tenant_id: ctx.tenantId,

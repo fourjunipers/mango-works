@@ -16,6 +16,7 @@
     "./coupon-code.cases": "./src/coupon-code.cases.ts",
     "./currency": "./src/currency.ts",
     "./discounts": "./src/discounts.ts",
+    "./line-price": "./src/line-price.ts",
     "./listing": "./src/listing.ts",
     "./money": "./src/money.ts",
     "./payment-vat": "./src/payment-vat.ts",

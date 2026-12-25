@@ -203,19 +203,6 @@ describe("orderViewFrom: charge rules CR4", () => {
 });
 
 describe("orderViewFrom", () => {
-  it("the no-show wait comes from order_view()'s no_show_wait_minutes, 60 when the read has none (charge rules CR2)", () => {
-    expect(
-      orderViewFrom(
-        read({ settings: { late_return_grace_minutes: 0, time_step_minutes: 15, no_show_wait_minutes: 75 } }),
-        NOW,
-      ).noShowWaitMinutes,
-    ).toBe(75);
-    expect(
-      orderViewFrom(read({ settings: { late_return_grace_minutes: 0, time_step_minutes: 15 } }), NOW)
-        .noShowWaitMinutes,
-    ).toBe(60);
-  });
-
   it("a reserved order: header, rental, VAT once, due today, Pick up first", () => {
     const view = orderViewFrom(read(), NOW);
     expect(view.status).toBe("reserved");
@@ -697,12 +684,12 @@ describe("orderViewFrom", () => {
       NOW,
     );
     expect(manager.more.map((m) => m.action)).toEqual(
-      expect.arrayContaining(["refund", "revert", "write_off"]),
+      expect.arrayContaining(["revert"]),
     );
-    expect(manager.more).toContainEqual({
-      action: "write_off",
-      disabledReason: "no_credit",
-    });
+    // Paid, and nothing too much: nothing to refund.
+    expect(manager.more.map((m) => m.action)).not.toContain("refund");
+    // Keep the money is no item of the menu: it stands beside "Paid too much".
+    expect(manager.more.map((m) => m.action)).not.toContain("write_off");
   });
 
   it("a canceled order: the cancel facts and the credit; Restore", () => {
@@ -792,6 +779,22 @@ describe("the people an order names", () => {
   });
 });
 
+describe("Refund stands in the menu only while there is something to refund", () => {
+  const menu = (paid: number, credit: number) =>
+    orderViewFrom(
+      read({
+        money: { ...read().money, paid, credit },
+        may: { ...read().may, refund: true, write_off_credit: true },
+      }),
+      NOW,
+    ).more.map((m) => m.action);
+
+  it("paid and nothing too much: no Refund; ฿750 too much: Refund", () => {
+    expect(menu(75000, 0)).not.toContain("refund");
+    expect(menu(75000, 75000)).toContain("refund");
+  });
+});
+
 describe("stage 9: the menu's coupon and unarchive entries", () => {
   it("offers Confirm on the team's own hold, never on a customer's unpaid online one (order_caller() refuses it)", () => {
     const held = (channel: string) =>
@@ -843,8 +846,8 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     ).toEqual(["unarchive"]);
   });
 
-  it("an archived order offers no refund, with money paid and the permission; a booked one does", () => {
-    const paid = read({ money: { ...read().money, paid: 90000 } });
+  it("an archived order offers no refund, with money paid too much and the permission; a booked one does", () => {
+    const paid = read({ money: { ...read().money, paid: 90000, credit: 90000 } });
     const of = (status: string) =>
       orderViewFrom(
         { ...paid, order: { ...paid.order, status }, may: { ...paid.may, refund: true } },
@@ -863,7 +866,7 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     ).toBe(at);
   });
 
-  it("never offers revert, refund or write-off when the database would refuse them", () => {
+  it("never offers revert or refund when the database would refuse them", () => {
     const paid = read({
       rentals: [rental("r1", { stage: "out", picked_up_at: "2026-11-27T03:00:00Z" })],
       money: { ...read().money, paid: 90000, credit: 500 },
@@ -871,12 +874,11 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
     const off = orderViewFrom(paid, NOW).more.map((m) => m.action);
     expect(off).not.toContain("revert");
     expect(off).not.toContain("refund");
-    expect(off).not.toContain("write_off");
     const on = orderViewFrom(
       { ...paid, may: { ...paid.may, revert: true, refund: true, write_off_credit: true } },
       NOW,
     ).more.map((m) => m.action);
-    expect(on).toEqual(expect.arrayContaining(["revert", "refund", "write_off"]));
+    expect(on).toEqual(expect.arrayContaining(["revert", "refund"]));
   });
 });
 

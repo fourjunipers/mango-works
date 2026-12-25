@@ -3,8 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
+import { Button } from "@/components/ui/button";
 import type {
-  CancelView,
   ChargeView,
   MainAction,
   MoreActionKey,
@@ -22,37 +22,71 @@ import { useOrderFormat } from "./format";
 import { OrderHeader } from "./order-header";
 import { OrderLines, type LineDateEdit } from "./order-lines";
 import { OtherOrdersHoverCard } from "./other-orders";
+import { PaidTooMuch } from "./paid-too-much";
 import { ChargesCard, PaymentsCard } from "./payments-card";
 import { TotalsCard } from "./totals-card";
 
-/** The line under the header on a canceled order: who, when, why, and the credit left. */
-export function CanceledNotice({
+/**
+ * Under the header of a canceled order: when and by whom, and the customer's
+ * money that is still with the shop, with what to do about it. "Shop request"
+ * is what the database writes when staff say nothing: no reason, so it isn't
+ * shown as one.
+ */
+function CanceledNotice({
   cancel,
   currency,
   timeZone,
+  depositHeld,
+  onRefund,
+  onKeep,
+  onGiveBack,
 }: {
-  cancel: CancelView;
+  cancel: NonNullable<OrderView["cancel"]>;
   currency: string;
   timeZone: string;
+  depositHeld: number;
+  onRefund?: () => void;
+  onKeep?: () => void;
+  onGiveBack?: () => void;
 }) {
   const t = useTranslations("OrderPage.canceled");
   const recordedBy = usePersonName()(cancel.recordedBy);
   const f = useOrderFormat(currency, timeZone);
   return (
-    <p
-      role="status"
-      className="mb-4 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-    >
-      {t("banner", {
-        time: f.when(cancel.at),
-        who: t(`who.${cancel.by}`),
-        reason: t(`reason.${cancel.reason}`),
-      })}
-      {cancel.note && ` (${cancel.note})`}
-      {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
-      {cancel.credit > 0 &&
-        ` ${t("credit", { amount: f.money(cancel.credit) })}`}
-    </p>
+    <div className="mb-4 flex flex-col gap-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm">
+      <p role="status" className="text-destructive">
+        {cancel.by === "shop" && cancel.reason === "shop_request"
+          ? t("plain", { time: f.when(cancel.at) })
+          : t("banner", {
+              time: f.when(cancel.at),
+              who: t(`who.${cancel.by}`),
+              reason: t(`reason.${cancel.reason}`),
+            })}
+        {recordedBy && ` ${t("recordedBy", { name: recordedBy })}`}
+      </p>
+      {cancel.note && (
+        <p data-testid="cancel-note" className="break-words whitespace-pre-line">
+          {t("note", { note: cancel.note })}
+        </p>
+      )}
+      <PaidTooMuch
+        amount={cancel.credit}
+        currency={currency}
+        timeZone={timeZone}
+        onRefund={onRefund}
+        onKeep={onKeep}
+      />
+      {depositHeld > 0 && (
+        <div data-testid="canceled-deposit">
+          <p>{t("deposit", { amount: f.money(depositHeld) })}</p>
+          {onGiveBack && (
+            <Button variant="outline" className="mt-2 h-11 sm:h-9" onClick={onGiveBack}>
+              {t("giveBack")}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -67,6 +101,8 @@ export type OrderPageHandlers = {
   onCancel?: (choice: CancelChoice) => boolean;
   onTakePayment?: () => void;
   onRefund?: () => void;
+  /** Keep what was paid too much. */
+  onKeep?: () => void;
   onTakeDeposit?: (rentalId: string) => void;
   onTakeDepositTopUp?: (rentalId: string) => void;
   onSettleDeposit?: (rentalId: string) => void;
@@ -94,6 +130,7 @@ export function OrderPageView({
   otherOrders,
   orderHref,
   customerProfile,
+  depositHeld = 0,
   handlers = {},
   pending = false,
   banner,
@@ -103,7 +140,7 @@ export function OrderPageView({
   depositPapers,
 }: {
   order: OrderView;
-  /** The shop's clock, for the Moto Mangos no-show rule. */
+  /** The shop's clock. */
   now: Date;
   timeStepMinutes?: number;
   dateEdit?: Omit<LineDateEdit, "stepMinutes">;
@@ -112,6 +149,8 @@ export function OrderPageView({
   orderHref?: (orderId: string) => string;
   /** The customer's profile: its address and "Do not rent"; none before it can be read. */
   customerProfile?: CustomerCardProfile | null;
+  /** Deposit money still with the shop. */
+  depositHeld?: number;
   handlers?: OrderPageHandlers;
   /** A call is on its way: the cancel dialog's button waits. */
   pending?: boolean;
@@ -133,6 +172,8 @@ export function OrderPageView({
     <div className="@container">
       <OrderHeader
         order={order}
+        now={now}
+        pending={pending}
         onMainAction={handlers.onMainAction}
         onMoreAction={(a) =>
           a === "cancel_order"
@@ -154,6 +195,12 @@ export function OrderPageView({
           cancel={order.cancel}
           currency={order.currency}
           timeZone={order.timeZone}
+          depositHeld={depositHeld}
+          onRefund={handlers.onRefund}
+          onKeep={handlers.onKeep}
+          onGiveBack={
+            handlers.onSettleDeposit && (() => handlers.onSettleDeposit?.(""))
+          }
         />
       )}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
@@ -219,6 +266,8 @@ export function OrderPageView({
             onTakePayment={handlers.onTakePayment}
             onRefund={handlers.onRefund}
             paperUnder={paperUnder}
+            onKeep={handlers.onKeep}
+            tooMuchAbove={order.cancel !== null}
           />
           <ChargesCard
             charges={order.charges}
@@ -249,14 +298,14 @@ export function OrderPageView({
         open={canceling}
         onClose={() => setCanceling(false)}
         number={order.number}
-        channel={order.channel}
-        pickupAt={order.firstPickupAt}
-        noShowWaitMinutes={order.noShowWaitMinutes}
-        now={now}
+        freesBikes={order.rentals.some((r) => r.stage === "held" || r.stage === "reserved")}
         currency={order.currency}
         timeZone={order.timeZone}
-        paidStaysAsCredit={order.payments.paid}
-        releasesHold={heldHere}
+        paid={order.payments.paid}
+        deposit={depositHeld}
+        holdOpen={heldHere}
+        mayRefund={handlers.onRefund !== undefined}
+        mayKeep={handlers.onKeep !== undefined}
         pending={pending}
         onConfirm={(choice) => {
           if (handlers.onCancel?.(choice) === false) return;

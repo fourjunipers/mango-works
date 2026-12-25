@@ -69,6 +69,7 @@ import {
 } from "@/lib/new-order-data";
 import { readNextPickups } from "@/lib/next-pickup";
 import { nowSent, swapChoicesFor } from "@/lib/order-change-rules";
+import { seenAfter, seenOf, seenSent, type ReserveSeen } from "@/lib/reserve-seen";
 import { overlapOf, type Overlap, type RefusalAnswer } from "@/lib/order-refusals";
 import { requireMembership } from "@/lib/session";
 
@@ -1183,7 +1184,17 @@ const howOf = (how: unknown): "hold" | "reserve" | null =>
 export async function previewReserve(
   slug: string,
   orderId: string,
-): Promise<ActionResult<{ total: number; was: number; couponOff: boolean; pricedAs: PricedAs }>> {
+): Promise<
+  ActionResult<{
+    total: number;
+    was: number;
+    couponOff: boolean;
+    pricedAs: PricedAs;
+    /** The deposit and each line, as the draft stands and as Reserve would store them. */
+    seenWas: ReserveSeen;
+    seen: ReserveSeen;
+  }>
+> {
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const built = await repriceBooking(o.ctx, { reserve: true });
@@ -1195,6 +1206,8 @@ export async function previewReserve(
     was: built.repriced.was,
     couponOff: built.repriced.couponOff ?? false,
     pricedAs: built.repriced.pricedAs,
+    seenWas: seenOf(o.ctx.read),
+    seen: seenAfter(o.ctx.read, built.repriced.replace, built.repriced.charges, o.ctx.rentals),
   };
 }
 
@@ -1209,22 +1222,41 @@ export async function reserveOrHold(
   how: "hold" | "reserve",
   /** How the preview shown was priced (issue 133). */
   shownAs: PricedAs,
-  /** The figures the preview showed, and whether the coupon comes off (issue 230). */
-  shownFigures: ShownDatesFigures,
+  /** The figures the preview showed, the deposit and each line too, and whether the coupon comes off (issue 230). */
+  shownFigures: ShownDatesFigures & { seen: ReserveSeen },
 ): Promise<ActionResult> {
   const asked = howOf(how);
   const shown = shownAsOf(shownAs);
   const figures = datesFiguresOf(shownFigures);
-  if (!asked || !shown || !figures) return bad();
+  const seen = seenSent(shownFigures?.seen);
+  if (!asked || !shown || !figures || !seen) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
-  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures }, (fn, args) =>
+  const confirmed = await confirmReserve(o.ctx, asked, { pricedAs: shown, ...figures, seen }, (fn, args) =>
     orderCall(o.db, fn, args),
   );
   if (!confirmed.sent) return refused(confirmed.answer);
   const answer = confirmed.answer;
   done(slug, orderId, answer);
-  return answer.ok ? { ok: true } : refused(answer);
+  if (answer.ok) return { ok: true };
+  if (answer.reason === "unavailable" || answer.reason === "unit_taken") {
+    // The database numbers the draft's lines as it reads them: its rentals
+    // by position, the canceled ones left out. The order in the way is named.
+    const lines = o.ctx.rentals.filter((r) => r.status !== "canceled");
+    const line = typeof answer.line === "number" ? lines[answer.line] : undefined;
+    if (line)
+      return refused(
+        answer,
+        await overlapFor(
+          o.tenantId,
+          orderId,
+          line.product_id,
+          new Date(line.starts_at),
+          new Date(line.ends_at),
+        ),
+      );
+  }
+  return refused(answer);
 }
 
 // ------------------------------------------------------------ add products

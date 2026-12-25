@@ -90,10 +90,10 @@ describe("refusals in words", () => {
       refusalWords({ ok: false, reason: "credit_changed", owed: 10000 }, fmt),
     ).toEqual({ key: "credit_changed", values: { owed: "M(10000)" } });
     expect((en.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "The order's credit changed after the refund dialog was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
     );
     expect((th.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "เครดิตของคำสั่งซื้อเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
+      "ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
     );
   });
 

@@ -95,10 +95,13 @@ function byPerson({ event, detail }: HistoryEntry): boolean {
  */
 export function HistoryCard({
   events,
+  cancelNote = null,
   currency,
   timeZone,
 }: {
   events: HistoryEntry[];
+  /** The canceled order's reason in the shop's words: said at its last cancel. */
+  cancelNote?: string | null;
   currency: string;
   timeZone: string;
 }) {
@@ -131,6 +134,10 @@ export function HistoryCard({
       </span>
     );
   };
+  // The whole order's cancel says who; a single rental's does not.
+  const lastCancel = events.findLast(
+    (e) => e.event === "cancel" && typeof e.detail.cancelled_by === "string",
+  );
   return (
     <OrderCard title={t("title")}>
       {events.length === 0 ? (
@@ -147,7 +154,9 @@ export function HistoryCard({
               (e.event === "add_staff_charge" || e.event === "void_staff_charge") &&
               isStaffChargeReason(e.detail.reason)
                 ? tStaff(`reason.${e.detail.reason}`)
-                : (text(e.detail.reason) ?? text(e.detail.waive_reason));
+                : e === lastCancel && cancelNote
+                  ? `"${cancelNote}"`
+                  : (text(e.detail.reason) ?? text(e.detail.waive_reason));
             return (
               <li
                 key={`${e.at}-${i}`}

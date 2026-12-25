@@ -11,6 +11,8 @@ import type {
   OrderStatus,
   OrderView,
 } from "@/lib/order-view";
+import { holdRanOut } from "@/lib/order-page";
+import { isOnlineChannel } from "@/lib/order-refusals";
 import { withoutHiddenMore } from "@/lib/pilot-hide";
 import { Chip, When, type Tone } from "./bits";
 import { useOrderFormat } from "./format";
@@ -36,10 +38,15 @@ export const statusTone: Record<OrderStatus, Tone> = {
  */
 export function OrderHeader({
   order,
+  now,
+  pending = false,
   onMainAction,
   onMoreAction,
 }: {
   order: OrderView;
+  now: Date;
+  /** A call is on its way: the main button waits. */
+  pending?: boolean;
   onMainAction?: (main: MainAction) => void;
   onMoreAction?: (action: MoreActionKey) => void;
 }) {
@@ -91,9 +98,6 @@ export function OrderHeader({
           <Chip tone={statusTone[order.status]} data-testid="order-status">
             {statusText}
           </Chip>
-          <span className="font-mono text-xs text-muted-foreground">
-            {t("header.code", { code: order.code })}
-          </span>
         </div>
         <div className="mt-2.5 flex flex-wrap items-end gap-x-5 gap-y-1.5">
           <When
@@ -144,12 +148,23 @@ export function OrderHeader({
               {t(`channel.${order.channel}`)}
             </span>
           </span>
-          {order.holdExpiresAt && (
-            <span>
-              {t("header.heldUntil", { time: f.when(order.holdExpiresAt) })}
+          {/* What the shop's own online customers get in place of the number. */}
+          {order.channel === "booking_page" && (
+            <span className="font-mono" data-testid="order-code">
+              {order.code}
             </span>
           )}
         </p>
+        {order.status === "held" && order.holdExpiresAt && !holdRanOut(order, now) && (
+          <p className="mt-1.5 text-sm" data-testid="held-until">
+            {t(isOnlineChannel(order.channel) ? "header.heldCanceled" : "header.heldDraft", {
+              time:
+                f.date(order.holdExpiresAt) === f.date(now.toISOString())
+                  ? f.time(order.holdExpiresAt)
+                  : f.when(order.holdExpiresAt),
+            })}
+          </p>
+        )}
       </div>
       <div className="flex w-full gap-2 sm:w-auto">
         {main && mainLabel && (
@@ -157,6 +172,7 @@ export function OrderHeader({
             className="h-11 flex-1 px-4 sm:h-9 sm:flex-none"
             variant={main.action === "restore" ? "outline" : "default"}
             data-testid="main-action"
+            disabled={pending}
             onClick={() => onMainAction?.(main)}
           >
             {mainLabel}

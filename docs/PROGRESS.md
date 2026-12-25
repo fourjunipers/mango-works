@@ -32,6 +32,31 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
+
+Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.
+
+- **Each line says how many are free for its own dates**, the order's other lines taken off, in one call for all lines (`freeForLines()`, `lib/free-count.ts`, `lib/free-count-data.ts`; the numbers are `platform.availability()`'s). None free: which order has it until when, or that it is in repair. A help, not a promise: `create_order()` decides as before.
+- **Reserve and Hold** are grey when a line is short and the shop doesn't overbook, or when the plate chosen is taken; with overbooking on, "Reserve, 1 short".
+- **The order page**: a draft says it holds nothing and counts each line live; an order saved short keeps a red line, read from the database, until it has its vehicle (`lib/saved-counts-data.ts`). A draft refused at Reserve names the order in the way.
+- **Save as draft** sent the chosen plate, and `create_order()` refuses a draft that names one (`invalid_request`). It is left out now.
+- **The pencil** (`packages/core/src/line-price.ts`): the price typed is per day, hour, week or month, as the line shows it; the server works out the total. It replaces "Change price", its two fields and the optional reason. Only lower prices: higher ones come with part G.
+- **Known limits.** Where two lines of one model only partly overlap, or stand closer than the shop's time between rentals, the count can say 1 too many; Reserve then refuses in words.
+- **While a line is short** the page counts again every 30 seconds, and at once when staff come back to the window (`lib/recount.ts`).
+- **A plate chosen is judged by the time its bike is blocked**, the time between rentals included, as Reserve does. "MW Online Booking Rules" (`20270101003640`) takes that time away for staff: `gapBindsStaff()` in `lib/free-count-data.ts` asks the database which rule is in force, so the count is right before and after that migration. Remove it once the migration is live.
+- **Speed:** one call for 10 lines, on a local stack: 38 ms when free, 88 ms when all are short.
+- **Joined with the simpler order page** (`order-page-4`, which holds `lost-answers-10`): a draft refused at Reserve says so on the page, there is no window any more.
+
+## A simpler order page, parts A and B (branch `platform/order-page-fixes`, 25 Dec 2026, in review)
+
+The plan is one-order-page.md; the deposit in "To pay", one payment window and the new layout are later parts.
+
+- **Words.** Reserve reserves at once; a window only when the total, the deposit, a line or the VAT rate changed since the page was read, and it names which (`lib/reserve-seen.ts`; Reserve is refused `total_changed` when any of them is not what was shown). "Refund" shows only when money was paid too much. A held order says when the hold ends and what comes after. The order's code shows only on an order from the booking page. A payment's row names no person and no VAT (the person is in History; the VAT is not, only on the paper and in the reports).
+- **Cancel order** asks one question. With money paid: Refund, Keep the money ("Write off credit" before), Decide later, by the shop's two switches. The cancel and the money are two calls. A deposit is never that money: it is named apart, with an offer to give it back.
+- **Keep the money** keeps only the amount the screen said (`lib/keep-the-money.ts`); sales don't change (`tests/db/cancel-money.test.ts`).
+- **The reason** (`orders.cancel_note`, migration `20270101003705`): optional, own words, at most 500 characters. Written by `cancel_order()`, which has a fifth parameter; emptied by `restore_order()`. A customer's delete leaves it, as it leaves an order's notes.
+- **Known:** the shop setting "no-show wait" is no longer used by the staff app (nobody picks "no-show" there); the reports still say "Credit written off", and Return early, a swap, a charge's row and the customer's page still say "credit"; the refund window, Cancel rental and the staff settings say "paid too much". A cancel does not release a card hold: the windows say that it is still open. A refund when nothing was paid too much comes back as a part of its own.
+
 ## 25 Dec 2026: Credit card at the counter (branch `platform/counter-fixes`, not merged)
 
 Migration `20270101003700`; `docs/platform/credit-card-functions.md` lists each function's change.

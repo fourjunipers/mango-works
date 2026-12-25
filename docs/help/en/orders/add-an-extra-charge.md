@@ -4,7 +4,7 @@ summary: Charge a customer for damage, a lost item, fuel or cleaning on a vehicl
 roles: [owner, manager, staff, mechanic]
 keywords: [extra charge, add a charge, damage, lost item, fuel, cleaning, other charge, remove charge, keep from deposit, bike card, ค่าใช้จ่ายเพิ่มเติม, เพิ่มค่าใช้จ่าย, ความเสียหาย, ของหาย, ค่าน้ำมัน, ค่าทำความสะอาด, นำค่าใช้จ่ายออก, หักจากเงินมัดจำ]
 screens: [/[tenant]/orders/[id], /[tenant]/maintenance/units/[id]]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Add an extra charge
@@ -59,7 +59,7 @@ If the deposit is bigger than what you will keep, give the rest back first: pres
 
 The customer no longer owes it. It stays on the order as **Removed**, with your name and the reason.
 
-You can remove a charge only while no money is on it. Otherwise it says **"Money is on this charge. To remove it, an owner or a manager gives the money back first."** See [Refund or write off an order's credit](refund-or-write-off-credit.md).
+You can remove a charge only while no money is on it. Otherwise it says **"Money is on this charge. To remove it, an owner or a manager gives the money back first."** See [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 
 ## Common problems
 

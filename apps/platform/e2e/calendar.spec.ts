@@ -67,7 +67,8 @@ async function book(
     plate: string;
     from: { date: string; time: string };
     to: { date: string; time: string };
-    price?: string;
+    /** Typed per day, and what the line then comes to. */
+    price?: { day: string; total: string };
   },
 ): Promise<Booking> {
   await page.goto(`/${BSR}/new-order`);
@@ -78,9 +79,10 @@ async function book(
   await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: o.plate });
   if (o.price) {
     await expect(page.getByTestId("new-line-0-amount")).not.toHaveText("–");
-    await page.getByTestId("new-line-0-change-price").click();
-    await page.getByLabel("New price").fill(o.price);
-    await expect(page.getByTestId("new-line-0-amount")).toHaveText(new RegExp(o.price));
+    await page.getByTestId("new-line-0-price").click();
+    await page.getByLabel("Price a day").fill(o.price.day);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("new-line-0-amount")).toHaveText(new RegExp(o.price.total));
   }
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
@@ -301,7 +303,7 @@ test.describe("on a desktop", () => {
       plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 2), time: "10:00" },
-      price: "500",
+      price: { day: "250", total: "500" },
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");
@@ -354,7 +356,7 @@ test.describe("on a desktop", () => {
       plate,
       from: { date: day, time: "10:00" },
       to: { date: dayAfter(day, 3), time: "10:00" },
-      price: "600",
+      price: { day: "200", total: "600" },
     });
     await timelineFrom(page, day);
     const before = await bar(page, a.rentalId).getAttribute("data-ends");

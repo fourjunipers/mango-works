@@ -108,8 +108,9 @@ test("issue 259: Return early across two VAT rates is refused in words, keeps th
   await setWhen(page, "Return", end.date, end.time);
   await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: vehicle.plates[0] });
   await expect(page.getByTestId("new-line-0-amount")).not.toHaveText("–");
-  await page.getByTestId("new-line-0-change-price").click();
-  await page.getByLabel("New price").fill("400");
+  await page.getByTestId("new-line-0-price").click();
+  await page.getByLabel("Price a day").fill("200");
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("new-line-0-amount")).toHaveText(/400/);
   const url = await placeOrder(page, "Reserve");
   const orderId = orderIdOf(url);

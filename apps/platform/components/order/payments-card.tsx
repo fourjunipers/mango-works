@@ -14,14 +14,17 @@ import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate } from "./bits";
 import { useChargeWords } from "./charge-words";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { PaidTooMuch } from "./paid-too-much";
 
 /** Kinds that take money back off the order: shown with a minus. */
 const outgoing: PaymentKind[] = ["refund", "chargeback", "credit_write_off"];
 
 /**
- * Payments (§9.1 › Sidebar, §9.2 › Layout): due now, due later, credit and
- * paid, shown once on the page and only here; then the actions and every
- * payment with its method, who recorded it and its own VAT (answer 6). A
+ * Payments (§9.1 › Sidebar, §9.2 › Layout): due now, due later and paid,
+ * shown once on the page and only here; what was paid too much, with its two
+ * words (a canceled order says it at the top instead); then every
+ * payment: what, how, when and how much. Who took it is in History, its VAT
+ * on its paper (Mark, 25 Dec 2026; before, both stood here, answer 6). A
  * button appears only when the page passes its handler (stage 9 decides
  * from the role and the shop's settings).
  */
@@ -32,6 +35,8 @@ export function PaymentsCard({
   onTakePayment,
   onRefund,
   paperUnder,
+  onKeep,
+  tooMuchAbove = false,
 }: {
   payments: PaymentsView;
   currency: string;
@@ -40,9 +45,12 @@ export function PaymentsCard({
   onRefund?: () => void;
   /** One line under a payment: its paper (components/papers). */
   paperUnder?: (paymentId: string) => ReactNode;
+  /** Keep the money that was paid too much. */
+  onKeep?: () => void;
+  /** "Paid too much" stands at the top of the page already. */
+  tooMuchAbove?: boolean;
 }) {
   const t = useTranslations("OrderPage.payments");
-  const personName = usePersonName();
   const f = useOrderFormat(currency, timeZone);
   const open = payments.dueNow + payments.dueLater > 0;
   return (
@@ -63,38 +71,30 @@ export function PaymentsCard({
             </dd>
           </>
         )}
-        {payments.credit > 0 && (
-          <>
-            <dt className="text-leaf">{t("credit")}</dt>
-            <dd className="text-right text-leaf">{f.money(payments.credit)}</dd>
-          </>
-        )}
         <dt className="text-muted-foreground">{t("paid")}</dt>
         <dd className="text-right text-muted-foreground">
           {f.money(payments.paid)}
         </dd>
       </dl>
-      {(onTakePayment || (onRefund && payments.credit > 0)) && (
-        <div className="mb-2 flex flex-wrap gap-2">
-          {onTakePayment && (
-            <Button
-              className="h-11 flex-1 sm:h-9"
-              disabled={!open}
-              onClick={onTakePayment}
-            >
-              {t("take")}
-            </Button>
-          )}
-          {onRefund && payments.credit > 0 && (
-            <Button
-              variant="outline"
-              className="h-11 sm:h-9"
-              onClick={onRefund}
-            >
-              {t("refund")}
-            </Button>
-          )}
+      {!tooMuchAbove && payments.credit > 0 && (
+        <div className="mb-3 border-t pt-3">
+          <PaidTooMuch
+            amount={payments.credit}
+            currency={currency}
+            timeZone={timeZone}
+            onRefund={onRefund}
+            onKeep={onKeep}
+          />
         </div>
+      )}
+      {onTakePayment && (
+        <Button
+          className="mb-2 h-11 w-full sm:h-9"
+          disabled={!open}
+          onClick={onTakePayment}
+        >
+          {t("take")}
+        </Button>
       )}
       {payments.entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
@@ -106,18 +106,10 @@ export function PaymentsCard({
               <li key={p.id} className="border-t py-2 text-sm first:border-t-0">
                 <div className="flex justify-between gap-2">
                   <span className="min-w-0">
-                    <b className="font-semibold">{t(`kind.${p.kind}`)}</b> ·{" "}
-                    {t(`method.${p.method}`)}
+                    <b className="font-semibold">{t(`kind.${p.kind}`)}</b>
+                    {p.kind !== "credit_write_off" && ` · ${t(`method.${p.method}`)}`}
                     <span className="block text-xs text-muted-foreground">
-                      {[
-                        f.when(p.receivedAt),
-                        personName(p.recordedBy),
-                        p.vat !== null
-                          ? t("vat", { amount: f.money(p.vat) })
-                          : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      {f.when(p.receivedAt)}
                     </span>
                   </span>
                   <span

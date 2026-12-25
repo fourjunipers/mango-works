@@ -4,6 +4,7 @@ import { BackLink } from "@/components/back-link";
 import { createClient } from "@mango/db/platform-server";
 import { requireTab } from "@/lib/access";
 import {
+  readCancelNote,
   readOrderHistory,
   readOrderLedger,
   readOrderView,
@@ -19,6 +20,7 @@ import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
+import { readSavedCounts } from "@/lib/saved-counts-data";
 import { OrderPageClient } from "./order-page-client";
 
 export async function generateMetadata({
@@ -64,6 +66,8 @@ export default async function OrderPage({
       </>
     );
   }
+  if (read.order.status === "canceled")
+    read.order.cancel_note = await readCancelNote(tenantId, id);
   const now = new Date();
   const order = orderViewFrom(read, now);
   // Tax and insurance of the vehicles still to be handed over, for the
@@ -76,7 +80,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, savedCounts] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -85,6 +89,8 @@ export default async function OrderPage({
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
     orderPapers(await createClient(), tenantId, id),
+    // Of a draft's lines, and of an order saved short: what is free now.
+    readSavedCounts(tenantId, read),
   ]);
   return (
     <OrderPageClient
@@ -93,6 +99,7 @@ export default async function OrderPage({
       order={withStaffCharges(order, extra.rows, history)}
       chargeBikes={read.order.status === "booked" ? extra.bikes : []}
       archiveDays={archiveDays}
+      savedCounts={savedCounts}
       customerProfile={customerProfile}
       renewals={renewals}
       handovers={handovers}
