@@ -1459,10 +1459,10 @@ isOneToOne: false
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"large": string,"product_id": string,"product_type"?: string,"small": string,"tenant_id": string,"updated_at"?: string,"version"?: string
+                    "created_at"?: string,"large": string,"product_id": string,"product_type"?: string,"small": string,"tenant_id": string,"updated_at"?: string,"version"?: never
                   }
                   Update: {
-                    "created_at"?: string,"large"?: string,"product_id"?: string,"product_type"?: string,"small"?: string,"tenant_id"?: string,"updated_at"?: string,"version"?: string
+                    "created_at"?: string,"large"?: string,"product_id"?: string,"product_type"?: string,"small"?: string,"tenant_id"?: string,"updated_at"?: string,"version"?: never
                   }
                   Relationships: [
                     {
