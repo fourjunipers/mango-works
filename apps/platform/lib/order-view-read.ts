@@ -31,6 +31,7 @@
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
+import { isOnlineChannel } from "./order-refusals";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
@@ -622,11 +623,34 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   ].includes(status);
   const anyOut = live.some((r) => r.stage === "out");
 
-  const rentals: RentalView[] = top.map((r) => {
-    const lines = oneLineForChange(
+  // The X at the end of a line (one-order-page.md, 19.2): cancel_rental()
+  // takes a rental, or one extra, that is not out or back, and never the
+  // last bike. An order from the booking page is canceled whole while held.
+  const removes =
+    status !== "archived" &&
+    status !== "canceled" &&
+    !(status === "held" && isOnlineChannel(o.channel));
+  const beforePickup = (r: OrderViewRead["rentals"][number]) =>
+    r.stage === "held" || r.stage === "draft" || r.stage === "reserved";
+  // What was removed is in History, not on a page of an order that goes on.
+  const hidesRemoved = status !== "canceled" && live.length > 0;
+
+  const rentals: RentalView[] = (hidesRemoved ? live : top).map((r) => {
+    const own = oneLineForChange(
       read.lines.filter((l) => topOf(l.rental_id) === r.id),
       r.id,
-    ).map(lineView);
+    );
+    const lines = own
+      .filter((l) => !hidesRemoved || byId.get(l.rental_id!)?.stage !== "canceled")
+      .map(lineView);
+    if (removes && beforePickup(r))
+      for (const extra of read.rentals)
+        if (extra.id !== r.id && topOf(extra.id) === r.id && beforePickup(extra)) {
+          const first = own.find((l) => l.rental_id === extra.id && l.kind === "extra" && !l.void);
+          const shown = lines.find((l) => l.id === first?.id);
+          if (shown) shown.remove = { rentalId: extra.id, name: currentOf(extra).name, plate: null };
+        }
+    const plate = r.units[0]?.plate ?? r.units[0]?.label ?? null;
     const actions: RentalAction[] = [];
     if (status !== "archived" && status !== "canceled") {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });
@@ -646,7 +670,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       if ((r.stage === "held" || r.stage === "reserved") && r.product_type === "vehicle")
         actions.push({ action: "assign_unit" });
       if (r.stage === "held" || r.stage === "draft" || r.stage === "reserved")
-        actions.push({ action: "change_dates" }, { action: "cancel_rental" });
+        actions.push({ action: "change_dates" });
       if (r.stage === "returned" && read.may.edit_return_time)
         actions.push({ action: "edit_return_time" });
       // A late return (CR3b): its late charge's price can be changed by a
@@ -671,7 +695,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       id: r.id,
       productId: r.product_id,
       productName: currentOf(r).name,
-      plate: r.units[0]?.plate ?? r.units[0]?.label ?? null,
+      plate,
       unitId: r.units[0]?.unit_id ?? null,
       unitStatus: r.units[0]?.status ?? null,
       stage: r.stage,
@@ -684,8 +708,12 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       returnedAt: r.returned_at,
       days: daysOfRental(r, read.lines, read.order),
       lines,
-      total: lines.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
+      // With the lines of an extra removed since: they are money.
+      total: own.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
       actions,
+      ...(removes && beforePickup(r) && live.length > 1
+        ? { remove: { rentalId: r.id, name: currentOf(r).name, plate } }
+        : {}),
     };
   });
 

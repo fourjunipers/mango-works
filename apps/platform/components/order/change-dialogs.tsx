@@ -74,7 +74,7 @@ import {
   type LateChange,
   type SwapOption,
 } from "@/lib/order-change-rules";
-import { datesEditable, type OrderView, type RentalView } from "@/lib/order-view";
+import { datesEditable, type OrderView, type RemoveTarget, type RentalView } from "@/lib/order-view";
 import { swapLaterKey, type OrderViewRead } from "@/lib/order-view-read";
 import type { AssignOptions } from "@/lib/order-assign";
 import {
@@ -136,6 +136,8 @@ export type ChangeOpen = {
     unitId?: string;
     /** Reserve: what staff saw on the page when they pressed it. */
     shown?: ShownDraft;
+    /** Remove: the line as it was pressed. An extra is no rental of the page's, and what was removed leaves it. */
+    line?: RemoveTarget;
   };
 };
 
@@ -248,7 +250,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   };
   const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
   const title = t(titleKey[kind] as "return.title", {
-    name: rental?.productName ?? "",
+    name: rental?.productName ?? props.open.initial?.line?.name ?? "",
   });
 
   return (
@@ -1946,8 +1948,11 @@ function CancelRentalBody(p: Inner & { rentalId: string }) {
       extras={preview.value?.extras ?? []}
       refused={preview.refusal?.refusal ?? null}
       said={p.refusal?.refusal ?? null}
+      // Several deposits are one entry, on the first bike: then what is asked says it.
       holdOpen={p.order.deposits.some(
-        (d) => d.rentalId === p.rentalId && d.events.at(-1)?.type === "held",
+        (d) =>
+          d.events.at(-1)?.type === "held" &&
+          (d.rentalId === p.rentalId || (shown !== null && shown.deposit.before !== shown.deposit.after)),
       )}
       busy={p.busy}
       pending={p.pending ?? false}

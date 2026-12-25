@@ -136,9 +136,9 @@ describe("refusals in words", () => {
     // The words of money sent again fit: canceled already stores nothing.
     expect(refusalMessageKey("no_answer", cancel)).toBe("no_answer_money");
     // On the page, its dialog closed: look first, there is nothing to press.
-    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer");
+    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer_cancel_closed");
     for (const m of [en, th])
-      for (const key of ["total_changed_cancel", "rental_canceled"])
+      for (const key of ["total_changed_cancel", "rental_canceled", "no_answer_cancel_closed"])
         expect(m.OrderActions.refusal, key).toHaveProperty(key);
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });

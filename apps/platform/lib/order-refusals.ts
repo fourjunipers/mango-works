@@ -328,7 +328,8 @@ export function refusalMessageKey(
     if (action === "unit_charge") return "no_answer_unit_charge";
     if (action === "money") return "no_answer_money";
     // Safe to press again as well: canceled already, and nothing is stored.
-    if (action === "cancel_rental" && !closed) return "no_answer_money";
+    // From the X, or its window closed meanwhile: the order is read again.
+    if (action === "cancel_rental") return closed ? "no_answer_cancel_closed" : "no_answer_money";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.

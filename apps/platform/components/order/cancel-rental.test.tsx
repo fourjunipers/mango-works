@@ -113,7 +113,7 @@ describe("what is shown before Confirm", () => {
     const t = text(
       view({ extras: ["Helmet", "Phone holder"], holdOpen: true, shown: { ...plain, taxChanged: true, couponOff: "returning" } }),
     );
-    expect(t).toContain("Canceled with it: Helmet, Phone holder.");
+    expect(t).toContain("Removed with it: Helmet, Phone holder.");
     expect(t).toContain("The VAT rate has changed since this was booked.");
     expect(t).toContain("The hold on the card is still open after this. It has to be released.");
     expect(t).toContain("the returning-customer discount is bigger");
@@ -164,7 +164,7 @@ describe("Confirm", () => {
 
   it("a preview without an answer says nothing was canceled, never that it may have been saved", () => {
     const t = text(view({ shown: null, refused: { ok: false, reason: "no_answer" } }));
-    expect(t).toContain("Nothing is canceled.");
+    expect(t).toContain("Nothing is removed.");
     expect(t).not.toContain("may have been saved");
   });
 

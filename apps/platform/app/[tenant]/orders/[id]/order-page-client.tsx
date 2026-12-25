@@ -16,6 +16,7 @@ import {
 } from "@/components/order/history-card";
 import { AddChargeDialog, RemoveChargeDialog } from "@/components/order/staff-charge";
 import type { CancelChoice } from "@/components/order/cancel-dialog";
+import { RemovedNote, useLineRemoval } from "@/components/order/line-remove";
 import { CorrectReadingDialog } from "@/components/order/correct-reading";
 import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
@@ -50,6 +51,7 @@ import {
 import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import { removeAtOnce } from "@/lib/remove-line";
 import { reserveAtOnce } from "@/lib/reserve-at-once";
 import { seenOf } from "@/lib/reserve-seen";
 import { useReadAgain } from "@/lib/use-read-again";
@@ -64,7 +66,7 @@ import {
   type RefusalAnswer,
   type RefusalContext,
 } from "@/lib/order-refusals";
-import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
+import type { ChargeView, OrderView, OtherOrderView, RemoveTarget } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { parseMoney } from "@/lib/money";
 import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
@@ -91,7 +93,7 @@ import {
   voidStaffCharge,
   writeOffCredit,
 } from "./actions";
-import { previewReserve, reserveOrHold } from "./change-actions";
+import { cancelRental, previewCancelRental, previewReserve, reserveOrHold } from "./change-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -136,7 +138,6 @@ const changeKinds: Record<string, ChangeKind> = {
   extend: "extend",
   swap: "swap",
   change_dates: "change_dates",
-  cancel_rental: "cancel_rental",
   edit_return_time: "edit_return_time",
   change_late_charge: "change_late_charge",
   return_early: "return_early",
@@ -335,6 +336,35 @@ export function OrderPageClient({
     );
   };
 
+  // The X at the end of a line: at once, or its window when there is something to say.
+  const line = useLineRemoval(order);
+  const removeLine = (target: RemoveTarget) => {
+    let ask = false;
+    const went = send(
+      async () => {
+        const answer = await answered(
+          () =>
+            removeAtOnce(
+              () => previewCancelRental(slug, order.id, target.rentalId),
+              (shown) => cancelRental(slug, order.id, target.rentalId, shown, true),
+            ),
+          NO_ANSWER,
+        );
+        ask = answer.ok && answer.ask === true;
+        if (answer.ok && !ask) line.gone();
+        else line.stays();
+        return answer;
+      },
+      () => {
+        if (ask) setChange({ kind: "cancel_rental", rentalId: target.rentalId, initial: { line: target } });
+      },
+      "cancel_rental",
+      undefined,
+      null,
+    );
+    if (went) line.sent(target);
+  };
+
   /** Cancel order, then what was chosen for the money: calls of their own. */
   const cancel = ({ money, giveBack, note }: CancelChoice) => {
     const shown = order.payments.paid;
@@ -421,6 +451,8 @@ export function OrderPageClient({
         orderHref={(id) => `/${slug}/orders/${id}`}
         customerProfile={customerProfile}
         depositHeld={depositHeld}
+        removal={{ onRemove: removeLine, leaving: line.leaving, pending }}
+        linesNote={<RemovedNote name={line.removed} />}
         banner={
           <>
             {failed.map((f, i) => (
