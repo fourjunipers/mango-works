@@ -27,6 +27,9 @@ const thb = (baht: number) => baht * 100;
 const rows = <T extends object>(text: string, values: unknown[] = []) =>
   withLocalStackDb(async (c) => (await c.query<T>(text, values)).rows);
 
+// A button that isn't there is said within seconds.
+test.use({ actionTimeout: 20_000 });
+
 test.beforeAll(async () => {
   await withLocalStackDb(async (c) => {
     await c.query("begin");
@@ -55,8 +58,9 @@ test.beforeAll(async () => {
       ).rows;
       for (let n = 1; n <= 24; n++)
         await c.query(
-          `insert into platform.units (tenant_id, product_id, location_id, ${type === "vehicle" ? "plate" : "label"}) values ($1, $2, $3, $4)`,
-          [SHOP.id, id, place.rows[0].id, `${name[6]}${run.slice(0, 4)}-${n}`.toUpperCase()],
+          `insert into platform.units (tenant_id, product_id, location_id, product_type, ${type === "vehicle" ? "plate" : "label"})
+           values ($1, $2, $3, $4, $5)`,
+          [SHOP.id, id, place.rows[0].id, type, `${name[7]}${run.slice(0, 4)}-${n}`.toUpperCase()],
         );
       await c.query(
         `insert into platform.product_pricing
@@ -119,7 +123,7 @@ const dayFromNow = (days: number) =>
   new Date(Date.now() + 7 * 3_600_000 + days * 86_400_000).toISOString().slice(0, 10);
 
 /** Three days of these products on New order; `press` says what it becomes. */
-async function make(page: Page, products: string[], { press = "Reserve", helmets = 1 } = {}) {
+async function make(page: Page, products: string[], { press = "Reserve", helmets = 1, from = 3 } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/${SHOP.slug}/new-order`);
   await page.getByRole("button", { name: "Add a new customer" }).click();
@@ -133,9 +137,9 @@ async function make(page: Page, products: string[], { press = "Reserve", helmets
   }
   if (helmets > 1) await page.getByLabel("Quantity", { exact: true }).fill(String(helmets));
   const bikes = products.filter((p) => p !== HELMET).length;
-  await page.getByLabel("Pickup: Date").first().fill(dayFromNow(3));
+  await page.getByLabel("Pickup: Date").first().fill(dayFromNow(from));
   await page.getByLabel("Pickup: Time").first().selectOption("10:00");
-  await page.getByLabel("Return: Date").first().fill(dayFromNow(6));
+  await page.getByLabel("Return: Date").first().fill(dayFromNow(from + 3));
   await page.getByLabel("Return: Time").first().selectOption("10:00");
   if (products.length > 1) await page.getByRole("button", { name: "Apply these dates to all" }).click();
   await expect(page.getByTestId("new-total")).toBeVisible({ timeout: 20_000 });
@@ -306,7 +310,7 @@ for (const width of WIDTHS) {
   });
 
   test(`row 10 at ${width}: the Click is out and has no X; the CB500X beside it goes at once`, async ({ page }) => {
-    const order = await make(page, [CLICK, CB]);
+    const order = await make(page, [CLICK, CB], { from: -1 });
     const [{ id }] = await rows<{ id: string }>(
       `select n.id from platform.rentals n join platform.products p on p.id = n.product_id
         where n.order_id = $1 and p.name = $2`,
