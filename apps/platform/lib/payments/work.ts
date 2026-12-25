@@ -1,0 +1,125 @@
+import "server-only";
+import { PaymentsSetupError } from "@mango/payments";
+import { DoorError, type AccountToAsk } from "./doors";
+import type { Engine } from "./engine";
+import { accountOf, lookAtPage } from "./look";
+import { lookByRef } from "./message";
+
+/**
+ * THE TIMER'S WORK: every page something can still happen on, and whatever a
+ * provider says has changed since the last time (a refund in the Dashboard, a
+ * message that got lost). Losing every message costs five minutes, never
+ * money.
+ *
+ * The database hands out one page at a time and rests it, so two runs at once
+ * never take the same one. Several are looked at side by side: one that hangs
+ * keeps one place busy, not the run. No look starts after `startWithinMs`,
+ * and the run answers by `budgetMs` whatever still hangs; what was handed out
+ * then comes again with a later run.
+ */
+export type WorkReport = {
+  accounts: number;
+  /** Accounts whose changes couldn't be asked for this time. */
+  silent: number;
+  looked: number;
+  /** No answer, or the books were busy: again next time. */
+  later: number;
+  /** Reported to the error mail. */
+  trouble: number;
+  /** The database refused or failed. */
+  stopped: boolean;
+};
+
+const DAY = 24 * 60 * 60_000;
+
+export async function runPaymentWork(
+  engine: Engine,
+  { budgetMs = 20_000, startWithinMs = 11_000, sideBySide = 5 } = {},
+): Promise<WorkReport> {
+  const report: WorkReport = { accounts: 0, silent: 0, looked: 0, later: 0, trouble: 0, stopped: false };
+  const began = Date.now();
+  const mayStart = () => Date.now() - began < startWithinMs;
+
+  /** A door that fails stops the piece it was for, and is reported. */
+  const guarded = async (piece: () => Promise<void>) => {
+    try {
+      await piece();
+    } catch (error) {
+      if (!(error instanceof DoorError)) throw error;
+      report.stopped = true;
+      if (error.code !== "try_again") engine.report({ what: "books_refused", detail: error.detail });
+    }
+  };
+
+  const pages = () =>
+    guarded(async () => {
+      while (mayStart()) {
+        const pageId = await engine.doors.nextPage();
+        if (!pageId) return;
+        const looked = await lookAtPage(engine, pageId);
+        if (looked.ok || looked.reason === "never_opened" || looked.reason === "not_found") report.looked += 1;
+        else if (looked.reason === "no_answer" || looked.reason === "try_again") report.later += 1;
+        else report.trouble += 1;
+      }
+    });
+  const allPages = () => Promise.all(Array.from({ length: sideBySide }, pages));
+
+  const changes = async (account: AccountToAsk) => {
+    if (account.live !== engine.config.live) {
+      engine.report({ what: "wrong_site", detail: "account" });
+      report.trouble += 1;
+      return;
+    }
+    let heard;
+    try {
+      heard = await engine.paymentsFor(accountOf(account)).changedSince(account.since);
+    } catch (error) {
+      if (!(error instanceof PaymentsSetupError)) throw error;
+      engine.report({ what: "setup", detail: error.code });
+      report.trouble += 1;
+      return;
+    }
+    if (!heard.ok) {
+      report.silent += 1;
+      if (heard.code !== "no_answer" && heard.code !== "busy")
+        engine.report({ what: "changes_refused", detail: heard.code });
+      return;
+    }
+    // Known pages are noted, and the pages' own turn looks at them. A number
+    // without a page is a lost answer's, or not ours at all.
+    const unknown = await engine.doors.changesHeard(account.id, heard.refs, null);
+    let clear = true;
+    for (const ref of unknown) {
+      if (!mayStart()) clear = false;
+      if (!clear) break;
+      clear = (await lookByRef(engine, accountOf(account), ref)) === "done";
+    }
+    // Heard up to here only when nothing is left unclear. After a day it goes
+    // on all the same: one number must not hold back every later change.
+    if (!clear) report.later += 1;
+    if (clear || Date.parse(account.since) < Date.now() - DAY) {
+      if (!clear) engine.report({ what: "change_not_clear" });
+      await engine.doors.changesHeard(account.id, [], heard.until);
+    }
+  };
+
+  const work = guarded(async () => {
+    const accounts = await engine.doors.accounts();
+    report.accounts = accounts.length;
+    if (accounts.length === 0) return;
+    await Promise.all([allPages(), ...accounts.map((account) => guarded(() => changes(account)))]);
+    // What the changes called for.
+    await allPages();
+  });
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const out = new Promise<void>((done) => {
+    timer = setTimeout(done, budgetMs);
+  });
+  try {
+    await Promise.race([work, out]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return { ...report };
+}
