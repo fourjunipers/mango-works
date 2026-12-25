@@ -4968,7 +4968,40 @@
       "holdExpired": "Staff: the hold on this order has run out. Reserve the order again, then give the agreement again.",
       "keyUsed": "Something was signed already. Please give the device to the staff.",
       "continue": "Staff: continue"
+    },
+    "link": {
+      "notRight": "Not right? Tell the shop before you sign.",
+      "said": {
+        "signedOut": "Open the link again from the shop's message.",
+        "signInHint": "Then come back to this page. Everything typed is still here.",
+        "notAllowed": "Nothing was signed. Please tell the shop.",
+        "wrongAddress": "Nothing was signed. Open the link again from the shop's message.",
+        "bad": "Nothing was signed. Please tell the shop.",
+        "unknownStaff": "Please ask the shop."
+      },
+      "signed": "Signed. Thank you",
+      "changed": "The shop changed this booking.",
+      "nothing": "Nothing was signed.",
+      "readAgain": "Read it again",
+      "keyUsed": "Something was signed already.",
+      "over": "This page is over",
+      "askShop": "Please ask the shop."
     }
+  },
+  "AgreementLink": {
+    "title": "Rental agreement",
+    "open": "Open your agreement",
+    "opening": "Opening…",
+    "signed": "Signed. Thank you",
+    "over": "This page is over",
+    "askShop": "Ask the shop for a new link.",
+    "tryLater": "Too many tries. Please try again in an hour.",
+    "unread": "The agreement couldn't be opened.",
+    "failed": "The link couldn't be opened. Please try again.",
+    "tryAgain": "Try again",
+    "cut": "This link isn't complete. Open it again from the shop's message.",
+    "openAgain": "Open the link again from the shop's message.",
+    "turnOnJavaScript": "Turn on JavaScript to open your agreement."
   },
   "Agreements": {
     "title": "Agreement",

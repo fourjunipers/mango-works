@@ -39,22 +39,38 @@ function hasExactly<K extends string>(value: unknown, keys: readonly K[]): value
   );
 }
 
-/** What our page sends, its details cleaned; null for anything else. */
-export function readSignRequest(text: string): { shop: string; request: SignRequest } | null {
+const pageKeys = ["key", "version", "language", "order_hash", "cover", "ticks", "details", "strokes"] as const;
+/** What the page itself sends, wherever it was opened. */
+export type SignedPage = Omit<SignRequest, "order_id">;
+
+/** The page's own part, and what `where` adds to it, exactly; null for anything else. */
+export function readSigned<K extends string>(
+  text: string,
+  where: readonly K[],
+): { where: Record<K, unknown>; page: SignedPage } | null {
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
     return null;
   }
+  if (!hasExactly(body, [...where, ...pageKeys])) return null;
+  const page = readPage(body);
+  return page && { where: body, page };
+}
+
+/** What our page sends, its details cleaned; null for anything else. */
+export function readSignRequest(text: string): { shop: string; request: SignRequest } | null {
+  const read = readSigned(text, ["shop", "order_id"]);
+  if (!read) return null;
+  const { shop, order_id } = read.where;
+  if (!matches(shop, /^[a-z0-9-]{1,80}$/) || !matches(order_id, UUID)) return null;
+  return { shop, request: { order_id, ...read.page } };
+}
+
+function readPage(body: Record<(typeof pageKeys)[number], unknown>): SignedPage | null {
+  const { key, version, language, order_hash, cover, ticks, details, strokes } = body;
   if (
-    !hasExactly(body, ["shop", "order_id", "key", "version", "language", "order_hash", "cover", "ticks", "details", "strokes"])
-  )
-    return null;
-  const { shop, order_id, key, version, language, order_hash, cover, ticks, details, strokes } = body;
-  if (
-    !matches(shop, /^[a-z0-9-]{1,80}$/) ||
-    !matches(order_id, UUID) ||
     !matches(key, UUID) ||
     !Number.isInteger(version) ||
     !languages.includes(language as Language) ||
@@ -74,22 +90,18 @@ export function readSignRequest(text: string): { shop: string; request: SignRequ
     clean[field] = typed === null ? null : cleanDetail(field, typed);
   }
   return {
-    shop,
-    request: {
-      order_id,
-      key,
-      version: version as number,
-      language: language as Language,
-      order_hash,
-      cover,
-      ticks,
-      details: clean,
-      strokes: strokes as Strokes,
-    },
+    key,
+    version: version as number,
+    language: language as Language,
+    order_hash,
+    cover,
+    ticks,
+    details: clean,
+    strokes: strokes as Strokes,
   };
 }
 
-type Answer = { status: number; body: Record<string, unknown> };
+export type Answer = { status: number; body: Record<string, unknown> };
 export const refusal = (status: number, reason: string, more: object = {}): Answer => ({
   status,
   body: { ok: false, reason, ...more },

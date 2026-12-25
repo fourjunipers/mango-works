@@ -39,3 +39,13 @@ describe("/api/agreement/sign", () => {
     expect(new RegExp(`^${config.matcher[0]}$`).test("/api/agreement/sign")).toBe(true);
   });
 });
+
+describe("the agreement by link", () => {
+  it.each(["/agreement", "/agreement/read", "/agreement/sign"])("%s opens without a sign-in", async (path) => {
+    const answer = await at(path);
+    expect([answer.status, answer.headers.get("location")]).toEqual([200, null]);
+  });
+  it.each(["/agreements", "/agreementx", "/shop/agreement", "/shop/orders/1/agreement"])("%s goes to sign-in", async (path) => {
+    expect((await at(path)).headers.get("location")).toMatch(/\/login/);
+  });
+});

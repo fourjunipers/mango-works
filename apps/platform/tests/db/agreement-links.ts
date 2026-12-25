@@ -46,7 +46,8 @@ export async function signBy(link: string, sent: unknown, from = address()): Pro
 
 /** What the page sends: as on the shop's device, without the order's id. */
 export function linkRequest(shown: Shown, more: Fields = {}): Fields {
-  const { order_id: _order, ...sent } = request("", shown as Offer, more);
+  const sent = request("", shown as Offer, more);
+  delete sent.order_id;
   return sent;
 }
 

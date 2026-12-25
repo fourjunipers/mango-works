@@ -66,10 +66,9 @@ describe("the secret", () => {
   it("what a forwarded link gives away: the offer staff see, but nothing of the customer's record", async () => {
     const s = await linked(shop);
     const got = await show(s.link.secret);
-    const { ok: _ok, customer, ...offer } = await offerOf(shop, s.orderId);
+    const { customer, order, order_hash, terms } = await offerOf(shop, s.orderId);
     expect(Object.values(customer).filter(Boolean).length).toBeGreaterThan(0);
-    const { ok: _ok2, state: _state, ...shown } = got;
-    expect(shown).toEqual(offer);
+    expect(got).toEqual({ ok: true, state: "open", order, order_hash, terms });
     const text = JSON.stringify(got);
     for (const word of [DETAILS.name, DETAILS.phone, DETAILS.email, "Beach Hotel", s.customer, s.orderId, shop.id])
       expect(text, String(word)).not.toContain(word);
