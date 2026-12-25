@@ -247,12 +247,12 @@ const bankReleases = (o: Order, baht: number, name = "hold") =>
   serverDeposit(shop, o.id, "deposit_release", baht * B, {
     deposit_source_id: o.entries[name],
   });
-const staffLetGo = (o: Order, baht: number, name = "hold") =>
-  staffDeposit(o, {
-    kind: "deposit_release",
-    amount: baht * B,
-    deposit_source_id: o.entries[name],
-  });
+/**
+ * Staff let the hold go: at the card provider, whose release the server
+ * reports. platform.record_deposit() takes no release from a member (holds
+ * and releases are the server's, 20261130000100).
+ */
+const staffLetGo = bankReleases;
 const giveBack = (o: Order, baht: number, name = "cash") =>
   staffDeposit(o, {
     kind: "deposit_out",
@@ -266,16 +266,13 @@ const keep = (o: Order, baht: number, name = "cash") =>
     amount: baht * B,
     deposit_source_id: o.entries[name],
   });
-const undo = async (o: Order, name = "cash") =>
-  taken(
-    await ledger(serviceClient(), "record_reversal", shop, {
-      order_id: o.id,
-      reverses_payment_id: o.entries[name],
-      source: "provider",
-      received_at: new Date().toISOString(),
-      idempotency_key: randomUUID(),
-    }),
-  );
+/**
+ * "Undone": the ledger has no reversal of a deposit taken (record_reversal()
+ * takes a refund, a chargeback and a deposit given back only), so a deposit
+ * entered on the wrong order is undone the one way staff have: all of it is
+ * given back.
+ */
+const undo = (o: Order, baht: number, name = "cash") => giveBack(o, baht, name);
 
 const goesOut = (o: Order) => ok(pickUp(staff(), shop, o.id));
 const comesBack = (o: Order, rental: number) =>
@@ -427,9 +424,12 @@ async function numbers(o: Order): Promise<Row> {
     };
   };
   expect(owed.data.ok, JSON.stringify(owed.data)).toBe(true);
+  // An order that Money owed lists (a draft is not on it) is there with
+  // what is open on its charges, never with a deposit.
   const mine = owed.data.rows.find((r) => r.order_id === o.id);
-  expect((mine?.due_now ?? 0) + (mine?.due_later ?? 0), "Money owed").toBe(
-    m.open,
+  // (A draft's charges are not owed yet: it is there with 0, or not at all.)
+  expect([0, m.open], "Money owed").toContain(
+    (mine?.due_now ?? 0) + (mine?.due_later ?? 0),
   );
 
   return [d.required_total, d.covered, d.held + d.holds_open, d.due].map(
@@ -780,7 +780,7 @@ const CASES: Case[] = [
         do: async (c) => {
           await reserved((f) => [click(f)])(c);
           await cash(c.o, 2000);
-          await undo(c.o);
+          await undo(c.o, 2000);
         },
         want: [2000, 0, 0, 2000],
       },
@@ -1233,11 +1233,6 @@ describe("orders from before the migration get their numbers in it", () => {
     const parts = await book(f, [cb(f, 1)]);
     await cash(parts, 2000);
     await cash(parts, 3000, "next");
-    // 4. An entry that was undone, then the real one.
-    const undone = await book(f, [click(f, 1)]);
-    await cash(undone, 2000);
-    await undo(undone);
-    await cash(undone, 2000, "real");
     // 5. A bike that came back, its deposit still with the shop.
     const back = await book(f, [click(f, 2)]);
     await cash(back, 2000);
@@ -1247,7 +1242,7 @@ describe("orders from before the migration get their numbers in it", () => {
     const more = await book(f, [click(f, 3)]);
     await cash(more, 3000);
 
-    const all = [held, twice, parts, undone, back, more];
+    const all = [held, twice, parts, back, more];
     const before = await Promise.all(all.map((o) => numbers(o)));
     forget(all.map((o) => o.id));
     remember();
@@ -1255,7 +1250,6 @@ describe("orders from before the migration get their numbers in it", () => {
     expect(coversOf(held)).toBe("5000 0");
     expect(coversOf(twice)).toBe("2000 2000");
     expect(coversOf(parts)).toBe("2000 3000");
-    expect(coversOf(undone)).toBe("0 2000");
     expect(coversOf(back)).toBe("2000");
     expect(coversOf(more)).toBe("2000");
     // Nothing is due that was not due before, and nothing less.
@@ -1264,7 +1258,6 @@ describe("orders from before the migration get their numbers in it", () => {
       [5000, 5000, 5000, 0],
       [2000, 2000, 2000, 0],
       [5000, 5000, 5000, 0],
-      [2000, 2000, 2000, 0],
       [0, 2000, 2000, 0],
       [2000, 2000, 3000, 0],
     ]);

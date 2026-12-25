@@ -1713,7 +1713,7 @@ begin
     if found then
       if v_seen ->> 'mode' is distinct from v_mode
         or v_seen -> 'amounts' is distinct from
-          case when v_has_amounts then p_request -> 'amounts' end
+          (case when v_has_amounts then p_request -> 'amounts' end)
       then
         raise exception 'key_reused' using errcode = '22023';
       end if;
