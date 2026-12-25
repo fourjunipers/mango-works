@@ -56,6 +56,7 @@ Staff give money back on an order in one window and one press, through `platform
 - **`credit_applied` rows** are left out of History, as they already were of the payments.
 - **Where the function differs from the plan (18.3, row 7c)**: what was paid too much by that very card goes back by card; only when it lies on another payment is the card refused (`terminal_credit_elsewhere`).
 - **Missing in the database, not built**: `order_view` doesn't say which credit charge a refund made, so among the order's charges it reads as a difference, not as "Refund".
+- **Red before this branch, not fixed here**: `tests/db/papers-buyer-races.test.ts`, "a deposit's slip made while the customer is deleted keeps no address": it takes a deposit on an archived order, which `record_deposit()` now refuses (`order_archived`). The test needs another way to its slip.
 - **Gone**: the two-step warning, `refund-owed.tsx`, `refundCredit()`. The app no longer calls `record_refund()`; `refund_order()` does.
 
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
