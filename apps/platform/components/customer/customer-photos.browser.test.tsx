@@ -3,12 +3,9 @@
  * part 4b), in a real browser: chosen on "Add customer" before saving and
  * sent after it, and on an order once the new customer is saved.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { jpeg } from "../../tests/browser-kit";
 import { calls, ID, kit, on, OTHER, page, part, sent, show, win } from "../../tests/customer-browser";
-
-// Its own limit: a real browser, a click at a time.
-vi.setConfig({ testTimeout: 30_000 });
 
 describe("the two buttons", () => {
   const files = { recordKind: "customer", recordId: ID, files: [], connected: true, mayConnect: false };

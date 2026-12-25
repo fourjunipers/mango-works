@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { createViteServer } from "vitest/node";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecordFileRow } from "./record-files";
 
 const ROOT = process.cwd();
@@ -47,6 +47,9 @@ let asked: { path: string; body: string }[] = [];
 let answers: Record<string, { status: number; body: object }> = {};
 /** An answer waits for this, so that what the page says meanwhile can be read. */
 let held: Promise<void> = Promise.resolve();
+
+// Its own limit: a real browser, a click at a time.
+vi.setConfig({ testTimeout: 30_000 });
 
 beforeAll(async () => {
   for (const channel of ["msedge", "chrome", undefined]) {
@@ -100,7 +103,8 @@ afterAll(async () => {
   await browser?.close();
   await server?.close();
   if (cacheDir) rmSync(cacheDir, { recursive: true, force: true });
-});
+  // Closing a browser takes long on a busy computer.
+}, 60_000);
 
 beforeEach((context) => {
   if (!browser) context.skip();

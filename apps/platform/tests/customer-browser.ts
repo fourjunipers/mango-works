@@ -4,8 +4,11 @@
  * what customer-photos, passport-number and merge-number (.browser.test.tsx)
  * share.
  */
-import { afterAll, beforeAll, beforeEach } from "vitest";
+import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { start, type Kit } from "./browser-kit";
+
+// Their own limit: a real browser, a click at a time.
+vi.setConfig({ testTimeout: 30_000 });
 
 export const ID = "11111111-1111-4111-8111-111111111111";
 export const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -54,7 +57,8 @@ beforeAll(async () => {
   });
   await kit?.open("phone");
 }, 120_000);
-afterAll(async () => kit?.stop());
+// Closing a browser takes long on a busy computer.
+afterAll(async () => kit?.stop(), 60_000);
 beforeEach((context) => {
   if (!kit) return context.skip();
   kit.asked.length = 0;
