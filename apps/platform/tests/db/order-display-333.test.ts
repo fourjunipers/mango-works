@@ -534,7 +534,7 @@ describe("the migration that re-creates order_view() and order_history()", () =>
   );
   const SUFFIX = "_platform_order_display_names.sql";
 
-  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql (order_history()) 20270101003660_platform_money_fixes.sql (order_view()) and 20270101003810_platform_undo_payment.sql (order_history())", () => {
+  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql (order_history()) 20270101003660_platform_money_fixes.sql and 20270101003740_platform_deposit_rule.sql (order_view()) and 20270101003810_platform_undo_payment.sql (order_history())", () => {
     const files = readdirSync(FOLDER)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -553,6 +553,8 @@ describe("the migration that re-creates order_view() and order_history()", () =>
       "20270101002950_platform_staff_charges.sql",
       // Starts from this migration's order_view(): its guard names that md5.
       "20270101003660_platform_money_fixes.sql",
+      // The deposit rule: order_view().
+      "20270101003740_platform_deposit_rule.sql",
       // Starts from staff_charges's order_history() with what came since; its
       // guard names the newest md5.
       "20270101003810_platform_undo_payment.sql",
