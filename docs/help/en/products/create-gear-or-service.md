@@ -2,7 +2,7 @@
 title: Add rental gear, a service or an item for sale
 summary: Create a general product such as a helmet, phone holder, delivery or insurance cover, so you can price it and offer it as an extra.
 roles: [owner, manager]
-keywords: [helmet, rental gear, accessories, phone holder, raincoat, service, delivery, insurance cover, item for sale, extra, add-on, อุปกรณ์ให้เช่า, หมวกกันน็อค, บริการ, บริการเสริม, สินค้าสำหรับขาย, ของเสริม]
+keywords: [helmet, rental gear, accessories, phone holder, raincoat, service, delivery, insurance cover, damage cover, item for sale, extra, add-on, อุปกรณ์ให้เช่า, หมวกกันน็อค, บริการ, บริการเสริม, สินค้าสำหรับขาย, ของเสริม]
 screens: [/[tenant]/products/new, /[tenant]/products/[id]]
 updated: 2026-11-26
 ---
@@ -31,6 +31,8 @@ Who can do this: owners and managers.
    A service has no quantity: it is always available.
 8. Press **Add product**. It opens with "Product saved."
 9. Set its price on the **Pricing** tab: see [Set a flat fee, fixed price or free](flat-fixed-or-free-price.md).
+
+**Cover for damage to the vehicle?** Once the service is saved, tick **This is damage cover** on its **Details** tab and press **Save**, so the app can tell it from a delivery. If the cover costs more the longer the rental, price it **By rental length** on its **Pricing** tab, with prices of its own or a shared list, as a vehicle: see [Use a shared price list on a product](use-a-price-list.md).
 
 To change the name, description or tracking later, open the product, change **Product details** on the **Details** tab and press **Save**.
 

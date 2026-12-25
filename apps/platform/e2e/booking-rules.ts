@@ -14,10 +14,9 @@ import { exactlyOne } from "@mango/db/rows";
  * widths, and put every rule back as it was, pass or fail.
  *
  * They also run only in the shop-settings projects (issue 305 b), after the
- * other tests: the shop-wide buffers ("Time free before/after"), overbooking,
+ * other tests: the time between online bookings, overbooking,
  * hold length and minimum days are read by every test that books or returns
- * on BSR (a returned unit keeps its block for the buffer, so a retire in a
- * test's afterEach is refused unit_has_future_blocks). The file lock is kept
+ * on BSR. The file lock is kept
  * for a plain `npm run test:e2e`, where all four projects run together.
  *
  * The restore goes through save_booking_rules() as the shop's owner, the

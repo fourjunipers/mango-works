@@ -460,9 +460,8 @@ describe("buffers are typed in hours and stored in minutes", () => {
   });
 
   it("the labels say hours, in both languages", () => {
-    expect(en.Fleet.model.bufferBefore).toBe("Buffer before pickup (hours)");
-    expect(en.Fleet.model.bufferAfter).toBe("Buffer after return (hours)");
-    expect(th.Fleet.model.bufferBefore).toContain("ชั่วโมง");
+    expect(en.Fleet.model.timeBetween).toBe("Time between online bookings (hours)");
+    expect(th.Fleet.model.timeBetween).toContain("ชั่วโมง");
   });
 });
 

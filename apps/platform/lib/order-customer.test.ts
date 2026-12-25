@@ -13,7 +13,14 @@ describe("mayAddCustomer(): only an order without a customer, before it is close
   it("a customer is there: never", () => {
     expect(mayAddCustomer({ ...order, customer: { id: "c" } })).toBe(false);
   });
-  it.each(["booking_page", "marketplace", "api"])("made online (%s): no", (channel) => {
+  it("made on the shop's own booking page: yes, staff change it like any other", () => {
+    expect(mayAddCustomer({ ...order, channel: "booking_page" })).toBe(true);
+  });
+  it("the same while it is still held (not paid or confirmed yet): no, it can only be canceled; the team's own hold: yes", () => {
+    expect(mayAddCustomer({ ...order, status: "held", channel: "booking_page" })).toBe(false);
+    expect(mayAddCustomer({ ...order, status: "held" })).toBe(true);
+  });
+  it.each(["marketplace", "api"])("made online by another (%s): no", (channel) => {
     expect(mayAddCustomer({ ...order, channel })).toBe(false);
   });
 });

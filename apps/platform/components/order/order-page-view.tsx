@@ -13,6 +13,7 @@ import type {
   OtherOrderView,
   RentalActionKey,
 } from "@/lib/order-view";
+import { isOnlineHold } from "@/lib/order-refusals";
 import { OrderCard } from "./bits";
 import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
@@ -98,6 +99,8 @@ export function OrderPageView({
   banner,
   asideEnd,
   rentalBelow,
+  paperUnder,
+  depositPapers,
 }: {
   order: OrderView;
   /** The shop's clock, for the Moto Mangos no-show rule. */
@@ -118,6 +121,9 @@ export function OrderPageView({
   asideEnd?: ReactNode;
   /** Under each rental's lines: the Check-out / Check-in block. */
   rentalBelow?: (rental: RentalView) => ReactNode;
+  /** The papers (components/papers): under each payment, and the deposit slips. */
+  paperUnder?: (paymentId: string) => ReactNode;
+  depositPapers?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [canceling, setCanceling] = useState(false);
@@ -135,6 +141,14 @@ export function OrderPageView({
         }
       />
       {banner}
+      {isOnlineHold(order) && (
+        <p
+          data-testid="online-hold"
+          className="mb-3 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("onlineHold")}
+        </p>
+      )}
       {order.cancel && (
         <CanceledNotice
           cancel={order.cancel}
@@ -204,6 +218,7 @@ export function OrderPageView({
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}
             onRefund={handlers.onRefund}
+            paperUnder={paperUnder}
           />
           <ChargesCard
             charges={order.charges}
@@ -220,6 +235,7 @@ export function OrderPageView({
             onTake={handlers.onTakeDeposit}
             onTakeTopUp={handlers.onTakeDepositTopUp}
             onSettle={handlers.onSettleDeposit}
+            papers={depositPapers}
           />
           {order.notes && (
             <OrderCard title={t("notes.title")}>

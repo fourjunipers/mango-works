@@ -53,6 +53,7 @@ import {
   type Job,
 } from "./maintenance-jobs";
 import {
+  asBookedBefore,
   answer,
   between,
   deadlocks,
@@ -289,6 +290,7 @@ describe("a hold against a booking", () => {
       const o = await order(shop, [
         { product: v.id, unit, from: span.start, to: span.end },
       ]);
+      asBookedBefore(o.orderId, { after: 30 });
       expect(await answer(pickUp(staff().db, shop, o.orderId))).toMatchObject({
         ok: true,
       });

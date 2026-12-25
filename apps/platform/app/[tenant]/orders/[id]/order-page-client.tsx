@@ -21,6 +21,7 @@ import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
+import { DepositPapers, PapersOnTop, paperUnder, type OrderPapers } from "@/components/papers/order-papers";
 import {
   AmountField,
   field,
@@ -57,6 +58,7 @@ import {
   isOnlineChannel,
   type RefusalAnswer,
   type RefusalContext,
+  isOnlineHold,
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
@@ -157,6 +159,7 @@ export function OrderPageClient({
   nowIso,
   depositSources,
   payments,
+  papers,
 }: {
   slug: string;
   read: OrderViewRead;
@@ -177,6 +180,7 @@ export function OrderPageClient({
   nowIso: string;
   depositSources: DepositSource[];
   payments: { id: string; amount: number; receivedAt: string }[];
+  papers: OrderPapers;
 }) {
   const t = useTranslations("OrderActions");
   const readAgain = useReadAgain();
@@ -350,8 +354,11 @@ export function OrderPageClient({
         otherOrders={others}
         orderHref={(id) => `/${slug}/orders/${id}`}
         customerProfile={customerProfile}
+        paperUnder={paperUnder(slug, papers)}
+        depositPapers={<DepositPapers slug={slug} papers={papers} />}
         banner={
           <>
+            <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
             {failed.map((f, i) => (
               <div key={f.late ?? i} className="mb-4">
                 <RefusalMessage
@@ -464,11 +471,13 @@ export function OrderPageClient({
           },
           onCancel: (choice) => send(() => cancelOrder(base, choice)),
           onTakePayment:
-            order.status === "canceled" || order.status === "archived"
+            order.status === "canceled" || order.status === "archived" || isOnlineHold(order)
               ? undefined
               : () => setDialog({ kind: "payment" }),
           onRefund: read.may.refund ? () => setDialog({ kind: "refund" }) : undefined,
-          onTakeDeposit: (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
+          onTakeDeposit: isOnlineHold(order)
+            ? undefined
+            : (rentalId) => setDialog({ kind: "deposit_in", rentalId }),
           onSettleDeposit:
             depositSources.length > 0
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })

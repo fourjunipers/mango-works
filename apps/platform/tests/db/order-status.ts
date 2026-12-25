@@ -25,6 +25,25 @@ export function between(from: number, to: number): { start: Date; end: Date } {
   return { start: minutes(from, now), end: minutes(to, now) };
 }
 
+/**
+ * An order as it was booked before 20270101003640: its bookings then stored
+ * the free time around the rental ("before" and "after", in minutes) on the
+ * reservation and on the bike's block, and keep it until they end. Since
+ * then a booking stores its own time only, so a test about a longer stored
+ * block writes one here.
+ */
+export function asBookedBefore(orderId: string, stored: { before?: number; after?: number }) {
+  const wider = (column: string) =>
+    `tstzrange(lower(${column}) - interval '${stored.before ?? 0} minutes', upper(${column}) + interval '${stored.after ?? 0} minutes', '[)')`;
+  const done = sql(`
+    begin;
+    update platform.reservations set block_period = ${wider("block_period")} where booking_id = '${orderId}';
+    update platform.unit_blocks b set period = ${wider("b.period")}
+      from platform.reservations r where r.id = b.reservation_id and r.booking_id = '${orderId}';
+    commit;`);
+  if (done.failed) throw new Error(`asBookedBefore: ${done.failed}`);
+}
+
 export type Answer = Record<string, unknown> & {
   ok: boolean;
   reason?: string;

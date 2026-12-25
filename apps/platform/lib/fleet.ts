@@ -122,7 +122,7 @@ export const modelSchema = z
 export type ModelInput = z.infer<typeof modelSchema>;
 
 /**
- * Buffers are typed in hours, decimals allowed with a dot ("0.5", "1.5"; the
+ * The time between online bookings is typed in hours, decimals allowed with a dot ("0.5", "1.5"; the
  * platform's one number rule, lib/number-input.ts), and stored in minutes.
  * Blank is null (the shop default); up to a week; to the minute.
  */

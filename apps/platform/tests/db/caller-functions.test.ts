@@ -214,7 +214,8 @@ describe("stage 2a (20261124000100_platform_orders): nothing new reads auth.*, a
  * result | settings | owner | grants | comment | body md5.
  */
 const FUNCTIONS = [
-  'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 0c8d3fca05a700591669d85e30ac4c97',
+  // 20270101003640 gave it a body of its own: the time between online bookings.
+  'platform.availability(uuid, jsonb) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 8ce225b1593d630aa339c484184eb13c',
   'platform.booking_inputs(uuid, uuid, uuid[]) | plpgsql s invoker called not-leakproof u 100 0 | jsonb | search_path="" | postgres | {postgres=X/postgres,service_role=X/postgres,authenticated=X/postgres} | - | body 11d9e0edbbcfe47e43592b51ee33f304',
   'platform_private.assert_can_change(platform.memberships, platform.platform_role) | plpgsql v definer called not-leakproof u 100 0 | void | search_path="" | postgres | {postgres=X/postgres} | - | body 55dd3a1487d203ccd231f3b1acbe0644',
   // 20270101001650 gave it a body of its own: who counts as the server.

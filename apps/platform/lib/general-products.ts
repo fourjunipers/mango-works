@@ -163,8 +163,11 @@ export const generalSchema = z
     ),
     // Gear only: each unit on its own row, with a label if wanted.
     track_units: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
+    // A service only: "This is damage cover" (products_damage_cover_check).
+    damage_cover: z.preprocess((v) => v === "on" || v === "true", z.boolean()),
   })
-  .strict();
+  .strict()
+  .refine((p) => p.type === "service" || !p.damage_cover, "saveFailed");
 
 /** The most of one gear product in one place (the database holds the same). */
 export const maxGearQuantity = 1000;

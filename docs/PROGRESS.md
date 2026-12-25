@@ -32,6 +32,55 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
+
+One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.
+
+- **Numbers:** `platform_cover_prices` is `20270101003630` and `platform_time_between` is `20270101003640` (they were `3400`, the agreement's number, and `3410`). Their text is the same but for their own number in two column comments.
+- **Settings' menu:** Agreement, Papers (the owner alone), Fleet care, File storage (only while it is switched on). A manager sees all but Papers.
+- **Help, Change rental dates:** step 4 has both changes: the booked price kept, and "Next pickup of this bike".
+- **Papers buyer** is `20270101003650` (it was `3230`). One line of it is changed: its guard expects file storage's `anonymise_customer()` (`b5d7fab071f1a2a772922285a2c756bf`), which now stands before it and only adds to the older body.
+- **The papers' screens meet papers 1.3 here for the first time.** Print now uses `mark_printed()`: the first is the original, the next ones say COPY. "Paper to" opens for who types its address and saves (tried in the browser); still no page links to it, and papers are off in every shop. **Left, as the papers' screens' notes say:** try "Make the paper again" from the screen, add the link on the order page, turn the "not there" answers into failures.
+- 527 functions, aggregate `abc5034243b70d45f53c1b80f58a55d4` (the standard check, a new stack from nothing); 514 before papers buyer.
+
+## 25 Dec 2026: papers' screens (branch `platform/papers-screens`, not merged)
+
+Part 2.1 of the papers plan, on papers 1.2. No migration. The switch stays "not open yet" (`papers_not_open`).
+
+- **PDF** `/[tenant]/papers/[id]/pdf`: read as the signed-in member, drawn, sent, nothing stored or cached. `?print=1` carries the PDF's own "print me" action, because the security policy allows no hidden frame. `sample` is the owner's sample with the shop's saved details, always TEST.
+- **Papers page** (owner, manager): missing ones first with "Make paper", filters, the bookkeeper's CSV. **Settings › Papers** (owner): details, first numbers, the switch. **Customer's delete page**: a missing tax paper is a warning, never a stop.
+- **Order page**: `components/papers/payment-paper.tsx` is one payment's paper in one line, made to be taken over by the new order page. "Taken before papers were switched on" exists behind its `opened`, and today's page never sets it.
+- **Papers against sales**: `e2e-built/papers.spec.ts` ("one day: ...") and `tests/db/papers-screens.test.ts` hold one day's papers to the Sales page.
+- **Prepared for papers 1.3, NOT YET TRIED ON THE DATABASE**: COPY (`lib/papers-print.ts`), "Paper to" and "Make the paper again" (`lib/papers-buyer.ts`, `/[tenant]/papers/to/[order]`). No page links to it. **When 1.3 is merged:** try them against the database, add the link on the order page, and turn the "not there" answer of `markPrinted()` into a failure. Until then a second print looks like an original.
+- **Show always says COPY** (the owner's sample doesn't, it says TEST). **An original is used up only by a press of Print**: the browser must say that one of our own pages opens a tab. HEAD, a prefetch, a link from elsewhere, a typed address and the save button of Chrome's viewer (it asks a second time) are never counted. A reload of a printed paper's tab is counted as a second print.
+- **After the review:** an old settings page never overwrites newer details; a kept deposit leaves the CSV's deposits; refunds "for a look" on the Papers page; the switch opens only after the sample came back drawn.
+- **Known limit:** between looking up the saved version and saving Settings › Papers a moment is left in which two owners could still overwrite each other. Closing it needs a check inside `save_document_settings()`.
+- **Left:** an order that gets no paper doesn't say why (Moto Mangos, tax withheld): the new order page does it.
+- **Left:** a paper made again while the CSV is being downloaded can be missing in it: a check against a total comes with 1.3.
+
+## 25 Dec 2026: online booking, parts 1 and 2 (branch `platform/booking-rules`, not merged)
+
+What the booking page needs from prices and calendar, before the page itself (`online-booking.md`, chapters 4, 6 and 7). Migrations `20270101003630` and `3640` (first `3400` and `3410`; renumbered at the join, after file storage's `3620`).
+
+- **Damage cover** is a service with a tick, "This is damage cover", and may use price lists as a vehicle does. No price of today changes (`packages/core/src/cover-prices.test.ts`). Quick entry draws straight lines, so a stepped list is typed by hand.
+- **Time between online bookings**: one field, for the shop and for each model; "before" is gone from the screens, and a stored "before" was added to it once. 24 hours are filled in on the screen where nothing is stored, as is the notice, and count only once saved.
+  - Online it is kept on both sides, by one rule in the database (`platform_private.online_window()`), which `availability()` and `reserve_core()` both ask. The bikes owed to orders saved short are counted over the same wider time.
+  - Staff are bound by neither. They read "Next pickup of this bike: Tuesday 09:00." on New order, Extend and Change dates (`platform.next_pickups()`).
+  - A new booking stores its own time only. **A booking made before keeps the longer time it stored until it ends**, for staff too.
+- **A booking of the shop's own page**: while it is held, staff can only cancel it (`online_hold`, refused in the database); once confirmed they change it like any other. Moto Mangos' and the api's orders are as before.
+- `docs/platform/time-between-diff.md`: the real difference of the five functions created again.
+- **Known limits:** a pickup is refused before the booking's start; a shop with a "before" time could hand over that much earlier, and now can't. Change dates, when its own bike is taken, still picks the other bike without looking at the distance. `record_payment()` still takes a payment on a held online order (the screen no longer offers it). `unreserve_order()` and `restore_order()` stay closed for online orders.
+- **Checked here:** the database files of the brief one at a time, the stack tests, all unit tests, and `e2e-built/online-booking-rules.spec.ts` with the order and hand-over files in the installed Chrome. **Not run here:** `e2e/` (`booking-rules.spec.ts`, `fleet.spec.ts` and `products-stage-d5.spec.ts` were changed for the new field and the tick); it needs the Supabase stack, so CI runs it first.
+- 487 functions, aggregate `5af4eb00f3b265942c45b1ad4bb6d42f` (the standard check).
+- `docs/INTEGRATION.md` §4 and Moto Mangos' own old fields (`buffer_before_h`, `buffer_after_h`) still speak of two buffers: for the coordinator.
+
+## 25 Dec 2026: The payments package (branch `platform/payments-package`, not merged)
+
+- `packages/payments` (`@mango/payments`), stage 2 of `docs/platform/payments-design.md` §9 in the smaller cut Mark decided on 24 Dec: eight calls for one named account, the names of the states, the pretend provider, and one test suite for every provider. No Stripe yet, no table, no screen, and no app uses it yet. Its README says how it works.
+- **New in ESLint:** `mango-entries/payment-provider-only`. **New in CI:** a `@mango/payments` line in the check job. No new outside dependency.
+- **`PAYMENTS_ENVIRONMENT`** (`local`, `test`, `preview`, `staging` or `live`) decides whether the pretend provider may run; unset means no. It goes into the platform's `.env.example` with the first code there that uses the package.
+- The pretend provider remembers in one server process only. The hosted test site will use Stripe's own test mode, once that part is built.
+
 ## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
 
 App code and `@mango/core` only: no migration, no change to a database function.
@@ -45,6 +94,20 @@ App code and `@mango/core` only: no migration, no change to a database function.
   - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
   - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
+
+## 25 Dec 2026: papers 1.3, the buyer, a paper made again, original and copy (branch `platform/papers-buyer`, not merged)
+
+Migration `20270101003650`. Database only: no screen calls it yet, and papers are still switched off for every shop.
+
+- `order_buyer()` and `save_order_buyer()` (owner, manager, staff): who an order's papers are made out to, and "withholds tax". A tax ID is checked for its form only (13 digits in Thailand), never looked up.
+- `reissue_document()` (owner, manager): a tax invoice or receipt made again for the right buyer, its credit notes and refund receipts with it. The old papers keep their numbers and are canceled. Refused once the paper's month is over.
+- `mark_printed()`: the first print is the original, every later one a copy; "Print the original again" for owner and manager, in the history.
+- Another customer on the order clears the buyer; a merge doesn't, and an order's first customer keeps it. "Withholds tax" can't be changed once money was taken. "Delete customer" erases the buyer's details, the address and tax ID on deposit slips, and typed reasons; tax papers stay whole.
+- **Fixed: the wrong plate.** After one of two bikes was canceled, the credit note and a late invoice named only the bike that stays. A paper now names every vehicle its charge was for, after a cancel, a swap or an early return, made at once or late. An invoice for two bikes names both plates (before: none).
+- **Known limit:** a bike canceled before this migration is not remembered: a paper for it made later has no plate.
+- **Standard check** after `20270101003650`: **496 functions, aggregate `a8ab0d57cbabd9871b3d86c2bf12f4ad`**, the same on a local new stack and a local Supabase stack (before: 483, `d5dd6cdb6412eb66c105d92e4cbbfdd4`). 13 new; `paper_charge()`, `paper_roles()` and `papers_make()` re-created.
+- **Not built:** a deposit's slip made again; the emails' part of "Delete customer".
+- **Known limits:** details saved on an order that never gets a customer are erased by nobody. A credit note takes the buyer of the day it is made, so it can differ from its invoice's until that is made again.
 
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 

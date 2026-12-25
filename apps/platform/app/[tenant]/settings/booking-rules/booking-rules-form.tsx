@@ -8,6 +8,7 @@ import {
   TextInput,
 } from "@/components/action-form";
 import {
+  filledIn,
   ruleField,
   ruleText,
   type BookingRulesRead,
@@ -16,9 +17,11 @@ import { saveBookingRulesAction } from "./actions";
 
 /**
  * Settings › Booking rules (Phase 2 stage 11): the shop's overbooking, hold
- * length and default buffers; each location's notice, cut-off and minimum
- * days; each vehicle's own minimum days. One Save for all of it, through
- * platform.save_booking_rules(). Blank is "no rule of its own".
+ * length and time between online bookings; each location's notice, cut-off
+ * and minimum days; each vehicle's own minimum days. One Save for all of it,
+ * through platform.save_booking_rules(). Blank is "no rule of its own",
+ * except the time between and the notice: those are always a number, 24
+ * filled in where nothing is stored yet.
  */
 export function BookingRulesForm({
   slug,
@@ -29,6 +32,10 @@ export function BookingRulesForm({
 }) {
   const t = useTranslations("Settings.bookingRules");
   const many = rules.locations.length > 1;
+  const between = filledIn.timeBetween(rules.shop.buffer_after_minutes);
+  /** The help, and that a value filled in counts only once it is saved. */
+  const help = (text: string, suggested: boolean) =>
+    suggested ? `${t("filledIn")} ${text}` : text;
 
   return (
     <ActionForm
@@ -44,7 +51,7 @@ export function BookingRulesForm({
             help={t("shop.overbookingHelp")}
             defaultChecked={rules.shop.allow_overbooking}
           />
-          <div className="grid gap-5 sm:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2">
             <TextInput
               name="hold_minutes"
               label={t("shop.hold")}
@@ -55,20 +62,13 @@ export function BookingRulesForm({
               defaultValue={String(rules.shop.hold_minutes)}
             />
             <TextInput
-              name="buffer_before_hours"
-              label={t("shop.bufferBefore")}
-              help={t("shop.bufferHelp")}
-              inputMode="decimal"
-              maxLength={6}
-              defaultValue={ruleText.hours(rules.shop.buffer_before_minutes)}
-            />
-            <TextInput
               name="buffer_after_hours"
-              label={t("shop.bufferAfter")}
-              help={t("shop.bufferHelp")}
+              label={t("shop.timeBetween")}
+              help={help(t("shop.timeBetweenHelp"), between.suggested)}
+              required
               inputMode="decimal"
               maxLength={6}
-              defaultValue={ruleText.hours(rules.shop.buffer_after_minutes)}
+              defaultValue={between.text}
             />
           </div>
         </div>
@@ -88,10 +88,14 @@ export function BookingRulesForm({
             <TextInput
               name={ruleField.location(location.id, "min_notice_hours")}
               label={t("location.notice")}
-              help={t("location.noticeHelp")}
+              help={help(
+                t("location.noticeHelp"),
+                filledIn.notice(location.min_notice_hours).suggested,
+              )}
+              required
               inputMode="numeric"
               maxLength={3}
-              defaultValue={ruleText.whole(location.min_notice_hours)}
+              defaultValue={filledIn.notice(location.min_notice_hours).text}
             />
             <TextInput
               name={ruleField.location(location.id, "booking_cutoff_minutes")}

@@ -10,14 +10,18 @@ import { isTryAgain } from "./try-again";
  * (lib/booking-rules-save.ts).
  *
  * The ranges are the database's own (20261116000300): hold 5 to 60 minutes;
- * buffers up to a week; notice 0 to 720 hours; the cut-off 0 to 1,440
- * minutes before closing; minimum days 1 to 365. Blank means "no rule of its
- * own": for a location, none; for a vehicle, its location's rule; for the
- * shop's buffers, none. The hold length can't be blank.
+ * the time between online bookings up to a week; notice 0 to 720 hours; the
+ * cut-off 0 to 1,440 minutes before closing; minimum days 1 to 365. Blank
+ * means "no rule of its own": for a location, none; for a vehicle, its
+ * location's rule. The hold length, the time between and the notice can't be
+ * blank: none is typed as 0, and 24 hours are filled in where a shop has
+ * stored nothing (filledIn; Mark, 24 Dec 2026).
  *
  * Numbers are read by the platform's one number rule (lib/number-input.ts).
- * Buffers are typed in hours, to the minute, as a product's own are
- * (hoursToMinutes in lib/fleet.ts).
+ * The time between is typed in hours, to the minute, as a product's own is
+ * (hoursToMinutes in lib/fleet.ts). It is stored in buffer_after_minutes;
+ * buffer_before_minutes is not used any more (20270101003640) and always
+ * sent as null.
  */
 
 /** The shop's rules, as stored on platform.tenants. */
@@ -73,6 +77,24 @@ export const ruleText = {
   hours: minutesToHours,
 };
 
+/** Hours filled in for the time between and the notice while none is stored. */
+const SUGGESTED_HOURS = 24;
+
+/**
+ * What the two boxes show: the stored value, 0 too; or 24, said to be filled
+ * in ("It counts once you press Save"), because until then nothing applies.
+ */
+export const filledIn = {
+  timeBetween: (minutes: number | null) => ({
+    text: minutesToHours(minutes ?? SUGGESTED_HOURS * 60),
+    suggested: minutes === null,
+  }),
+  notice: (hours: number | null) => ({
+    text: String(hours ?? SUGGESTED_HOURS),
+    suggested: hours === null,
+  }),
+};
+
 type Get = (name: string) => string;
 
 /**
@@ -100,14 +122,9 @@ export function readBookingRulesForm(
     }
     return value;
   };
-  const hours = (name: string): number | null => {
-    const value = hoursToMinutes(get(name));
-    if (value === "invalid") {
-      errors[name] = "invalidHours";
-      return null;
-    }
-    return value;
-  };
+  const timeBetween = hoursToMinutes(get("buffer_after_hours"));
+  if (timeBetween === "invalid") errors.buffer_after_hours = "invalidHours";
+  else if (timeBetween === null) errors.buffer_after_hours = "bookingRulesTimeBetween";
 
   const hold = whole("hold_minutes", 5, 60, "bookingRulesHold");
   if (hold === null && !errors.hold_minutes)
@@ -115,21 +132,18 @@ export function readBookingRulesForm(
   const shop: ShopRules = {
     allow_overbooking: get("allow_overbooking") === "on",
     hold_minutes: hold ?? 15,
-    buffer_before_minutes: hours("buffer_before_hours"),
-    buffer_after_minutes: hours("buffer_after_hours"),
+    buffer_before_minutes: null,
+    buffer_after_minutes: timeBetween === "invalid" ? null : timeBetween,
   };
 
   const locations = read.locations.map((location) => {
     const f = (rule: keyof Omit<LocationRules, "id" | "name">) =>
       ruleField.location(location.id, rule);
+    const notice = whole(f("min_notice_hours"), 0, 720, "bookingRulesNotice");
+    if (notice === null) errors[f("min_notice_hours")] = "bookingRulesNotice";
     return {
       id: location.id,
-      min_notice_hours: whole(
-        f("min_notice_hours"),
-        0,
-        720,
-        "bookingRulesNotice",
-      ),
+      min_notice_hours: notice,
       booking_cutoff_minutes: whole(
         f("booking_cutoff_minutes"),
         0,

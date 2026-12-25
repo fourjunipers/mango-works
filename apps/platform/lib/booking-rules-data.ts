@@ -7,7 +7,7 @@ import { exactlyOne } from "@mango/db/rows";
 
 /**
  * The read of Settings › Booking rules (Phase 2 stage 11): the shop's rules
- * (platform.tenants: overbooking, hold length, default buffers), each
+ * (platform.tenants: overbooking, hold length, time between online bookings), each
  * location's (notice, cut-off, minimum days) and each live vehicle
  * product's own minimum days. As the signed-in person, under row-level
  * security; the page is for owners and managers. Nothing here writes: the

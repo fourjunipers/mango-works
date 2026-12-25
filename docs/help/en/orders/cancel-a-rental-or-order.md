@@ -4,13 +4,15 @@ summary: Cancel one rental or the whole order before anything is picked up, say 
 roles: [owner, manager, staff]
 keywords: [cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, cancelled by, reason, credit stays, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, ผู้ยกเลิก]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-20
+updated: 2026-12-25
 ---
 
 # Cancel a rental or an order
 
 - **Cancel rental** cancels one rental on the order. The rest of the order stays. It is offered on a rental that is **Held**, **Draft** or **Reserved**.
 - **Cancel order** (under **More actions**) cancels every rental on the order and releases its vehicles. It is offered on an order that is not returned, cancelled or archived, and is grey with **A vehicle is out: return it first** while any vehicle is out.
+
+A booking a customer is still making on your shop's own booking page is **Held** until it is paid or confirmed. **Cancel order** is the only thing you can do with it. Once it is confirmed, you change it like any other order.
 
 Who can do this: owners, managers and staff. No staff permission is needed.
 
@@ -47,5 +49,6 @@ A cancelled order shows a line under its header with when, by whom and why. **Re
 - **"The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to."** Press cancel once more.
 - **"The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again."**
 - **"The order isn't booked (its hold may have run out), so this wasn't done."**
+- **"The customer hasn't finished this online booking yet. Until it is confirmed you can only cancel it. Nothing was changed."** Wait until it is confirmed, or cancel the order.
 - **"Someone else was changing this order. Nothing was saved: try again."**
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.

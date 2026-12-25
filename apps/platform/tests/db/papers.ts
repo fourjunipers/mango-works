@@ -391,3 +391,96 @@ export function nextNumber(
   `);
   return out === "" ? null : Number(out);
 }
+
+// ------------------------------------------------ the buyer (part 1.3, 20270101003650)
+
+export type BuyerTexts = {
+  name: string | null;
+  address: string | null;
+  tax_id: string | null;
+  branch: string | null;
+};
+
+/** A company as staff type it, and as `paper_to` answers it. */
+export const COMPANY: BuyerTexts = {
+  name: "Example Travel Co., Ltd.",
+  address: "1 Example Road, Bang Rak, Bangkok 10500",
+  tax_id: "0105559000002",
+  branch: "head_office",
+};
+
+/** The same company as a paper holds it (PaperContent's buyer). */
+export const COMPANY_ON_PAPER = {
+  ...COMPANY,
+  branch: { type: "head_office" },
+  nationality: null,
+  passport_encrypted: null,
+};
+
+const rpc = async (db: Db, fn: string, args: Record<string, unknown>): Promise<Called> => {
+  const { data, error } = await db.rpc(fn as never, args as never);
+  return { data: data as Called["data"], error };
+};
+
+export const orderBuyer = (db: Db, tenant: TestTenant, orderId: string) =>
+  rpc(db, "order_buyer", { p_tenant_id: tenant.id, p_order_id: orderId });
+
+/** platform.save_order_buyer(), for the customer the order has now unless said. */
+export async function saveBuyer(
+  db: Db,
+  tenant: TestTenant,
+  orderId: string,
+  buyer: Record<string, unknown>,
+): Promise<Called> {
+  const customer_id =
+    sqlValue(`select customer_id from platform.orders where id = '${orderId}';`) || null;
+  return rpc(db, "save_order_buyer", {
+    p_tenant_id: tenant.id,
+    p_order_id: orderId,
+    p_buyer: { customer_id, ...buyer },
+  });
+}
+
+/** platform.reissue_document() with exactly this request. */
+export const reissueWith = (
+  db: Db,
+  tenant: TestTenant,
+  documentId: string,
+  request: Record<string, unknown>,
+) =>
+  rpc(db, "reissue_document", {
+    p_tenant_id: tenant.id,
+    p_document_id: documentId,
+    p_request: request,
+  });
+
+/** "Make the paper again" as the screen does it: for the buyer it just read. */
+export async function reissue(
+  db: Db,
+  tenant: TestTenant,
+  paper: Pick<Paper, "id" | "order_id">,
+  more: Record<string, unknown> = {},
+): Promise<Called> {
+  const read = await orderBuyer(tenant.members.owner.db, tenant, paper.order_id);
+  if (read.error || !read.data?.ok)
+    throw new Error(`No buyer read: ${JSON.stringify(read.error ?? read.data)}`);
+  return reissueWith(db, tenant, paper.id, { buyer: read.data.paper_to, ...more });
+}
+
+export const markPrinted = (
+  db: Db,
+  tenant: TestTenant,
+  documentId: string,
+  originalAgain = false,
+) =>
+  rpc(db, "mark_printed", {
+    p_tenant_id: tenant.id,
+    p_document_id: documentId,
+    p_original_again: originalAgain,
+  });
+
+/** The buyer row as stored: name|address|tax_id|branch|withholds|customer, or "" when there is none. */
+export const buyerRow = (orderId: string) =>
+  sqlValue(
+    `select concat_ws('|', coalesce(name, '-'), coalesce(address, '-'), coalesce(tax_id, '-'), coalesce(branch, '-'), withholds_tax, coalesce(customer_id::text, '-')) from platform.order_buyers where order_id = '${orderId}';`,
+  );

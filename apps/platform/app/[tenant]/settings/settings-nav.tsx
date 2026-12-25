@@ -16,6 +16,7 @@ const paths: Record<SettingsSection, string> = {
   bookingRules: "/booking-rules",
   orders: "/orders",
   agreement: "/agreement",
+  papers: "/papers",
   fleetCare: "/fleet-care",
   files: "/files",
 };

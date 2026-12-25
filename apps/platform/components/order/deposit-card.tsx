@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +42,7 @@ export function DepositCard({
   onTake,
   onTakeTopUp,
   onSettle,
+  papers,
 }: {
   deposits: DepositView[];
   currency: string;
@@ -49,6 +51,8 @@ export function DepositCard({
   onTakeTopUp?: (rentalId: string) => void;
   /** A deposit taken as money: give it back or keep it (stage 9). */
   onSettle?: (rentalId: string) => void;
+  /** The deposits' slips (components/papers). */
+  papers?: ReactNode;
 }) {
   const t = useTranslations("OrderPage.deposit");
   const f = useOrderFormat(currency, timeZone);
@@ -81,6 +85,7 @@ export function DepositCard({
           <p className="mt-2 text-xs text-muted-foreground">{t("apart")}</p>
         </>
       )}
+      {papers}
     </OrderCard>
   );
 }

@@ -1,11 +1,13 @@
 /**
  * Issue 126: the swap picker (swapUnitsFor()) offers only what
  * swap_rental_unit() then takes. The database gives the new bike the block
- * [the swap, the old reservation's block end): the rental's end plus its
- * own after-buffer, half-open (20261213000100), and refuses a unit still out
- * on an overdue rental (unit_free_except()). Each case has its own vehicle
- * (two units) and its own order times; the other bookings' buffers are in
- * their own stored blocks already.
+ * [the swap, the old reservation's block end), half-open (20261213000100),
+ * and refuses a unit still out on an overdue rental (unit_free_except()).
+ * Since 20270101003640 a booking stores its own time only: the time between
+ * online bookings binds no staff, so a swap may run up to the other bike's
+ * next pickup. A rental booked before that keeps the longer block it stored
+ * (the first case writes one by hand). Each case has its own vehicle (two
+ * units) and its own order times.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -101,20 +103,48 @@ async function offerAndSwap(orderId: string, rentalId: string, unitId: string) {
 }
 
 describe("issue 126: the swapped rental's own after-buffer", () => {
-  it("a booking on the other bike starting inside the rental's 2-hour after-buffer: not offered (the database refuses it: unit_taken)", async () => {
+  /** The rental, and both bikes booked again an hour after its end; the other bike. */
+  async function anHourLater() {
     const own = await twoBikes(120);
     const start = minutes(-60);
     const end = new Date(start.getTime() + 2 * DAY);
+    const next = await book(own.id, new Date(end.getTime() + 60 * 60_000), new Date(end.getTime() + DAY), 2);
     const mine = await book(own.id, start, end);
-    // An hour after the rental's end: the rental's own unit is in its buffer
-    // then, so this one goes on the other unit.
-    const next = await book(own.id, new Date(end.getTime() + 60 * 60_000), new Date(end.getTime() + DAY));
+    return { mine, next };
+  }
+  const otherOf = (nextOrder: string, held: string) =>
+    sqlValue(
+      `select b.unit_id from platform.unit_blocks b join platform.reservations r on r.id = b.reservation_id where r.booking_id = '${nextOrder}' and b.unit_id <> '${held}' limit 1;`,
+    );
+
+  it("a rental booked before 20270101003640, with 2 hours stored after it, and a booking on the other bike inside them: not offered (the database refuses it: unit_taken)", async () => {
+    const { mine, next } = await anHourLater();
+    const held = unitOf(mine.rentalIds[0]);
+    // As the old booking stored it. Its own bike's next booking is taken
+    // away first: the old rule never let one stand inside the 2 hours.
+    sql(`
+      begin;
+      delete from platform.unit_blocks b using platform.reservations r
+        where r.id = b.reservation_id and r.booking_id = '${next.orderId}' and b.unit_id = '${held}';
+      update platform.reservations set block_period = tstzrange(lower(block_period), upper(block_period) + interval '2 hours')
+        where rental_id = '${mine.rentalIds[0]}';
+      update platform.unit_blocks b set period = tstzrange(lower(b.period), upper(b.period) + interval '2 hours')
+        from platform.reservations r where r.id = b.reservation_id and r.rental_id = '${mine.rentalIds[0]}';
+      commit;
+    `);
     await pickUp(mine.orderId);
-    const other = unitOf(next.rentalIds[0]);
-    expect(other).not.toBe(unitOf(mine.rentalIds[0]));
-    const { offered, answer } = await offerAndSwap(mine.orderId, mine.rentalIds[0], other);
+    const { offered, answer } = await offerAndSwap(mine.orderId, mine.rentalIds[0], otherOf(next.orderId, held));
     expect(answer).toMatchObject({ ok: false, reason: "unit_taken" });
     expect(offered).toBe(false);
+  });
+
+  it("a rental booked since then: the same bike is offered, and the swap goes through (staff are not bound by the time between)", async () => {
+    const { mine, next } = await anHourLater();
+    await pickUp(mine.orderId);
+    const other = otherOf(next.orderId, unitOf(mine.rentalIds[0]));
+    const { offered, answer } = await offerAndSwap(mine.orderId, mine.rentalIds[0], other);
+    expect(offered).toBe(true);
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   });
 
   it("a booking on the other bike starting after the buffer has run out: offered, and the swap goes through (a pin)", async () => {

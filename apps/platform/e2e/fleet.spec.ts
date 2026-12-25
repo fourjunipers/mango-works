@@ -547,7 +547,7 @@ test("the dashboard lists seeded renewals: overdue road tax under Late", async (
   ).toBeVisible();
 });
 
-test("a manager adds a product with a kind and a name, buffers in hours, a bike, and marks it sold", async ({
+test("a manager adds a product with a kind and a name, the time between in hours, a bike, and marks it sold", async ({
   page,
 }) => {
   // Many steps on one bike: three times the usual time limit.
@@ -660,10 +660,8 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   await tab(page, "Details").click();
   await expect(page.getByLabel("Instant units")).toHaveCount(0);
 
-  // Buffers are typed in hours, decimals allowed.
-  const before = page.getByLabel("Buffer before pickup (hours)");
-  const after = page.getByLabel("Buffer after return (hours)");
-  await before.fill("0.5");
+  // The time between online bookings is typed in hours, decimals allowed.
+  const after = page.getByLabel("Time between online bookings (hours)");
   await after.fill("a while");
   await page.getByRole("button", { name: "Save" }).first().click();
   await expect(
@@ -679,7 +677,6 @@ test("a manager adds a product with a kind and a name, buffers in hours, a bike,
   // (Exactly "Saved": the "Product saved" note is still on the page.)
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.reload();
-  await expect(before).toHaveValue("0.5");
   await expect(after).toHaveValue("1.5");
 
   // Retire and Delete are the last things on the page.

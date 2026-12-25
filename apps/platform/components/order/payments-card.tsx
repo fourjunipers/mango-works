@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
@@ -30,12 +31,15 @@ export function PaymentsCard({
   timeZone,
   onTakePayment,
   onRefund,
+  paperUnder,
 }: {
   payments: PaymentsView;
   currency: string;
   timeZone: string;
   onTakePayment?: () => void;
   onRefund?: () => void;
+  /** One line under a payment: its paper (components/papers). */
+  paperUnder?: (paymentId: string) => ReactNode;
 }) {
   const t = useTranslations("OrderPage.payments");
   const personName = usePersonName();
@@ -99,34 +103,34 @@ export function PaymentsCard({
           {[...payments.entries].reverse().map((p) => {
             const minus = outgoing.includes(p.kind);
             return (
-              <li
-                key={p.id}
-                className="flex justify-between gap-2 border-t py-2 text-sm first:border-t-0"
-              >
-                <span className="min-w-0">
-                  <b className="font-semibold">{t(`kind.${p.kind}`)}</b> ·{" "}
-                  {t(`method.${p.method}`)}
-                  <span className="block text-xs text-muted-foreground">
-                    {[
-                      f.when(p.receivedAt),
-                      personName(p.recordedBy),
-                      p.vat !== null
-                        ? t("vat", { amount: f.money(p.vat) })
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+              <li key={p.id} className="border-t py-2 text-sm first:border-t-0">
+                <div className="flex justify-between gap-2">
+                  <span className="min-w-0">
+                    <b className="font-semibold">{t(`kind.${p.kind}`)}</b> ·{" "}
+                    {t(`method.${p.method}`)}
+                    <span className="block text-xs text-muted-foreground">
+                      {[
+                        f.when(p.receivedAt),
+                        personName(p.recordedBy),
+                        p.vat !== null
+                          ? t("vat", { amount: f.money(p.vat) })
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
                   </span>
-                </span>
-                <span
-                  className={cn(
-                    "whitespace-nowrap tabular-nums",
-                    minus && "text-destructive",
-                  )}
-                >
-                  {minus ? "−" : ""}
-                  {f.money(p.amount)}
-                </span>
+                  <span
+                    className={cn(
+                      "whitespace-nowrap tabular-nums",
+                      minus && "text-destructive",
+                    )}
+                  >
+                    {minus ? "−" : ""}
+                    {f.money(p.amount)}
+                  </span>
+                </div>
+                {paperUnder?.(p.id)}
               </li>
             );
           })}
