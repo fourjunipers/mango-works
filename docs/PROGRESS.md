@@ -32,6 +32,16 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: The deposit as a hold on a card, part A (branch `platform/card-hold`, not merged)
+
+Plan: `card-hold-and-pay-when-booking.md`, part A. Pretend provider only; nothing is on the order page yet (the two windows wait for the payment window).
+
+- **Database** (`20270101003960`): `payment_pages.hold_ref` and `hold_ends_at`; the table `platform_private.hold_steps` (a wish and its key, never money); `platform.ask_hold_step()` for staff; `public.hold_step()` and `public.hold_step_done()` for our server. Three bodies created again, each with one addition: `level_hold()`, `order_payment_pages()`, `record_deposit()` (staff can't keep a card hold by hand: `card_hold`).
+- **Keep a part, Let go**: `askHoldStep()` (`lib/payments/card-hold.ts`) and `doHoldStep()` (`hold.ts`). Keeping is for who may refund, never more than is open or held; letting go is for everybody who takes money. An unanswered step can only be sent again as it was, for a day; then it is only looked at.
+- **The customer comes back** to `/pay/back` (open without signing in): it says thank you, or that nothing was held, and reads nothing.
+- **Windows**: `card-hold-window.tsx` and `keep-from-hold.tsx`, shown by tests only.
+- **Left for later**: the deposit card, the pickup form, the settling of the deposit and the order page; "Kept from a card hold: refund it in Stripe" in the refund window.
+
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
 
 Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment books (part 1). Runs with the pretend provider only. **Off** without `PAYMENTS_DB_SECRET`, `PAYMENTS_ENVIRONMENT` and `MW_SITE_URL`, or without a payment account for the shop: nothing on any screen, and the addresses answer 404.
