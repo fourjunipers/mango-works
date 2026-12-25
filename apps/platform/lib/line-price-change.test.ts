@@ -173,6 +173,10 @@ describe("the other rows", () => {
     expect(amounts(type(book([{ bike: "click", to: 3 }]), 300).after)).toEqual([900]);
   });
 
+  it("at most eleven times the price: ฿2,750 a day for ฿250, not a baht more", () => {
+    expect(amounts(type(book([{ bike: "click", to: 3 }]), 2_750).after)).toEqual([8_250]);
+    expect(() => type(book([{ bike: "click", to: 3 }]), 2_751)).toThrow("price_over_limit");
+  });
   it("row 5: ฿300 of ฿750 paid: −฿90, so ฿360 left to pay", () => {
     const part = book([{ bike: "click", to: 3 }]).map((c) => ({ ...c, allocated: 30_000 }));
     const { sent, after } = type(part, 220);
