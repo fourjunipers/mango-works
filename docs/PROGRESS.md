@@ -41,7 +41,8 @@ Part I of the one-page order plan. App code only: no migration; `cancel_rental()
 - **The server judges it again** when the line goes without a window (`confirmCancel(..., unasked)`): money that came in between is refused `total_changed`, and the window opens with the new figures.
 - **No answer**: the page says so and reads the order again. Pressed again, a line that is gone already is no error.
 - **Removed lines** are not on the page of an order that goes on; History has them. Their money still counts in the total.
-- **Known:** the staying bike's old price line stays struck through beside the new one, as after every new price. Refusals still say "canceled" and "cancel again". A helmet of a bike that is out can't be removed.
+- **Old lines** that a new price made void are not under Lines while the bike has a line in force (Mark, 25 Dec 2026); Charges keeps them struck through. A canceled order lists every line.
+- **Known:** refusals still say "canceled" and "cancel again". A helmet of a bike that is out can't be removed.
 
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 

@@ -29,7 +29,7 @@ Under **More actions**, only on an order with a rental that is out or returned. 
 
 ## Restore as draft
 
-A cancelled order has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Cancel a rental or an order](cancel-a-rental-or-order.md).
+A cancelled order has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
 
 ## Archive and unarchive
 
