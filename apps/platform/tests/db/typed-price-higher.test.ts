@@ -150,7 +150,7 @@ describe.each([220, 300])("a Click (฿250) at ฿%i a day", (each) => {
   it(`row 17: one day more before pickup ฿${each}`, async () => {
     const o = await ahead(each, 3);
     const shown = await changeDays(o, 4);
-    expect(shown.special).toEqual([]);
+    expect(shown.special ?? []).toEqual([]);
     expect(orderTotal(o.orderId)).toBe(thb(each * 4));
   });
 

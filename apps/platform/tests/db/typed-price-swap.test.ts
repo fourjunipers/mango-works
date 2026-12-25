@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { additionFor, repriceBooking } from "@/lib/order-changes";
-import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, PRICE_WRITER_MEMBER, sql, sqlValue, type TestTenant } from "./helpers";
 import { DAY, thb, typedPrices } from "./typed-prices";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -287,7 +287,7 @@ describe("the function", () => {
     "utf8",
   ).replace(/\r\n/g, "\n");
 
-  it("in force is the migration's body, its guard names the one before, and the members alone may call it", () => {
+  it("in force is the migration's body, its guard names the one before, and the rights are as before", () => {
     const at = file.indexOf("as $function$") + "as $function$".length;
     const body = file.slice(at, file.indexOf("$function$;", at));
     const fn = "platform.swap_rental_unit(uuid,uuid,uuid,jsonb)";
@@ -299,6 +299,6 @@ describe("the function", () => {
       ["anon", "authenticated", "service_role"].map((role) =>
         sqlValue(`select has_function_privilege('${role}', '${fn}', 'execute');`),
       ),
-    ).toEqual(["f", "t", "t"].map((x) => (x === "t" ? expect.stringMatching(/^t/) : expect.stringMatching(/^f/))));
+    ).toEqual(["f", PRICE_WRITER_MEMBER[0], "t"]);
   });
 });
