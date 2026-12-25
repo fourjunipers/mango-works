@@ -34,12 +34,13 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 
-One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers and the agreement text (merged, PR 388 and PR 385) and file storage (PR 387, `91c79ad`, files-16), which merges first. Nothing new is built here.
+One branch and one PR for four pieces: the payments package (PR 389, `62e6fcd`), online booking parts 1 and 2 (`fe63623`), the papers' screens (`292f982`) and papers 1.3, the buyer (`24c9b56`), on top of lost answers, the agreement text and file storage (merged: PR 388, PR 385 and PR 387). Nothing new is built here.
 
 - **Numbers:** `platform_cover_prices` is `20270101003630` and `platform_time_between` is `20270101003640` (they were `3400`, the agreement's number, and `3410`). Their text is the same but for their own number in two column comments.
 - **Settings' menu:** Agreement, Papers (the owner alone), Fleet care, File storage (only while it is switched on). A manager sees all but Papers.
 - **Help, Change rental dates:** step 4 has both changes: the booked price kept, and "Next pickup of this bike".
 - **Papers buyer** is `20270101003650` (it was `3230`). One line of it is changed: its guard expects file storage's `anonymise_customer()` (`b5d7fab071f1a2a772922285a2c756bf`), which now stands before it and only adds to the older body.
+- **The papers' screens meet papers 1.3 here for the first time.** Print now uses `mark_printed()`: the first is the original, the next ones say COPY. "Paper to" opens for who types its address and saves (tried in the browser); still no page links to it, and papers are off in every shop. **Left, as the papers' screens' notes say:** try "Make the paper again" from the screen, add the link on the order page, turn the "not there" answers into failures.
 - 527 functions, aggregate `abc5034243b70d45f53c1b80f58a55d4` (the standard check, a new stack from nothing); 514 before papers buyer.
 
 ## 25 Dec 2026: papers' screens (branch `platform/papers-screens`, not merged)
