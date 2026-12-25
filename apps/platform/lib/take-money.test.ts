@@ -24,7 +24,7 @@ const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).toISO
 type Order = Parameters<typeof takeSumOf>[0];
 const order = (more: {
   balance?: number;
-  dues?: { at: string; open: number }[];
+  dues?: { at: string; open: number; total?: number; pickupAt?: string | null }[];
   credit?: number;
   paid?: number;
   due?: number;
@@ -35,7 +35,12 @@ const order = (more: {
 }): Order => ({
   payments: {
     balance: more.balance ?? (more.dues ?? []).reduce((s, d) => s + d.open, 0),
-    dues: more.dues ?? [],
+    // A charge of a bike that waits is that bike's; the page's data says so (lib/order-view-read.ts).
+    dues: (more.dues ?? []).map((d) => ({
+      total: d.open,
+      pickupAt: ["reserved", "held", "draft"].includes(more.stage ?? "reserved") ? (more.pickupAt ?? null) : null,
+      ...d,
+    })),
     credit: more.credit ?? 0,
     paid: more.paid ?? 0,
   },
@@ -48,6 +53,11 @@ const order = (more: {
 });
 
 const both = takeSumOf(order({ dues: [{ at: at(-5), open: 75_000 }], due: 200_000 }), NOW);
+/** What a window opened by hand starts with. */
+const filled = (sum: TakeSum) => {
+  const s = opened(sum);
+  return fillOf(s.sum!, s.later);
+};
 let made = 0;
 const newKey = () => `key-${++made}`;
 const typed = (rental: string, deposit: string, way: Typed["way"] = "cash", note = ""): Typed => ({
@@ -96,18 +106,18 @@ describe("what the window showed, as it is sent", () => {
 
 describe("what is filled in", () => {
   it("row 1: the rental due now and the deposit", () => {
-    expect(fillOf(both, true)).toEqual({ rental: 75_000, deposit: 200_000 });
+    expect(filled(both)).toEqual({ rental: 75_000, deposit: 200_000 });
   });
   it("row 4: the rental paid online: the deposit alone", () => {
     const sum = takeSumOf(order({ paid: 75_000, due: 200_000 }), NOW);
-    expect(fillOf(sum, true)).toEqual({ rental: 0, deposit: 200_000 });
+    expect(filled(sum)).toEqual({ rental: 0, deposit: 200_000 });
   });
   it("row 6: a card hold covers the deposit", () => {
     const sum = takeSumOf(
       order({ dues: [{ at: at(-5), open: 75_000 }], inHand: 500_000, heldOnCard: true }),
       NOW,
     );
-    expect(fillOf(sum, true)).toEqual({ rental: 75_000, deposit: 0 });
+    expect(filled(sum)).toEqual({ rental: 75_000, deposit: 0 });
     expect(sum.deposit).toEqual({ kind: "held", amount: 500_000 });
   });
   it("row 9: a hold released long ago: no deposit, and nothing said of one", () => {
@@ -121,8 +131,8 @@ describe("what is filled in", () => {
       NOW,
     );
     expect(sum).toMatchObject({ rentalNow: 0, rentalLater: 75_000 });
-    expect(fillOf(sum, true)).toEqual({ rental: 75_000, deposit: 200_000 });
-    expect(fillOf(sum, false)).toEqual({ rental: 0, deposit: 200_000 });
+    expect(filled(sum)).toEqual({ rental: 75_000, deposit: 200_000 });
+    expect(fillOf(sum, 0)).toEqual({ rental: 0, deposit: 200_000 });
   });
   it("a customer ten minutes early, or a pickup under way: its rental is due now", () => {
     const early = order({ dues: [{ at: at(10), open: 75_000 }], pickupAt: at(10) });
@@ -137,10 +147,19 @@ describe("what is filled in", () => {
     for (const stage of ["draft", "held"]) expect(pickupSoon(order({ stage }), NOW), stage).toBe(true);
     for (const stage of ["out", "returned", "canceled"]) expect(pickupSoon(order({ stage }), NOW), stage).toBe(false);
   });
-  it("one vehicle out, another next week: what the database calls due is due", () => {
-    const some = order({ dues: [{ at: at(-5), open: 75_000 }], stage: "out" });
+  it("one vehicle out, another added for next week: its rental is due at its own pickup", () => {
+    const some = order({
+      dues: [
+        { at: at(-5), open: 60_000 },
+        { at: at(-1), open: 75_000, pickupAt: at(10_080) },
+      ],
+      stage: "out",
+    });
     const mixed = { ...some, rentals: [...some.rentals, { stage: "reserved", pickupAt: at(10_080) }] };
-    expect(takeSumOf(mixed, NOW).rentalNow).toBe(75_000);
+    expect(takeSumOf(mixed, NOW)).toMatchObject({ rentalNow: 60_000, rentalLater: 75_000 });
+    // Its pickup is near, or under way: now.
+    expect(takeSumOf(mixed, new Date(NOW.getTime() + 10_050 * 60_000)).rentalNow).toBe(135_000);
+    expect(takeSumOf(mixed, NOW, true).rentalNow).toBe(135_000);
   });
 });
 
@@ -229,7 +248,7 @@ describe("the window after each answer", () => {
     for (const left of [depositLeft, rentalLeft]) {
       const before = sent(both, typed("750", ""));
       const after = takeStep(before, { type: "stored", left });
-      expect(after).toMatchObject({ open: true, phase: "form", byHand: false, sum: left, press: null });
+      expect(after).toMatchObject({ open: true, phase: "form", later: 0, sum: left, press: null });
       expect(after.round).not.toBe(before.round);
     }
   });
@@ -240,7 +259,65 @@ describe("the window after each answer", () => {
       phase: "idle",
     });
   });
-  it("rows 9a and 9b: money due later doesn't keep it open", () => {
+  describe("opened by hand with money due later filled in", () => {
+    const jan = (open: number, more: { paid?: number; due?: number; inHand?: number } = {}) =>
+      takeSumOf(
+        order({ dues: [{ at: at(-5), open, total: 275_000 }], pickupAt: at(10_080), paid: 275_000 - open, ...more }),
+        NOW,
+      );
+    const all = jan(275_000, { due: 200_000 });
+    const months = (open: number[], paid: number, due = 0) =>
+      takeSumOf(
+        order({
+          dues: open.map((o, i) => ({ at: at(43_200 * (i + 1)), open: o, total: 600_000 })),
+          stage: "out",
+          paid,
+          due,
+        }),
+        NOW,
+      );
+    const stored = (sum: TakeSum, t: Typed, left: TakeSum) => takeStep(sent(sum, t), { type: "stored", left });
+    const changed = (sum: TakeSum, t: Typed, left: TakeSum | null, more = {}) =>
+      takeStep(sent(sum, t), { type: "refused", refusal: { ok: false, reason: "figures_changed", ...more }, left });
+    const shows = (s: TakeState) => s.open && fillOf(s.sum!, s.later);
+
+    it("1,000 of 2,750 paid: it stays with 1,750 and the deposit of 2,000, press after press", () => {
+      const one = stored(all, typed("1000", ""), jan(175_000, { due: 200_000 }));
+      expect(shows(one)).toEqual({ rental: 175_000, deposit: 200_000 });
+      expect(one.press).toBeNull();
+      const send = (s: TakeState, t: Typed) => takeStep(s, { type: "send", press: press(s.sum!, t, s.press)! });
+      const two = takeStep(send(one, typed("750", "")), { type: "stored", left: jan(100_000, { due: 200_000 }) });
+      expect(shows(two)).toEqual({ rental: 100_000, deposit: 200_000 });
+      const three = takeStep(send(two, typed("", "2000")), { type: "stored", left: jan(100_000, { inHand: 200_000 }) });
+      expect(shows(three)).toEqual({ rental: 100_000, deposit: 0 });
+      expect(takeStep(send(three, typed("1000", "")), { type: "stored", left: jan(0, { inHand: 200_000 }) }).open).toBe(false);
+    });
+    it("the deposit alone paid: the rental stays filled in", () => {
+      expect(shows(stored(all, typed("", "2000"), jan(275_000, { inHand: 200_000 })))).toEqual({ rental: 275_000, deposit: 0 });
+    });
+    it("the same after somebody else changed the order", () => {
+      expect(shows(changed(all, typed("2750", ""), jan(175_000, { due: 200_000 })))).toEqual({ rental: 175_000, deposit: 200_000 });
+      expect(shows(changed(all, typed("", "2000"), jan(275_000, { inHand: 200_000 })))).toEqual({ rental: 275_000, deposit: 0 });
+      // The order couldn't be read: only the answer's two numbers.
+      expect(shows(changed(all, typed("", "2000"), null, { rental_open: 275_000, deposit_due: 0 }))).toEqual({ rental: 275_000, deposit: 0 });
+    });
+    it("a month paid in full closes it, or leaves the deposit alone, and the next one is not offered", () => {
+      const three = months([600_000, 600_000, 600_000], 0);
+      expect(stored(three, typed("6000", ""), months([0, 600_000, 600_000], 600_000)).open).toBe(false);
+      expect(shows(stored(months([600_000, 600_000], 0, 200_000), typed("6000", ""), months([0, 600_000], 600_000, 200_000)))).toEqual({ rental: 0, deposit: 200_000 });
+      expect(shows(changed(three, typed("6000", ""), months([0, 600_000, 600_000], 600_000)))).toEqual({ rental: 0, deposit: 0 });
+      // A part of it: the rest of that month, never the next.
+      expect(shows(stored(three, typed("5000", ""), months([100_000, 600_000, 600_000], 500_000)))).toEqual({ rental: 100_000, deposit: 0 });
+    });
+    it("this month was filled in and paid: the next one, a part of it paid long ago, is not offered", () => {
+      const now = { at: at(-5), open: 600_000, total: 600_000 };
+      const next = { at: at(43_200), open: 400_000, total: 600_000 };
+      const before = takeSumOf(order({ dues: [now, next], stage: "out", paid: 200_000 }), NOW);
+      const after = takeSumOf(order({ dues: [{ ...now, open: 0 }, next], stage: "out", paid: 800_000 }), NOW);
+      expect(stored(before, typed("6000", ""), after).open).toBe(false);
+    });
+  });
+  it("row 9a: money due later that was not filled in doesn't keep it open", () => {
     const later = takeSumOf(
       order({ dues: [{ at: at(43_200), open: 600_000 }], pickupAt: null }),
       NOW,
@@ -301,7 +378,7 @@ describe("the window after each answer", () => {
         refusal: { ok: false, reason },
         left: rentalLeft,
       });
-      expect(s).toMatchObject({ open: true, phase: "form", byHand: false, sum: rentalLeft, press: null });
+      expect(s).toMatchObject({ open: true, phase: "form", later: 0, sum: rentalLeft, press: null });
       expect(s.refusal?.reason).toBe(reason);
     },
   );
@@ -316,7 +393,7 @@ describe("the window after each answer", () => {
       left: null,
     });
     expect(s.sum).toMatchObject({ rentalNow: 0, rentalLater: 600_000 });
-    expect(fillOf(s.sum!, s.byHand)).toEqual({ rental: 0, deposit: 0 });
+    expect(fillOf(s.sum!, s.later)).toEqual({ rental: 0, deposit: 0 });
     expect(s.open).toBe(true);
   });
   it.each(["try_again", "hold_expired"])("%s (row 15) keeps the form as typed, and the request for the same press", (reason) => {

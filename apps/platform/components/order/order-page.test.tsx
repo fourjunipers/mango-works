@@ -169,12 +169,37 @@ describe("paid and due, once", () => {
         net: 1,
         vat: [{ rateBp: 700, amount: 2 }],
       },
-      payments: { ...reservedOrder.payments, dueNow: 4242 },
+      payments: {
+        ...reservedOrder.payments,
+        balance: 4242,
+        dues: [{ at: "2026-11-20T03:00:00Z", open: 4242, total: 4242, pickupAt: null }],
+      },
     };
     const t = text(render(<OrderPageView order={odd} now={FIXTURE_NOW} />));
     expect(t).toContain("THB 1,234.56");
     expect(t).toContain("THB 0.01");
     expect(t).toContain("THB 42.42");
+  });
+
+  it("a rental whose pickup is still to come is due later, as in the payment window", () => {
+    const [bike] = reservedOrder.rentals;
+    const pickupAt = "2099-01-05T03:00:00Z";
+    const html = render(
+      <OrderPageView
+        order={{
+          ...reservedOrder,
+          rentals: [{ ...bike, pickupAt }],
+          payments: {
+            ...reservedOrder.payments,
+            balance: 90000,
+            dues: [{ at: "2026-11-20T03:00:00Z", open: 90000, total: 90000, pickupAt }],
+          },
+        }}
+        now={FIXTURE_NOW}
+      />,
+    );
+    expect(text(part(html, "due-now")).trim()).toBe("THB 0.00");
+    expect(text(part(html, "payments-summary"))).toContain("Due later THB 900.00");
   });
 
   it("a canceled order: why, by whom, and what was paid too much", () => {

@@ -46,8 +46,8 @@ const sum = (more: {
       payments: {
         balance: (more.now ?? 0) + (more.later ?? 0) - (more.credit ?? 0),
         dues: [
-          { at: at(-5), open: more.now ?? 0 },
-          { at: at(43_200), open: more.later ?? 0 },
+          { at: at(-5), open: more.now ?? 0, total: more.now ?? 0, pickupAt: null },
+          { at: at(43_200), open: more.later ?? 0, total: more.later ?? 0, pickupAt: null },
         ],
         credit: more.credit ?? 0,
         paid: more.paid ?? 0,
@@ -81,7 +81,7 @@ function form(
     locale?: "en" | "th";
   } = {},
 ) {
-  const fill = fillOf(s, byHand);
+  const fill = fillOf(s, byHand && s.rentalNow === 0 ? s.rentalLater : 0);
   const major = (n: number) => (n ? String(n / 100) : "");
   const html = render(
     <TakeFields
