@@ -3032,6 +3032,7 @@
       "invalid_amount": "The amount must be above 0 and at most {max}. Nothing was saved.",
       "note_needed": "Write in the note what the charge is for. Nothing was saved.",
       "key_reused": "Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again.",
+      "key_reused_money": "This was saved already with another amount. Look at the list below.",
       "key_reused_unit_charge": "Your first press was saved, with what was typed then. For another charge, close this and start again.",
       "has_payments": "Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first.",
       "not_rented": "This vehicle isn't out and hasn't come back from a rental, so there is nobody to charge. Nothing was saved.",

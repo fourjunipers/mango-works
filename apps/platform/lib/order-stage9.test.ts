@@ -145,6 +145,17 @@ describe("refusals in words", () => {
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });
 
+  it("a payment, a refund or a deposit whose key was saved with another amount: said so, in its own words", () => {
+    for (const action of ["money", "take_money"] as const)
+      expect(refusalMessageKey("key_reused", { action }), action).toBe("key_reused_money");
+    // An extra charge keeps its own.
+    expect(refusalMessageKey("key_reused", { action: "add_charge" })).toBe("key_reused");
+    expect((en.OrderActions.refusal as Record<string, string>).key_reused_money).toBe(
+      "This was saved already with another amount. Look at the list below.",
+    );
+    expect(th.OrderActions.refusal).toHaveProperty("key_reused_money");
+  });
+
   it("money for a run-out hold: not recorded, and what to do first, for an order of the counter and one made online", () => {
     expect(refusalMessageKey("hold_expired", { action: "take_money" })).toBe("hold_expired_money");
     expect(refusalMessageKey("hold_expired", { action: "take_money", online: true })).toBe(

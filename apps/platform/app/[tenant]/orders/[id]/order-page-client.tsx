@@ -391,7 +391,7 @@ export function OrderPageClient({
         setRefundOffer(null);
         setWaiting((all) => settled(all, key));
       },
-      sent.kind === "payment" || sent.kind === "deposit_in" ? "take_money" : undefined,
+      sent.kind === "payment" || sent.kind === "deposit_in" ? "take_money" : "money",
       (refusal) => {
         const { reason } = refusal;
         // The form stays open and asks: "Refund that one?" Closed meanwhile,

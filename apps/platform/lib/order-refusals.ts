@@ -337,6 +337,9 @@ export function refusalMessageKey(
     (status === "draft" || status === "held")
   )
     return "coupon_not_valid_dates";
+  // Its key is in the ledger with another amount: nothing more was saved now.
+  if (reason === "key_reused" && (action === "money" || action === "take_money"))
+    return "key_reused_money";
   if (reason === "no_answer") {
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";

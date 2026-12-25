@@ -3823,3 +3823,11 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn.
 | `OrderPage.canceled.note` | Reason: {note} | เหตุผล: {note} |
 
 Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/help/th/orders/refund-or-write-off-credit.md` (its title is now "คืนเงินที่ชำระเกิน หรือเก็บเงินไว้"). One line each: `take-a-payment.md`, `undo-archive-and-restore.md`, `shop-settings/order-settings.md`.
+
+## Money saved already with another amount (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. For a payment, a refund and a deposit.
+
+| Where | English | ไทย |
+| --- | --- | --- |
+| `OrderActions.refusal.key_reused_money` | This was saved already with another amount. Look at the list below. | รายการนี้บันทึกไปแล้วด้วยจำนวนเงินอื่น โปรดดูรายการด้านล่าง |
