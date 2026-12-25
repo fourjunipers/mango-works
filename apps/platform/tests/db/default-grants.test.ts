@@ -1201,6 +1201,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_charges order_charges_guard platform_private.order_charges_guard",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
+      // The pencil on a saved order (20270101003790): "This month" on a line.
+      "order_lines order_lines_once platform_private.order_lines_once",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
       // Charge rules CR2 (20261214000100): a new order takes the shop's
