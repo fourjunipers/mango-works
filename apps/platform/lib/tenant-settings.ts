@@ -131,6 +131,7 @@ export const CURRENCY_KEYS: readonly string[] = [
   "order_charges_currency_fkey",
   "order_lines_currency_fkey",
   "orders_currency_fkey",
+  "payment_links_currency_fkey",
   "payment_pages_currency_fkey",
   "payments_currency_fkey",
   "price_templates_tenant_id_currency_fkey",

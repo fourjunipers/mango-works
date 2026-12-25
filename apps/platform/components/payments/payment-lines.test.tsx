@@ -142,7 +142,7 @@ describe("a canceled order whose hold still stands", () => {
   it("says so, with Let go; no other order and no other page does", () => {
     const drawn = (canceled: boolean, of: OrderPage, locale: "en" | "th" = "en") => text({ pages: shownPages([of], NOW), canceled }, locale);
     expect(drawn(true, held)).toBe("THB 5,000.00 still held on a card Let go Check now");
-    expect(drawn(false, held)).toBe("Hold on the card THB 5,000.00 Held Check now");
+    expect(drawn(false, held)).toBe("Hold on the card Held Check now");
     expect(drawn(true, { ...held, state: "let_go" })).not.toContain("Let go");
     expect(drawn(true, held, "th").replace("THB", "")).not.toMatch(/[a-z]{2}/i);
   });

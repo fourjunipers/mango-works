@@ -103,7 +103,7 @@ for (const width of WIDTHS)
     await page.keyboard.press("Escape");
     await expect(box(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Payment link" }).click();
-    await expect(box(page).getByRole("img")).toBeVisible();
+    await expect(box(page).getByRole("img", { name: "QR code of the payment link" })).toBeVisible();
     expect(await addressOf(orderId)).toBe(address);
 
     // The customer, without signing in: name, amount, Pay. Opening opens no page.
@@ -122,7 +122,7 @@ for (const width of WIDTHS)
     expect(opened).toHaveLength(1);
 
     await shop.run(
-      "update platform_private.payment_pages set state = 'paid', paid_ref = 'pretend_paid' where id = $1", [opened[0].id]);
+      "update platform_private.payment_pages set state = 'paid', paid_ref = 'pretend_paid', paid_heard_at = now() where id = $1", [opened[0].id]);
     await expect(box(page)).toHaveAttribute("data-face", "paid");
     await fits(page);
     await shot(page, "5-paid");
@@ -138,12 +138,14 @@ test("withdrawn, a new one ends the old one, and nothing to pay", async ({ brows
   const page = await openOrder(browser, orderId, 375);
   await page.getByRole("button", { name: "Payment link" }).click();
   await box(page).getByRole("button", { name: "Make the link" }).click();
-  await expect(box(page).getByRole("img")).toBeVisible();
+  await expect(box(page).getByRole("img", { name: "QR code of the payment link" })).toBeVisible();
   const first = await addressOf(orderId);
   await box(page).getByRole("button", { name: "Another amount" }).click();
   await expect(box(page)).toContainText("The link you sent before stops working.");
+  await box(page).getByRole("radio", { name: "Another amount" }).check();
+  await box(page).getByLabel("Amount (THB)").fill("4,000");
   await box(page).getByRole("button", { name: "Make the link" }).click();
-  await expect(box(page).getByRole("img")).toBeVisible();
+  await expect(box(page).getByRole("img", { name: "QR code of the payment link" })).toBeVisible();
   const second = await addressOf(orderId);
   expect(second).not.toBe(first);
   const customer = await phone(browser, first, baseURL!);
@@ -161,7 +163,7 @@ test("withdrawn, a new one ends the old one, and nothing to pay", async ({ brows
 
   await box(page).getByRole("button", { name: "New link" }).click();
   await box(page).getByRole("button", { name: "Make the link" }).click();
-  await expect(box(page).getByRole("img")).toBeVisible();
+  await expect(box(page).getByRole("img", { name: "QR code of the payment link" })).toBeVisible();
   await shop.run("select platform.cancel_order($1, $2)", [shop.id, orderId]).catch(() => undefined);
   await shop.run("update platform.orders set status = 'canceled' where id = $1 and status <> 'canceled'", [orderId]);
   await customer.goto(new URL(await addressOf(orderId), baseURL!).href);
