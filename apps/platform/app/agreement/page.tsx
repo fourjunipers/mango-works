@@ -5,6 +5,9 @@ import { LINK_PATH, READ_PATH } from "@/lib/agreement/link";
 import { agreementLinkConfig, keptLink, showLink } from "@/lib/agreement/link-data";
 import { LinkKeeper } from "./link-keeper";
 
+/** Never made at build time: the setting and the cookie are asked on each visit. */
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata(): Promise<Metadata> {
   if (!agreementLinkConfig()) notFound();
   return { title: (await getTranslations("AgreementLink"))("title") };

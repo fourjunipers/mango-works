@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
@@ -19,6 +20,10 @@ process.env.MW_BUILT_APP_MAIL_DIR ??= join(tmpdir(), `mw-e2e-built-platform-${po
 // built into the app; the other specs run with nothing listening there. Its
 // key is made up here, and is no key.
 process.env.E2E_BUILT_COLLECTOR_PORT ??= "25610";
+// The agreement by link shows only with its server secret: made up anew each
+// time, the same in every worker. agreement-link.spec.ts puts its hash into
+// the database.
+process.env.AGREEMENT_DB_SECRET ??= randomBytes(32).toString("hex");
 const sentryDsn = `http://${"0".repeat(32)}@127.0.0.1:${process.env.E2E_BUILT_COLLECTOR_PORT}/1`;
 
 export default defineConfig({

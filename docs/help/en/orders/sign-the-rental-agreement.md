@@ -2,9 +2,9 @@
 title: Have the customer sign the rental agreement
 summary: Give the shop's device to the customer, who reads your terms and signs with a finger; then check what they typed.
 roles: [owner, manager, staff]
-keywords: [agreement, contract, sign, signature, terms, give to customer, tablet, check and save, สัญญา, เซ็น, ลายเซ็น, เงื่อนไข]
+keywords: [agreement, contract, sign, signature, terms, give to customer, tablet, check and save, link, customer's phone, withdraw, สัญญา, เซ็น, ลายเซ็น, เงื่อนไข]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Have the customer sign the rental agreement
@@ -24,6 +24,16 @@ Who can do this: owners, managers and staff.
 The card then says who signed and when, and **Open** shows the signed agreement. **Show PDF** opens it as a PDF, to print or send. Nobody signed yet? **Print, to sign by hand** prints it for a pen; what is signed on paper is not in the system. If the customer signs again, the newest one counts; the others stay under **Signed before**.
 
 A customer who wants the cover signs that they want it. Add it to the order yourself.
+
+## On the customer's own phone
+
+If your shop has this switched on, **Send to the customer's phone** stands beside **Give to customer**.
+
+1. Press it, then **Send** to choose LINE, WhatsApp or another app, or **Copy link**. You see the link only now; a new one ends the one before.
+2. The customer opens it, types their details, reads and signs. No sign-in is needed. The page never shows what your shop knows about them.
+3. The card says until when the link works: until the pickup, at most 7 days, and for one signature. **Withdraw** ends it at once.
+
+Whoever has the link can sign. So when another name signs, the card and the **Pick up** dialog say it in red: **"Name on the order: {order}. Signed by {name}"**. Ask before you hand over the bike. Was it the wrong person? An owner or manager presses **Withdraw and erase**: that agreement counts no more, and the name, the details and the signature are gone for good.
 
 ## Common problems
 

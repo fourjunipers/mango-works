@@ -45,6 +45,19 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: rental agreement E1, by link on the customer's own phone (branch `platform/agreement-link`)
+
+Not merged; on top of the third join (`1ff103b`). Migration `20270101003840_platform_agreement_link.sql`.
+
+- **What it is:** "Send to the customer's phone" on the order's Agreement card makes a link, shown once. The customer opens `/agreement#<secret>`, reads and signs without a sign-in; the details are empty, whatever the shop knows. The first functions a person without a sign-in can write a shop's books through: `public.show_agreement_link()` and `public.sign_agreement_link()`, which also ask for our server's secret.
+- **One way of signing.** The link is a second door to `sign_agreement_core()`; that and `agreement_offer_core()` are unchanged. "Given by" is whoever made the link.
+- **How long a link is good** is said by `platform_private.agreement_link_state()` alone. It ends with a signature, at pickup, after 7 days, when it is withdrawn or replaced, when something newer was signed or the order canceled; and, more than the plan asked: after 10 refused signatures, when the order goes to another customer (a merge doesn't end it), when its maker can't give agreements any more.
+- **Withdraw and erase** (`platform.withdraw_agreement()`): owners and managers, only what was signed by link. It takes the name too, and that agreement counts no more.
+- **Off without `AGREEMENT_DB_SECRET`** (and `MW_SITE_URL`): no button, and `/agreement`, `/agreement/read`, `/agreement/sign` answer "not found". To switch a site on: the setting, and its SHA-256 as a row `agreement` in `platform_private.server_secrets`, as file storage's.
+- **Differs from the plan:** a chat's link preview sees "Rental agreement" and not the shop's name, because the server doesn't know the shop before the part after the # arrives. Tries by network address are kept as a keyed hash and go after 2 days, as every try (`clear_old_tries()`), not after one.
+- **No shop can have the address "agreement"** (`tenants_slug_not_agreement_check`).
+- **Not here:** photos through the link (E2), the passport number, the copy in Drive, emails.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.

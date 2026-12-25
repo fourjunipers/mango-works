@@ -9,6 +9,9 @@ import { linkPageMessages } from "@/lib/agreement/page-messages";
 import { words } from "@/lib/agreement/words/v2";
 import { countryChoices } from "@/lib/customer-choices";
 
+/** Never made at build time: the setting and the cookie are asked on each visit. */
+export const dynamic = "force-dynamic";
+
 /** The start page says why a link can't be read. */
 async function opened() {
   if (!agreementLinkConfig()) notFound();

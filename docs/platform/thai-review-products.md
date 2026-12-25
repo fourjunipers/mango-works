@@ -4174,3 +4174,70 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The rental agreement by link (26 Dec 2026)
+
+The customer's own phone (`AgreementLink`, `AgreementPage.link`) and the order (`Agreements`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `AgreementLink.title` | Rental agreement | สัญญาเช่า |
+| `AgreementLink.open` | Open your agreement | เปิดสัญญาของคุณ |
+| `AgreementLink.opening` | Opening… | กำลังเปิด… |
+| `AgreementLink.signed` | Signed. Thank you | เซ็นแล้ว ขอบคุณ |
+| `AgreementLink.over` | This page is over | หน้านี้ใช้ไม่ได้แล้ว |
+| `AgreementLink.askShop` | Ask the shop for a new link. | กรุณาขอลิงก์ใหม่จากร้าน |
+| `AgreementLink.tryLater` | Too many tries. Please try again in an hour. | ลองหลายครั้งเกินไป กรุณาลองใหม่ในอีกหนึ่งชั่วโมง |
+| `AgreementLink.unread` | The agreement couldn't be opened. | เปิดสัญญาไม่ได้ |
+| `AgreementLink.failed` | The link couldn't be opened. Please try again. | เปิดลิงก์ไม่ได้ กรุณาลองอีกครั้ง |
+| `AgreementLink.tryAgain` | Try again | ลองอีกครั้ง |
+| `AgreementLink.cut` | This link isn't complete. Open it again from the shop's message. | ลิงก์นี้ไม่ครบ กรุณาเปิดอีกครั้งจากข้อความของร้าน |
+| `AgreementLink.openAgain` | Open the link again from the shop's message. | กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementLink.turnOnJavaScript` | Turn on JavaScript to open your agreement. | กรุณาเปิดใช้ JavaScript เพื่อเปิดสัญญาของคุณ |
+| `AgreementPage.link.notRight` | Not right? Tell the shop before you sign. | ไม่ถูกต้องใช่ไหม กรุณาแจ้งร้านก่อนเซ็น |
+| `AgreementPage.link.said.signedOut` | Open the link again from the shop's message. | กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementPage.link.said.signInHint` | Then come back to this page. Everything typed is still here. | แล้วกลับมาที่หน้านี้ ทุกอย่างที่กรอกไว้ยังอยู่ |
+| `AgreementPage.link.said.notAllowed` | Nothing was signed. Please tell the shop. | ยังไม่ได้เซ็น กรุณาแจ้งร้าน |
+| `AgreementPage.link.said.wrongAddress` | Nothing was signed. Open the link again from the shop's message. | ยังไม่ได้เซ็น กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementPage.link.said.bad` | Nothing was signed. Please tell the shop. | ยังไม่ได้เซ็น กรุณาแจ้งร้าน |
+| `AgreementPage.link.said.unknownStaff` | Please ask the shop. | กรุณาสอบถามร้าน |
+| `AgreementPage.link.signed` | Signed. Thank you | เซ็นแล้ว ขอบคุณ |
+| `AgreementPage.link.changed` | The shop changed this booking. | ร้านได้เปลี่ยนการจองนี้ |
+| `AgreementPage.link.nothing` | Nothing was signed. | ยังไม่ได้เซ็น |
+| `AgreementPage.link.readAgain` | Read it again | อ่านอีกครั้ง |
+| `AgreementPage.link.keyUsed` | Something was signed already. | มีการเซ็นไปแล้ว |
+| `AgreementPage.link.over` | This page is over | หน้านี้ใช้ไม่ได้แล้ว |
+| `AgreementPage.link.askShop` | Please ask the shop. | กรุณาสอบถามร้าน |
+| `Agreements.otherName` | Name on the order: {order}. Signed by {name} | ชื่อในออเดอร์: {order} ผู้เซ็น: {name} |
+| `Agreements.withdrawn` | Withdrawn {time} | ยกเลิกแล้ว {time} |
+| `Agreements.withdrawnBy` | Withdrawn {time} by {name} | ยกเลิกแล้ว {time} โดย {name} |
+| `Agreements.noPlateSend` | No plate chosen for {names}. Send it anyway? | ยังไม่ได้เลือกทะเบียนรถสำหรับ {names} ส่งเลยหรือไม่ |
+| `Agreements.sendAnyway` | Send anyway | ส่งเลย |
+| `Agreements.link.send` | Send to the customer's phone | ส่งไปที่มือถือลูกค้า |
+| `Agreements.link.making` | Making the link… | กำลังสร้างลิงก์… |
+| `Agreements.link.ready` | The link works until {time}, for one signature. Send it to the customer only. | ลิงก์ใช้ได้ถึง {time} เซ็นได้หนึ่งครั้ง ส่งให้ลูกค้าเท่านั้น |
+| `Agreements.link.onlyNow` | You see it only now. | ลิงก์จะแสดงเฉพาะตอนนี้ |
+| `Agreements.link.label` | Link | ลิงก์ |
+| `Agreements.link.share` | Send | ส่ง |
+| `Agreements.link.copy` | Copy link | คัดลอกลิงก์ |
+| `Agreements.link.copied` | Copied | คัดลอกแล้ว |
+| `Agreements.link.copyFailed` | It couldn't be copied. Press and hold the link. | คัดลอกไม่ได้ กรุณากดค้างที่ลิงก์ |
+| `Agreements.link.open` | The link works until {time}. | ลิงก์ใช้ได้ถึง {time} |
+| `Agreements.link.withdraw` | Withdraw | ยกเลิกลิงก์ |
+| `Agreements.link.ended.withdrawn` | The link was withdrawn. | ลิงก์ถูกยกเลิกแล้ว |
+| `Agreements.link.ended.over` | The link has run out. | ลิงก์หมดอายุแล้ว |
+| `Agreements.link.ended.refused` | The link ended after too many wrong tries. | ลิงก์สิ้นสุดแล้วเพราะลองผิดหลายครั้งเกินไป |
+| `Agreements.link.ended.customer` | The link ended: this order has another customer now. | ลิงก์สิ้นสุดแล้ว เพราะออเดอร์นี้เปลี่ยนลูกค้า |
+| `Agreements.link.ended.maker` | The link no longer works. Send a new one. | ลิงก์ใช้ไม่ได้แล้ว กรุณาส่งลิงก์ใหม่ |
+| `Agreements.link.erase` | Withdraw and erase | ยกเลิกและลบข้อมูล |
+| `Agreements.link.eraseAsk` | This agreement then counts no more, and the name, the details and the signature are erased. It can't be undone. | สัญญานี้จะไม่มีผลอีกต่อไป และชื่อ ข้อมูล และลายเซ็นจะถูกลบ ไม่สามารถย้อนกลับได้ |
+| `Agreements.link.eraseYes` | Erase | ลบ |
+| `Agreements.link.problem.pickup_passed` | The pickup time has passed. Give it to the customer on your device. | เลยเวลารับรถแล้ว กรุณาให้ลูกค้าเซ็นบนเครื่องของคุณ |
+| `Agreements.link.problem.too_many_links` | This shop has too many open links. Withdraw one first. | ร้านนี้มีลิงก์ที่ยังเปิดอยู่มากเกินไป กรุณายกเลิกลิงก์อื่นก่อน |
+| `Agreements.link.problem.signed` | The customer signed meanwhile. | ลูกค้าเซ็นไปแล้วในระหว่างนี้ |
+| `Agreements.link.problem.not_allowed` | Your role can't do this. | บทบาทของคุณทำสิ่งนี้ไม่ได้ |
+| `Agreements.link.problem.try_again` | This order is busy. Please try again. | ออเดอร์นี้กำลังถูกใช้งาน กรุณาลองอีกครั้ง |
+| `Agreements.link.problem.unknown` | No answer came back. Load the page again. | ไม่ได้รับคำตอบ กรุณาโหลดหน้าใหม่ |
+| `Agreements.link.problem.other` | That didn't work. Load the page again. | ทำไม่สำเร็จ กรุณาโหลดหน้าใหม่ |
+
+Help, `docs/help/th/orders/sign-the-rental-agreement.md`: the part "บนมือถือของลูกค้าเอง".
