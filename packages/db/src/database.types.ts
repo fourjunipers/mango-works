@@ -1117,6 +1117,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"payment_red_lines": {
+                  Row: {
+                    "amount": number | null,"answer_by": string | null,"created_at": string,"currency": string,"id": string,"note": string | null,"order_id": string,"page_id": string,"ref": string,"settled_at": string | null,"settled_by": string | null,"tenant_id": string,"what": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount"?: number | null,"answer_by"?: string | null,"created_at"?: string,"currency": string,"id"?: string,"note"?: string | null,"order_id": string,"page_id": string,"ref"?: string,"settled_at"?: string | null,"settled_by"?: string | null,"tenant_id": string,"what": string
+                  }
+                  Update: {
+                    "amount"?: number | null,"answer_by"?: string | null,"created_at"?: string,"currency"?: string,"id"?: string,"note"?: string | null,"order_id"?: string,"page_id"?: string,"ref"?: string,"settled_at"?: string | null,"settled_by"?: string | null,"tenant_id"?: string,"what"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payment_red_lines_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payments": {
                   Row: {
                     "amount": number,"capture_id": string | null,"created_at": string,"currency": string,"deposit_source_id": string | null,"id": string,"idempotency_key": string | null,"invoice_left": Json | null,"kind": string,"method": string | null,"note": string | null,"order_id": string,"provider": string | null,"provider_ref": string | null,"rate_groups": Json | null,"receipt_ref": string | null,"received_at": string,"recorded_by": string | null,"refunds_payment_id": string | null,"reverses_payment_id": string | null,"source": string,"tenant_id": string,"typed_wrong": boolean,"vat_from_invoice": boolean
@@ -2463,6 +2483,9 @@ isOneToOne: false
 "set_stock_quantity":
 { Args: { "p_location_id": string,"p_product_id": string,"p_quantity": number }; Returns: Json
                            },
+"settle_payment_red_line":
+{ Args: { "p_id": string,"p_note"?: string,"p_tenant_id": string }; Returns: Json
+                           },
 "staff_charges_with_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -3145,6 +3168,9 @@ isOneToOne: true
 "is_shop_owner":
 { Args: { "p_shop_id": string }; Returns: boolean
                            },
+"level_payment":
+{ Args: { "p_asked_at": string,"p_page_id": string,"p_secret": string,"p_standing": Json }; Returns: Json
+                           },
 "longest_walkin":
 { Args: { "p_bike_model_id": string,"p_max_days"?: number,"p_start": string }; Returns: number
                            },
@@ -3161,6 +3187,9 @@ isOneToOne: true
                            },
 "next_file_work":
 { Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string,"p_uploads_first"?: boolean }; Returns: Json
+                           },
+"payment_page":
+{ Args: { "p_page_id": string,"p_secret": string }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string
@@ -3214,6 +3243,9 @@ isOneToOne: true
                            },
 "slugify":
 { Args: { "value": string }; Returns: string
+                           },
+"start_payment_page":
+{ Args: { "p_page": Json,"p_secret": string,"p_tenant_id": string }; Returns: Json
                            },
 "station_list":
 { Args: { "p_include_inactive"?: boolean }; Returns: {

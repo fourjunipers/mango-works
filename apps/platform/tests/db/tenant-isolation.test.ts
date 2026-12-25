@@ -571,6 +571,19 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   sqlValue(`
     insert into platform.file_access_log (tenant_id, file_id, user_id, action)
     values ('${tenant.id}', '${fileId}', '${tenant.members.owner.id}', 'opened');`);
+  // Payment books (20270101003800): a red line about a page, as the
+  // database's owner (only the routine writes them).
+  sqlValue(`
+    with account as (
+      insert into platform_private.payment_accounts (tenant_id, provider, account, live)
+      values ('${tenant.id}', 'pretend', 'fixture-${tenant.id}', false) returning id),
+    page as (
+      insert into platform_private.payment_pages (
+        tenant_id, account_id, order_id, kind, amount, currency, closes_at)
+      select '${tenant.id}', id, '${order.id}', 'payment', 100, '${tenant.currency}', now()
+      from account returning id)
+    insert into platform.payment_red_lines (tenant_id, order_id, page_id, what, amount, currency)
+    select '${tenant.id}', '${order.id}', id, 'wrong_amount', 100, '${tenant.currency}' from page;`);
   // The agreement: a version, through its function (the only writer).
   const agreed = await save(tenant.members.owner.db, tenant.id, 0, { en: full });
   if (!("ok" in agreed && agreed.ok)) throw new Error(JSON.stringify(agreed));
@@ -1064,6 +1077,13 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     user_id: userId,
     action: "opened",
   }),
+  payment_red_lines: (t) => ({
+    tenant_id: t.id,
+    order_id: t.orderId,
+    page_id: "00000000-0000-4000-8000-000000000001",
+    what: "wrong_amount",
+    currency: "THB",
+  }),
   audit_events: (t) => ({
     tenant_id: t.id,
     entity: "units",
@@ -1130,6 +1150,7 @@ const changes: Record<string, Row> = {
   files: { state: "deleted" },
   file_access_log: { action: "deleted" },
   agreement_versions: { texts: {} },
+  payment_red_lines: { note: "Hijacked" },
   audit_events: { action: "hijacked" },
 };
 
@@ -1211,6 +1232,7 @@ describe("every tenant table", () => {
       "order_lines",
       "orders",
       "payment_allocations",
+      "payment_red_lines",
       "payments",
       "price_rule_products",
       "price_rules",

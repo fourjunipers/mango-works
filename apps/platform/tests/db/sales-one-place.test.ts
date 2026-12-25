@@ -178,6 +178,23 @@ const REVIEWED: Record<string, string> = {
   "platform_private.take_free_parts":
     "Splits what is left of one payment by VAT rate.",
 
+  // Payment books (20270101003800): the routine that brings the ledger level
+  // with a payment provider. Every row is written by the cores above, so
+  // sales_moves() needs no change. None is read by a report.
+  "platform_private.provider_row":
+    "Finds the row with a provider's number. No sum.",
+  "platform_private.is_reversed": "Whether a row was undone. No sum.",
+  "platform_private.level_payment":
+    "Finds the payment a hold's money made, by its number. No sum.",
+  "platform_private.level_refund":
+    "Asks payment_money() and order_charge_money() how much of one payment can go back, as record_refund() judges it.",
+  "platform_private.level_dispute":
+    "Asks payment_money() what one payment has left, and reads one chargeback's own amount.",
+  "platform_private.level_arrivals":
+    "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
+  "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
+  "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
+
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
   "platform.return_early": "One order's figures, answered.",
