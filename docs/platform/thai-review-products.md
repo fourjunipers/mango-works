@@ -3484,7 +3484,7 @@ Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` and `docs/hel
 
 ## The X that removes a line (25 Dec 2026)
 
-New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `OrderPage.rentalAction.cancel_rental` ("Cancel rental") is gone: the X took its place. {name} is a bike or a helmet, with its plate.
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `OrderPage.rentalAction.cancel_rental` ("Cancel rental") is gone: the X took its place. The four refusals with an older row above, and the History word, say "remove" now: this row counts. {name} is a bike or a helmet, with its plate.
 
 | Key | English | Thai |
 | --- | --- | --- |
@@ -3497,5 +3497,15 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `Orde
 | `OrderChanges.cancelRental.dearer` | Removing it makes this order {amount} more expensive. | การลบรายการนี้ทำให้ยอดของคำสั่งซื้อเพิ่มขึ้น {amount} |
 | `OrderChanges.cancelRental.noFigures` | The new total couldn't be worked out: no answer came back. Nothing is removed. | คำนวณยอดรวมใหม่ไม่ได้ เพราะไม่ได้รับคำตอบกลับ ยังไม่มีการลบ |
 | `OrderChanges.cancelRental.confirm` | Remove | ลบ |
+| `OrderChanges.cancelRental.holdStays` | The card hold stays open. {amount} is still asked. | การกันวงเงินบัตรจะยังคงอยู่ และยังต้องมีเงินมัดจำ {amount} |
+| `OrderChanges.cancelRental.staffCharge` | {count, plural, one {An extra charge of {amount} for it stays.} other {Extra charges of {amount} for it stay.}} | ค่าใช้จ่ายเพิ่มเติม {amount} ของรายการนี้จะยังอยู่ |
+| `OrderChanges.cancelRental.staffChargeRemove` | {count, plural, one {You can remove it under Charges.} other {You can remove them under Charges.}} | {count, plural, other {นำออกได้ที่รายการเรียกเก็บ}} |
+| `OrderChanges.cancelRental.depositBack` | {amount} of the deposit goes back to the customer. Give it back under Security deposit. | ต้องคืนเงินมัดจำ {amount} ให้ลูกค้า คืนได้ที่หัวข้อเงินมัดจำ |
+| `OrderActions.refusal.not_cancellable_line` | This line can't be removed: it is out or returned, or the order is closed. | ลบรายการนี้ไม่ได้ เพราะรับรถแล้ว คืนแล้ว หรือคำสั่งซื้อปิดแล้ว |
+| `OrderActions.refusal.rental_canceled` | This line is removed already. Nothing more was changed. | รายการนี้ถูกลบไปแล้ว ไม่มีการเปลี่ยนแปลงเพิ่มเติม |
+| `OrderActions.refusal.total_changed_cancel` | Something on this order changed after these figures were shown (a price, a coupon or a payment). Nothing was removed: check the new figures, then confirm again. | มีการเปลี่ยนแปลงในคำสั่งซื้อนี้หลังจากที่แสดงยอด (ราคา คูปอง หรือการชำระเงิน) จึงไม่ได้ลบรายการใด โปรดตรวจสอบยอดใหม่แล้วยืนยันอีกครั้ง |
+| `OrderActions.refusal.status_changed_cancel` | The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again. | สถานะของคำสั่งซื้อเปลี่ยนไป (การกันรถอาจหมดเวลา) จึงไม่ได้ลบรายการใด โปรดตรวจสอบคำสั่งซื้อแล้วกดลบอีกครั้ง |
+| `OrderActions.refusal.hold_expired_cancel` | The hold ran out, so nothing was removed. The order is a draft now: remove it again if you still want to. | การกันรถหมดเวลาแล้ว จึงไม่ได้ลบรายการใด คำสั่งซื้อกลับเป็นแบบร่าง หากยังต้องการลบ โปรดกดลบอีกครั้ง |
+| `OrderActions.history.event.cancel_rental` | Removed from the order | ลบออกจากคำสั่งซื้อ |
 
 Help, rewritten: `docs/help/th/orders/cancel-a-rental-or-order.md` (its title is now "ลบรายการหรือยกเลิกออเดอร์").

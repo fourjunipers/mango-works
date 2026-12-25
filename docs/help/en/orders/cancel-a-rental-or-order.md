@@ -32,7 +32,7 @@ To cancel the whole order:
 
 - A bike takes its helmets and other extras along.
 - Helmets on one line go together: a line of two goes as two.
-- A removed line is no longer on the order page. The History keeps it: **Rental canceled**.
+- A removed line is no longer on the order page. The History keeps it: **Removed from the order**.
 
 ## A line without an X
 
@@ -50,7 +50,10 @@ To cancel the whole order:
 - When one line is removed, money already paid for it stays on the order: **"{amount} will then be paid too much. Refund it from Payments."**
 - When the whole order is cancelled, its charges are cancelled with it. The app adds no cancellation fee.
 - When one line is removed, the rest of the order keeps its booked prices; only its coupon or discount is worked out again, on those prices. A charge that was paid stays, and the difference is stored beside it: that much is then paid too much.
-- If a deposit was held on a card, the window says **"The hold on the card is still open after this. It has to be released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
+- When one line is removed and more deposit was taken than is asked afterwards, the window says **"{amount} of the deposit goes back to the customer. Give it back under Security deposit."** The app gives nothing back by itself.
+- When one line is removed while a deposit is held on a card and another line still asks for one, the window says **"The card hold stays open. {amount} is still asked."**
+- An extra charge typed by staff for a bike that is removed (its pickup was undone after "Damage", for example) stays on the order: **"An extra charge of {amount} for it stays. You can remove it under Charges."** It then stands at the end of **Lines**. See [Add an extra charge](add-an-extra-charge.md).
+- If a deposit was held on a card and none is asked any more, the window says **"The hold on the card is still open after this. It has to be released."** A deposit taken as money is not part of the paid amount and is not given back by the cancel. The **Cancel order** window says **"The deposit of {amount} is still with the shop."** Leave **Give the deposit back next** ticked and its window opens after the cancel. Until it is given back, the cancelled order says so at the top. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## After the cancel
 
@@ -59,10 +62,10 @@ A cancelled order shows a line under its header with when and by whom, and the r
 ## Common problems
 
 - **"We couldn't tell whether it was saved: no answer came back. Look at the lines of the order."** The connection dropped. If the line is still there, press its X again: a line that was already removed simply goes.
-- **"This rental can't be canceled: it is out or returned, or the order is closed."** Only rentals that are not picked up can be cancelled. A vehicle that is out is returned first: see [Return a rental](return-a-rental.md).
+- **"This line can't be removed: it is out or returned, or the order is closed."** (for a whole order: **"This rental can't be canceled: it is out or returned, or the order is closed."**) Only what is not picked up can be removed or cancelled. A vehicle that is out is returned first: see [Return a rental](return-a-rental.md).
 - **"It's the last rental on the order: cancel the order instead."**
-- **"The hold ran out, so nothing was canceled. The order is a draft now: cancel again if you still want to."** Press cancel once more.
-- **"The order's status changed (its hold may have run out), so nothing was canceled. Check the order, then cancel again."**
+- **"The hold ran out, so nothing was removed. The order is a draft now: remove it again if you still want to."** Press the X once more.
+- **"The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again."**
 - **"The order isn't booked (its hold may have run out), so this wasn't done."**
 - **"Someone else was changing this order. Nothing was saved: try again."**
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.

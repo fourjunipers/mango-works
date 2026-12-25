@@ -42,7 +42,10 @@ Part I of the one-page order plan. App code only: no migration; `cancel_rental()
 - **No answer**: the page says so and reads the order again. Pressed again, a line that is gone already is no error.
 - **Removed lines** are not on the page of an order that goes on; History has them. Their money still counts in the total.
 - **Old lines** that a new price made void are not under Lines while the bike has a line in force (Mark, 25 Dec 2026); Charges keeps them struck through. A canceled order lists every line.
-- **Known:** refusals still say "canceled" and "cancel again". A helmet of a bike that is out can't be removed.
+- **What stays is said in the window** (`leftBehind()`): a card hold with the deposit still asked, a charge typed by staff for the bike that goes (never at once; afterwards it stands under Other lines), and how much of a deposit taken as money goes back.
+- **Words:** after the X the refusals say "removed", and History says "Removed from the order", for old entries too. Cancel order keeps its own.
+- **Known and accepted:** a deposit or a card hold taken in the same split second as the X goes through without a window. Nothing is lost: the Deposit card shows it.
+- **Known:** a helmet of a bike that is out can't be removed.
 
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 
