@@ -3,7 +3,8 @@
  * §8): two at the same moment. Staged with gates, never with a clock: the
  * first holds its locks open, the second is seen waiting, then the first
  * commits. The order of the locks: the order's row, the customer's, the
- * papers', the counters in the order of their letters.
+ * papers', the counters in the order of their letters. A deadlock would end one
+ * of the two sessions with an error, and answered() throws on that.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,7 +12,6 @@ import { deleteRequest, deleteSql, giveOrder } from "./customer-delete";
 import { answered, holdAfter, holdRow, inSession, json, person, runs, waits } from "./customer-merge";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, seenWaitingForLock, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, makeOrder, taken } from "./ledger";
-import { deadlocks } from "./order-status";
 import {
   BANGKOK,
   brokenChecks,
@@ -35,7 +35,6 @@ let shop: TestTenant;
 let owner: string;
 let manager: string;
 let staff: string;
-let before: number;
 
 beforeAll(async () => {
   shop = await createTenant("papers-buyer-races", BANGKOK);
@@ -43,7 +42,6 @@ beforeAll(async () => {
   owner = shop.members.owner.id;
   manager = shop.members.manager.id;
   staff = shop.members.staff.id;
-  before = deadlocks();
 }, 240_000);
 
 afterAll(async () => {
@@ -69,15 +67,17 @@ const company = async (order: string) =>
   expect((await saveBuyer(shop.members.staff.db, shop, order, COMPANY)).data?.ok).toBe(true);
 const over = (order: string) =>
   sqlValue(`update platform.orders set status = 'archived', archived_at = now() where id = '${order}';`);
-const againSql = async (paper: Paper) => {
+const againSql = async (paper: Paper, more: Record<string, unknown> = {}) => {
   const read = await orderBuyer(shop.members.owner.db, shop, paper.order_id);
-  return `platform.reissue_document('${shop.id}', '${paper.id}', ${json({ buyer: read.data!.paper_to })})`;
+  return `platform.reissue_document('${shop.id}', '${paper.id}', ${json({ buyer: read.data!.paper_to, ...more })})`;
 };
 const saveSql = (order: string, customer: string) =>
   `platform.save_order_buyer('${shop.id}', '${order}', ${json({ customer_id: customer, ...COMPANY })})`;
 const printSql = (id: string) => `platform.mark_printed('${shop.id}', '${id}', false)`;
 const paySql = (order: string, amount: number) =>
   `platform.record_payment('${shop.id}', ${json({ order_id: order, amount, method: "cash", idempotency_key: randomUUID() })})`;
+const refundSql = (order: string, amount: number) =>
+  `platform.record_refund('${shop.id}', ${json({ order_id: order, amount, method: "cash", idempotency_key: randomUUID() })})`;
 const depositSql = (order: string) =>
   `platform.record_deposit('${shop.id}', ${json({ order_id: order, kind: "deposit_in", amount: 300000, method: "cash", idempotency_key: randomUUID() })})`;
 const deleting = async (id: string) => deleteSql(shop, await deleteRequest(id));
@@ -136,6 +136,59 @@ describe("a paper made again", () => {
     expect(buyerRow(order)).toBe("");
   });
 
+  it("the old paper's customer is deleted while the order is Ben's by now: whichever is first, no typed reason is left", async () => {
+    for (const deleteFirst of [true, false]) {
+      const [anna, ben] = [await person(shop, { full_name: "Anna Example" }), await person(shop, { full_name: "Ben Example" })];
+      const order = await rental(100000, anna);
+      const invoice = await paperOf(await pay(order, 100000));
+      giveOrder(order, ben);
+      over(order);
+      const remove = await deleting(anna);
+      const again = await againSql(invoice, { reason: "Typed for Anna" });
+      const first = deleteFirst ? await holdAfter(owner, remove) : await holdAfter(manager, again);
+      const second = deleteFirst ? await waits(manager, again) : await waits(owner, remove);
+      expect(answered(await first.finish()).ok).toBe(true);
+      expect(answered(await second.run).ok).toBe(true);
+      expect((await papers(order)).map((p) => p.status).sort()).toEqual(["canceled", "issued"]);
+      expect(sqlValue(`select count(*) from platform.documents where order_id = '${order}' and cancel_reason is not null;`)).toBe("0");
+    }
+  });
+
+  it("a refund at the same moment. Making again first: the refund waits, and its note names the new invoice", async () => {
+    const order = await rental(100000);
+    const invoice = await paperOf(await pay(order, 100000));
+    await addCharge(shop, order, { kind: "difference", total: -30000, groups: [[700, -30000]] });
+    await company(order);
+    const first = await holdAfter(manager, await againSql(invoice));
+    const second = await waits(owner, refundSql(order, 30000));
+    const made = answered(await first.finish());
+    expect((made.documents as unknown[]).length).toBe(1);
+    const note = await paperOf(answered(await second.run).payment_id as string);
+    expect(note).toMatchObject({ kind: "CN", status: "issued", corrects_document_id: made.document_id });
+    expect(note.content.corrects!.number).toBe(made.code);
+    expect(note.content.buyer.name).toBe(COMPANY.name);
+    expect(brokenChecks(shop)).toEqual([]);
+  });
+
+  it("a refund at the same moment. The refund first: making again waits, and the refund's note is made again with the invoice", async () => {
+    const order = await rental(100000);
+    const invoice = await paperOf(await pay(order, 100000));
+    await addCharge(shop, order, { kind: "difference", total: -30000, groups: [[700, -30000]] });
+    await company(order);
+    // The note is made at the end of the refund's transaction: before the gate.
+    const first = await holdAfter(owner, refundSql(order, 30000), "set constraints all immediate;");
+    const second = await waits(manager, await againSql(invoice));
+    const back = answered(await first.finish()).payment_id as string;
+    const made = answered(await second.run);
+    expect((made.documents as { kind: string }[]).map((d) => d.kind)).toEqual(["TI", "CN"]);
+    const notes = await papersOf(back);
+    expect(notes.map((p) => p.status).sort()).toEqual(["canceled", "issued"]);
+    const note = notes.find((p) => p.status === "issued")!;
+    expect(note.corrects_document_id).toBe(made.document_id);
+    expect(note.content.corrects!.number).toBe(made.code);
+    expect(brokenChecks(shop)).toEqual([]);
+  });
+
   it("the order's row comes first: with it held by somebody, no paper, customer or counter is locked", async () => {
     const order = await rental(100000);
     const invoice = await paperOf(await pay(order, 100000));
@@ -166,7 +219,7 @@ describe("a paper made again", () => {
     expect(answered(await second.run).ok).toBe(true);
   });
 
-  it("20 made again while 20 payments come in: every number once, no gap, no deadlock", async () => {
+  it("20 made again while 20 payments come in: the numbers are the next 40 invoices' and the next 10 notes', each once, and each is told its own", async () => {
     const old: Paper[] = [];
     const fresh: string[] = [];
     for (let i = 0; i < 20; i++) {
@@ -176,14 +229,31 @@ describe("a paper made again", () => {
       await company(order);
       fresh.push(await rental(50000));
     }
-    const calls = await Promise.all(old.map(againSql));
-    const count = (await shopPapers(shop)).length;
+    const calls = await Promise.all(old.map((paper) => againSql(paper)));
+    const { year } = old[0];
+    const next = { TI: nextNumber(shop, "TI", year)!, CN: nextNumber(shop, "CN", year)! };
+    const known = new Set((await shopPapers(shop)).map((p) => p.id));
     const ran = await Promise.all([
       ...calls.map((call) => runs(manager, call)),
       ...fresh.map((order) => runs(staff, paySql(order, 50000))),
     ]);
     for (const one of ran) expect(answered(one).ok).toBe(true);
-    expect((await shopPapers(shop)).length).toBe(count + 50);
+    const made = (await shopPapers(shop)).filter((p) => !known.has(p.id));
+    const numbers = (kind: string) =>
+      made.filter((p) => p.kind === kind).map((p) => p.number).sort((a, b) => a - b);
+    const from = (first: number, count: number) => Array.from({ length: count }, (_, i) => first + i);
+    expect(numbers("TI")).toEqual(from(next.TI, 40));
+    expect(numbers("CN")).toEqual(from(next.CN, 10));
+    expect(made.length).toBe(50);
+    // The code is the number's, and each call was told the ones of its own papers.
+    for (const p of made)
+      expect(p.code).toBe(`${p.kind}-${year}-${String(p.number).padStart(5, "0")}`);
+    old.forEach((was, i) => {
+      const told = answered(ran[i]) as unknown as { code: string; documents: { document_id: string; code: string }[] };
+      expect(told.documents.length).toBe(i % 2 ? 2 : 1);
+      for (const d of told.documents) expect(made.find((p) => p.id === d.document_id)?.code).toBe(d.code);
+      expect(made.find((p) => p.replaces_document_id === was.id)?.code).toBe(told.code);
+    });
     expect(brokenChecks(shop)).toEqual([]);
   }, 180_000);
 });
@@ -273,8 +343,4 @@ describe("the buyer against a delete, a payment and another customer", () => {
       expect.objectContaining({ name: "Anna Example", address: null, tax_id: null }),
     ]);
   });
-});
-
-it("no deadlock in any of it", () => {
-  expect(deadlocks()).toBe(before);
 });

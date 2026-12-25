@@ -11,7 +11,7 @@ import { parsePaper } from "../../lib/papers/check";
 import { drawPaper } from "../../lib/papers/draw";
 import { deleteCustomer, giveBackDeposit, giveOrder, takeDeposit } from "./customer-delete";
 import { mergeInto, person } from "./customer-merge";
-import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, makeOrder, taken } from "./ledger";
 import {
   BANGKOK,
@@ -168,6 +168,45 @@ describe("a deleted customer", () => {
     });
   });
 
+  const reasonOn = (order: string) =>
+    sqlValue(`select coalesce(string_agg(cancel_reason, ','), '') from platform.documents where order_id = '${order}';`);
+  /** Anna's paid order goes to Ben; `again` makes Anna's paper again for Ben, with a typed reason. */
+  async function passedOn(anna: string, ben: string) {
+    const order = await makeOrder(shop);
+    await addCharge(shop, order, { total: 150000, groups: [[700, 150000]] });
+    giveOrder(order, anna);
+    const old = await paperOf(await pay(order, 150000));
+    giveOrder(order, ben);
+    over(order);
+    const again = async () =>
+      expect((await reissue(shop.members.owner.db, shop, old, { reason: "Reason 40404" })).data).toMatchObject({ ok: true });
+    return { order, again };
+  }
+
+  it("the order is Ben's by now, the reason stands on Anna's old paper: it is kept, and goes when Anna is deleted, through a merge too", async () => {
+    const [anna, ben, cleo] = [await person(shop), await person(shop, { full_name: "Ben Example" }), await person(shop)];
+    const { order, again } = await passedOn(anna, ben);
+    await again();
+    expect(reasonOn(order)).toBe("Reason 40404");
+    expect((await mergeInto(shop, cleo, anna)).ok).toBe(true);
+    await remove(cleo);
+    expect(reasonOn(order)).toBe("");
+  });
+
+  it("Anna was deleted already, or was merged into somebody who was: the paper is made again for Ben, the reason is not kept", async () => {
+    const [anna, dora, cleo] = [await person(shop), await person(shop), await person(shop)];
+    const ben = await person(shop, { full_name: "Ben Example" });
+    const [hers, merged] = [await passedOn(anna, ben), await passedOn(dora, ben)];
+    await remove(anna);
+    expect((await mergeInto(shop, cleo, dora)).ok).toBe(true);
+    await remove(cleo);
+    for (const one of [hers, merged]) {
+      await one.again();
+      expect(reasonOn(one.order)).toBe("");
+      expect((await papers(one.order)).map((p) => p.status).sort()).toEqual(["canceled", "issued"]);
+    }
+  });
+
   it("no new details for a deleted customer, and their company is no longer read", async () => {
     const anna = await person(shop, { full_name: "Anna Example" });
     const { order } = await whole(anna);
@@ -232,6 +271,5 @@ describe("a deleted customer", () => {
     expect(
       sqlValue(`select count(*) > 0 from platform.audit_events where tenant_id = '${shop.id}' and entity = 'order_buyers';`),
     ).toBe("t");
-    expect(sql("select 1;").failed).toBe("");
   });
 });

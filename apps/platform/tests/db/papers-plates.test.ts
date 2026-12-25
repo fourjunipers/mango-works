@@ -18,7 +18,7 @@ import { changeContext, repriceBooking } from "@/lib/order-changes";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, taken } from "./ledger";
-import { answer, between, cancel, customer, minutes, name, order, pickUp, vehicle } from "./order-status";
+import { answer, between, blockOf, cancel, customer, minutes, name, order, pickUp, runOut, vehicle } from "./order-status";
 import { BANGKOK, brokenChecks, figures, makeMissing, type Paper, paperOf, papersOf, switchOn } from "./papers";
 import { charge, creditOf, extendRental, extension, returnEarly, swapCharge, swapUnit } from "./rental-changes";
 
@@ -268,6 +268,54 @@ describe("never a guess", () => {
     await addCharge(shop, o.id, { kind: "addition", total: 70000, groups: [[700, 70000]] });
     await late(o.id, paid);
     expect((await line(paid)).plate).toBe(both(o.plateA, o.plateB));
+  });
+
+  const remembered = (orderId: string) =>
+    sqlValue(`select coalesce(string_agg(m.unit_ids::text, ' '), '') from platform_private.reservation_units m
+      join platform.reservations r on r.id = m.reservation_id where r.booking_id = '${orderId}';`);
+
+  it("only vehicles are remembered: of a bike with a helmet, the bike", async () => {
+    const { data: helmet, error } = await owner().rpc("create_general_product", {
+      p_tenant_id: shop.id, p_type: "gear", p_name: name("Helmet"), p_track_units: false,
+      p_quantities: [{ location_id: shop.locationId, quantity: 2 }],
+    } as never);
+    if (error) throw new Error(error.message);
+    const bike = await vehicle(shop);
+    const t = between(24 * 60, 48 * 60);
+    const made = await order(shop, [
+      { product: bike.id, from: t.start, to: t.end },
+      { product: helmet as unknown as string, from: t.start, to: t.end, type: "gear", parent: 0 },
+    ], { charge: 100 });
+    expect(made.unitIds.map((u) => u.length)).toEqual([1, 1]);
+    expect(await answer(cancel(staff(), shop, made.orderId))).toMatchObject({ ok: true });
+    expect(remembered(made.orderId)).toBe(`{${bike.units[0]}}`);
+  });
+
+  it("an order that was never more than a hold leaves nothing, canceled or run out; one that took money is remembered, and its note names the bike", async () => {
+    const held = async () => {
+      const bike = await model();
+      const t = between(24 * 60, 48 * 60);
+      return {
+        plate: plateOf(bike.units[0]),
+        ...(await order(shop, [{ product: bike.id, from: t.start, to: t.end }], { action: "hold", charge: 50000 })),
+      };
+    };
+    const canceled = await held();
+    expect(await answer(cancel(staff(), shop, canceled.orderId))).toMatchObject({ ok: true });
+    const ranOut = await held();
+    runOut(ranOut.orderId);
+    sqlValue(`select platform.release_expired_holds();`);
+    for (const one of [canceled, ranOut]) {
+      expect(blockOf(one.reservationIds[0])).toBe("");
+      expect(remembered(one.orderId)).toBe("");
+    }
+
+    const paid = await held();
+    hold(paid.orderId);
+    const payment = await pay(paid.orderId, 50000);
+    expect(await answer(cancel(staff(), shop, paid.orderId))).toMatchObject({ ok: true });
+    await late(paid.orderId, payment);
+    expect((await line(payment)).plate).toBe(paid.plate);
   });
 
   it("nobody reads or writes what is remembered, and it goes with the shop", async () => {

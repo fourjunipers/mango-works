@@ -179,7 +179,7 @@ describe("a paper made again", () => {
     expect(brokenInvariants(shop)).toEqual([]);
   });
 
-  it("TRACE 2. A paper of November made again in December is refused, and nothing changes; one of this month's first minute at the order's place is made", async () => {
+  it("TRACE 2. A paper of November made again in December is refused, and nothing changes; one of this month's first moment at the order's place is made", async () => {
     const order = await rental(150000);
     // 30 November 2026, 23:58 in Bangkok.
     const old = await paperOf(await pay(order, 150000, "2026-11-30T16:58:00Z"));
@@ -190,9 +190,11 @@ describe("a paper made again", () => {
     expect(await papers(order)).toEqual([old]);
     expect(nextNumber(shop, "TI", 2026)).toBe(before);
 
-    // The month is the place's: its first minute is still the month before in UTC.
+    // The month is the place's: its first moment is still the month before in
+    // UTC. The moment itself, never later: a payment can't be dated ahead, and
+    // this may run in that very minute.
     const first = sqlValue(
-      `select to_char((date_trunc('month', now() at time zone 'Asia/Bangkok') + interval '1 minute') at time zone 'Asia/Bangkok' at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');`,
+      `select to_char(date_trunc('month', now() at time zone 'Asia/Bangkok') at time zone 'Asia/Bangkok' at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');`,
     );
     const next = await rental(150000);
     const paper = await paperOf(await pay(next, 150000, first));
@@ -332,6 +334,20 @@ describe("refused, with nothing changed", () => {
     giveOrder(other, await person(shop, { full_name: "Анна" }));
     expect(await again(latin)).toEqual({ ok: false, reason: "unprintable" });
     expect((await papers(order)).map((p) => p.status)).toEqual(["issued"]);
+  });
+
+  it("a name too long for a paper: 301, 600 and 601 letters are answered, never an error; 300 are printed", async () => {
+    const order = await rental(100000);
+    const paper = await paperOf(await pay(order, 100000));
+    const named = (letters: number) =>
+      sqlValue(`update platform.customers set full_name = repeat('x', ${letters}) where id = '${paper.customer_id}';`);
+    for (const letters of [301, 600, 601]) {
+      named(letters);
+      expect([letters, await again(paper)]).toEqual([letters, { ok: false, reason: "too_long" }]);
+    }
+    expect((await papers(order)).map((p) => p.status)).toEqual(["issued"]);
+    named(300);
+    expect((await again(paper)).ok).toBe(true);
   });
 
   it("a note follows its invoice, and a deposit's slip is never made again", async () => {

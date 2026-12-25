@@ -2,15 +2,16 @@
  * Papers, part 1.3 (migration 20270101003230; documents-and-emails.md §8):
  * the buyer of an order's papers. Who may save it, what is refused, what the
  * next paper says; "This customer withholds tax"; and when the details are
- * cleared: another customer on the order, or its first, but never a merge.
+ * cleared: when the order goes from one customer to another, but not when it
+ * gets its first, and never by a merge.
  *
  * Every person and company is made up.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { giveOrder } from "./customer-delete";
+import { deleteCustomer, giveOrder } from "./customer-delete";
 import { mergeInto, person } from "./customer-merge";
-import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
+import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, makeOrder, taken } from "./ledger";
 import {
   BANGKOK,
@@ -285,9 +286,25 @@ describe('"This customer withholds tax"', () => {
     );
     expect(await reason(held, { withholds_tax: true })).toBe("has_papers");
   });
+
+  it("refused once money was taken, papers or not: a payment whose paper is missing", async () => {
+    // A name in letters no paper prints: the payment stays, the paper is missing.
+    const order = await rental(await person(shop, { full_name: "Анна" }));
+    await pay(order);
+    expect(await papers(order)).toEqual([]);
+    expect((await orderBuyer(staff(), shop, order)).data).toMatchObject({
+      withholds_tax: false,
+      may_withhold: false,
+      may_stop_withholding: false,
+    });
+    expect(await reason(order, { ...COMPANY, withholds_tax: true })).toBe("money_taken");
+    expect(buyerRow(order)).toBe("");
+    // The details alone can still be saved.
+    expect((await save(order, { ...COMPANY, withholds_tax: false })).ok).toBe(true);
+  });
 });
 
-describe("another customer on the order clears the buyer, a merge doesn't", () => {
+describe("another customer on the order clears the buyer; its first customer and a merge don't", () => {
   it("Anna's company is gone when the order goes to Ben, and Ben's tax invoice carries Ben", async () => {
     const [anna, ben] = [await person(shop), await person(shop, { full_name: "Ben Example" })];
     const order = await rental(anna);
@@ -302,7 +319,7 @@ describe("another customer on the order clears the buyer, a merge doesn't", () =
     });
   });
 
-  it("through the order's own function: a draft saved with another customer, and one that gets its first", async () => {
+  it("through the order's own function: a draft saved with another customer is cleared; one that gets its first keeps the details, under that customer's id", async () => {
     const [anna, ben] = [await person(shop), await person(shop)];
     const change = async (order: string, customer: string) => {
       const { data, error } = await staff().rpc(
@@ -318,8 +335,39 @@ describe("another customer on the order clears the buyer, a merge doesn't", () =
     expect(buyerRow(first)).toBe("");
     const second = await rental();
     await save(second, COMPANY);
+    await change(second, anna);
+    expect(buyerRow(second)).toBe(
+      [COMPANY.name, COMPANY.address, COMPANY.tax_id, COMPANY.branch, "f", anna].join("|"),
+    );
+    expect((await orderBuyer(staff(), shop, second)).data).toMatchObject({
+      customer_id: anna,
+      saved: COMPANY,
+      paper_to: { source: "order", ...COMPANY },
+    });
+    // They are Anna's now: the next customer doesn't get them.
     await change(second, ben);
     expect(buyerRow(second)).toBe("");
+  });
+
+  it("the first customer: the tax invoice carries the company, 'withholds tax' stays ticked, and the details go when that customer is deleted", async () => {
+    const [anna, bea] = [await person(shop), await person(shop)];
+    const order = await rental();
+    await save(order, COMPANY);
+    giveOrder(order, anna);
+    const paper = await paperOf(await pay(order));
+    expect(paper.content.buyer).toEqual(COMPANY_ON_PAPER);
+    expect(paper.customer_id).toBe(anna);
+
+    const ticked = await rental();
+    await save(ticked, { ...COMPANY, withholds_tax: true });
+    giveOrder(ticked, bea);
+    expect(buyerRow(ticked)).toBe(
+      [COMPANY.name, COMPANY.address, COMPANY.tax_id, COMPANY.branch, "t", bea].join("|"),
+    );
+
+    sqlValue(`update platform.orders set status = 'archived', archived_at = now() where id = '${order}';`);
+    expect(await deleteCustomer(shop, anna)).toMatchObject({ ok: true });
+    expect(buyerRow(order)).toBe("");
   });
 
   it("the customer is taken off the order: cleared; the same customer written again, or away and back in one step: kept", async () => {
@@ -373,6 +421,5 @@ describe("another customer on the order clears the buyer, a merge doesn't", () =
       .from("order_buyers" as never)
       .insert({ tenant_id: shop.id, order_id: order, name: "x" } as never);
     expect((error as { code?: string } | null)?.code).toBe("42501");
-    expect(sql(`select 1;`).failed).toBe("");
   });
 });
