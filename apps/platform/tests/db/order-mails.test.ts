@@ -19,7 +19,7 @@ import {
 } from "./helpers";
 import { addCharge, makeOrder } from "./ledger";
 import { outUntil, queueDue, setShop, ts } from "./order-jobs";
-import { minutes } from "./order-status";
+import { between, minutes } from "./order-status";
 import { BANGKOK, papers, reissue, saveBuyer, COMPANY, switchOn } from "./papers";
 import { booked, rpc, signNow, th } from "./signed-agreements";
 import { pay } from "./staff-charges";
@@ -53,7 +53,8 @@ beforeEach(() => {
 /** Out since long, and past its end for so many minutes. */
 async function lateOut(minutesAgo: number, customer: string) {
   const out = await outUntil(shop, minutes(60), customer);
-  owner(`update platform.rentals set starts_at = ${ts(minutes(-minutesAgo - 24 * 60))}, ends_at = ${ts(minutes(-minutesAgo))}
+  const { start, end } = between(-minutesAgo - 24 * 60, -minutesAgo);
+  owner(`update platform.rentals set starts_at = ${ts(start)}, ends_at = ${ts(end)}
     where id = '${out.rentalIds[0]}';`);
   return out;
 }
