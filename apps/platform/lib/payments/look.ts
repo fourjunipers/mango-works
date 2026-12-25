@@ -2,7 +2,6 @@ import "server-only";
 import { PaymentsSetupError, type Answer, type PaymentAccount, type Standing } from "@mango/payments";
 import { DoorError, type PageRow } from "./doors";
 import type { Engine } from "./engine";
-import { isNotUnderstood } from "./not-understood";
 
 /**
  * LOOK AND LEVEL: "how does this page stand?", and the books brought level
@@ -116,7 +115,7 @@ export async function lookAtPage(
     opening: boolean,
   ): Promise<LookRefusal> {
     if (code === "no_answer" || code === "busy") return "no_answer";
-    if (isNotUnderstood(code)) {
+    if (code === "not_understood") {
       const told = await again(() => doors.notUnderstood({ pageId, askedAt: row.asked_at }));
       if (told.ok && told.first) report({ what: "not_understood", pageId });
       return "not_understood";

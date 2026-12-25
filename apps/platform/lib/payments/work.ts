@@ -4,7 +4,6 @@ import { DoorError, type AccountToAsk } from "./doors";
 import type { Engine } from "./engine";
 import { accountOf, lookAtPage } from "./look";
 import { lookByRef } from "./message";
-import { isNotUnderstood } from "./not-understood";
 
 /**
  * THE TIMER'S WORK: every page something can still happen on, and whatever a
@@ -92,7 +91,7 @@ export async function runPaymentWork(
       }
       if (!heard.ok) {
         report.silent += 1;
-        if (isNotUnderstood(heard.code)) {
+        if (heard.code === "not_understood") {
           if (!stuck) engine.report({ what: "not_understood", detail: "changes" });
           await engine.doors.changesHeard(account.id, [], "later");
         } else if (heard.code !== "no_answer" && heard.code !== "busy")

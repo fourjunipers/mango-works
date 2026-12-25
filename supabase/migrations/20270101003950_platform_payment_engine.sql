@@ -6,7 +6,7 @@
 --     page (the same key must be sent the same again) and when it was looked
 --     at; platform_private.payment_accounts how far its changes are heard.
 --  2. The doors in schema public, for our server alone, with the payments
---     secret, as 20270101003800's:
+--     secret, as 20270101003760's:
 --       public.open_payment_page(secret, tenant, order, ask)
 --       public.payment_look(secret, page)
 --       public.payment_looked(secret, page, asked_at, never_opened)
@@ -145,11 +145,9 @@ grant execute on function public.payment_look(text, uuid) to anon;
 --                   with delivery, cover and extras, without the deposit,
 --                   rounded to whole units of the currency (half a unit up),
 --                   less what is paid already, never more than is open;
---   part 'deposit'  hold: the deposit asked for, less what is held or charged.
---
--- OPEN, FOR THE JOIN with deposit-4 (20270101003745): 'deposit' must then read
--- the deposit rule's own number, deposit_due of order_money_core(). As it is
--- worked out here, a hold that the bank let go after 7 days is asked for again.
+--   part 'deposit'  hold: what the deposit rule (20270101003740) says is still to
+--                   pay, deposit_due of order_money_core(). What was held once is
+--                   not asked for again, also when the bank let it go after 7 days.
 --
 -- Answers { ok, step, page } with page as payment_look()'s:
 --   'new'    our row is written: now open it at the provider;
@@ -235,9 +233,7 @@ begin
   v_unit := 10::numeric ^ platform_private.currency_exponent(v_order.currency);
   v_amount := case v_part
     when 'open' then (v_money ->> 'open')::bigint
-    -- At the join: (v_money ->> 'deposit_due')::bigint (see above).
-    when 'deposit' then coalesce((v_money ->> 'deposit_required')::bigint, 0)
-      - (v_money ->> 'deposit_held')::bigint - (v_money ->> 'holds_open')::bigint
+    when 'deposit' then (v_money ->> 'deposit_due')::bigint
     else least((v_money ->> 'open')::bigint, (round((
         select coalesce(sum(m.total), 0)
         from platform_private.order_charge_money(p_tenant_id, p_order_id) m

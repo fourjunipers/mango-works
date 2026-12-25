@@ -3,7 +3,6 @@ import { PaymentsSetupError, type Method } from "@mango/payments";
 import { DoorError, type Ask, type OpenRefusal, type PageRow } from "./doors";
 import type { Engine } from "./engine";
 import { accountOf, again, lookAtPage } from "./look";
-import { isNotUnderstood } from "./not-understood";
 
 /**
  * OPEN A PAGE for an order. How much is worked out by the database under the
@@ -127,7 +126,7 @@ export async function openPaymentPage(
     const looked = await lookAtPage(engine, pageId);
     if (!closed.ok) {
       if (closed.code === "already_paid" || closed.code === "being_paid") return { ok: false, reason: closed.code, pageId };
-      if (isNotUnderstood(closed.code)) {
+      if (closed.code === "not_understood") {
         // The look just now says whether it is closed; if not, nothing new is opened.
         if (!looked.ok) return { ok: false, reason: asProblem(looked.reason), pageId };
         if (!["expired", "canceled", "failed"].includes(looked.standing.state))
