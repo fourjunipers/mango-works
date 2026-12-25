@@ -23,6 +23,8 @@ import {
   pays,
   type RefundAnswer,
   refundCharges,
+  refunded,
+  refundOrder,
   request,
   threeChecks,
   totalOf,
@@ -134,10 +136,13 @@ describe("two refunds at the same moment", () => {
       call("manager", "refund_order", request(id, thb(500), thb(500))),
     ]);
     expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    // The order costs 250 by then, not the 750 the second window shows.
     expect(answers.find((a) => !a.ok)).toEqual({
       ok: false,
-      reason: "refund_exceeds_payment",
-      left: thb(250),
+      reason: "credit_changed",
+      lowers: thb(500),
+      credit: 0,
+      total: thb(250),
     });
     expect((await refundRows(id)).map((r) => r.amount)).toEqual([thb(500)]);
     const m = await money(shop, id);
@@ -150,14 +155,53 @@ describe("two refunds at the same moment", () => {
     threeChecks(shop, id, noteBefore, thb(500), thb(500));
   });
 
-  it("two people, 300 and 400 on 750: both are stored, one after the other, and each lowers the order by its own amount", async () => {
+  it("two tablets press the same 200 on 750 at once: 200 is given back, not 400", async () => {
     const id = await click();
     const noteBefore = noted(shop, id);
     const answers = await behindTheRow(id, [
-      call("owner", "refund_order", request(id, thb(300), thb(300))),
-      call("manager", "refund_order", request(id, thb(400), thb(400))),
+      call("owner", "refund_order", request(id, thb(200), thb(200))),
+      call("manager", "refund_order", request(id, thb(200), thb(200))),
     ]);
-    expect(answers.map((a) => a.ok)).toEqual([true, true]);
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    expect(answers.find((a) => !a.ok)).toEqual({
+      ok: false,
+      reason: "credit_changed",
+      lowers: thb(200),
+      credit: 0,
+      total: thb(550),
+    });
+    expect((await refundRows(id)).map((r) => r.amount)).toEqual([thb(200)]);
+    expect(await refundCharges(id)).toHaveLength(1);
+    threeChecks(shop, id, noteBefore, thb(200), thb(200));
+  });
+
+  it("two people, 300 and 400 on 750: the first is stored, the second is told the order costs less now; asked again with that, it is stored too", async () => {
+    const id = await click();
+    const noteBefore = noted(shop, id);
+    const asked = [
+      request(id, thb(300), thb(300)),
+      request(id, thb(400), thb(400)),
+    ];
+    const answers = await behindTheRow(id, [
+      call("owner", "refund_order", asked[0]),
+      call("manager", "refund_order", asked[1]),
+    ]);
+    const second = answers.findIndex((a) => !a.ok);
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    expect(answers[second]).toEqual({
+      ok: false,
+      reason: "credit_changed",
+      lowers: asked[second].amount,
+      credit: 0,
+      total: thb(750) - asked[1 - second].amount,
+    });
+    // The window shows the new total; the person presses again.
+    refunded(
+      await refundOrder(shop.members.manager.db, shop, {
+        ...asked[second],
+        total: answers[second].total,
+      }),
+    );
     expect(
       (await refundRows(id)).map((r) => r.amount).sort((a, b) => a - b),
     ).toEqual([thb(300), thb(400)]);

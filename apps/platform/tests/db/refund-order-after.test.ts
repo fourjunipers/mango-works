@@ -686,6 +686,7 @@ describe("who may call", () => {
       { surprise: true },
       { method: "card" },
       { lowers: null },
+      { total: null },
       { amount: 0 },
       { received_at: new Date(Date.now() + 3_600_000).toISOString() },
       { source: "provider" },

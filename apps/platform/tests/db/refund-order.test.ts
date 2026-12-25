@@ -732,6 +732,7 @@ describe("the lowering is what the window showed", () => {
       reason: "credit_changed",
       lowers: thb(200),
       credit: thb(100),
+      total: thb(750),
     });
     expect(await refundRows(order)).toEqual([]);
     threeChecks(shop, order, before, 0, 0);

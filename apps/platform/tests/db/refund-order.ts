@@ -52,7 +52,11 @@ export async function refundOrder(
   return { data: data as RefundAnswer | null, error };
 }
 
-/** The window's request: cash, a key of its own. */
+/**
+ * The window's request: cash, a key of its own, and what the order costs as
+ * the window shows it: read now, when the request is made. An old screen is
+ * a request made before something else happened.
+ */
 export const request = (
   orderId: string,
   amount: number,
@@ -62,6 +66,7 @@ export const request = (
   order_id: orderId,
   amount,
   method: "cash",
+  total: totalOf(orderId),
   lowers,
   idempotency_key: randomUUID(),
   ...more,

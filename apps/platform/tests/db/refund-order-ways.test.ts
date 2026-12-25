@@ -10,6 +10,8 @@
  *  - "Credit card", the bank's terminal (`terminal`, 20270101003740): only
  *    with the terminal's payment named, never more than it has left, never
  *    spread over other payments.
+ *  - An old screen: what the order costs as the window showed it is compared
+ *    under the order's row, so a refund is not given twice.
  *
  * All amounts are satang.
  */
@@ -372,5 +374,73 @@ describe("by credit card: the bank's terminal", () => {
       [card, "cash"],
     ]);
     threeChecks(shop, c.order, before, thb(200), thb(200));
+  });
+});
+
+describe("an old screen: the order costs something else by now", () => {
+  async function paidClick(paid = 750) {
+    const c = await click();
+    return { ...c, payment: await pays(shop, c.order, thb(paid)) };
+  }
+  const changed = (lowers: number, credit: number, total: number) => ({
+    ok: false,
+    reason: "credit_changed",
+    lowers: thb(lowers),
+    credit: thb(credit),
+    total: thb(total),
+  });
+
+  it("two tablets, 200 each, one after the other: the second is refused with the new numbers", async () => {
+    const c = await paidClick();
+    const before = noted(shop, c.order);
+    const tabletA = request(c.order, thb(200), thb(200));
+    const tabletB = request(c.order, thb(200), thb(200));
+    refunded(await refundOrder(owner, shop, tabletB));
+    expect((await refundOrder(owner, shop, tabletA)).data).toEqual(changed(200, 0, 550));
+    expect(await refundRows(c.order)).toHaveLength(1);
+    threeChecks(shop, c.order, before, thb(200), thb(200));
+  });
+
+  it("the answer lost, sent again unchanged: the first answer, though the order costs less now; also after another refund", async () => {
+    const c = await paidClick();
+    const before = noted(shop, c.order);
+    const sent = request(c.order, thb(200), thb(200));
+    const first = refunded(await refundOrder(owner, shop, sent));
+    expect(refunded(await refundOrder(owner, shop, sent))).toEqual({
+      ...first,
+      repeat: true,
+    });
+    refunded(await refundOrder(owner, shop, request(c.order, thb(100), thb(100))));
+    const later = refunded(await refundOrder(owner, shop, sent));
+    expect([later.repeat, later.payment_ids, later.total]).toEqual([
+      true, first.payment_ids, thb(450),
+    ]);
+    expect(await refundRows(c.order)).toHaveLength(2);
+    threeChecks(shop, c.order, before, thb(300), thb(300));
+  });
+
+  it("only the 100 paid too much, twice: the second is refused; the total is the same, the lowering is not", async () => {
+    const c = await paidClick(850);
+    const before = noted(shop, c.order);
+    const tabletA = request(c.order, thb(100), 0);
+    const tabletB = request(c.order, thb(100), 0);
+    refunded(await refundOrder(owner, shop, tabletB));
+    expect((await refundOrder(owner, shop, tabletA)).data).toEqual(changed(100, 0, 750));
+    expect(await refundRows(c.order)).toHaveLength(1);
+    threeChecks(shop, c.order, before, thb(100), 0);
+  });
+
+  it("the price went up in between: refused with the new total; asked with that, it is given", async () => {
+    const c = await paidClick();
+    const old = request(c.order, thb(200), thb(200));
+    const helmet = await charge(shop, c.order, { kind: "addition", ...seven(300) });
+    expect((await refundOrder(owner, shop, old)).data).toEqual(changed(200, 0, 1050));
+    expect(await refundRows(c.order)).toEqual([]);
+    const before = noted(shop, c.order);
+    refunded(await refundOrder(owner, shop, { ...old, total: thb(1050) }));
+    threeChecks(shop, c.order, before, thb(200), thb(200));
+    expect(openParts(c.order)).toEqual([
+      { charge_id: helmet, rate_bp: VAT_7, open: thb(300) },
+    ]);
   });
 });
