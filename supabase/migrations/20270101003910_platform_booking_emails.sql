@@ -88,6 +88,10 @@ alter table platform.notification_outbox
 create index notification_outbox_booking_idx
   on platform.notification_outbox (tenant_id, (payload ->> 'order_id'))
   where kind in ('booking_confirmed', 'booking_new', 'booking_canceled');
+-- Whose details a shop's mail was tried with: their delete finds it by this.
+create index notification_outbox_booking_customer_idx
+  on platform.notification_outbox (tenant_id, (tried_payload #>> '{customer,id}'))
+  where kind = 'booking_new';
 
 -- 3. What it says, as it is now ---------------------------------------------------------------
 
@@ -178,12 +182,16 @@ as $function$
           from lines n where n.parent_rental_id is not null group by n.name) e), '[]'::jsonb),
       'place', jsonb_build_object('address', l.address, 'maps_url', l.maps_url,
         'phone', l.phone, 'whatsapp', l.whatsapp))
+    -- The shop's has only what it prints: a retry whose facts have changed
+    -- isn't sent, and a payment is no change to it.
+    - case when p_row.kind = 'booking_new' then 'place' else '' end
     -- Nothing of money in a canceled booking's: it is another matter.
     || case when p_row.kind = 'booking_canceled' then '{}'::jsonb else jsonb_build_object(
       'total', (
         select coalesce(sum((c.value ->> 'total')::bigint), 0)::text
         from jsonb_array_elements(m.m -> 'charges') c(value)
-        where c.value ->> 'status' <> 'void'),
+        where c.value ->> 'status' <> 'void')) end
+    || case when p_row.kind <> 'booking_confirmed' then '{}'::jsonb else jsonb_build_object(
       'paid', greatest((m.m ->> 'paid')::bigint, 0)::text,
       'rental_open', greatest((m.m ->> 'balance')::bigint, 0)::text,
       -- Still to pay for the deposit: the deposit rule's one number
@@ -198,7 +206,8 @@ as $function$
       'order_number', o.number,
       'slug', t.slug,
       'customer', (
-        select jsonb_build_object('name', c.full_name, 'phone', c.phone,
+        -- The id isn't printed: this customer's delete erases by it.
+        select jsonb_build_object('id', c.id, 'name', c.full_name, 'phone', c.phone,
           'hotel', c.local_address)
         from platform.customers c
         where c.tenant_id = o.tenant_id
@@ -484,9 +493,12 @@ grant execute on function platform.send_booking_canceled(uuid, uuid, boolean) to
 
 -- "Booked" that never reached the customer, for good: given up after its
 -- tries, or tried in vain and then too old, or changed since the first try (a
--- retry is the first try's words or nothing). For who may cancel the order,
--- and only while its pickup is still ahead: afterwards nobody needs it.
-create function platform.booking_mail_failed(p_tenant_id uuid, p_order_id uuid)
+-- retry is the first try's words or nothing), or never tried in its 24 hours.
+-- The last one only for a booking made since p_since, when sending was
+-- switched on: before that nothing was meant to go. For who may cancel the
+-- order, and only while its pickup is still ahead: afterwards nobody needs it.
+create function platform.booking_mail_failed(
+  p_tenant_id uuid, p_order_id uuid, p_since timestamptz default null)
 returns boolean
 language sql
 stable
@@ -501,22 +513,28 @@ as $function$
       where m.tenant_id = p_tenant_id and m.kind = 'booking_confirmed'
         and m.payload ->> 'order_id' = p_order_id::text
         and o.status = 'booked'
-        and (m.status = 'failed' or m.first_tried_at is not null
-          and (m.status = 'expired' or m.status = 'cancelled' and m.last_error = 'facts_changed'))
+        and (m.status = 'failed'
+          or m.status = 'cancelled' and m.last_error = 'facts_changed'
+            and m.first_tried_at is not null
+          -- Too old; still `queued` when no run has come by since.
+          or (m.status = 'expired' or m.status = 'queued' and m.stale_after <= now())
+            and (m.first_tried_at is not null or m.created_at >= p_since))
         and exists (
           select 1 from platform.reservations r
           where r.tenant_id = o.tenant_id and r.booking_id = o.id and r.state = 'reserved'));
 $function$;
 
-revoke all on function platform.booking_mail_failed(uuid, uuid)
+revoke all on function platform.booking_mail_failed(uuid, uuid, timestamptz)
   from public, anon, authenticated, service_role;
-grant execute on function platform.booking_mail_failed(uuid, uuid) to authenticated;
+grant execute on function platform.booking_mail_failed(uuid, uuid, timestamptz) to authenticated;
 
 -- 6. A deleted customer -----------------------------------------------------------------------
 -- In the delete's own transaction, which holds the customer's row FOR UPDATE
 -- (as customers_erase_papers()). Of the mails about that customer's bookings:
 -- a waiting one ends, and from the shop's the name, the phone and the hotel
 -- go, with the words it was sent in. The customer's own mails never had them.
+-- A shop's mail is found by the customer it was tried with as well: the order
+-- may be on somebody else since, and the one it names merged into this one.
 -- One update per row, in id order.
 create function platform_private.customers_erase_messages()
 returns trigger
@@ -529,12 +547,26 @@ declare
 begin
   for v_id in
     select x.id
-    from platform.orders o
-    join platform.notification_outbox x on x.tenant_id = o.tenant_id
-      and x.kind in ('booking_confirmed', 'booking_new', 'booking_canceled')
-      and x.payload ->> 'order_id' = o.id::text
-    where o.tenant_id = new.tenant_id and o.customer_id = new.id
-      and (x.status = 'queued' or x.kind = 'booking_new')
+    from platform.notification_outbox x
+    where x.id in (
+      select b.id
+      from platform.orders o
+      join platform.notification_outbox b on b.tenant_id = o.tenant_id
+        and b.kind in ('booking_confirmed', 'booking_new', 'booking_canceled')
+        and b.payload ->> 'order_id' = o.id::text
+      where o.tenant_id = new.tenant_id and o.customer_id = new.id
+        and (b.status = 'queued' or b.kind = 'booking_new')
+      union
+      select b.id
+      from (
+        with recursive same (id) as (
+          select new.id
+          union
+          select c.id from same s
+          join platform.customers c on c.tenant_id = new.tenant_id and c.merged_into_id = s.id)
+        select s.id from same s) s
+      join platform.notification_outbox b on b.tenant_id = new.tenant_id
+        and b.kind = 'booking_new' and b.tried_payload #>> '{customer,id}' = s.id::text)
     order by x.id
     for update of x
   loop
@@ -575,7 +607,7 @@ begin
       ('platform_private.orders_booking_mails()', 'v', false, array[]::text[]),
       ('platform_private.customers_erase_messages()', 'v', false, array[]::text[]),
       ('platform.booking_canceled_mail(uuid,uuid)', 's', true, array['authenticated']),
-      ('platform.booking_mail_failed(uuid,uuid)', 's', true, array['authenticated']),
+      ('platform.booking_mail_failed(uuid,uuid,timestamptz)', 's', true, array['authenticated']),
       ('platform.send_booking_canceled(uuid,uuid,boolean)', 'v', true, array['authenticated'])
     ) as t(name, volatility, waits, grantees)
   loop

@@ -4338,7 +4338,8 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `Emails.booking.shopTime` | Times are the shop's local time. | เวลาตามเวลาท้องถิ่นของร้าน |
 | `Emails.booking.extras` | Extras | ของเสริม |
 | `Emails.booking.total` | Total: {amount} | รวมทั้งหมด: {amount} |
-| `Emails.booking.deposit` | Deposit, given back at return: {amount} | เงินมัดจำ ได้คืนเมื่อคืนรถ: {amount} |
+| `Emails.booking.deposit` | Refundable deposit: {amount} | เงินมัดจำ (ได้คืน): {amount} |
+| `Emails.booking.totalAtPickup` | Total: {amount}, to pay at pickup | รวมทั้งหมด: {amount} ชำระตอนรับรถ |
 | `Emails.booking.paid` | Paid now: {amount} | ชำระแล้วตอนนี้: {amount} |
 | `Emails.booking.rental` | Rental still to pay: {amount} | ค่าเช่าที่ยังต้องชำระ: {amount} |
 | `Emails.booking.due` | Due at pickup: {amount} | ยอดที่ต้องชำระตอนรับรถ: {amount} |

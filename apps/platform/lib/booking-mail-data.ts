@@ -5,10 +5,11 @@ import { canceledMailStates, type CanceledMail } from "./canceled-mail";
 
 /**
  * For the order page, as the signed-in member; the database checks who asks.
- * Null: no such mail to speak of, or it couldn't be read. The page then says
+ * Null: no such mail to speak of, sending is off, or it couldn't be read. The page then says
  * nothing of it rather than fail.
  */
 export async function readCanceledMail(tenantId: string, orderId: string): Promise<CanceledMail | null> {
+  if (!senderConfig().enabled) return null;
   const db = await createClient();
   const { data, error } = await db.rpc("booking_canceled_mail", {
     p_tenant_id: tenantId,
@@ -27,9 +28,14 @@ export async function readCanceledMail(tenantId: string, orderId: string): Promi
  * then no mail goes, and none of them failed.
  */
 export async function readBookedMailFailed(tenantId: string, orderId: string): Promise<boolean> {
-  if (!senderConfig().enabled) return false;
+  const { enabled, since } = senderConfig();
+  if (!enabled) return false;
   const db = await createClient();
-  const { data, error } = await db.rpc("booking_mail_failed", { p_tenant_id: tenantId, p_order_id: orderId });
+  const { data, error } = await db.rpc("booking_mail_failed", {
+    p_tenant_id: tenantId,
+    p_order_id: orderId,
+    ...(since ? { p_since: since } : {}),
+  });
   if (error) console.error(`booking_mail_failed failed (${error.code})`);
   return !error && data === true;
 }

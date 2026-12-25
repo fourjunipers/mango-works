@@ -6,3 +6,5 @@ What the booking page (`/book/<shop>`, part 3) still needs before customers of a
 - [ ] **A limit per internet address at the host.** The page itself has none for looking, only for booking (5 a day). Set one at the host (Netlify) for `/book/*`.
 - [ ] **One trip, one price.** An extra that is one trip, like delivery, is charged once for each bike today: two bikes, two deliveries. It goes with the tick "Ask where to bring it" (with the photos, part 4).
 - [ ] **The two server settings:** `BOOKING_ENVIRONMENT` and `BOOKING_DB_SECRET`, and the secret's SHA-256 in `platform_private.server_secrets` under the name `booking`.
+- [ ] **Sent emails after a customer's delete:** the email provider and the shop's own inbox keep sent emails after a customer is deleted; that belongs in the privacy text, and the provider's shortest keeping time is set.
+- [ ] **`EMAIL_SENDING_SINCE`,** the moment `EMAIL_SENDING` is switched on, set together with it: without it the order page doesn't tell of a "Booked" that was never tried.

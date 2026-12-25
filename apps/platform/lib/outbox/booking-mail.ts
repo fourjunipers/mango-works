@@ -37,19 +37,20 @@ type Facts = {
   bikes: Bikes[];
   extras: { name: string; quantity: number }[];
   total: string;
-  /** Of the rental: paid already, and still to pay. */
+  /** From here to `place`: only in "Booked". Of the rental: paid already, and still to pay. */
   paid: string;
   rental_open: string;
   /** What is still to pay for the deposit (the deposit rule), and both together. */
   deposit: string;
   due: string;
   cancel_text: string | null;
+  /** Not in the shop's. */
   place: { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
   /** The shop's mail alone. */
   order_number?: number;
   slug?: string;
-  /** Null when the order has no customer any more. */
-  customer?: { name: string; phone: string | null; hotel: string | null } | null;
+  /** Null when the order has no customer any more. `id`: for their delete, never printed. */
+  customer?: { id: string; name: string; phone: string | null; hotel: string | null } | null;
 };
 
 type Block =
@@ -115,7 +116,9 @@ export function wordBookingMail(
         {
           kind: "strong",
           lines: [
-            t("total", { amount: money(facts.total) }),
+            t(facts.paid === "0" && facts.deposit === "0" && facts.rental_open !== "0" ? "totalAtPickup" : "total", {
+              amount: money(facts.total),
+            }),
             ...(facts.paid === "0"
               ? []
               : [t("paid", { amount: money(facts.paid) }), t("rental", { amount: money(facts.rental_open) })]),
