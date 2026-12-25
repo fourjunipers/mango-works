@@ -32,6 +32,19 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: New order on the sheet, K1 (branch `platform/new-order-sheet`, not merged)
+
+On top of the third join with the new order page's parts. Nothing links to it: `/<shop>/orders/new/sheet`, for the people who may open New order. No migration.
+
+- **One state, two screens**: `app/[tenant]/new-order/use-new-order.ts` holds what was typed, the server's price, the free counts and the save; `new-order-form.tsx` (today's form, the same HTML as before) and `new-order-sheet.tsx` both draw it. What only the sheet decides is in `lib/new-order-sheet.ts`; both pages read through `read-new-order.ts`.
+- **Dates at the top**: a new line gets them, and a line follows them until it has dates of its own ("Change dates", with several lines). That takes the place of "Apply these dates to all".
+- **Reserve says why it is grey**, beside the button (`OrderSheet.why`). Hold, Save as draft and "Add a discount" are words under the sum, not behind the dots as in the plan's table: one press less, and the browser tests' helper finds them. **Mark to confirm.**
+- **To pay** is the rental due at booking plus the deposit; a long rental's later months stand apart in one line ("Due later"), without the form's list month by month.
+- **The search** names up to three free plates under a model, none when a line with "any free vehicle" may take one of them; Enter adds the first one found. With a mouse the cursor goes to the customer search, then to the phone, then to the product search.
+- **A walk-in, one bike for three days, new customer** (counted in a browser with invented answers): 8 presses before, 5 now at a computer (3 when Enter is used, before 7), 7 on a phone; 3 fields both times.
+- **When the sheet takes New order's place**: the tests in `e2e/` that read an amount as "810.00" need the short amount ("฿810"), and those that press "Apply these dates to all", read "What is due when", or wait for the address `/new-order` need the sheet's way.
+- **Tests**: `new-order-sheet.test.tsx`, `lib/new-order-sheet.test.ts`; `e2e-built/new-order-sheet.spec.ts` has run nowhere yet (it needs a database): CI is its first run.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
