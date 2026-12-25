@@ -3528,6 +3528,7 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. `AgreementPage` 
 | `Agreements.checkPage.refusal.gone` | This customer was merged or deleted. Nothing was saved. Go back to the order. | ลูกค้ารายนี้ถูกรวมหรือถูกลบแล้ว ยังไม่ได้บันทึก โปรดกลับไปที่ออเดอร์ |
 | `Agreements.checkPage.refusal.not_checked` | The customer was saved, but the agreement still says To check. Please press Done again. | บันทึกข้อมูลลูกค้าแล้ว แต่สัญญายังขึ้นว่ารอตรวจสอบ โปรดกดเสร็จแล้วอีกครั้ง |
 | `Agreements.checkPage.refusal.no_answer` | No answer came back. It may have been saved. Please press Done again. | ไม่ได้รับคำตอบ ข้อมูลอาจถูกบันทึกแล้ว โปรดกดเสร็จแล้วอีกครั้ง |
+| `Agreements.checkPage.refusal.unread` | This customer's record couldn't be read. Load the page again. | อ่านประวัติของลูกค้ารายนี้ไม่ได้ โปรดโหลดหน้านี้อีกครั้ง |
 | `Agreements.checkPage.refusal.other` | Nothing was saved. Please try again. | ยังไม่ได้บันทึก โปรดลองอีกครั้ง |
 
 The page's own words, part of what is signed (`apps/platform/lib/agreement/words/v2.ts`). **Please review these before any shop uses the page: once an agreement is signed they can't be edited, only replaced by a new version.**
@@ -3543,7 +3544,7 @@ The page's own words, part of what is signed (`apps/platform/lib/agreement/words
 | `nationality` | Nationality | สัญชาติ |
 | `phone` | Phone | โทรศัพท์ |
 | `email` | Email | อีเมล |
-| `address` | Local address | ที่พักระหว่างเช่า |
+| `address` | Where you are staying (hotel or address) | ที่พักระหว่างเช่า |
 | `rental` | Your rental | รายการเช่าของคุณ |
 | `plate` | Plate | ทะเบียน |
 | `frame` | Frame number | หมายเลขตัวถัง |

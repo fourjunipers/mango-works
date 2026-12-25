@@ -30,7 +30,8 @@ export default async function CheckAgreementPage({
   ]);
   const back = agreementPaths(slug, id).order;
   const agreement = read.ok && read.agreement.order_id === id ? read.agreement : null;
-  const record = agreement ? await readCheckRecord(membership.tenant.id, agreement.customer_id) : null;
+  const found = agreement?.to_check ? await readCheckRecord(membership.tenant.id, agreement.customer_id) : null;
+  const record = found?.read ? found.record : null;
   const shown = (field: string, value: string) =>
     (field === "nationality" && nameOf(value, "region", locale)) || value;
   const none: CheckRecord = {
@@ -51,7 +52,11 @@ export default async function CheckAgreementPage({
               {t(`cover.${agreement.answer}`)}
             </p>
           )}
-          {agreement.to_check ? (
+          {found?.read === false ? (
+            <p role="alert" data-testid="check-unread" className="rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">
+              {t("checkPage.refusal.unread")}
+            </p>
+          ) : agreement.to_check ? (
             <>
               {!record && (
                 <p role="alert" className="mb-4 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">

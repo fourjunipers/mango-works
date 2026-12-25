@@ -13,7 +13,7 @@ import { fill, words } from "./v2";
 describe("the words of drawing version 2", () => {
   it("are unchanged", () => {
     const text = readFileSync(new URL("./v2.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-    expect(createHash("sha256").update(text, "utf8").digest("hex")).toBe("4e04da5e989bde598c8900109d5bca3c1f0e7545ba5dd6d1e1a4fe406668355c");
+    expect(createHash("sha256").update(text, "utf8").digest("hex")).toBe("8cc587425c381566d67254ab220e20e80cbd8268c877d2f1a43ad24dcfb7a3d7");
   });
   it("the same in both languages, none empty, all printable, the same places to fill", () => {
     const places = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();

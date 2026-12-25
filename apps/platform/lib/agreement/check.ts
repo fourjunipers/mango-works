@@ -16,6 +16,8 @@ const columns = {
 } as const satisfies Record<DetailField, string>;
 
 export type CheckRecord = { id: string; updated_at: string } & Record<(typeof columns)[DetailField], string | null>;
+/** Null: deleted, or merged into somebody deleted. */
+export type RecordRead = { read: true; record: CheckRecord | null } | { read: false };
 type Signed = {
   to_check: boolean;
   /** Worked out once, at Sign, by the database's rule. */
@@ -37,13 +39,13 @@ export const checkRows = ({ differs, details }: Signed, record: CheckRecord): Ch
       ticked: field !== "name" && !!details[field],
     }));
 
-export type CheckRefusal = "stale" | "try_again" | "not_allowed" | "gone" | "not_checked" | "other";
+export type CheckRefusal = "stale" | "try_again" | "not_allowed" | "gone" | "not_checked" | "unread" | "other";
 export type CheckAnswer = { ok: true } | { ok: false; reason: CheckRefusal };
 
 type Answer = { ok: true } | { ok: false; reason: string };
 export type CheckDb = {
-  /** The customer who signed, or the one they were merged into; null when deleted. */
-  customer: () => Promise<CheckRecord | null>;
+  /** The customer who signed, or the one they were merged into. */
+  customer: () => Promise<RecordRead>;
   save: (changes: Record<string, string>) => Promise<Answer>;
   mark: () => Promise<Answer>;
 };
@@ -72,7 +74,9 @@ export async function checkAndSave(
   if (!save.every((field) => signed.differs.includes(field))) return { ok: false, reason: "other" };
   let saved = false;
   if (save.length > 0) {
-    const record = await db.customer();
+    const found = await db.customer();
+    if (!found.read) return { ok: false, reason: "unread" };
+    const { record } = found;
     if (!record) return { ok: false, reason: "gone" };
     // What the record has already is not sent again: a save whose answer got lost.
     const changes = save.filter((field) => (record[columns[field]] ?? "") !== (signed.details[field] ?? ""));

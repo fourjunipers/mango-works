@@ -17,7 +17,7 @@ const en = {
   nationality: "Nationality",
   phone: "Phone",
   email: "Email",
-  address: "Local address",
+  address: "Where you are staying (hotel or address)",
   rental: "Your rental",
   plate: "Plate",
   frame: "Frame number",

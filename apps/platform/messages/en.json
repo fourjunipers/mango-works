@@ -4585,7 +4585,8 @@
         "gone": "This customer was merged or deleted. Nothing was saved. Go back to the order.",
         "not_checked": "The customer was saved, but the agreement still says To check. Please press Done again.",
         "no_answer": "No answer came back. It may have been saved. Please press Done again.",
-        "other": "Nothing was saved. Please try again."
+        "other": "Nothing was saved. Please try again.",
+        "unread": "This customer's record couldn't be read. Load the page again."
       }
     }
   }

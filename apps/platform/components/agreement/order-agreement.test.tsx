@@ -12,7 +12,7 @@ const signed: SignedAgreement = {
   differs: [], to_check: false, erased: false,
 };
 const read = (more: Partial<Extract<OrderAgreements, { read: true }>> = {}): OrderAgreements => ({
-  read: true, agreements: [], refused: null, noPlate: [], ...more,
+  read: true, agreements: [], refused: null, noPlate: [], languages: ["en"], ...more,
 });
 const add = () => {};
 function draw(agreements: OrderAgreements | null, more: Partial<OrderAgreementProps> = {}) {
@@ -49,6 +49,22 @@ describe("the Agreement card and the pickup line", () => {
     const { card } = draw(read({ agreements: [{ ...signed, to_check: true }] }));
     expect(card).toContain("To check");
     expect(card).toContain("/shop/orders/o1/agreements/a2/check");
+  });
+  it("an older one that was signed again has no mark any more; the newest keeps its own", () => {
+    const old = { ...signed, id: "a1", signed_by: "Ben Carter", to_check: true };
+    expect(draw(read({ agreements: [signed, old] })).card).not.toContain("To check");
+    const { card } = draw(read({ agreements: [{ ...signed, to_check: true }, old] }));
+    expect(card.match(/To check/g)).toHaveLength(1);
+    expect(card.indexOf("To check")).toBeLessThan(card.indexOf("Signed before"));
+  });
+  it("Show PDF for every signed one; to sign by hand in the terms' languages, only while nobody signed and one can be given", () => {
+    const both = draw(read({ agreements: [signed, { ...signed, id: "a1" }] })).card;
+    for (const id of ["a1", "a2"]) expect(both).toContain(`/shop/orders/o1/agreement/${id}/pdf`);
+    expect(both).not.toContain("to-sign");
+    const none = draw(read({ languages: ["en", "th"] })).card;
+    for (const one of ["en", "th"]) expect(none).toContain(`/shop/orders/o1/agreement/to-sign/pdf?language=${one}`);
+    expect(draw(read()).card.match(/to-sign/g)).toHaveLength(1);
+    expect(draw(read({ refused: "no_customer", languages: [] })).card).not.toContain("to-sign");
   });
   it("the newest counts; one before it stays readable; a shop without the question says nothing of cover", () => {
     const { card, pickup } = draw(read({ agreements: [{ ...signed, answer: "not_asked" }, { ...signed, id: "a1", signed_by: "Ben Carter" }] }));

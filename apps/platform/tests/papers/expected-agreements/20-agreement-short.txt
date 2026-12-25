@@ -1,4 +1,4 @@
-page 1 6a122c90141ab58220d29cbd1f5aab32f3d12243448a7791b37ec23b5b3ddecb
+page 1 bae6cc051157bb6be861cfda7efeb2146f9b731014bd0cd470169f4f16bcd2d7
 40.00 59.22 18 Sarabun-Bold  "Rental agreement"
 504.51 50.68 10 Sarabun-Bold  "Order 1042"
 40.00 78.75 11 Sarabun-Bold  "Sample Scooters Co., Ltd."
@@ -16,7 +16,8 @@ page 1 6a122c90141ab58220d29cbd1f5aab32f3d12243448a7791b37ec23b5b3ddecb
 165.00 236.93 10 Sarabun-Regular  "+66812345678"
 40.00 250.86 9 Sarabun-Regular  "Email"
 165.00 251.93 10 Sarabun-Regular  "anna@example.test"
-40.00 265.86 9 Sarabun-Regular  "Local address"
+40.00 265.86 9 Sarabun-Regular  "Where you are staying (hotel"
+40.00 279.36 9 Sarabun-Regular  "or address)"
 165.00 266.93 10 Sarabun-Regular  "Beach Hotel"
 165.00 281.93 10 Sarabun-Regular  "Room 12"
 40.00 313.07 12 Sarabun-Bold  "Your rental"
@@ -68,7 +69,7 @@ page 1 6a122c90141ab58220d29cbd1f5aab32f3d12243448a7791b37ec23b5b3ddecb
 155.88 771.40 9.5 Sarabun-Regular  "."
 539.27 804.43 8 Sarabun-Regular  "1 / 2"
 101.97 492.00 170 Sarabun-Bold turned "TEST"
-page 2 e524e4107ceab0cdc94f583a9a265b37152b30ff3d9ff34531235329be765b23
+page 2 cffc384723b265713192ab08815210604ffe9bd96bf4ec1ba5fe0dddc5208e12
 40.00 51.75 11 Sarabun-Bold  "Rental agreement"
 504.51 50.68 10 Sarabun-Bold  "Order 1042"
 40.00 87.32 12 Sarabun-Bold  "Please confirm"

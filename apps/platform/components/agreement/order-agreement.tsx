@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
+import { PrintToSign, ShowAgreementPdf } from "@/components/agreement/agreement-pdf-links";
 import { Chip, OrderCard } from "@/components/order/bits";
 import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
@@ -52,9 +53,15 @@ export function AgreementCard(props: OrderAgreementProps) {
           <div className="mt-2 flex flex-wrap gap-2">
             <LinkButton href={paths.view(newest.id)}>{t("open")}</LinkButton>
             {newest.to_check && <LinkButton href={paths.check(newest.id)}>{t("check")}</LinkButton>}
+            <ShowAgreementPdf slug={slug} orderId={orderId} agreementId={newest.id} />
           </div>
         )}
         <Give {...props} />
+        {!newest && (
+          <div className="mt-2 empty:hidden">
+            <PrintToSign slug={slug} orderId={orderId} languages={agreements.languages} />
+          </div>
+        )}
         {older.length > 0 && (
           <section aria-label={t("older")} className="mt-4 border-t pt-3">
             <h3 className="text-sm font-medium">{t("older")}</h3>
@@ -62,7 +69,10 @@ export function AgreementCard(props: OrderAgreementProps) {
               {older.map((one) => (
                 <li key={one.id} className="flex items-center justify-between gap-3 py-1">
                   <Signed signed={one} timeZone={props.timeZone} short />
-                  <LinkButton href={paths.view(one.id)}>{t("open")}</LinkButton>
+                  <span className="flex flex-wrap justify-end gap-1">
+                    <LinkButton href={paths.view(one.id)}>{t("open")}</LinkButton>
+                    <ShowAgreementPdf slug={slug} orderId={orderId} agreementId={one.id} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -90,7 +100,8 @@ function Signed({ signed, timeZone, short = false }: { signed: SignedAgreement; 
   return (
     <div className="min-w-0 text-sm">
       <p className="font-medium wrap-anywhere">
-        {t("signedBy", { name: signed.signed_by })} {signed.to_check && <Chip tone="highlight">{t("toCheck")}</Chip>}
+        {t("signedBy", { name: signed.signed_by })} {/* Only the newest counts, so only it is still to check. */}
+        {!short && signed.to_check && <Chip tone="highlight">{t("toCheck")}</Chip>}
       </p>
       <p className="text-muted-foreground">{t("at", { time: at(signed.signed_at) })}</p>
       {!short && (

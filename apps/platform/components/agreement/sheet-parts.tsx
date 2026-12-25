@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { Language } from "@/lib/agreement/form";
 import type { OfferBike, OfferOrder, OfferOther } from "@/lib/agreement/offer";
-import { amount, inDateOrder, lineName, moment } from "@/lib/agreement/show";
+import { inDateOrder } from "@/lib/agreement/line-order";
+import { amount, lineName, moment } from "@/lib/agreement/show";
 import { fill, words } from "@/lib/agreement/words/v2";
 
 /**

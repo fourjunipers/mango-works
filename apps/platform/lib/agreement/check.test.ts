@@ -11,12 +11,12 @@ const agreement = {
   differs: ["name", "nationality", "phone", "email", "address"] as const,
   details: { ...annaDetails, name: "Anna B. Berg", address: null as string | null },
 };
-let world: { record: CheckRecord | null; calls: { fn: string; args: unknown }[]; save: unknown; mark: unknown };
+let world: { unread: boolean; record: CheckRecord | null; calls: { fn: string; args: unknown }[]; save: unknown; mark: unknown };
 beforeEach(() => {
-  world = { record: { ...record }, calls: [], save: { ok: true }, mark: { ok: true } };
+  world = { unread: false, record: { ...record }, calls: [], save: { ok: true }, mark: { ok: true } };
 });
 const db: CheckDb = {
-  customer: async () => world.record,
+  customer: async () => (world.unread ? { read: false } : { read: true, record: world.record }),
   save: async (changes) => {
     world.calls.push({ fn: "save", args: changes });
     return world.save as never;
@@ -79,6 +79,11 @@ describe("Done", () => {
     world.mark = { ok: false, reason: "try_again" };
     expect(await press(["phone"])).toEqual({ ok: false, reason: "not_checked" });
     expect(await press([])).toEqual({ ok: false, reason: "try_again" });
+  });
+  it("the record can't be read: said as that, nothing saved, not marked, never 'gone'", async () => {
+    world.unread = true;
+    expect(await press(["phone"])).toEqual({ ok: false, reason: "unread" });
+    expect(world.calls).toEqual([]);
   });
   it("a customer who is gone, a busy record, a role that may not", async () => {
     for (const [reason, said] of [["merged", "gone"], ["anonymised", "gone"], ["not_found", "gone"], ["try_again", "try_again"], ["not_allowed", "not_allowed"], ["server_error", "other"]]) {

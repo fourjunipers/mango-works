@@ -85,6 +85,10 @@ describe("what stands on it", () => {
     const html = readable(draw("en", (offer) => (offer.terms.texts = { en: { terms: "x", ticks: [], question: null, notice: null } })));
     for (const text of ["Privacy notice", "Please confirm", "Please choose", "ไทย"]) expect(html).not.toContain(text);
   });
+  it("the address asks where the customer is staying", () => {
+    expect(readable(draw("en"))).toContain("Where you are staying (hotel or address)");
+    expect(readable(draw("en"))).not.toContain("Local address");
+  });
   it("nothing chosen in advance, no link, no suggestions of the last customer", () => {
     const html = draw("en");
     expect(html).not.toMatch(/<a[\s>]/);

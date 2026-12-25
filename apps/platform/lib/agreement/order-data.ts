@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { createClient } from "@mango/db/platform-server";
 import type { DetailField, Details } from "./details";
-import type { Language, LanguageTexts } from "./form";
+import { languages, type Language, type LanguageTexts } from "./form";
 import { offerOf, type Offer, type OfferOrder } from "./offer";
 import type { OrderAgreements, SignedAgreement } from "./signed";
 import type { Strokes } from "./strokes";
@@ -76,6 +76,7 @@ export async function readOrderAgreements(tenantId: string, orderId: string): Pr
       agreements: signed.agreements,
       refused: offer.ok ? null : offer.reason,
       noPlate: offer.ok ? offer.offer.order.bikes.filter((b) => b.units.length === 0).map((b) => b.name) : [],
+      languages: offer.ok ? languages.filter((one) => offer.offer.terms.texts[one]) : [],
     };
   } catch {
     return { read: false };

@@ -34,6 +34,8 @@ export type OrderAgreements =
       refused: string | null;
       /** The bikes that have no unit chosen yet: Give asks first. */
       noPlate: string[];
+      /** The languages the terms are written in, for the paper to sign by hand; none when it can't be given. */
+      languages: Language[];
     };
 
 /** The agreement that counts: the newest. A withdrawn one, once there are any, is left out here. */

@@ -10,6 +10,7 @@ vi.mock("@mango/db/platform-server", () => ({
     rpc: async (fn: string) => world.rpc[fn],
   }),
 }));
+import { offerFixture } from "./fixtures";
 import { readOrderAgreements } from "./order-data";
 
 const read = () => readOrderAgreements("t1", "11111111-1111-4111-8111-111111111111");
@@ -25,7 +26,11 @@ beforeEach(() => {
 
 describe("readOrderAgreements", () => {
   it("terms saved: the agreements, and why none can be given", async () => {
-    expect(await read()).toEqual({ read: true, agreements: [], refused: "no_customer", noPlate: [] });
+    expect(await read()).toEqual({ read: true, agreements: [], refused: "no_customer", noPlate: [], languages: [] });
+  });
+  it("which languages the terms have goes along", async () => {
+    world.rpc.agreement_offer = { data: { ok: true, ...offerFixture(), customer: {} }, error: null };
+    expect(await read()).toMatchObject({ refused: null, languages: ["en", "th"] });
   });
   it("no terms: nothing, also when another read fails", async () => {
     world.versions = { data: [], error: null };

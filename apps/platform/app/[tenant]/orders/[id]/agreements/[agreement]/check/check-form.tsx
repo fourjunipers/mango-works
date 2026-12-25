@@ -99,9 +99,12 @@ export function CheckForm({
           {t(`refusal.${refused.reason}`)}
         </FocusedAlert>
       )}
-      <Button type="submit" data-testid="check-done" disabled={sending} className="mt-4 h-12 w-full text-base sm:w-auto sm:px-8">
-        {t(sending ? "working" : "done")}
-      </Button>
+      {/* A record that can't be read: only a fresh page helps. */}
+      {refused?.reason !== "unread" && (
+        <Button type="submit" data-testid="check-done" disabled={sending} className="mt-4 h-12 w-full text-base sm:w-auto sm:px-8">
+          {t(sending ? "working" : "done")}
+        </Button>
+      )}
     </form>
   );
 }

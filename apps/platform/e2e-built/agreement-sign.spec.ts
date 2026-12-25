@@ -304,6 +304,8 @@ test("a Thai device and English terms: every word is English; signed, thanked, a
 
   await card().getByRole("link", { name: "Open" }).click();
   const signedPage = page.getByTestId("signed-agreement");
+  const pdf = await page.request.get(`${orderAddress(id)}/agreement/${(await rows<{ id: string }>("select id from platform.agreements where order_id = $1", [id]))[0].id}/pdf`);
+  expect([pdf.status(), pdf.headers()["content-type"], (await pdf.body()).subarray(0, 5).toString()]).toEqual([200, "application/pdf", "%PDF-"]);
   for (const words of ["Anna Berg", "Sweden", "Yes, I want it", "I have a valid licence for this scooter.", BIKE])
     await expect(signedPage).toContainText(words);
   await expect(signedPage.locator("svg path")).toHaveCount(2);
@@ -527,6 +529,25 @@ test("the shop's own hold ran out: at Sign nothing is signed and the staff hear 
   await expect(card().getByTestId("give-agreement")).toHaveCount(0);
   await page.goto(`${orderAddress(id)}/agreement`);
   await expect(page.getByTestId("agreement-refused")).toContainText("Reserve the order again");
+});
+
+test("opened before midnight: the page's date is the shop's day when it is signed, whatever the tablet's clock says", async ({ browser, baseURL }) => {
+  const id = await newOrder(await person());
+  const context = await browser.newContext({ baseURL, viewport: TABLET, storageState: await page.context().storageState() });
+  try {
+    const tablet = await context.newPage();
+    // Only the page's clock: the sign-in and the server keep theirs.
+    await tablet.clock.install({ time: new Date("2019-06-01T10:00:00Z") });
+    await tablet.goto(`${orderAddress(id)}/agreement`);
+    const shopDay = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toLocaleDateString("en-GB", { timeZone: "Asia/Bangkok", day: "numeric", month: "long", year: "numeric" });
+    await expect(tablet.getByTestId("agreement-today")).toHaveText(shopDay(0));
+    await tablet.clock.runFor(1_000);
+    await tablet.clock.fastForward(86_400_000);
+    await expect(tablet.getByTestId("agreement-today")).toHaveText(shopDay(1));
+  } finally {
+    await context.close();
+  }
 });
 
 test("letters the papers can't print are named at their field; a hyphen from a web page and signs that turn the writing are put right", async () => {
