@@ -344,9 +344,9 @@ describe("a saved order", () => {
     );
     const shown = await previewReserve(SLUG, id);
     if (!shown.ok) throw new Error(JSON.stringify(shown));
-    const { total, was, couponOff } = shown;
+    const { total, was, couponOff, seen } = shown;
     expect(
-      await reserveOrHold(SLUG, id, "reserve", shown.pricedAs, { total, was, couponOff }),
+      await reserveOrHold(SLUG, id, "reserve", shown.pricedAs, { total, was, couponOff, seen }),
     ).toMatchObject({
       ok: false,
       refusal: { reason: "unavailable" },

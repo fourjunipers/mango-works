@@ -124,6 +124,16 @@ const thenOffline = (page: Page) => async (route: Route) => {
   await page.context().setOffline(true);
   await route.abort("internetdisconnected");
 };
+/** From now on a read of the order waits until the function returned is called. */
+async function slowReading(page: Page) {
+  let go = () => {};
+  const wait = new Promise<void>((done) => (go = done));
+  await page.route("**/orders/**", async (route) => {
+    if (route.request().method() !== "POST") await wait;
+    await route.fallback();
+  });
+  return () => go();
+}
 /** Long enough for a page that reads itself again to have been left. */
 async function stillHere(page: Page, address: string) {
   await page.waitForTimeout(2_500);
@@ -276,6 +286,48 @@ for (const width of [375, 1280])
       await expect(dialog.getByLabel("Amount")).toHaveValue(/^600(\.00)?$/);
     });
 
+    for (const kind of ["payment", "refund"] as const)
+      test(`a ${kind} opened before the page was read again: the new sum comes in by itself, but never over what was typed`, async ({
+        browser,
+      }) => {
+        const [opens, record] =
+          kind === "payment" ? ["Take payment", "Record"] : ["Refund", "Record refund"];
+        const order = kind === "payment" ? await owing(1000) : (await shop.paid(1000)).order;
+        const { page } = await shop.open(browser, "manager", width);
+        await openOrder(page, order);
+        await onMoney(page, answerLost, answerLost);
+        const amount = page.getByRole("dialog").getByLabel("Amount");
+        /** One more sent and lost, and the sheet opened anew before the page is read. */
+        const quickTap = async (baht: string, old: RegExp) => {
+          await button(page, opens).first().click();
+          if (await page.getByTestId("lost-new").isVisible()) await page.getByTestId("lost-new").click();
+          await amount.fill(baht);
+          await button(page.getByRole("dialog"), record).click();
+          await lostIn(page);
+          const read = await slowReading(page);
+          await button(page.getByRole("dialog"), "Back").click();
+          await button(page, opens).first().click();
+          await (await lostIn(page)).getByTestId("lost-new").click();
+          await expect(amount).toHaveValue(old);
+          return read;
+        };
+        const read = await quickTap("400", /^1000(\.00)?$/);
+        read();
+        await expect(amount).toHaveValue(/^600(\.00)?$/);
+
+        // Typed before the page was read: left as it is, though the page says ฿500 now.
+        await button(page.getByRole("dialog"), "Back").click();
+        const again = await quickTap("100", /^600(\.00)?$/);
+        await amount.fill("250");
+        again();
+        await expect(page.getByRole("dialog")).toContainText("THB 500.00");
+        await expect(amount).toHaveValue("250");
+        // Emptied by hand is typed too.
+        await amount.fill("");
+        await page.waitForTimeout(500);
+        await expect(amount).toHaveValue("");
+      });
+
     test("cash paid out, the connection gone altogether: the form stays as typed, and the next press stores it once", async ({
       browser,
     }) => {
@@ -343,7 +395,7 @@ for (const width of [375, 1280])
       await refundTheOther(page, second);
       await button(await lostIn(page), "Send it again").click();
       await expect(page.getByRole("dialog")).toBeHidden();
-      await expect(page.getByText("This credit belongs to another payment.")).toBeVisible();
+      await expect(page.getByText("What was paid too much belongs to another payment.")).toBeVisible();
       await expect(page.getByTestId("lost-notice")).toHaveCount(0);
       expect(await refundOf(order)).toEqual([]);
     });

@@ -4,12 +4,12 @@ summary: Read the Security deposit box on an order, take the deposit, and give i
 roles: [owner, manager, staff]
 keywords: [security deposit, deposit, take deposit, give back deposit, keep deposit, hand back, hold, bond, deposit not taken, เงินมัดจำ, มัดจำ, รับเงินมัดจำ, คืนเงินมัดจำ, หักเงินมัดจำ, คืนหรือหักมัดจำ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Take, give back or keep a security deposit
 
-The **Security deposit** box on the order page shows, for each rental, the deposit the order asks for and where it stands. The deposit is kept apart from the money the order costs: **"Never part of the total or what is due."** It is never in **Due now**, and under **Totals** it is one quiet line: **Security deposit, not in the total or what is due**. How much a deposit is comes from [how the shop takes deposits](../pricing-settings/deposit.md) and from [the deposit set on each vehicle](../products/vehicle-deposit.md). Where no deposit is asked, the box says **"No deposit on this order."**
+The **Security deposit** box on the order page shows, for each rental, the deposit the order asks for and where it stands. The deposit is not counted in **Due now**. Under **Totals** it is one quiet line, **Security deposit**. How much a deposit is comes from [how the shop takes deposits](../pricing-settings/deposit.md) and from [the deposit set on each vehicle](../products/vehicle-deposit.md). Where no deposit is asked, the box says **"No deposit on this order."**
 
 Who can do this: owners, managers and staff.
 

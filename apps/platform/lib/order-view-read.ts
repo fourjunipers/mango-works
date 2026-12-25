@@ -27,12 +27,10 @@
  * Fields the read cannot supply are named in docs/PROGRESS.md (stage 7):
  * CustomerView.depositWaived (no such column: always false), DepositView.topUp
  * (a swap's deposit difference is not stored: always null), MoreAction and
- * RentalAction reasons beyond the ones below, CancelView.note (cancel takes
- * no note), PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
+ * RentalAction reasons beyond the ones below, PaymentsView's "paid" time per charge (ChargeStatus.paid.at: null).
  */
 import { personIn } from "./member-name";
 import { isLate } from "./order-change-rules";
-import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
@@ -89,6 +87,8 @@ export type OrderViewRead = {
     coupon_amount: number | null;
     canceled_at: string | null;
     cancelled_by: "customer" | "shop" | "system" | null;
+    /** Not from order_view(): read beside it (readCancelNote()). */
+    cancel_note?: string | null;
     cancel_reason:
       | "expired"
       | "customer_request"
@@ -869,13 +869,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const more: MoreAction[] = [];
   if (status !== "canceled" && status !== "archived")
     more.push({ action: "take_payment" });
-  if (read.may.refund && read.money.paid > 0) more.push({ action: "refund" });
-  if (read.may.write_off_credit)
-    more.push(
-      read.money.credit > 0
-        ? { action: "write_off" }
-        : { action: "write_off", disabledReason: "no_credit" },
-    );
+  if (read.may.refund && read.money.credit > 0) more.push({ action: "refund" });
   if (openOrder) more.push({ action: "add_products" });
   // The coupon changes only on a held or draft order (swap_order_coupon).
   if (status === "held" || status === "draft") more.push({ action: "coupon" });
@@ -969,7 +963,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             at: o.canceled_at,
             by: o.cancelled_by,
             reason: o.cancel_reason,
-            note: null,
+            note: o.cancel_note ?? null,
             recordedBy: personIn(
               o.cancel_recorded_by_name,
               o.cancelled_by !== "system",
@@ -977,7 +971,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
             credit: read.money.credit,
           }
         : null,
-    noShowWaitMinutes: read.settings.no_show_wait_minutes ?? defaultNoShowWaitMinutes,
     // The rules the order was made with, never the shop's of today (CR4).
     chargeRules: rulesFromStored(read.order.charge_rules),
     main,

@@ -117,6 +117,8 @@ export const refusalReasons = [
   "already_reversed",
   "chargeback_exceeds_payment",
   "write_off_not_kept",
+  // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
+  "keep_changed",
   "credit_refunded",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,

@@ -37,7 +37,7 @@ const view = (over: Partial<CancelRentalViewProps> = {}, locale: "en" | "th" = "
         extras={[]}
         refused={null}
         said={null}
-        releasesHold={false}
+        holdOpen={false}
         busy={false}
         pending={false}
         onPriceAgain={vi.fn()}
@@ -96,7 +96,7 @@ describe("what is shown before Confirm", () => {
   it("example 3: ฿100 stays as credit, and where to refund it; no refund here", () => {
     const html = view({ shown: { ...plain, before: thb(1600), balance: -thb(100) } });
     expect(text(html)).toContain(
-      "THB 100.00 already paid stays on the order as credit. Refund it from Payments.",
+      "THB 100.00 will then be paid too much. Refund it from Payments.",
     );
     expect(text(html)).not.toContain("still owed");
     expect(html.match(/<button/g)).toHaveLength(2);
@@ -111,11 +111,11 @@ describe("what is shown before Confirm", () => {
 
   it("the extras that go with it, the VAT, a card hold and the returning customer's discount", () => {
     const t = text(
-      view({ extras: ["Helmet", "Phone holder"], releasesHold: true, shown: { ...plain, taxChanged: true, couponOff: "returning" } }),
+      view({ extras: ["Helmet", "Phone holder"], holdOpen: true, shown: { ...plain, taxChanged: true, couponOff: "returning" } }),
     );
     expect(t).toContain("Canceled with it: Helmet, Phone holder.");
     expect(t).toContain("The VAT rate has changed since this was booked.");
-    expect(t).toContain("The card hold is released.");
+    expect(t).toContain("The hold on the card is still open after this. It has to be released.");
     expect(t).toContain("the returning-customer discount is bigger");
   });
 
@@ -141,7 +141,8 @@ describe("what is shown before Confirm", () => {
       ),
     );
     expect(t).toContain("ร้านเปลี่ยนราคา");
-    expect(t).toContain("เครดิต");
+    expect(t).toContain("ชำระเกิน");
+    expect(t).not.toContain("เครดิต");
     expect(t).not.toMatch(/OrderChanges|OrderPage/);
   });
 });

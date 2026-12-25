@@ -266,7 +266,7 @@ test("a hold that runs out: the page says so and the order turns draft", async (
   await setWhen(page, "Return", dayAfter(holdDay), "11:00");
   const url = await placeOrder(page, /^Hold until/);
   await expect(status(page)).toHaveText("Held");
-  await expect(page.getByTestId("order-meta")).toContainText("Held until");
+  await expect(page.getByTestId("held-until")).toContainText("Held until");
 
   // The hold runs out (as if its minutes had passed).
   const orderId = orderIdOf(url);
@@ -534,7 +534,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       .eq("order_id", orderIdOf(url));
     if (moved.error) throw moved.error;
 
-    // Staff: no revert, refund or write-off while the settings are off; no archive ever.
+    // Staff: no revert or refund while the settings are off; no archive ever.
     await page.getByRole("button", { name: "More actions" }).click();
     const menu = page.getByRole("menu");
     await expect(
@@ -542,8 +542,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
     ).toBeVisible();
     for (const hidden of [
       "Undo the last step",
-      "Refund credit",
-      "Write off credit",
+      "Refund",
       "Archive",
     ])
       await expect(menu.getByRole("menuitem", { name: hidden })).toHaveCount(0);

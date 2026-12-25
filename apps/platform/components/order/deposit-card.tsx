@@ -57,29 +57,26 @@ export function DepositCard({
       {deposits.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (
-        <>
-          <ul>
-            {deposits.map((d, i) => (
-              <DepositRow
-                // The order's own deposit is listed with its first rental,
-                // which may ask for its own too: the id alone may repeat,
-                // so a repeat gets its place in the list (review of PR 110).
-                key={`${d.rentalId}-${i}`}
-                testId={
-                  deposits.findIndex((x) => x.rentalId === d.rentalId) === i
-                    ? `deposit-${d.rentalId}`
-                    : `deposit-${d.rentalId}-${i}`
-                }
-                d={d}
-                f={f}
-                onTake={onTake}
-                onTakeTopUp={onTakeTopUp}
-                onSettle={onSettle}
-              />
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted-foreground">{t("apart")}</p>
-        </>
+        <ul>
+          {deposits.map((d, i) => (
+            <DepositRow
+              // The order's own deposit is listed with its first rental,
+              // which may ask for its own too: the id alone may repeat,
+              // so a repeat gets its place in the list (review of PR 110).
+              key={`${d.rentalId}-${i}`}
+              testId={
+                deposits.findIndex((x) => x.rentalId === d.rentalId) === i
+                  ? `deposit-${d.rentalId}`
+                  : `deposit-${d.rentalId}-${i}`
+              }
+              d={d}
+              f={f}
+              onTake={onTake}
+              onTakeTopUp={onTakeTopUp}
+              onSettle={onSettle}
+            />
+          ))}
+        </ul>
       )}
     </OrderCard>
   );

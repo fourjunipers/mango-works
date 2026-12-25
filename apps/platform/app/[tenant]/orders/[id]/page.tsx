@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { BackLink } from "@/components/back-link";
 import { requireTab } from "@/lib/access";
 import {
+  readCancelNote,
   readOrderHistory,
   readOrderLedger,
   readOrderView,
@@ -62,6 +63,8 @@ export default async function OrderPage({
       </>
     );
   }
+  if (read.order.status === "canceled")
+    read.order.cancel_note = await readCancelNote(tenantId, id);
   const now = new Date();
   const order = orderViewFrom(read, now);
   // Tax and insurance of the vehicles still to be handed over, for the

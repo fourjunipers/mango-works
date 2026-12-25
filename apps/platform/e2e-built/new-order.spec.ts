@@ -263,8 +263,7 @@ test("a draft with a plate chosen is saved, says it holds nothing, counts live, 
   await page.goto(draft);
   await expect(page.getByTestId("line-free")).toContainText(`#${number} has it until`);
   await page.getByTestId("main-action").click();
-  // The price is shown once more, then Reserve is pressed there.
-  await page.getByTestId("change-reserve").getByTestId("reserve-confirm").click();
+  // Reserved at once, with no window: the refusal stands on the page.
   await expect(page.getByTestId("refusal").first()).toContainText(`(order #${number})`);
   await look(page, "4-draft-refused");
 });

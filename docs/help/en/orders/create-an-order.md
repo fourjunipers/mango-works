@@ -51,7 +51,7 @@ The count helps you choose. The vehicles are taken only when you press the butto
 ## What each button does
 
 - **Reserve**: the order is booked and the vehicles are taken for those dates. It needs a customer. Pick up later from the order page.
-- **Hold until {time}**: the vehicles are kept for the shop's hold length, and the order says **Held until {time}**. Press **Confirm** on the order before then. If the time runs out, the vehicles are let go and the order becomes a draft: **Reserve** it again.
+- **Hold until {time}**: the vehicles are kept for the shop's hold length, and the order says **"Held until {time}. Then the bikes are free again and this becomes a draft."** Press **Confirm** on the order before then. If the time ran out, **Reserve** it again.
 - **Save as draft**: the lines and prices are saved but nothing is kept for you, not even a plate you chose. The order page shows how many are free now for each line. **Reserve** it from the order page when you are ready.
 
 After saving, the order page opens. See [Take a payment on an order](take-a-payment.md) next.

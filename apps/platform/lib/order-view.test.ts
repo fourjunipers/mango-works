@@ -6,18 +6,13 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  cancelReasonOptions,
   datesEditable,
   depositOwed,
   depositStatus,
-  noShowFrom,
-  staffCancelledBy,
-  staffCancelReasons,
   timeOptions,
   type DepositView,
 } from "./order-view";
 import {
-  FIXTURE_NOW,
   canceledOrder,
   longRentalOrder,
   motoMangosOrder,
@@ -165,83 +160,6 @@ describe("a deposit's status", () => {
         .filter((c) => c.status.kind === "due")
         .reduce((sum, c) => sum + c.total, 0),
     );
-  });
-});
-
-describe("the cancel dialog's choices", () => {
-  it("staff pick customer or shop, never the system; never the expired reason", () => {
-    expect(staffCancelledBy).toEqual(["customer", "shop"]);
-    expect(staffCancelReasons).toEqual([
-      "customer_request",
-      "shop_request",
-      "no_show",
-      "other",
-    ]);
-  });
-
-  it("on the shop's own orders a no-show can be marked at any time, also long before pickup", () => {
-    for (const channel of [
-      "walk_in",
-      "phone",
-      "booking_page",
-      "api",
-    ] as const) {
-      expect(noShowFrom(channel, reservedOrder.firstPickupAt, 60)).toBeNull();
-      const options = cancelReasonOptions({
-        channel,
-        pickupAt: reservedOrder.firstPickupAt, // two days after FIXTURE_NOW
-        noShowWaitMinutes: 60,
-        now: FIXTURE_NOW,
-      });
-      expect(options.every((o) => o.available)).toBe(true);
-    }
-  });
-
-  it("on a Moto Mangos order, a no-show only from the pickup time plus the shop's no-show wait (charge rules CR2: no longer the grace)", () => {
-    const pickupAt = motoMangosOrder.firstPickupAt; // 09:30 Bangkok
-    const opens = new Date("2026-11-26T03:30:00Z"); // 10:30 Bangkok
-    expect(noShowFrom("marketplace", pickupAt, 60)).toEqual(opens);
-    const noShow = (now: Date) =>
-      cancelReasonOptions({
-        channel: "marketplace",
-        pickupAt,
-        noShowWaitMinutes: 60,
-        now,
-      }).find((o) => o.reason === "no_show")!;
-    expect(noShow(new Date(opens.getTime() - 60_000))).toEqual({
-      reason: "no_show",
-      available: false,
-      from: opens,
-    });
-    expect(noShow(opens)).toEqual({
-      reason: "no_show",
-      available: true,
-      from: null,
-    });
-    // The other reasons are always open.
-    expect(
-      cancelReasonOptions({
-        channel: "marketplace",
-        pickupAt,
-        noShowWaitMinutes: 60,
-        now: FIXTURE_NOW,
-      })
-        .filter((o) => o.reason !== "no_show")
-        .every((o) => o.available),
-    ).toBe(true);
-    // A wait of 90 minutes opens it at 11:00 Bangkok.
-    expect(
-      cancelReasonOptions({
-        channel: "marketplace",
-        pickupAt,
-        noShowWaitMinutes: 90,
-        now: opens,
-      }).find((o) => o.reason === "no_show"),
-    ).toEqual({
-      reason: "no_show",
-      available: false,
-      from: new Date("2026-11-26T04:00:00Z"),
-    });
   });
 });
 
