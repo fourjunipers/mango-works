@@ -213,6 +213,7 @@ export function Details({
         <Sums sums={sums} money={money} />
         <p className="text-sm text-muted-foreground">{t("payNothing")}</p>
         {cancelText && <p className="text-sm break-words whitespace-pre-line">{cancelText}</p>}
+        <p className="text-sm">{t("papers")}</p>
         <div role="alert">
           {trouble && (
             <div className="rounded-md border border-highlight-border bg-highlight p-3 text-highlight-foreground">

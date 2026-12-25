@@ -26,14 +26,20 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the address of a model's photo", () => {
-  it("gives the picture, to be kept for a year by that browser and by nothing in between", async () => {
+  it("gives the picture: the customer's browser may keep it for a year, Netlify's shared store for one hour", async () => {
     const answer = await ask();
     expect(answer).toEqual({
       status: 200,
       headers: {
         "content-type": "image/jpeg",
         "content-length": "3",
+        // For the customer's own browser, and "private" to any other store on
+        // the way: 31,536,000 seconds is a year, and it never asks again.
         "cache-control": "private, max-age=31536000, immutable",
+        // For Netlify's shared store alone, which reads this one before
+        // Cache-Control: 3,600 seconds is one hour, and nothing older is
+        // given out after it (no "stale-while-revalidate", no "durable").
+        "netlify-cdn-cache-control": "public, max-age=3600",
       },
       body: [0xff, 0xd8, 0xff],
     });
@@ -45,7 +51,16 @@ describe("the address of a model's photo", () => {
   it("everything else is one and the same bare answer", async () => {
     publicPhoto.mockResolvedValue(null);
     const none = await ask();
-    expect(none).toEqual({ status: 404, headers: { "cache-control": "no-store" }, body: [] });
+    expect(none).toEqual({
+      status: 404,
+      headers: {
+        // The browser, and any store on the way, keeps no "not found" ...
+        "cache-control": "no-store",
+        // ... and neither does Netlify's: a photo shown again is there at once.
+        "netlify-cdn-cache-control": "no-store",
+      },
+      body: [],
+    });
     publicPhoto.mockClear();
     for (const wrong of [
       ["Shop!", VERSION, "small.jpg"],

@@ -5,9 +5,11 @@ import { isShop } from "@/lib/booking-page-form";
 /**
  * The photo of a model on a shop's booking page. Its address is its content
  * (photoAddress() in @mango/db/product-photos): another photo has another
- * address, so a browser may keep this one for a year. Only the customer's own
- * browser ("private"), never a store in between: a photo whose model is hidden
- * or whose page is switched off is not given out from that moment on.
+ * address, so the customer's own browser may keep this one for a year. The
+ * host's shared store may keep it for one hour (Mark, 25 Dec 2026), told by the
+ * host's own header, which nothing else reads: so a photo whose model is
+ * hidden or whose page is switched off can still be given out for up to an
+ * hour, to somebody who has its address. A "not found" is stored nowhere.
  *
  * A stranger learns nothing: no such shop, a page that is off, a hidden
  * model, another shop's photo and no photo are one and the same bare 404.
@@ -17,7 +19,10 @@ const SIZES: Partial<Record<string, "small" | "large">> = Object.assign(Object.c
   "large.jpg": "large",
 });
 
-const nothing = () => new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+const nothing = () => new Response(null, {
+    status: 404,
+    headers: { "Cache-Control": "no-store", "Netlify-CDN-Cache-Control": "no-store" },
+  });
 
 export async function GET(
   _request: Request,
@@ -34,6 +39,8 @@ export async function GET(
       "Content-Type": "image/jpeg",
       "Content-Length": String(bytes.length),
       "Cache-Control": "private, max-age=31536000, immutable",
+      // Not "durable": a second store behind the first could make it longer than the hour.
+      "Netlify-CDN-Cache-Control": "public, max-age=3600",
     },
   });
 }

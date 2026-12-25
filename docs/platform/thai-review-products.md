@@ -3796,3 +3796,4 @@ Branch `platform/booking-photos`. The help article [Show a photo and ask where t
 | `Products.history.action.photo_remove` | {who} took away the photo of {what} | {who} นำรูปของ{what}ออก |
 | `FormErrors.whereOrCover` | Damage cover isn't brought anywhere. Tick only one of the two. | ความคุ้มครองความเสียหายไม่ต้องส่งไปที่ใด กรุณาเลือกเพียงอย่างเดียว |
 | `Book.onceForAll` | Once for the whole booking. | คิดครั้งเดียวต่อการจอง |
+| `Book.papers` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |

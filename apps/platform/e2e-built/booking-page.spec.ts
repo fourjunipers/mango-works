@@ -306,14 +306,14 @@ test("a bike's photo and \"Ask where to bring it\": the owner sets them, the cus
   await expect(pictures).toHaveCount(1);
   await expect(pictures).toHaveAttribute("src", at("small.jpg"));
   const got = await customer.request.get(at("large.jpg"));
-  expect(got.headers()).toMatchObject({ "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" });
+  expect(got.headers()).toMatchObject({ "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable", "netlify-cdn-cache-control": "public, max-age=3600" });
   expect((await got.body()).length).toBe(kept.large);
   const none = async (path: string) => {
     const answer = await customer.request.get(path);
-    return [answer.status(), (await answer.body()).length, answer.headers()["cache-control"], answer.headers()["content-type"]];
+    return [answer.status(), (await answer.body()).length, answer.headers()["cache-control"], answer.headers()["netlify-cdn-cache-control"], answer.headers()["content-type"]];
   };
   const missing = await none(at("small.jpg", "no-such-shop"));
-  expect(missing.slice(0, 3)).toEqual([404, 0, "no-store"]);
+  expect(missing.slice(0, 4)).toEqual([404, 0, "no-store", "no-store"]);
   expect(await none(at("small.jpg", SHOP.slug, "0".repeat(64)))).toEqual(missing);
   await rows("update platform.products set bookable_online = false where id = $1", [products[CLICK]]);
   expect(await none(at("small.jpg"))).toEqual(missing);
@@ -409,6 +409,7 @@ test("the way through: when and which bike, extras and details, booked; nothing 
   await page.getByRole("link", { name: `${CLICK} 5 days ฿1,300` }).click();
 
   await expect(page.getByText(CANCEL)).toBeVisible();
+  await expect(page.getByText("Please bring your passport and your driving licence.")).toBeVisible();
   await expect(page.getByLabel("Hotel name and address")).toHaveCount(0);
   await page.getByLabel("Damage cover").check();
   await page.getByLabel("Bring it to my hotel").check();
