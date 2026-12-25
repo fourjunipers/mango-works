@@ -4322,3 +4322,51 @@ Branch `platform/booking-photos`. The help article [Show a photo and ask where t
 | `FormErrors.whereOrCover` | Damage cover isn't brought anywhere. Tick only one of the two. | ความคุ้มครองความเสียหายไม่ต้องส่งไปที่ใด กรุณาเลือกเพียงอย่างเดียว |
 | `Book.onceForAll` | Once for the whole booking. | คิดครั้งเดียวต่อการจอง |
 | `Book.papers` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |
+
+## Online booking, part 5: the emails (25 Dec 2026)
+
+The emails to the customer ("Booked", "Canceled") and to the shop ("New online booking"), and the line on a canceled order that sends the second one.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Emails.booking.code` | Your code | รหัสการจองของคุณ |
+| `Emails.booking.pickup` | Pickup: {when} | รับรถ: {when} |
+| `Emails.booking.return` | Return: {when} | คืนรถ: {when} |
+| `Emails.booking.shopTime` | Times are the shop's local time. | เวลาตามเวลาท้องถิ่นของร้าน |
+| `Emails.booking.extras` | Extras | ของเสริม |
+| `Emails.booking.total` | Total: {amount} | รวมทั้งหมด: {amount} |
+| `Emails.booking.deposit` | Deposit, given back at return: {amount} | เงินมัดจำ ได้คืนเมื่อคืนรถ: {amount} |
+| `Emails.booking.paid` | Paid now: {amount} | ชำระแล้วตอนนี้: {amount} |
+| `Emails.booking.rental` | Rental still to pay: {amount} | ค่าเช่าที่ยังต้องชำระ: {amount} |
+| `Emails.booking.due` | Due at pickup: {amount} | ยอดที่ต้องชำระตอนรับรถ: {amount} |
+| `Emails.booking.documents` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |
+| `OrderPage.bookedMailFailed` | The booking email could not be sent. | ส่งอีเมลการจองถึงลูกค้าไม่ได้ |
+| `Emails.booking.where` | Where | สถานที่ |
+| `Emails.booking.map` | Map | แผนที่ |
+| `Emails.booking.phone` | Phone | โทร |
+| `Emails.booking.canceling` | Canceling | การยกเลิก |
+| `Emails.booking.notYou` | You didn't book this? Then somebody typed your address by mistake, and you can ignore this email. | หากคุณไม่ได้จอง อาจมีคนกรอกอีเมลของคุณโดยไม่ได้ตั้งใจ ไม่ต้องสนใจอีเมลนี้ |
+| `Emails.booking.reply` | Questions? Reply to this email. | มีคำถาม ตอบกลับอีเมลนี้ได้เลย |
+| `Emails.booking.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
+| `Emails.booking.confirmed.subject` | Booked at {shop}: {code} | จองกับ {shop} แล้ว: {code} |
+| `Emails.booking.confirmed.title` | Booked at {shop} | จองกับ {shop} แล้ว |
+| `Emails.booking.canceled.subject` | Canceled: your booking at {shop}, {code} | ยกเลิกแล้ว: การจองของคุณกับ {shop}, {code} |
+| `Emails.booking.canceled.title` | Your booking at {shop} is canceled | การจองของคุณกับ {shop} ถูกยกเลิกแล้ว |
+| `Emails.booking.canceled.questions` | The shop has canceled this booking. If you didn't ask for that, please contact the shop. | ทางร้านยกเลิกการจองนี้แล้ว หากคุณไม่ได้ขอยกเลิก กรุณาติดต่อร้าน |
+| `Emails.booking.new.subject` | New online booking: {bike}, {when} | มีการจองออนไลน์ใหม่: {bike}, {when} |
+| `Emails.booking.new.title` | New online booking | มีการจองออนไลน์ใหม่ |
+| `Emails.booking.new.code` | Code | รหัสการจอง |
+| `Emails.booking.new.customer` | Customer | ลูกค้า |
+| `Emails.booking.new.hotel` | Hotel | โรงแรม |
+| `Emails.booking.new.order` | Order #{number} | ออเดอร์ #{number} |
+| `OrderPage.canceled.mail.offer` | The customer hasn't been told by email. | ยังไม่ได้แจ้งลูกค้าทางอีเมล |
+| `OrderPage.canceled.mail.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
+| `OrderPage.canceled.mail.waiting` | The email to the customer is waiting to be sent. | อีเมลถึงลูกค้ากำลังรอส่ง |
+| `OrderPage.canceled.mail.sent` | Email sent to the customer, {time}. | ส่งอีเมลถึงลูกค้าแล้ว {time} |
+| `OrderPage.canceled.mail.not_sent` | The email to the customer wasn't sent. | อีเมลถึงลูกค้ายังไม่ได้ส่ง |
+| `OrderPage.canceled.mail.unclear` | We don't know if the email reached the customer. They may get it twice if you send it again. | ไม่แน่ใจว่าอีเมลถึงลูกค้าหรือไม่ ถ้าส่งอีกครั้ง ลูกค้าอาจได้รับซ้ำ |
+| `OrderPage.canceled.mail.send` | Send email | ส่งอีเมล |
+| `OrderPage.canceled.mail.again` | Send again | ส่งอีกครั้ง |
+| `OrderActions.refusal.nothing_to_send` | There is no email to send for this order now. | ตอนนี้ไม่มีอีเมลที่ต้องส่งสำหรับออเดอร์นี้ |
+| `OrderActions.refusal.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
+| `OrderActions.refusal.may_have_been_sent` | The last email may have arrived. Look at the order again before you send another. | อีเมลครั้งก่อนอาจส่งถึงแล้ว กรุณาดูออเดอร์อีกครั้งก่อนส่งซ้ำ |

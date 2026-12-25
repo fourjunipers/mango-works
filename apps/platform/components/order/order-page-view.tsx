@@ -143,6 +143,7 @@ export function OrderPageView({
   rentalBelow,
   paperUnder,
   depositPapers,
+  mailNotice,
   removal,
   linesNote,
 }: {
@@ -172,6 +173,8 @@ export function OrderPageView({
   /** The papers (components/papers): under each payment, and the deposit slips. */
   paperUnder?: (paymentId: string) => ReactNode;
   depositPapers?: ReactNode;
+  /** Of an online booking: how its mail to the customer stands. */
+  mailNotice?: ReactNode;
   /** The X at the end of the lines; none without it. */
   removal?: LineRemoval;
   /** Under the lines: what was just removed. */
@@ -216,6 +219,7 @@ export function OrderPageView({
           }
         />
       )}
+      {mailNotice}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_19rem] @4xl:gap-4">
         {/* Takes the focus once a customer was added: the button is gone then. */}
         <div id="order-customer" tabIndex={-1} className="scroll-mt-20 @4xl:col-span-2">

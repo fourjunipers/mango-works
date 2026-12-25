@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getLocale } from "next-intl/server";
 import { bookFromPage, type PageAnswer } from "@mango/booking/booking-page";
 import { bookingPageConfig } from "@/lib/booking-page-config";
+import { sendSoon } from "@/lib/outbox/soon";
 import { readDetails, readRequest, type BookRequest } from "@/lib/booking-page-form";
 
 /**
@@ -17,7 +18,7 @@ export async function bookAction(sent: BookRequest): Promise<PageAnswer> {
   const typed = request && readDetails(request.details);
   if (!config || !request || !typed?.ok) return { ok: false, reason: "ask" };
   const { shop, key, times, bike, bikes, extras, seen } = request;
-  return bookFromPage(
+  const answer = await bookFromPage(
     {
       shop, key, times, bike, bikes, extras, seen,
       customer: { ...typed.details, language: (await getLocale()) === "th" ? "th" : "en" },
@@ -27,4 +28,6 @@ export async function bookAction(sent: BookRequest): Promise<PageAnswer> {
     },
     config,
   );
+  if (answer.ok) sendSoon();
+  return answer;
 }

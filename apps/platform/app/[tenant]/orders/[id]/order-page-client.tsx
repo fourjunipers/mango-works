@@ -14,6 +14,8 @@ import {
   type ChangeOpen,
 } from "@/components/order/change-dialogs";
 import type { CustomerCardProfile } from "@/components/order/customer-card";
+import { BookedMailFailed } from "@/components/order/booked-mail";
+import { CanceledMailNotice } from "@/components/order/canceled-mail";
 import { useOrderFormat } from "@/components/order/format";
 import {
   HistoryCard,
@@ -56,6 +58,7 @@ import {
   type Unanswered,
 } from "@/lib/lost-answer";
 import type { ActionResult } from "@/lib/order-calls";
+import type { CanceledMail } from "@/lib/canceled-mail";
 import { mayAddCustomer } from "@/lib/order-customer";
 import { oneAtATime } from "@/lib/one-at-a-time";
 import { removeAtOnce } from "@/lib/remove-line";
@@ -106,6 +109,7 @@ import {
   restoreOrder,
   revertPickup,
   revertReturn,
+  sendCanceledMail,
   takePayment,
   unarchiveOrder,
   unreserveOrder,
@@ -189,6 +193,8 @@ export function OrderPageClient({
   depositSources,
   payments,
   papers,
+  canceledMail,
+  bookedMailFailed,
   onlinePayments,
 }: {
   slug: string;
@@ -215,6 +221,10 @@ export function OrderPageClient({
   depositSources: DepositSource[];
   payments: RefundablePayment[];
   papers: OrderPapers;
+  /** Where the mail about an online booking's cancel stands. */
+  canceledMail: CanceledMail | null;
+  /** "Booked" never reached the customer. */
+  bookedMailFailed: boolean;
   /** <OrderPayments>: drawn by the server, right under the header. */
   onlinePayments: ReactNode;
 }) {
@@ -484,6 +494,19 @@ export function OrderPageClient({
         customerProfile={customerProfile}
         paperUnder={paperUnder(slug, papers)}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
+        mailNotice={
+          bookedMailFailed ? (
+            <BookedMailFailed />
+          ) : canceledMail && (
+            <CanceledMailNotice
+              mail={canceledMail}
+              currency={order.currency}
+              timeZone={order.timeZone}
+              pending={pending}
+              onSend={(again) => send(() => sendCanceledMail(base, again))}
+            />
+          )
+        }
         depositHeld={depositHeld}
         agreement={
           agreements && <AgreementCard {...agreement} onAddCustomer={addable ? () => setAdding("card") : undefined} />

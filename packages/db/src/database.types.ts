@@ -2174,6 +2174,12 @@ isOneToOne: false
 "availability":
 { Args: { "p_items": Json,"p_tenant_id": string }; Returns: Json
                            },
+"booking_canceled_mail":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"booking_mail_failed":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: boolean
+                           },
 "booking_inputs":
 { Args: { "p_location_id": string,"p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
                            },
@@ -2578,6 +2584,9 @@ isOneToOne: false
                            },
 "say_file_gone":
 { Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"send_booking_canceled":
+{ Args: { "p_again"?: boolean,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json

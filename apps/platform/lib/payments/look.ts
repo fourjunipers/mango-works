@@ -42,6 +42,8 @@ export type LookRefusal =
   | "failed";
 
 const TRIES = 2;
+/** The customer paid, or their card holds the deposit. */
+const MONEY_CAME: ReadonlySet<string | null> = new Set(["paid", "held"]);
 
 export async function lookAtPage(
   engine: Engine,
@@ -104,6 +106,9 @@ export async function lookAtPage(
     }
     if (!levelled.ok) return levelled.reason === "try_again" ? null : { ok: false, reason: "not_found" };
     const written = levelled.written !== false;
+    // Not at every look: only at the one that found the payment.
+    if (written && levelled.order_status === "booked" && MONEY_CAME.has(levelled.state) && !MONEY_CAME.has(row.state))
+      engine.booked?.();
     // Its red line stands. Noted as looked at, or a change would call for it for ever.
     if (!written) await again(() => doors.looked(pageId, row.asked_at));
     return { ok: true, page: row, state: levelled.state, orderStatus: levelled.order_status, written, standing };

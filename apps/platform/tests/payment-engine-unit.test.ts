@@ -470,3 +470,28 @@ describe("a door that fails", () => {
       expect(await failure(db, "level")).toMatchObject({ code: "try_again" });
   });
 });
+
+describe("a payment that books the order", () => {
+  /** One look: how the page stood, how the books have it now. */
+  const look = async (before: PageRow["state"], state: string, order_status: string, booked: () => void) => {
+    const engine = engineWith(newPretendWorld(), {
+      look: async () => ({ ok: true, ...row(1, { provider_ref: "ref-1", state: before }) }),
+      level: async () => ({ ok: true, state, order_status, written: true }) as never,
+    });
+    const paymentsFor: Engine["paymentsFor"] = (a) => ({
+      ...newPretendWorld().paymentsFor(a),
+      standing: async () => ({ ok: true, standing: {} }) as never,
+    });
+    return lookAtPage({ ...engine, paymentsFor, booked }, row(1).page_id);
+  };
+
+  it("starts the emails once: not at a second look, not for an order that isn't booked", async () => {
+    const booked = vi.fn();
+    await look("awaiting_customer", "paid", "booked", booked);
+    expect(booked).toHaveBeenCalledTimes(1);
+    await look("paid", "paid", "booked", booked);
+    await look("awaiting_customer", "paid", "canceled", booked);
+    await look(null, "awaiting_customer", "booked", booked);
+    expect(booked).toHaveBeenCalledTimes(1);
+  });
+});

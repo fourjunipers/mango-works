@@ -1179,6 +1179,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
     `);
     expect(rows).toEqual([
       "customers customers_audit platform_private.customers_audit",
+      // The booking mails (20270101003910): a deleted customer's waiting ones
+      // end, and the shop's forgets who it was.
+      "customers customers_erase_messages platform_private.customers_erase_messages",
       // Papers 1.3 (20270101003650): a deleted customer's details on deposit
       // slips and buyers go with the customer.
       "customers customers_erase_papers platform_private.customers_erase_papers",
@@ -1203,6 +1206,9 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_lines order_lines_audit platform_private.audit_row",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
+      // The booking mails (20270101003910): "Booked" and the shop's, queued
+      // when an order of the shop's page becomes booked.
+      "orders orders_booking_mails platform_private.orders_booking_mails",
       // Charge rules CR2 (20261214000100): a new order takes the shop's
       // rules, and they never change after.
       "orders orders_charge_rules platform_private.orders_charge_rules",

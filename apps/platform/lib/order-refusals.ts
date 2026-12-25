@@ -178,6 +178,10 @@ export const refusalReasons = [
   "not_rented",
   "ask_owner_or_manager",
   "handover_changed",
+  // The mail about a canceled online booking (20270101003910)
+  "nothing_to_send",
+  "no_email",
+  "may_have_been_sent",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

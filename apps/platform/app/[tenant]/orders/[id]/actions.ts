@@ -68,6 +68,17 @@ async function run(
 const ids = (values: readonly string[] | null | undefined) =>
   values && values.every((v) => UUID.test(v)) ? [...values] : null;
 
+/**
+ * "Canceled" by email to a customer who booked on the shop's page, into the
+ * outbox. `again`: the page said that the last one may have arrived.
+ */
+export async function sendCanceledMail(base: Base, again: boolean) {
+  return run(base, "send_booking_canceled", {
+    p_order_id: base.orderId,
+    p_again: again === true,
+  });
+}
+
 export async function confirmOrder(base: Base) {
   return run(base, "confirm_order", { p_order_id: base.orderId });
 }
