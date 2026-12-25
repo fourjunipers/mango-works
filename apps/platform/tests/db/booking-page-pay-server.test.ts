@@ -39,7 +39,8 @@ beforeAll(async () => {
   sqlValue(`insert into platform.pricing_settings (tenant_id, currency, deposit_mode)
     values ('${shop.id}', 'THB', 'per_product')
     on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode;`);
-  click = (await onlineBike(shop, 9)).id;
+  // The bookings that are paid keep their bikes.
+  click = (await onlineBike(shop, 24)).id;
   extras = [await extra(shop, click, { cover: true, amount: 10_000 }), await extra(shop, click, { amount: 20_000 })];
 }, 120_000);
 afterAll(async () => {

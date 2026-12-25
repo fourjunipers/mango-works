@@ -71,7 +71,9 @@ describe("what a shop may choose (16)", () => {
     expect(await show(shop.slug)).toMatchObject({ shop: { pay_share_bp: 10000 } });
     await save(owner, shop, { pay_now: "nothing" });
     expect(chosen(shop)).toBe("nothing -");
-    expect(await show(shop.slug)).toMatchObject({ shop: { pay_share_bp: null }, limits: { days: 14, bikes: 2 } });
+    const nothing = await show(shop.slug);
+    expect(nothing).toMatchObject({ limits: { days: 14, bikes: 2 } });
+    expect(nothing.shop).not.toHaveProperty("pay_share_bp");
   });
 
   it("not without a payment account, nor with one that was ended", async () => {

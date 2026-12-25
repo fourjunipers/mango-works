@@ -55,8 +55,8 @@ export type ToPay = { tenant_id: string; order_id: string; share_bp: number; cur
  * half a unit up. The database works it out the same way
  * (open_payment_page()); booking-page-pay.test.ts holds the two together.
  */
-export function payNow(total: string, shareBp: number | null, currency: string): string {
-  if (shareBp === null) return "0";
+export function payNow(total: string, shareBp: number | undefined, currency: string): string {
+  if (shareBp === undefined) return "0";
   const all = BigInt(total);
   if (shareBp >= 10_000) return total;
   const places = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;

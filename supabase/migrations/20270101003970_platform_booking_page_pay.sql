@@ -338,7 +338,9 @@ begin
     'ok', true,
     'shop', (
       select jsonb_build_object('name', t.name, 'currency', t.currency, 'locale', t.locale,
-        'cancel_text', s.cancel_text, 'pay_share_bp', v_share)
+        'cancel_text', s.cancel_text)
+        -- Only where something is asked: else the answer is the one there was.
+        || case when v_share is null then '{}'::jsonb else jsonb_build_object('pay_share_bp', v_share) end
       from platform.tenants t
       join platform.online_booking_settings s on s.tenant_id = t.id
       where t.id = p_tenant_id),

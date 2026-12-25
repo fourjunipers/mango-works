@@ -22,7 +22,7 @@ const ZONE = "Asia/Bangkok";
 const now = new Date("2027-01-11T01:10:00Z");
 const read = (location: Partial<NonNullable<PageRead["inputs"]>["location"]> = {}): PageRead => ({
   ok: true,
-  shop: { name: "Shop", currency: "THB", locale: "th-TH", cancel_text: null, pay_share_bp: null },
+  shop: { name: "Shop", currency: "THB", locale: "th-TH", cancel_text: null },
   place: { address: null, maps_url: null, phone: null, whatsapp: null },
   limits: { bikes: 2, days: 14, months_ahead: 6 },
   vehicles: [],

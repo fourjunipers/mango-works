@@ -35,7 +35,7 @@ export type PageRead = {
   ok: true;
   shop: { name: string; currency: string; locale: string; cancel_text: string | null;
     /** What is paid when booking, in hundredths of a percent of everything; null: nothing. */
-    pay_share_bp: number | null };
+    pay_share_bp?: number };
   place: { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
   limits: { bikes: number; days: number; months_ahead: number };
   vehicles: { id: string; name: string }[];
@@ -481,7 +481,7 @@ async function bookOnce(
     return deps.pay ? openPaying({ ...paying, code }, pay, deps) : told("no_payments");
   }
   // The shop takes money and this site can't: no bike is held for nothing.
-  if (before.shop.pay_share_bp !== null && !deps.pay) return told("no_payments");
+  if (before.shop.pay_share_bp !== undefined && !deps.pay) return told("no_payments");
   // Never two held bookings for one browser. That one may have been paid.
   if (request.before && request.before !== request.key
     && (await stopPaying(request.shop, request.before, deps)) === "look") {

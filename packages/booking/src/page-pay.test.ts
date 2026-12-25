@@ -41,12 +41,12 @@ const waiting = { ...booked, state: "waiting", paid: "0" };
 
 describe("how much is paid now", () => {
   it("the share of everything without the deposit, to the nearest whole unit, half a unit up", () => {
-    const cases: [string, number | null, string, string][] = [
+    const cases: [string, number | undefined, string, string][] = [
       ["160000", 1000, "THB", "16000"],
       ["155500", 1000, "THB", "15600"],
       ["155400", 1000, "THB", "15500"],
       ["1185000", 1000, "THB", "118500"],
-      ["160000", null, "THB", "0"],
+      ["160000", undefined, "THB", "0"],
       ["155550", 10000, "THB", "155550"],
       ["155540", 10000, "THB", "155540"],
       ["4900", 100, "THB", "0"],
