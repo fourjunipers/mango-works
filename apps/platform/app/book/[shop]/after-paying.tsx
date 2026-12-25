@@ -58,9 +58,11 @@ export function AfterPaying({
     const since = Date.now();
     async function ask() {
       let now: PageStanding | undefined;
+      const stop = stopping.current;
       try {
-        now = stopping.current ? await stopAction(shop, payKey) : await standingAction(shop, payKey);
-        stopping.current = false;
+        now = stop ? await stopAction(shop, payKey) : await standingAction(shop, payKey);
+        // Only what was asked is answered: a press meanwhile still counts.
+        if (stop) stopping.current = false;
       } catch {
         // The connection: the same question again. "Back" stays "Back".
       }
