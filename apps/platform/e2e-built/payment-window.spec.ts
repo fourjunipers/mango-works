@@ -12,7 +12,7 @@ import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import th from "../messages/th.json" with { type: "json" };
-import { moneyWindow, openMoney, pressMoney } from "../e2e/take-money";
+import { leavePayment, moneyWindow, openMoney, pressMoney } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -451,14 +451,42 @@ for (const width of [375, 1280])
       const order = await reserve(page, "tomorrow");
       const { dialog } = moneyWindow(page);
       await expect(dialog).toBeHidden();
-      const { rental } = await openMoney(page);
+      const { rental, deposit } = await openMoney(page);
       await expect(rental).toHaveValue(/^750(\.00)?$/);
+      await pressMoney(page, { deposit: 500 });
+      await expect(deposit).toHaveValue(/^1500(\.00)?$/);
+      await expect(dialog).toContainText(`Rental ${M(750)} due later`);
+      await expect(rental).toHaveCount(0);
+      await look(page, "15-rental-due-later");
       await pressMoney(page, { deposit: "shown" });
       await expect(dialog).toBeHidden();
-      expect(await books(order)).toEqual(["deposit_in 2000 cash"]);
+      expect(await books(order)).toEqual(["deposit_in 500 cash", "deposit_in 1500 cash"]);
       await openMoney(page);
       await expect(dialog).toContainText(`Deposit ${M(2000)} taken`);
       await expect(rental).toHaveValue(/^750(\.00)?$/);
+    });
+
+    test("a hold on the customer's card covers the deposit: a line, no field, and Credit card can be chosen", async ({
+      page,
+    }) => {
+      const order = await reserve(page, "now");
+      await leavePayment(page);
+      const hold = { order_id: order, amount: 500_000, kind: "deposit_hold", method: "card", source: "system", received_at: new Date().toISOString() };
+      const [{ answer }] = await rows<{ answer: { ok: boolean } }>(
+        "select platform_private.record_deposit($1, $2, false) answer",
+        [SHOP.id, hold],
+      );
+      expect(answer.ok).toBe(true);
+      await page.reload();
+      const { dialog, deposit, take, way } = await openMoney(page);
+      await expect(dialog).toContainText(`Deposit ${M(5000)} held on card`);
+      await expect(deposit).toHaveCount(0);
+      await expect(way("Credit card")).toBeEnabled();
+      await expect(take).toHaveText(`Take ${M(750)}`);
+      await look(page, "16-held-on-card");
+      await pressMoney(page, { rental: "shown", way: "Credit card" });
+      await expect(dialog).toBeHidden();
+      expect((await books(order)).sort()).toEqual(["deposit_hold 5000 card", "payment 750 terminal"]);
     });
 
     test("Pick up says what is not paid and refuses nothing; Take payment opens over the form and what was typed stays", async ({
