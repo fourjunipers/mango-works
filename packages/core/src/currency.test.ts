@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencyDefaults, majorToMinor } from "./currency";
+import { currencyDefaults, majorToMinor, wholeShareOf } from "./currency";
 
 describe("currencyDefaults", () => {
   it("gives the design's figures for Thai baht", () => {
@@ -31,5 +31,15 @@ describe("majorToMinor", () => {
     expect(() => majorToMinor("1.5", 2)).toThrow(RangeError);
     expect(() => majorToMinor("-1", 2)).toThrow(RangeError);
     expect(() => majorToMinor("1", -1)).toThrow(RangeError);
+  });
+});
+
+describe("wholeShareOf", () => {
+  it("a share in whole baht or yen, half up", () => {
+    expect(wholeShareOf(130_000, 5000, "THB")).toBe(65_000);
+    expect(wholeShareOf(130_500, 1250, "THB")).toBe(16_300);
+    expect(wholeShareOf(105, 5000, "JPY")).toBe(53);
+    expect(wholeShareOf(130_050, 10_000, "THB")).toBe(130_100);
+    expect(wholeShareOf(0, 5000, "THB")).toBe(0);
   });
 });

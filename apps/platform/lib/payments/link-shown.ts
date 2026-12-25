@@ -1,4 +1,5 @@
-import { minorExponent, parseMoney } from "@/lib/money";
+import { wholeShareOf } from "@mango/core/currency";
+import { parseMoney } from "@/lib/money";
 
 /** What the shop's window shows of a payment link. Pure: the browser reads it too. */
 export type LinkState = "pay" | "checking" | "paid" | "nothing" | "over";
@@ -51,8 +52,7 @@ export type LinkAsk =
  * while it is typed; the database's own is what counts.
  */
 export function shareAmount({ open, total, paid, currency }: Omit<LinkOffer, "link">, bp: number): number {
-  const unit = 10 ** minorExponent(currency);
-  return Math.min(open, Math.round((total * bp) / 10_000 / unit) * unit - paid);
+  return Math.min(open, wholeShareOf(total, bp, currency) - paid);
 }
 
 export type Choice = { part: "open" | "share" | "amount"; percent: string; amount: string };

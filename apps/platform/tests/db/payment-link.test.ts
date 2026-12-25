@@ -7,9 +7,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { backFromLink, closeStalePages, readLink } from "@/lib/payments/link";
 import { lookAtPage } from "@/lib/payments/look";
+import { runPaymentWork } from "@/lib/payments/work";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, makeOrder, money, serverPays } from "./ledger";
-import { archiveOrder, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
+import { archiveOrder, between, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
 import { booked, openAccount, redLines, server, sumsOf, withPaymentsSecret } from "./payment-books";
 import { all, engineOn, newWorld, opened, pagesOf, refOf, standingOf, type TestEngine, type World } from "./payment-engine";
 import { daysPass, endsOf, link, makes, payable, press, seen, withdraws } from "./payment-link";
@@ -43,6 +44,19 @@ const runsOut = async (orderId: string) => {
   await world.paymentsFor({ provider: "pretend", account }).closePage(provider_ref!);
 };
 const standing = async (pageId: string) => (await standingOf(engine, account, refOf(pageId))).state;
+
+describe("the timer", () => {
+  it("closes a page nobody closed: money noted at the counter, and the app told nobody", async () => {
+    const orderId = await booked(shop, 300_000);
+    const { secret } = await link(shop, orderId);
+    await press(engine, secret);
+    await serverPays(shop, orderId, 300_000);
+    expect(payable(orderId)).toEqual([300_000]);
+    await runPaymentWork(engine);
+    expect(payable(orderId)).toEqual([]);
+    expect(await face(secret)).toMatchObject({ state: "nothing" });
+  });
+});
 
 describe("how long it lives", () => {
   it("pressed on day 1 and again on day 20: a fresh page each time, and paid on day 20", async () => {
@@ -96,7 +110,8 @@ describe("how long it lives", () => {
 
   it("the rental extended in between: everything open is more now, a fixed amount is the same", async () => {
     const { id: product } = await vehicle(shop);
-    const [from, to, later] = [minutes(60), minutes(DAY), minutes(2 * DAY)];
+    const now = Date.now();
+    const [from, to, later] = [minutes(60, now), minutes(DAY, now), minutes(2 * DAY, now)];
     const o = await order(shop, [{ product, from, to }], { charge: 300_000 });
     const before = (await money(shop, o.orderId)).open;
     const { secret } = await link(shop, o.orderId);
@@ -142,7 +157,7 @@ describe("how long it lives", () => {
 
   it("the order canceled: nothing to pay, its page is closed, and a restored order needs a new link", async () => {
     const { id: product } = await vehicle(shop);
-    const o = await order(shop, [{ product, from: minutes(DAY), to: minutes(2 * DAY) }], { charge: 300_000 });
+    const o = await order(shop, [{ product, ...between(DAY, 2 * DAY) }], { charge: 300_000 });
     const { secret } = await link(shop, o.orderId);
     await press(engine, secret);
     const canceled = await cancel(shop.members.staff.db, shop, o.orderId);

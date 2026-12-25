@@ -32,6 +32,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: Payment link (branch `platform/payment-link`, not merged)
+
+Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101003980` (its number may change at the join). Pretend provider only; without payment settings or a payment account for the shop nothing shows.
+
+- **For staff:** "Payment link" under "Take payment" on a booked order: everything open, a percentage of the order, or an amount of their own, never above what is open and never the deposit. The window shows the QR code, "Copy link", "Send", until when it lives and "Withdraw", and turns green when it is paid. Opened again it shows the same link.
+- **How long:** until it is paid, at most 30 days (Mark, 25 Dec 2026). Withdrawn, or the order canceled or archived: it ends at once. One living link for each order; a new one ends the old one. A restored order needs a new link.
+- **For the customer:** `/pay/link/<secret>`, without signing in: the shop's name, the amount and "Pay". Opening the address opens no page at the provider (chat apps open every address they are sent); pressing "Pay" does. Every press reads the order anew.
+- **Never two payable pages:** a press goes through `openPaymentPage()`, under the order's row. A page over money no longer owed is closed after the staff's press that changed it (`closeStaleSoon()` in `orderCall()`), or by the timer within 5 minutes.
+- **`closeOrderPage()`** is the card hold's (card-hold-3), taken over unchanged in `lib/payments/open.ts`.
+- **For the join with the card hold:** its `proxy.ts` makes `/pay/back` public with a helper of the same name, `isPublic`; both paths belong in it.
+- **Known:** "Pay" closes any other open page of the order, as the engine does. A link over a fixed amount or a percentage asks for less by what was noted on the order since it was made.
+
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
 
 On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
