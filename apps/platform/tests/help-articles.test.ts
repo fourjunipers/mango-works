@@ -128,6 +128,9 @@ export const PAPER_ARTICLES = [
   "shop-settings/papers.md",
 ];
 
+/** A shop's own booking page (online booking, part 3). The Thai text waits for review. */
+export const BOOKING_PAGE_ARTICLES = ["products/booking-page-photo-and-delivery.md"];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
   ...PAPER_ARTICLES,
@@ -138,6 +141,7 @@ const ALL_ARTICLES = [
   ...FLEET_CARE_ARTICLES,
   ...TEAM_ARTICLES,
   ...REPORT_ARTICLES,
+  ...BOOKING_PAGE_ARTICLES,
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */

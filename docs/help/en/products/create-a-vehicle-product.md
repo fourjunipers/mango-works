@@ -4,7 +4,7 @@ summary: Create a product such as "Honda Click 160", choose its kind and categor
 roles: [owner, manager]
 keywords: [new product, add model, make and model, bike model, kind, category, scooter, motorbike, car, boat, buffer, minimum age, licence class, book online, สินค้าใหม่, เพิ่มรุ่น, ประเภท, หมวด, มอเตอร์ไซค์, สกู๊ตเตอร์, รถยนต์]
 screens: [/[tenant]/products, /[tenant]/products/new, /[tenant]/products/[id]]
-updated: 2026-11-26
+updated: 2026-12-25
 ---
 
 # Create a vehicle product (what you rent out)
@@ -33,6 +33,7 @@ The product opens with "Product saved. Add its vehicles on the Units tab." and i
 
 - [Add a vehicle to your fleet](../fleet/add-a-vehicle.md)
 - [Set prices by rental length](price-by-rental-length.md)
+- [Add its photo for your booking page](booking-page-photo-and-delivery.md)
 
 To change a product later, open it, change the **Details** tab and press **Save**. A product that is on the Moto Mangos list (or waiting for review) keeps its kind: only its name, categories and the other details can change.
 

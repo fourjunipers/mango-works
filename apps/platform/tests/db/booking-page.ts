@@ -37,7 +37,7 @@ export function withBookingSecret() {
 
 /** As our server calls: no person, the anon token, the secret. */
 export const server = (
-  fn: "show_booking_page" | "book_from_page",
+  fn: "show_booking_page" | "book_from_page" | "booking_page_photo",
   args: object,
   secret: string | null = SECRET,
 ): Promise<Called> => callPublic(anonClient(), fn, { p_secret: secret, ...args });
@@ -93,6 +93,7 @@ export async function extra(
     amount = 20000,
     stock = 0,
     cover = false,
+    where = false,
   }: {
     type?: "gear" | "service";
     included?: number;
@@ -100,6 +101,8 @@ export async function extra(
     amount?: number;
     stock?: number;
     cover?: boolean;
+    /** "Ask where to bring it". */
+    where?: boolean;
   } = {},
 ) {
   const { data, error } = await shop.members.owner.db.rpc("create_general_product", {
@@ -112,7 +115,8 @@ export async function extra(
   if (error) throw new Error(error.message);
   const id = data as unknown as string;
   price(shop, id, type, amount);
-  if (cover) sqlValue(`update platform.products set damage_cover = true where id = '${id}';`);
+  if (cover || where)
+    sqlValue(`update platform.products set damage_cover = ${cover}, asks_where_to = ${where} where id = '${id}';`);
   link(shop, bike, id, type, { included, max });
   return id;
 }

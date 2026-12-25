@@ -261,6 +261,9 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
   // The booking page's settings: the server role reads them and never writes.
   sqlValue(`insert into platform.online_booking_settings (tenant_id, cancel_text)
     values ('${tenant.id}', 'Fixture');`);
+  // The model's photo: written by platform.save_product_photo() alone.
+  sqlValue(`insert into platform.product_photos (product_id, tenant_id, small, large)
+    values ('${model.id}', '${tenant.id}', '\\xffd8ff', '\\xffd8ff');`);
   const template = ok(
     await exactlyOne(
       service
@@ -873,6 +876,12 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     product_id: t.itemId,
     lead_time_hours: 1,
   }),
+  product_photos: (t) => ({
+    tenant_id: t.id,
+    product_id: t.modelId,
+    small: "\\xffd8ff",
+    large: "\\xffd8ff",
+  }),
   // A reservation is a rental of its own order (stage 2b): the shop's own.
   reservations: (t) => ({
     tenant_id: t.id,
@@ -1125,6 +1134,7 @@ const changes: Record<string, Row> = {
   maintenance_job_costs: { parts_cost: 1 },
   stock_movements: { note: "Hijacked" },
   product_listings: { lead_time_hours: 99 },
+  product_photos: { small: "\\xffd8ff00" },
   reservations: { state: "cancelled" },
   tax_profiles: { rate_bp: 0 },
   pricing_settings: { coupons_enabled: true },
@@ -1247,6 +1257,7 @@ describe("every tenant table", () => {
       "pricing_settings",
       "product_extras",
       "product_listings",
+      "product_photos",
       "product_pricing",
       "product_year_bands",
       "products",

@@ -67,6 +67,10 @@ const REVIEWED: Record<string, string> = {
   "platform_private.forget_booking_page_requests":
     "Rows of booking_page_requests a day old, `for update skip locked`: it never waits. Last of all in a booking.",
 
+  // ---- The models' photos (20270101003920).
+  "platform.save_product_photo":
+    "The vehicle product's row `for key share`, then its one photo's row: the order a product's delete takes them in. No advisory lock. Root CLAUDE.md, the photo of a model.",
+
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
