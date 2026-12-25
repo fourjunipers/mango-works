@@ -21,7 +21,7 @@ import {
   mergeDetails,
   mergePlan,
   tellApart,
-  type MergeDetail,
+  type MergeField,
   type MergeRead,
   type MergeRefusal,
   type MergeSide,
@@ -67,7 +67,11 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
   const [ticked, setTicked] = useState<string | null>(null);
   const [unticked, setUnticked] = useState(false);
   /** Details the database named, and for which two copies. */
-  const [named, setNamed] = useState<{ pair: string; fields: MergeDetail[] } | null>(null);
+  const [named, setNamed] = useState<{ pair: string; fields: MergeField[] } | null>(null);
+  /** Whose passport number stays, chosen for these two copies. Nothing is chosen for them. */
+  const [chosen, setChosen] = useState<{ copies: string; id: string } | null>(null);
+  const [unchosen, setUnchosen] = useState(false);
+  const numbers = useRef<HTMLInputElement>(null);
   /** A press for these two got no answer: they may be one already. */
   const [lost, setLost] = useState(false);
   const [merging, startMerging] = useTransition();
@@ -122,12 +126,18 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
   const plan = mergePlan(keep, merge, named?.pair === pair ? named.fields : []);
   const list = JSON.stringify([pair, plan.lost]);
   const accepted = plan.lost.length === 0 || ticked === list;
+  // The same choice whichever customer stays.
+  const copies = [first, second].map((side) => `${side.id} ${side.updatedAt}`).join(" ");
+  const numberOf = chosen?.copies === copies ? chosen.id : undefined;
+  const numberKnown = !plan.askNumber || numberOf !== undefined;
 
   const send = () => {
     setUnticked(!accepted);
-    if (!accepted) {
+    setUnchosen(!numberKnown);
+    if (!accepted || !numberKnown) {
       keepWarning();
-      tick.current?.focus();
+      // The first on the page of what is still missing.
+      (numberKnown ? tick : numbers).current?.focus();
       return;
     }
     setRefusal(null);
@@ -140,6 +150,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
             keepUpdatedAt: keep.updatedAt,
             mergeUpdatedAt: merge.updatedAt,
             accepted: plan.lost.map((l) => l.field),
+            ...(plan.askNumber ? { numberOf } : {}),
           }),
         lostAnswer,
       );
@@ -208,6 +219,7 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
               </span>
             </p>
           )}
+          {plan.photos > 0 && <p data-testid="merge-photos">{t("photos", { count: plan.photos })}</p>}
           {plan.filled.length > 0 && (
             <p>
               {t("filled", { fields: plan.filled.map((field) => tC(`field.${field}`)).join(", ") })}
@@ -217,13 +229,51 @@ export function MergeScreen({ slug, read }: { slug: string; read: MergeRead }) {
           {plan.tags && <p>{t("tags")}</p>}
           {plan.comesBack && <p>{t("comesBack")}</p>}
           {plan.account && <p>{t("account")}</p>}
+          {plan.askNumber && (
+            <fieldset
+              disabled={busy}
+              data-testid="merge-number"
+              aria-describedby={cn(`${ids}-other`, unchosen && `${ids}-unchosen`)}
+              className="min-w-0 rounded-lg border border-highlight-border bg-highlight p-3 text-highlight-foreground"
+            >
+              <legend className="float-left w-full font-semibold">{t("whichNumber")}</legend>
+              <div className="clear-left">
+                {[first, second].map((side) => (
+                  <label key={side.id} className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+                    <input
+                      ref={side === first ? numbers : undefined}
+                      type="radio"
+                      name={`${ids}-number`}
+                      checked={numberOf === side.id}
+                      className="size-5 shrink-0 accent-primary"
+                      onChange={() => {
+                        setChosen({ copies, id: side.id });
+                        setUnchosen(false);
+                      }}
+                    />
+                    <span className="min-w-0 break-words">
+                      {side.number?.state === "read"
+                        ? t("numberOf", { number: side.number.number, name: nameOf(side) })
+                        : t("numberUnreadable", { name: nameOf(side) })}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <p id={`${ids}-other`}>{t("numberOther")}</p>
+              {unchosen && (
+                <p id={`${ids}-unchosen`} role="alert" className="mt-1 text-destructive">
+                  {t("numberNeeded")}
+                </p>
+              )}
+            </fieldset>
+          )}
           {plan.lost.length > 0 && (
             <div className="rounded-lg border border-highlight-border bg-highlight p-3 text-highlight-foreground">
               <div data-testid="merge-lost" id={`${ids}-lost`}>
                 <ul>
                   {plan.lost.map(({ field, value }) => (
                     <li key={field} className="break-words whitespace-pre-line">
-                      {t("lost", { field: tC(`field.${field}`), value: value || t("empty") })}
+                      {t("lost", { field: tC(`field.${field}`), value: value === null ? t("notShown") : value || t("empty") })}
                     </li>
                   ))}
                 </ul>{" "}
@@ -325,6 +375,14 @@ function SideChoice({
                   {t("detail", { field: tC(`field.${field}`), value: side.shown[field] })}
                 </span>
               ),
+          )}
+          {side.number && side.number.state !== "none" && (
+            <span className="block break-words">
+              {t("detail", {
+                field: tC("field.passport_number"),
+                value: side.number.state === "read" ? side.number.number : tC("number.unreadable"),
+              })}
+            </span>
           )}
           <span className="block">{t("has", { count: side.orders })}</span>
           {(side.doNotRent || side.archived) && (

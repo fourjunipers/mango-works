@@ -3665,7 +3665,14 @@
         "server_error": "The shop's system couldn't do this. Nothing was merged. Try again.",
         "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept.",
         "read_failed": "These two customers couldn't be read. Try again."
-      }
+      },
+      "photos": "{count, plural, one {# document photo moves} other {# document photos move}}.",
+      "whichNumber": "Which passport number stays?",
+      "numberOf": "{number} ({name})",
+      "numberUnreadable": "{name}: this number can't be read any more",
+      "numberOther": "The other number will be lost.",
+      "numberNeeded": "Choose which passport number stays.",
+      "notShown": "can't be shown here"
     },
     "delete": {
       "title": "Delete customer",
@@ -3677,7 +3684,9 @@
         "details": "Phone, email, LINE ID, local address, notes, tags and language",
         "account": "The link to a Moto Mangos account",
         "flag": "“Do not rent” and its reason",
-        "history": "These details go from the change history too, and from the history of customers who were merged into this one."
+        "history": "These details go from the change history too, and from the history of customers who were merged into this one.",
+        "number": "The passport number",
+        "photos": "{count, plural, one {# document photo} other {# document photos}}, from Google Drive too"
       },
       "stays": {
         "title": "What stays",
@@ -3720,7 +3729,9 @@
         "server_error": "The shop's system couldn't do this. Nothing was deleted. Try again.",
         "no_answer": "No answer came back. The customer may have been deleted: look at the customer before you try again.",
         "read_failed": "This customer couldn't be read. Try again."
-      }
+      },
+      "filesLeft": "{count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive.",
+      "filesLeftLink": "See what is left in Settings"
     },
     "number": {
       "unreadable": "Can't be read, type it again.",

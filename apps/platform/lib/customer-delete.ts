@@ -16,6 +16,8 @@ export type DeleteCustomer = {
   archived: boolean;
   /** Every order that names them, drafts and archived ones too. */
   orders: number;
+  /** Document photos that go too. Missing while file storage is off for the site: nothing of it shows. */
+  photos?: number;
 };
 
 /** Why a customer was not deleted, each with its words (Customers.delete.refusal). */
@@ -61,7 +63,8 @@ export type DeleteRefusal = {
   /** An earlier press got no answer, and this one doesn't settle it. */
   unsure?: true;
 };
-export type DeleteAnswer = { ok: true } | DeleteRefusal;
+/** `filesLeft`: photos that wait to be deleted from the shop's Google Drive. */
+export type DeleteAnswer = { ok: true; filesLeft?: number } | DeleteRefusal;
 export type DeleteRead = { ok: true; customer: DeleteCustomer } | DeleteRefusal;
 
 /** What "Delete anyway" was ticked for: these orders, these amounts, this many. */

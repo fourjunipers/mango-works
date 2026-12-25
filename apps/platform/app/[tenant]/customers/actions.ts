@@ -28,7 +28,7 @@ import {
 } from "@/lib/customers";
 import type { DeleteAnswer } from "@/lib/customer-delete";
 import { sendDelete, type DeleteRequest } from "@/lib/customer-delete-data";
-import { isMergeDetail, type MergeRefusal } from "@/lib/customer-merge";
+import { isMergeField, type MergeRefusal } from "@/lib/customer-merge";
 import { sendMerge, type MergeRequest } from "@/lib/customer-merge-data";
 import {
   customerCall,
@@ -313,7 +313,7 @@ export async function mergeCustomers(
 ): Promise<{ ok: true } | MergeRefusal> {
   const m = await member(slug);
   if (!m || !managesCustomers(m.membership.role)) return { ok: false, reason: "not_allowed" };
-  const { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted } = input;
+  const { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted, numberOf } = input;
   if (
     !isCustomerId(text(keepId)) ||
     !isCustomerId(text(mergeId)) ||
@@ -327,9 +327,11 @@ export async function mergeCustomers(
     mergeId,
     keepUpdatedAt,
     mergeUpdatedAt,
-    accepted: accepted.filter(isMergeDetail),
+    accepted: accepted.filter(isMergeField),
+    ...(isCustomerId(text(numberOf)) ? { numberOf } : {}),
   });
-  if (answer.ok) changed(slug);
+  // With the other number chosen the kept customer was saved, whatever the merge said.
+  if (answer.ok || numberOf === mergeId) changed(slug);
   return answer;
 }
 

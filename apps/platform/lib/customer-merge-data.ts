@@ -2,16 +2,24 @@ import "server-only";
 import type { createClient } from "@mango/db/platform-server";
 import { nameOf } from "./customer-choices";
 import {
-  isMergeDetail,
+  isMergeField,
   isMergeReason,
+  sameNumber,
   mergeDetails,
   mergeReasonOfError,
   readReasonOfError,
   type MergeDetail,
+  type MergeField,
+  type MergeNumber,
   type MergeRead,
   type MergeRefusal,
   type MergeSide,
 } from "./customer-merge";
+import { customerCall } from "./customers-data";
+import { filesConfig } from "./files/config";
+import type { FilesDb } from "./files/connect";
+import { shownNumber } from "./files/customer-number";
+import { recordFiles } from "./files/delete";
 
 /**
  * The merge page's read and its one write, as the signed-in member (the
@@ -22,6 +30,13 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 
 const columns =
   "id, full_name, phone, email, line_id, nationality, language, local_address, notes, tags, do_not_rent, do_not_rent_reason, archived_at, updated_at, merged_into_id, anonymised_at, marketplace_account_id";
+/** With the passport number, locked: not read while file storage is off for the site. */
+const withNumber = `${columns}, passport_number` as const;
+
+const numberOfRow = (tenantId: string, stored: string | null): MergeNumber => {
+  const { number, unreadable } = shownNumber(tenantId, stored);
+  return unreadable ? { state: "unreadable" } : number === null ? { state: "none" } : { state: "read", number };
+};
 
 /**
  * Both customers in one read, in the caller's own shop, with how many orders
@@ -42,8 +57,16 @@ export async function readMergePair(
       .select("id", { count: "exact", head: true })
       .eq("tenant_id", tenantId)
       .eq("customer_id", id);
-  const [both, ...counted] = await Promise.all([
-    db.from("customers").select(columns).eq("tenant_id", tenantId).in("id", ids),
+  const on = filesConfig() !== null;
+  const photosOf = async (id: string) =>
+    on ? recordFiles(db as unknown as FilesDb, tenantId, "customer", id) : null;
+  const [both, photos, ...counted] = await Promise.all([
+    db
+      .from("customers")
+      .select(on ? withNumber : (columns as typeof withNumber))
+      .eq("tenant_id", tenantId)
+      .in("id", ids),
+    Promise.all(ids.map(photosOf)),
     orders(ids[0]),
     orders(ids[1]),
   ]);
@@ -64,6 +87,10 @@ export async function readMergePair(
       console.error("customer call failed", "merge: orders", error?.code ?? "");
       return { ok: false, reason: "read_failed" };
     }
+  if (photos.some((list) => list && !list.ok)) {
+    console.error("customer call failed", "merge: photos");
+    return { ok: false, reason: "read_failed" };
+  }
   const sides = rows.map((found, i): MergeSide => {
     const row = found!;
     const details = Object.fromEntries(
@@ -85,6 +112,12 @@ export async function readMergePair(
       hasTags: row.tags.length > 0,
       hasAccount: row.marketplace_account_id !== null,
       orders: counted[i].count!,
+      ...(on
+        ? {
+            number: numberOfRow(tenantId, row.passport_number),
+            photos: photos[i]?.ok ? photos[i].files.length : 0,
+          }
+        : {}),
     };
   });
   return { ok: true, sides: [sides[0], sides[1]] };
@@ -97,7 +130,9 @@ export type MergeRequest = {
   keepUpdatedAt: string;
   mergeUpdatedAt: string;
   /** The details that were shown as lost and ticked. */
-  accepted: readonly MergeDetail[];
+  accepted: readonly MergeField[];
+  /** Whose passport number stays, when both have one: the id of one of the two. */
+  numberOf?: string;
 };
 
 type Answer = {
@@ -113,19 +148,28 @@ type Answer = {
  * accepted, so it says what would be lost; only when every detail it names
  * was ticked is it asked again with accept_lost. In between nothing can
  * change unseen: both calls name the same updated_at of each customer.
+ *
+ * Two passport numbers: the database keeps the kept customer's. When the
+ * person chose the other one, it is first saved on the kept customer (the
+ * locked text as it is: it is bound to the shop, not to a customer), then
+ * the two are merged. By then the database has said that nothing else stands
+ * in the way, so a refusal after that is a busy row or somebody's change:
+ * the kept customer's own number is put back. If even that fails, or our
+ * server stops in between, both customers hold the number that was chosen:
+ * the one that is lost is the one the person gave up.
  */
 export async function sendMerge(
   db: Client,
   tenantId: string,
-  { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted }: MergeRequest,
+  { keepId, mergeId, keepUpdatedAt, mergeUpdatedAt, accepted, numberOf }: MergeRequest,
 ): Promise<{ ok: true } | MergeRefusal> {
-  const ask = async (acceptLost: boolean): Promise<{ ok: true } | MergeRefusal> => {
+  const ask = async (acceptLost: boolean, keptAt = keepUpdatedAt): Promise<{ ok: true } | MergeRefusal> => {
     const { data, error } = await db.rpc("merge_customers", {
       p_tenant_id: tenantId,
       p_request: {
         keep_id: keepId,
         merge_id: mergeId,
-        keep_updated_at: keepUpdatedAt,
+        keep_updated_at: keptAt,
         merge_updated_at: mergeUpdatedAt,
         accept_lost: acceptLost,
       },
@@ -146,9 +190,13 @@ export async function sendMerge(
       };
     }
     if (answer.reason === "details_lost") {
-      const fields = Array.isArray(answer.fields) ? answer.fields : [];
+      const said: unknown[] = Array.isArray(answer.fields) ? answer.fields : [];
+      // Two keys while a key change runs: our server compares the two itself.
+      const fields = said.map((field) =>
+        field === "passport_number_not_compared" ? "passport_number" : field,
+      );
       // One with no name here couldn't be shown, so it can't be accepted.
-      if (fields.length === 0 || !fields.every(isMergeDetail)) {
+      if (fields.length === 0 || !fields.every(isMergeField)) {
         console.error("customer call failed", "merge_customers", "unknown detail");
         return { ok: false, reason: "server_error" };
       }
@@ -158,5 +206,49 @@ export async function sendMerge(
   };
   const first = await ask(false);
   if (first.ok || first.reason !== "details_lost") return first;
-  return first.fields!.every((field) => accepted.includes(field)) ? ask(true) : first;
+  const ticked = (fields: readonly MergeField[]) => fields.every((field) => accepted.includes(field));
+  // Without a passport number in it, or while the page can't ask about one:
+  // every detail named has to be ticked.
+  if (!filesConfig() || !first.fields!.includes("passport_number"))
+    return ticked(first.fields!) ? ask(true) : first;
+
+  const others = first.fields!.filter((field) => field !== "passport_number");
+  const refused = (askNumber: boolean): MergeRefusal => ({
+    ok: false,
+    reason: "details_lost",
+    fields: others,
+    ...(askNumber ? { askNumber } : {}),
+  });
+  const { data, error } = await db
+    .from("customers")
+    .select("id, passport_number")
+    .eq("tenant_id", tenantId)
+    .in("id", [keepId, mergeId]);
+  // Nothing was written yet: a read that failed says no more than that.
+  if (error) {
+    console.error("customer call failed", "merge: numbers", error.code ?? "");
+    return { ok: false, reason: "server_error" };
+  }
+  const storedOf = (id: string) => data.find((row) => row.id === id.toLowerCase())?.passport_number ?? null;
+  const [kept, other] = [storedOf(keepId), storedOf(mergeId)];
+  const same = sameNumber(numberOfRow(tenantId, kept), numberOfRow(tenantId, other));
+  if (!same && numberOf !== keepId && numberOf !== mergeId) return refused(true);
+  if (!ticked(others)) return refused(false);
+  if (same || numberOf === keepId) return ask(true);
+
+  const put = (expected: string, stored: string | null) =>
+    customerCall<{ updated_at: string }>(db, "save_customer", {
+      p_tenant_id: tenantId,
+      p_customer: { id: keepId, expected_updated_at: expected, passport_number: stored },
+    });
+  const moved = await put(keepUpdatedAt, other);
+  if (!moved.ok)
+    return { ok: false, reason: isMergeReason(moved.reason) ? moved.reason : "server_error" };
+  const answer = await ask(true, moved.updated_at);
+  // No answer: they may be one already, with the number that was chosen.
+  if (!answer.ok && answer.reason !== "no_answer") {
+    const back = await put(moved.updated_at, kept);
+    if (!back.ok) console.error("customer call failed", "merge: number back", back.reason);
+  }
+  return answer;
 }

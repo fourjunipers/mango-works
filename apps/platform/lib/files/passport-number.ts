@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { seal, sealedWithNewestKey, unseal, type FilesKey } from "./crypto";
-import { PASSPORT_NUMBER_LETTERS, PASSPORT_NUMBER_MAX } from "./passport-shape";
+import { evenedNumber, PASSPORT_NUMBER_LETTERS, PASSPORT_NUMBER_MAX } from "./passport-shape";
 
 /**
  * The passport number (the building plan, revision 2, section 5): locking
@@ -47,16 +47,13 @@ const AGREEMENT_PART = /^[0-9a-f]{32}:v1[.][A-Za-z0-9_-]{1,32}[.][A-Za-z0-9_-]+$
 
 const binding = (tenantId: string, id: string) => `passport-number:${tenantId}:${id}`;
 
-/** Capitals, spaces and hyphens evened out: for the fingerprint only, never for what is stored. */
-const evened = (number: string) => number.toUpperCase().replace(/[ -]/g, "");
-
 /** The fingerprint's own key: never the key that locks. */
 const fingerprintKey = (keys: readonly FilesKey[]) =>
   createHmac("sha256", keys[0].key).update("mango-works passport fingerprint v1").digest();
 
 /** The fingerprint alone, 64 hex, made with the newest key. In a stored text it stands behind that key's id. */
 export function passportFingerprint(keys: readonly FilesKey[], tenantId: string, number: string): string {
-  return createHmac("sha256", fingerprintKey(keys)).update(`${tenantId}\n${evened(number)}`, "utf8").digest("hex");
+  return createHmac("sha256", fingerprintKey(keys)).update(`${tenantId}\n${evenedNumber(number)}`, "utf8").digest("hex");
 }
 
 export type Locked = { ok: true; stored: string } | { ok: false; reason: "empty" | "too_long" | "bad_input" };
