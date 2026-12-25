@@ -10,7 +10,7 @@ import type { StepWish } from "@/lib/payments/hold-shown";
 import { closeOrderPage } from "@/lib/payments/open";
 import { askedAgo, askStep, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
 import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
-import { addCharge, brokenInvariants, makeOrder, money } from "./ledger";
+import { addCharge, asStaff, brokenInvariants, makeOrder, money } from "./ledger";
 import { at, openAccount, redLines, refusing, rowsOf, sumsOf, withPaymentsSecret } from "./payment-books";
 import { engineOn, newWorld, pagesOf, refOf, standingOf, type TestEngine, type World } from "./payment-engine";
 
@@ -280,6 +280,49 @@ describe("the card window", () => {
       locale: "auto",
     });
     expect(page.title).toMatch(/^Deposit, order \d+$/);
+  });
+
+  const cash = async (orderId: string, amount: number) => {
+    const { data } = await asStaff(shop.members.staff.db, "record_deposit", shop, {
+      order_id: orderId, kind: "deposit_in", amount, method: "cash",
+    });
+    expect(data).toMatchObject({ ok: true });
+  };
+  const covers = (orderId: string) =>
+    JSON.parse(sqlValue(`select jsonb_agg(jsonb_build_array(kind, amount, deposit_covers) order by kind)
+      from platform.payments where order_id = '${orderId}';`)) as unknown;
+
+  it("7,000.00 asked and 2,000.00 of it taken in cash: the page is over 5,000.00 (row 2)", async () => {
+    const orderId = await makeOrder(shop);
+    await addCharge(shop, orderId, { total: OPEN, deposit: 700_000 });
+    await cash(orderId, 200_000);
+    expect(await ask(orderId)).toMatchObject({ ok: true, amount: HELD });
+  });
+
+  it("nobody gives a card: the page closes by its time, and no row is written (row 4)", async () => {
+    const orderId = await order();
+    const page = await ask(orderId);
+    if (!page.ok) throw new Error(page.reason);
+    const real = await standingOf(engine, account, refOf(page.pageId));
+    const later = engineOn(world, {
+      paymentsFor: (a) => ({
+        ...world.paymentsFor(a),
+        standing: async () => ({ ok: true, standing: { ...real, state: "expired", open: [], page: { ...real.page, address: null } } }),
+      }) as never,
+    });
+    expect(await readCardHold(later, db(), shop.id, orderId, page.pageId, true)).toMatchObject({ ok: true, page: { stands: "ended" } });
+    expect(sumsOf(orderId)).toEqual([]);
+  });
+
+  it("cash is taken and the card held at the same moment: both stand, the hold covers nothing more, and it can go (row 16)", async () => {
+    const orderId = await order();
+    const page = await ask(orderId);
+    if (!page.ok) throw new Error(page.reason);
+    await cash(orderId, HELD);
+    world.customer.pays(refOf(page.pageId), { method: "card" });
+    expect(await readCardHold(engine, db(), shop.id, orderId, page.pageId, true)).toMatchObject({ ok: true, page: { stands: "held" } });
+    expect(covers(orderId)).toEqual([["deposit_hold", HELD, 0], ["deposit_in", HELD, HELD]]);
+    expect(await press(letGoWish({ orderId, pageId: page.pageId, ref: "" }))).toMatchObject({ ok: true });
   });
 
   it("take cash instead: the page is closed there first (row 3)", async () => {
