@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { answered } from "@/lib/no-answer";
 import type { CheckAnswer } from "@/lib/payments/order";
 import type { RedLine, ShownPage, Stands } from "@/lib/payments/shown";
+import { LetHoldGo } from "./keep-from-hold";
 
 const TONES: Record<Stands, Tone> = {
   waiting: "info",
@@ -23,7 +24,11 @@ const TONES: Record<Stands, Tone> = {
   ended: "neutral",
 };
 
-/** One line for each page, "Check now", and the red lines. `pages` null: they couldn't be read. */
+/**
+ * One line for each page, "Check now", and the red lines. `pages` null: they
+ * couldn't be read. A canceled order whose card hold still stands says so,
+ * with "Let go": a cancel lets no hold go.
+ */
 export function PaymentLines({
   slug,
   orderId,
@@ -31,6 +36,7 @@ export function PaymentLines({
   pages,
   redLines,
   askManager = false,
+  canceled = false,
 }: {
   slug: string;
   orderId: string;
@@ -39,9 +45,13 @@ export function PaymentLines({
   redLines: RedLine[];
   /** Something needs a manager, and this member isn't one. */
   askManager?: boolean;
+  /** The order is canceled. */
+  canceled?: boolean;
 }) {
   const t = useTranslations("OnlinePayments");
   const locale = useLocale();
+  // Kept here: the line itself changes as soon as the hold is let go.
+  const [going, setGoing] = useState<ShownPage | null>(null);
   return (
     <section aria-label={t("title")} data-testid="order-payments" className="mb-4 flex flex-col gap-3 text-sm">
       {pages?.length !== 0 && (
@@ -50,6 +60,15 @@ export function PaymentLines({
             <ul className="flex min-w-0 flex-col gap-1.5">
               {pages.map((page) => {
                 const f = orderFormat(locale, page.currency, timeZone);
+                if (canceled && page.kind === "hold" && page.stands === "held")
+                  return (
+                    <li key={page.id} data-stands="held" data-still-held className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="font-semibold">{t("stillHeld", { amount: f.money(page.amount) })}</span>
+                      <Button type="button" variant="outline" className="h-11 px-3" onClick={() => setGoing(page)}>
+                        {t("letGo")}
+                      </Button>
+                    </li>
+                  );
                 return (
                   <li key={page.id} data-stands={page.stands} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-medium">{t(`kind.${page.kind}`)}</span>
@@ -79,6 +98,16 @@ export function PaymentLines({
             <RedLineItem key={line.id} slug={slug} line={line} timeZone={timeZone} />
           ))}
         </ul>
+      )}
+      {going && (
+        <LetHoldGo
+          open
+          slug={slug}
+          orderId={orderId}
+          hold={{ ...going, step: going.step ?? null }}
+          timeZone={timeZone}
+          onClose={() => setGoing(null)}
+        />
       )}
     </section>
   );

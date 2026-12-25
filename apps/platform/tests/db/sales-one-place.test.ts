@@ -217,6 +217,12 @@ const REVIEWED: Record<string, string> = {
   "platform.make_payment_link":
     "One order's open amount and paid money, to say how much a new link may ask for. It writes no ledger row.",
 
+  // The card hold (20270101003960): a wish and its key, never money.
+  "platform.ask_hold_step":
+    "What one hold has left (deposit_left()) and what one order still owes, to refuse more. It writes no ledger row.",
+  "platform.record_deposit":
+    "Looks whether the deposit staff want to keep is a card hold, to refuse it. No sum.",
+
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
   "platform.return_early": "One order's figures, answered.",

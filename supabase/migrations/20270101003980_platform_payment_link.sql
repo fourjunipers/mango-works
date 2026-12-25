@@ -49,7 +49,7 @@ do $guard$
 begin
   if (select md5(p.prosrc) from pg_proc p
       where p.oid = to_regprocedure('public.open_payment_page(text,uuid,uuid,jsonb)'))
-    is distinct from '0328357b73c99508ef45140bf2cd475a'
+    is distinct from 'd3cf9925514f0bf6448aa7ffa7a939aa'
   then
     raise exception 'payment-link: public.open_payment_page() is not the newest body';
   end if;
@@ -640,6 +640,15 @@ begin
   for share;
   if not found then
     return jsonb_build_object('ok', false, 'reason', 'no_account');
+  end if;
+  -- Card hold: a Keep without an answer may have taken the same money. No new
+  -- one can come while the order's row is held.
+  if v_kind = 'payment' and exists (
+    select 1 from platform_private.hold_steps s
+    where s.tenant_id = p_tenant_id and s.order_id = p_order_id
+      and s.what = 'keep' and s.ended_at is null)
+  then
+    return jsonb_build_object('ok', false, 'reason', 'keep_open');
   end if;
 
   v_money := platform_private.order_money_core(p_tenant_id, p_order_id);

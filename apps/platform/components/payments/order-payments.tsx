@@ -31,6 +31,7 @@ export async function OrderPayments({
       pages={read ? shownPages(read.pages, new Date().getTime()) : null}
       redLines={read?.red_lines ?? []}
       askManager={read?.ask_manager}
+      canceled={read?.order_status === "canceled"}
     />
   );
 }

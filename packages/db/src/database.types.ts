@@ -2168,6 +2168,9 @@ isOneToOne: false
 "archive_settled_orders":
 { Args: { "p_now"?: string,"p_tenant_id"?: string }; Returns: Json
                            },
+"ask_hold_step":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "assign_order_units":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
@@ -3287,6 +3290,12 @@ isOneToOne: true
                            },
 "finish_upload":
 { Args: { "p_file_id": string,"p_mime"?: string,"p_outcome": string,"p_parents"?: Json,"p_readable_root"?: string,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
+                           },
+"hold_step":
+{ Args: { "p_secret": string,"p_send": boolean,"p_step_id": string }; Returns: Json
+                           },
+"hold_step_done":
+{ Args: { "p_code": string,"p_secret": string,"p_step_id": string }; Returns: Json
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean

@@ -40,8 +40,7 @@ Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101003980`
 - **How long:** until it is paid, at most 30 days (Mark, 25 Dec 2026). Withdrawn, or the order canceled or archived: it ends at once. One living link for each order; a new one ends the old one. A restored order needs a new link.
 - **For the customer:** `/pay/link/<secret>`, without signing in: the shop's name, the amount and "Pay". Opening the address opens no page at the provider (chat apps open every address they are sent); pressing "Pay" does. Every press reads the order anew.
 - **Never two payable pages:** a press goes through `openPaymentPage()`, under the order's row. A page over money no longer owed is closed after the staff's press that changed it (`closeStaleSoon()` in `orderCall()`), or by the timer within 5 minutes.
-- **`closeOrderPage()`** is the card hold's (card-hold-3), taken over unchanged in `lib/payments/open.ts`.
-- **For the join with the card hold:** its `proxy.ts` makes `/pay/back` public with a helper of the same name, `isPublic`; both paths belong in it.
+- **Joined with the card hold** (card-hold-4). It was built on engine-4, so its migration `20270101003960` is rewritten here on engine-5's texts: `open_payment_page()` keeps the account's row `for share`, `order_payment_pages()` keeps `payment_page_shown()` and `ask_manager`, and its guard names engine-5's bodies. Nothing else in it changed. While a "Keep" has no answer, a press of a link says "try again" and opens nothing.
 - **Known:** "Pay" closes any other open page of the order, as the engine does. A link over a fixed amount or a percentage asks for less by what was noted on the order since it was made.
 
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
@@ -61,6 +60,19 @@ On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migr
 - **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing); the order says so. An online order can't be restored by staff.
 - **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
 
+## 25 Dec 2026: The deposit as a hold on a card, part A (branch `platform/card-hold`, not merged)
+
+Plan: `card-hold-and-pay-when-booking.md`, part A. Pretend provider only. Of the windows, only Let go is reachable, and only on a canceled order (below); the rest waits for the payment window.
+
+- **Database** (`20270101003960`): `payment_pages.hold_ref`, `hold_ends_at` and `hold_taken`; the table `platform_private.hold_steps` (a wish and its key, never money); `platform.ask_hold_step()` for staff; `public.hold_step()` and `public.hold_step_done()` for our server. Four bodies created again, each the newest one with an addition: `level_hold()`, `order_payment_pages()`, `record_deposit()` (staff can't keep a card hold by hand: `card_hold`), `open_payment_page()`. No shop's address can be "pay".
+- **Keep a part, Let go**: `askHoldStep()` (`lib/payments/card-hold.ts`) and `doHoldStep()` (`hold.ts`). Keeping is for who may refund, never more than is open or held; letting go is for everybody who takes money. An unanswered step can only be sent again as it was, for a day. Every look settles it, the timer's too: done, ended another way, or given up when the hold stands untouched 5 minutes after it was sent last; then Keep or Let go can be asked anew.
+- **Keep and a payment page exclude each other**: Keep is refused while one is open (`page_open`, "Close the payment page first."), and `openPaymentPage()` answers `keep_open` while a Keep has no answer. **The payment window and the booking page need words for `keep_open`.**
+- **What was taken**: `order_payment_pages()` answers `taken: { amount, in_books }`. "Kept" is said only with `in_books`; else "taken, but not in the books yet: tell the manager".
+- **A canceled order whose hold stands** says "5,000 still held on a card" with Let go, on the order's own payment line (`payment-lines.tsx`). For the order page's chats: `order_payment_pages()` answers `order_status`, and such a hold is a page of kind `hold` with state `held`. If the new order page or its Deposit card shows holds itself, it must say the same there and open `LetHoldGo`.
+- **The customer comes back** to `/pay/back` (open without signing in): it says thank you, or that nothing was held, and reads nothing.
+- **Windows**: `card-hold-window.tsx` and Keep in `keep-from-hold.tsx`, shown by tests only.
+- **Left for later**: the deposit card, the pickup form, the settling of the deposit and the order page; "Kept from a card hold: refund it in Stripe" in the refund window.
+
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
 
 Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment books (part 1). Runs with the pretend provider only. **Off** without `PAYMENTS_DB_SECRET`, `PAYMENTS_ENVIRONMENT` and `MW_SITE_URL`, or without a payment account for the shop: nothing on any screen, and the addresses answer 404.
@@ -79,7 +91,7 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **For part 4:** a hold's row is opened with `kind: "hold", part: "deposit"`; after taking or letting go call `lookAtPage()`. The timer looks at a hold every six hours; what changed is asked every hour, and "Check now" is at once.
 - **For part 6:** give the hold on the vehicle 42 minutes or more; call `lookAtPage()` when the customer comes back; put nothing secret into `returnPath`. `already_paid` and `being_paid` mean look, never open again; `no_answer` means "still checking, please don't pay again".
 - **Closing an open page** before money is taken another way: `closeOrderPage()`, built by the card hold part (card-hold-3), not here.
-- **Open, for the join with the card hold part** (`20270101003960`, card-hold-3): it creates `platform.order_payment_pages()` again from engine-4's text. At the join its version must take over `payment_page_shown(g)` for `state`, and `ask_manager`; without them the order says "Paid" after a refund and staff aren't sent to a manager. `payment-engine-timer.test.ts` ("what the order says") fails until then.
+- **Done in the payment link's branch: the join with the card hold part** (`20270101003960`, card-hold-3): it creates `platform.order_payment_pages()` again from engine-4's text. At the join its version must take over `payment_page_shown(g)` for `state`, and `ask_manager`; without them the order says "Paid" after a refund and staff aren't sent to a manager. `payment-engine-timer.test.ts` ("what the order says") fails until then.
 - **The deposit** (`part: "deposit"`) asks what the deposit rule says is still to pay, `deposit_due` of `order_money_core()`: a hold that the bank let go after 7 days is not asked for again.
 - **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
 

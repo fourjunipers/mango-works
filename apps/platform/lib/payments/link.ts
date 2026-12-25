@@ -108,6 +108,8 @@ export async function pressLink(
       return { ok: false, reason: "checking" };
     case "no_answer":
     case "try_again":
+    // A "Keep" from a card hold has no answer yet: it may be taking the same money.
+    case "keep_open":
       return { ok: false, reason: "try_again" };
     default:
       return { ok: false, reason: "failed" };

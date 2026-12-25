@@ -21,7 +21,14 @@ export async function readOrderPayments(
     return null;
   }
   const answer = data as unknown as ({ ok: true } & OrderPayments) | { ok: false } | null;
-  return answer?.ok ? { pages: answer.pages, red_lines: answer.red_lines, ask_manager: answer.ask_manager } : "not_allowed";
+  return answer?.ok
+    ? {
+        order_status: answer.order_status,
+        pages: answer.pages,
+        red_lines: answer.red_lines,
+        ask_manager: answer.ask_manager,
+      }
+    : "not_allowed";
 }
 
 export type CheckProblem = "not_allowed" | "no_answer" | "try_again" | "not_written" | "not_understood" | "failed";
