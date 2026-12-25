@@ -7,16 +7,16 @@ Each function starts from its newest body. The md5 is of the body (`pg_proc.pros
 | Function | Newest body before | md5 before | md5 after | Lines + / - | What changed |
 | --- | --- | --- | --- | --- | --- |
 | `platform_private.deposits_required` | 20261206000100 | `deacb793c3cdae0689d9d4a4a05aa096` | `9da49e661ab35d57f962b2de5694e211` | 27 / 13 | Answers `mode`. Asked is 0 under "No deposit"; else a rental's `deposit_asked` wins over its lines; a returned rental asks nothing |
-| `platform_private.order_deposits` | 20261206000100 | `a2878ffe68973996d36a92b57336d9b7` | `f42549a6931f9b024ce64456fdea7306` | 66 / 11 | Each entry's `covers`; `coverage`, the parts that cover: what is still in hand (any bike), a hold that ended (the bikes there before it ended), a kept part (the bikes there when its entry was written, after the money in hand for them); `covered`, their sum as far as those bikes ask; `due` |
+| `platform_private.order_deposits` | 20261206000100 | `a2878ffe68973996d36a92b57336d9b7` | `c941579f4e8602addd3c0294d5133044` | 66 / 11 | Each entry's `covers`; `coverage`, the parts that cover: what is still in hand (any bike), a hold that ended (the bikes there before it ended), a kept part (the bikes there when its entry was written, after the money in hand for them); `covered`, their sum as far as those bikes ask; `due` |
 | `platform_private.order_money_core` | 20261206000100 | `0ecbc2877ddbd4efe769620715fe7cde` | `8d4d853d5fe078283545f6cdaab02202` | 4 / 0 | Passes `deposit_due` on. No balance, open or credit figure changes |
-| `platform_private.record_deposit` | 20270101003740 (Credit card) | `19aa5a9f9d3d05f0d8121a45a9b650d4` | `c343fde67e579d4f6614412777622d04` | 14 / 2 | A `deposit_in` or `deposit_hold` stores `deposit_covers`: the smaller of its amount and what was to pay just before it |
-| `platform.swap_rental_unit` | 20270101003300 | `7e216e79b393627b7a6d82397b59d335` | `b26084b381d56596cef26c2dfe1ebe40` | 33 / 2 | Takes `"deposit_more"` (a JSON whole number, plus or minus, or null) only when it is this change's own number, worked out again under the order's row ("Per vehicle": the new bike's deposit less the old one's, no more off than the rental asks; else 0). Another number: `total_changed`, nothing written. Writes `rentals.deposit_asked`. Absent: nothing changes |
+| `platform_private.record_deposit` | 20270101003740 (Credit card) | `19aa5a9f9d3d05f0d8121a45a9b650d4` | `dea27a0c4d319114520bc48b4e8eaa1d` | 14 / 2 | A `deposit_in` or `deposit_hold` stores `deposit_covers`: the smaller of its amount and what was to pay just before it |
+| `platform.swap_rental_unit` | 20270101003300 | `7e216e79b393627b7a6d82397b59d335` | `f99a93ec99c649ae6995b9b3f1a1abd9` | 33 / 2 | Takes `"deposit_more"` (a JSON whole number, plus or minus, or null) only when it is this change's own number, worked out again under the order's row ("Per vehicle": the new bike's deposit less the old one's, no more off than the rental asks; else 0). Another number: `total_changed`, nothing written. Writes `rentals.deposit_asked`. Absent: nothing changes |
 | `platform.order_history` | 20270101002950 | `27ba7713253e39d44bd107703d481a97` | `7bfc723ec6177866448ed6ae547f994c` | 5 / 2 | The event `set_deposit`, with `deposit_mode` and `amount` |
-| `platform.set_order_deposit` | new | | `3e1f441cf2dafe22754424227d90caaa` | 159 | The pencil: who may (`staff_can_change_price`), `orders.deposit_mode`, each bike's `rentals.deposit_asked`, History, a key for a lost answer |
+| `platform.set_order_deposit` | new | | `bc3e067bef58de6d14450d0186762210` | 159 | The pencil: who may (`staff_can_change_price`), `orders.deposit_mode`, each bike's `rentals.deposit_asked`, History, a key for a lost answer |
 
 `platform.record_deposit` (the public wrapper, `8ce280830360295c712592717cca176b`) and `platform.order_deposits` (`fa7fe67ffd2375728d606d6ef6ec1aed`) are not touched.
 
-After the migration on a fresh database: 485 functions in `platform`, `platform_private` and `public`; the md5 over their names, arguments and bodies in order is `217ca3723cee9edb909eebea20d916cb`.
+After the migration on a fresh database: 485 functions in `platform`, `platform_private` and `public`; the md5 over their names, arguments and bodies in order is `59f1ba0fbf47afae624d6da035adc663`.
 
 ## New columns
 

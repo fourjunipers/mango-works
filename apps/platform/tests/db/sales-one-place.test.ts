@@ -335,7 +335,7 @@ const CHECKS: Record<string, string> = {
   // The deposit rule (20270101003745): how much of what was asked a deposit
   // entry covered, only on a deposit entry's row. No money that moved: a
   // report's plus and minus are the row's amount, as before.
-  payments_deposit_covers_check: "369af99c67d6e5932a3aec7c4a6a3b71",
+  payments_deposit_covers_check: "9e3e07113d9c3cdb261e0338f26a7730",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
   // Papers 1.R: what a refund's invoice had left, only on a refund's row; a

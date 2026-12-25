@@ -1242,9 +1242,11 @@ begin
          where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = n.id),
         0) end,
       case when o.deposit_mode <> 'none' and s.deposit_mode = 'per_product' then
-        coalesce((select p.deposit from platform.products p where p.id = v_unit.product_id),
+        coalesce((select g.deposit from platform.product_pricing g
+            where g.tenant_id = p_tenant_id and g.product_id = v_unit.product_id),
           s.deposit_amount, 0)
-        - coalesce((select p.deposit from platform.products p where p.id = v_old.product_id),
+        - coalesce((select g.deposit from platform.product_pricing g
+            where g.tenant_id = p_tenant_id and g.product_id = v_old.product_id),
           s.deposit_amount, 0)
       else 0 end
     into v_deposit_asks, v_deposit_own

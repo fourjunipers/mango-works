@@ -113,8 +113,9 @@ type Order = {
 async function fleet(n = 4) {
   const [click, cb] = await Promise.all([vehicle(shop, n), vehicle(shop, n)]);
   const done = sql(`
-    update platform.products set deposit = ${CLICK * B} where id = '${click.id}';
-    update platform.products set deposit = ${CB * B} where id = '${cb.id}';`);
+    insert into platform.product_pricing (tenant_id, product_id, product_type, currency, deposit)
+    values ('${shop.id}', '${click.id}', 'vehicle', 'THB', ${CLICK * B}), ('${shop.id}', '${cb.id}', 'vehicle', 'THB', ${CB * B})
+    on conflict (product_id) do update set deposit = excluded.deposit;`);
   if (done.failed) throw new Error(done.failed);
   return { click, cb };
 }
@@ -440,7 +441,8 @@ async function numbers(o: Order): Promise<Row> {
   const state = depositStateOf(d as unknown as DepositRead)!;
   expect(depositAfter(state, {}), "the windows' rule").toMatchObject({
     asked: d.required_total,
-    taken: Math.max(d.covered, d.held + d.holds_open),
+    // Under "No deposit" a window says only that.
+    taken: d.mode === "none" ? 0 : Math.max(d.covered, d.held + d.holds_open),
     toPay: d.due,
   });
   // One number, three readers.
