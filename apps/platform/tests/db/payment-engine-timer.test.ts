@@ -32,7 +32,7 @@ beforeEach(() => {
   // Earlier tests' pages belong to a world that is gone: they are over.
   sqlValue(`update platform_private.payment_pages
       set state = 'canceled', provider_ref = coalesce(provider_ref, id::text), asked_at = coalesce(asked_at, now()), moved_at = null,
-        tried_at = now()
+        tried_at = now(), not_understood_at = null
       where tenant_id = '${shop.id}';
     update platform_private.payment_accounts set changes_until = now(), changes_next_at = null, changes_stuck_at = null where account = '${account}';`);
   world = newWorld();
@@ -208,11 +208,11 @@ describe("the run", () => {
     expect(sumsOf(orderId)).toEqual([["payment", 130_000]]);
   });
 
-  it("asked from ten minutes before the last time; not moved on while the provider is silent", async () => {
+  it("asked from three minutes before the last time; not moved on while the provider is silent", async () => {
     const until = () => Date.parse(sqlValue(`select to_json(changes_until) #>> '{}' from platform_private.payment_accounts where account = '${account}';`));
     const before = until();
     const mine = (await engine.doors.accounts()).due.find((a) => a.account === account)!;
-    expect(before - Date.parse(mine.since)).toBe(10 * 60_000);
+    expect(before - Date.parse(mine.since)).toBe(3 * 60_000);
     minutesPass(61);
     world.faults.next("changedSince", "line_cut_before");
     expect((await runPaymentWork(engine)).silent).toBeGreaterThanOrEqual(1);
@@ -326,8 +326,10 @@ describe("ten days without a timer", () => {
     expect(runs).toBeLessThan(60);
     await runPaymentWork(slow);
     expect(sumsOf(orderId)).toEqual([["payment", 105_000], ["refund", 105_000]]);
-    // Every question began ten minutes before the last "until": no hole.
-    for (let i = 1; i < asked.length; i += 1) expect(asked[i - 1].until - asked[i].since).toBe(10 * 60_000);
+    // Each question began at exactly the last "until", a run's first three
+    // minutes before it: no hole, and it always gets on.
+    const back = asked.slice(1).map(({ since }, i) => asked[i].until - since);
+    expect(back.filter((ms) => ms !== 0)).toEqual(Array.from({ length: runs - 1 }, () => 3 * 60_000));
     // Now it has caught up: an hour's rest.
     const before = asked.length;
     minutesPass(50);
@@ -415,6 +417,16 @@ describe("an answer that can't be read", () => {
     expect(sumsOf(orderId)).toEqual([["payment", 130_000], ["refund", 30_000]]);
     minutesPass(61);
     expect(await engine.doors.nextPage()).toBeNull();
+  });
+
+  it("an unreadable answer that comes in after a newer readable one says nothing", async () => {
+    const orderId = await booked(shop);
+    const { pageId } = await opened(engine, wish(shop, orderId));
+    const early = await engine.doors.look(pageId);
+    if (!early.ok) throw new Error("no page");
+    await lookAtPage(engine, pageId);
+    expect(await engine.doors.notUnderstood({ pageId, askedAt: early.asked_at })).toEqual({ ok: true, first: false });
+    expect(redLines(orderId)).toEqual([]);
   });
 
   it("a number that can't be read and is no page of ours: left alone", async () => {

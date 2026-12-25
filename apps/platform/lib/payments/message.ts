@@ -36,7 +36,15 @@ export async function hearMessage(
   let about: string | null;
   try {
     const message = await engine.paymentsFor(account).readMessage(body, headers);
-    if (!message.ok) return "nothing_here";
+    if (!message.ok) {
+      // Genuine, but the provider had to be asked whose it is and didn't answer.
+      if (message.code === "no_answer" || message.code === "busy") return "later";
+      if (!isNotUnderstood(message.code)) return "nothing_here";
+      // Genuine, and which page can't be read: sent again it reads the same.
+      // The timer finds what it was about.
+      engine.report({ what: "not_understood", detail: "message" });
+      return "done";
+    }
     about = message.about;
   } catch (error) {
     if (error instanceof PaymentsSetupError) return "nothing_here";

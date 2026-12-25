@@ -34,8 +34,8 @@ export type WorkReport = {
 };
 
 const DAY = 24 * 60 * 60_000;
-/** Each question begins this long before the last "until", as payment_accounts_to_ask() does. */
-const OVERLAP = 10 * 60_000;
+/** An "until" this near is now: the two clocks needn't agree to the second. */
+const NOW = 60_000;
 
 export async function runPaymentWork(
   engine: Engine,
@@ -75,7 +75,10 @@ export async function runPaymentWork(
       report.trouble += 1;
       return;
     }
-    // One stretch after the other: the provider's "until" may lie hours before now.
+    // One stretch after the other: the provider's "until" may lie hours before
+    // now, or only minutes in a busy account. Each question starts at exactly
+    // the last "until"; only a run's first starts earlier, by
+    // payment_accounts_to_ask(), and by less than the shortest stretch.
     let { since, stuck_since: stuck } = account;
     while (mayStart()) {
       let heard;
@@ -111,13 +114,13 @@ export async function runPaymentWork(
       }
       stuck = null;
       const until = Date.parse(heard.until);
-      const next = until - OVERLAP;
-      const standsStill = next <= Date.parse(since);
-      const done = until >= Date.now() - OVERLAP || standsStill;
-      if (standsStill && until < Date.now() - OVERLAP) engine.report({ what: "changes_stand_still" });
+      const isNow = until >= Date.now() - NOW;
+      const standsStill = !isNow && until <= Date.parse(since);
+      const done = isNow || standsStill;
+      if (standsStill) engine.report({ what: "changes_stand_still" });
       await engine.doors.changesHeard(account.id, [], done ? "done" : "more", heard.until);
       if (done) return;
-      since = new Date(next).toISOString();
+      since = heard.until;
     }
   };
 

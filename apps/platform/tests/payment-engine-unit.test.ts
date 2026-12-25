@@ -270,7 +270,7 @@ describe("what changed, answered in stretches", () => {
     due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(since).toISOString(), stuck_since }],
   });
 
-  it("one run goes on from each 'until' until now, a few minutes back each time", async () => {
+  it("one run goes on from exactly each 'until', until now", async () => {
     const since = start();
     const { asked, paymentsFor } = inStretches(newPretendWorld(), 6, 0, "x");
     const told: unknown[][] = [];
@@ -281,10 +281,24 @@ describe("what changed, answered in stretches", () => {
     });
     await runPaymentWork({ ...engine, paymentsFor });
     expect(asked[0].since).toBe(since);
-    for (let i = 1; i < asked.length; i += 1) expect(asked[i].since).toBe(asked[i - 1].until - 10 * MINUTE);
+    for (let i = 1; i < asked.length; i += 1) expect(asked[i].since).toBe(asked[i - 1].until);
     expect(asked.at(-1)!.until).toBeGreaterThan(Date.now() - MINUTE);
     const steps = told.map((t) => t[2]).filter(Boolean);
     expect(steps).toEqual([...Array.from({ length: asked.length - 1 }, () => "more"), "done"]);
+  });
+
+  it("a busy account, five minutes at a time: it gets on, and isn't done before it is now", async () => {
+    const { asked, paymentsFor } = inStretches(newPretendWorld(), 5 / 60, 0, "x");
+    const steps: unknown[] = [];
+    const engine = engineWith(newPretendWorld(), {
+      accounts: accounts(Date.now() - 23 * MINUTE),
+      nextPage: async () => null,
+      changesHeard: async (_id, _refs, then) => (then && steps.push(then), []),
+    });
+    await runPaymentWork({ ...engine, paymentsFor });
+    expect(asked).toHaveLength(5);
+    expect(steps).toEqual(["more", "more", "more", "more", "done"]);
+    expect(engine.troubles).toEqual([]);
   });
 
   it("time is up: the run ends, and says that there is more", async () => {
@@ -393,6 +407,18 @@ describe("an answer that can't be read", () => {
     const { told, engine } = reading(true);
     expect(await lookByRef(engine, ACCOUNT, "ref-1")).toBe("done");
     expect(told).toEqual([[{ account: ACCOUNT, ref: "ref-1" }]]);
+  });
+
+  it.each([
+    ["not_genuine", "nothing_here", []],
+    ["no_answer", "later", []],
+    ["busy", "later", []],
+    ["not_understood", "done", ["not_understood:message"]],
+  ] as const)("a message that is itself %s: %s", async (code, heard, troubles) => {
+    const engine = engineWith(newPretendWorld(), {});
+    const paymentsFor = (() => ({ readMessage: async () => ({ ok: false, code }) })) as unknown as Engine["paymentsFor"];
+    expect(await hearMessage({ ...engine, paymentsFor }, ACCOUNT, "{}", new Headers())).toBe(heard);
+    expect(engine.troubles).toEqual(troubles);
   });
 
   it("the list of changes: one mail, and asked again an hour later", async () => {

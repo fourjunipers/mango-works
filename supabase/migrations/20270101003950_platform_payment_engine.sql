@@ -410,6 +410,8 @@ create index payment_pages_ref_idx on platform_private.payment_pages (account_id
 -- pages somebody waits for are looked at every five minutes anyway. An account
 -- that didn't answer is asked again an hour later, from the same moment on; one
 -- that has more to tell, in a few minutes (payment_changes_heard()).
+-- `since` is three minutes before the last "until": less than the five minutes a
+-- provider's answer covers at least, or a slow run would never get on.
 -- Answers { ok, total, accounts }: how many there are, and those due now.
 create function public.payment_accounts_to_ask(p_secret text)
 returns jsonb
@@ -446,7 +448,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', a.id, 'provider', a.provider, 'account', a.account, 'live', a.live,
       'stuck_since', a.changes_stuck_at, 'since', to_char(greatest(
-        coalesce(a.changes_until, a.created_at) - interval '10 minutes',
+        coalesce(a.changes_until, a.created_at) - interval '3 minutes',
         v_now - interval '29 days') at time zone 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by a.changes_until nulls first, a.id),
     '[]'::jsonb) into v_due

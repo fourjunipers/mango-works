@@ -189,6 +189,8 @@ describe("messages: every order, each twice, and none (row 3)", () => {
     for (const step of silent.steps) {
       await step();
       rested();
+      // And the hour is over in which the account isn't asked what changed.
+      sqlValue(`update platform_private.payment_accounts set changes_next_at = null where account = '${account}';`);
       await runPaymentWork(engine);
     }
     expect(world.messages.arrived()).toEqual([]);
