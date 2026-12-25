@@ -393,6 +393,51 @@ Not merged; on top of PR 388 (lost answers, merged) and PR 385 (agreement terms)
 - **The platform's build no longer type-checks the tests** (25 Dec 2026). Netlify's build has about 2 GB for the check; with file storage and the agreement together it needed 2.5, and the preview failed with "JavaScript heap out of memory". `next build` now uses `apps/platform/tsconfig.build.json`, what the site ships (1.3 GB); `npm run typecheck` in CI goes on checking every file (`tests/build-typecheck.test.ts`).
 - **Tried with the real Google** (the sitting, `npm run drive-sitting`, 25 Dec 2026): old files open after access was removed and given again; a send under a deleted id is refused (400); the checksum comes every time. Google's page shows the Drive box not ticked, so Settings says to tick it.
 
+## 25 Dec 2026: rental agreement B1, the customer's page (branch `platform/signing-page`)
+
+Not merged; on top of A2. No migration, no change to a database function.
+
+- **What it is:** "Give to customer" on the order and in the pickup form opens `/[tenant]/orders/[id]/agreement` (folder `app/(customer)`, no menu): the customer reads, fills in and signs. Then "Staff: continue", and Check and save when a detail differs from the record. The Agreement card and the pickup line are `components/agreement/order-agreement.tsx`: they need only the shop, the order's id and `readOrderAgreements()`, so another order page can place them.
+- **Sign goes through `/api/agreement/sign`**, a route and not a server action, so an ended sign-in answers 401 and nothing typed is lost. The proxy lets exactly this address through; the route asks who is calling itself.
+- **"Nothing was signed" is said only when it is certain.** After a lost answer only the database's own answer settles it, because it looks up the key first.
+- **A hold that ran out** (signed-4) can't be signed: Give and the card say to reserve the order again; at Sign it comes as `order_changed` without an offer, which the route hands on as `hold_expired`.
+- **One order of the money lines, page and PDF:** `inDateOrder()` (`lib/agreement/line-order.ts`), because a long rental's months can be stored in any order (`same-order.test.tsx`).
+- **The date on the page goes on** by the server's time until Sign, so a page opened before midnight shows the day that is stored.
+- **The page's words are part of what is signed** (`lib/agreement/words/v2.ts`, pinned by its hash): other words are a new file and a new drawing version.
+- **Every save of the terms counts at once.** A shop has no way back to "no agreement" yet.
+- **Known limits:** "I have read it" is not stored apart (the page asks it, the database doesn't know it). The owner's line to Settings › Papers leads nowhere until the papers screens are joined. Deploy previews answer `wrong_address` to Sign unless their address is the site's own.
+- **Not here:** the link for the customer's own phone, photos, passport number, Google Drive.
+
+### Rental agreement: before the first real signature (go-live list)
+
+1. **`PAPERS_ENVIRONMENT` must be exactly `live` on the live site**, or TEST stands across every agreement's PDF (`lib/papers/live.ts`). Check it on one PDF.
+2. Korn has read the page's and the PDF's own Thai (`docs/platform/thai-review-products.md`): after the first real signature those words can't be edited, only replaced by a new drawing version.
+3. The page was tried on the shop's real tablet: signing, Back, reload, signing in again, and one Sign on the live address.
+
+## 25 Dec 2026: rental agreement C1, the signed agreement as a PDF (branch `platform/agreement-pdf`)
+
+Not merged; on top of A2. Migration `20270101003720_platform_agreements_to_clean.sql` (it gets its last number at the join).
+
+- **What it is:** `/[tenant]/orders/[id]/agreement/[agreement]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on the Agreement card of the order.
+- **Drawing 2** (`agreements.drawing`) is `lib/papers/agreement/`, beside the numbered papers' version 1, which `tests/papers/expected-agreements.test.ts` holds letter for letter. **The words are the signing page's own** (`lib/agreement/words/v2.ts`, that branch's file byte for byte), so the paper says what the customer read; what only the paper says is in `words/pdf-v2.ts`, the countries' names in `words/countries-v2.ts`, each held by a hash. The "I have read it" tick of the notice isn't stored, so a signed paper doesn't claim it. A long rental's months are drawn by their dates, whatever order they are stored in. **Once a real agreement is signed, another look or other words are drawing 3.**
+- **It is drawn from what was signed, alone.** Who gave it and who checked it are left out: their names are read from today's profiles and would change the paper later.
+- **A letter our fonts have no shape for is printed as ◊**, and each page's foot says what that means. A nationality without a name in our list prints as its two letters.
+- **To sign by hand leaves nothing behind:** no row, nothing filled in of the customer, "not signed" on every page. What is signed on paper isn't in the system.
+- **Known:** Thai line breaks and local times are worked out while drawing, from Node's own word list and time zone tables. Another Node version could end a line one word earlier; it never changes a letter.
+- **The cleaning after 24 months only says what it would do** (`platform_private.agreements_to_clean()`): which agreements, since when, what would be emptied, or why it waits (order not finished, money open, deposit held). Nothing erases, nothing calls it, nobody may. **Open: the lawyer's answer on the 24 months, then Mark's word.** The erasing part then also needs a change of `agreements_guard()` and of the columns that may not be empty, and has to look at damage and fine cases once they exist (Phase 4).
+
+## 25 Dec 2026: rental agreement A2, the signed agreement in the database (branch `platform/signed-agreement`)
+
+Not merged; on top of file storage's customers part. Migration `20270101003700_platform_signed_agreements.sql` (it gets its last number at the join). No screen, and nothing calls it yet: the customer's page is part B1.
+
+- **What it is:** the table `platform.agreements` (a row exists only once it is signed) and five functions for owners, managers and staff: `agreement_offer()`, `sign_agreement()`, `agreement_view()`, `order_agreements()`, `mark_agreement_checked()`. Their cores in `platform_private` have no role check and are callable by nobody; the link, the PDF and the copy in Drive will use them.
+- **What is signed:** the order's half (shop, bikes, other things, every money line, total, deposit), the version of the terms and the language, the ticked sentences, the cover question with its answer, word for word; beside it name, nationality, phone, email, address and the strokes. Both parts have a hash that can be worked out again from the row alone.
+- **It never changes**, but for "checked" and what "Delete customer" erases: signature, phone, email, address and the random value of the hash. Name, nationality, content and hashes stay. `anonymise_customer()` is created again for it, with one new statement.
+- **Two places say what is on an order:** `order_view()` and `agreement_offer_core()`. `agreement-offer.test.ts` holds them together on twelve orders.
+- **A hold that ran out can't be given or signed**, an online order's or the shop's own: its bikes are free for others.
+- **`order_has_cover()` says no for every order** until the platform knows which product is damage cover. Only its inside changes then.
+- **The shared audit trigger must not be put on this table**: it writes whole rows, and the delete doesn't reach that history.
+
 ## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)
 
 Not merged; on top of the sales build. Migration `20270101003400_platform_agreement_terms.sql` (it gets its last number at the join).

@@ -56,6 +56,13 @@ export function cleanText(text: string): string {
 }
 
 /**
+ * A detail a customer typed: cleaned as every text here, but several spaces
+ * stay several, and a tab is one. The shop's record may hold two spaces, and
+ * a name that is only signed again must not count as changed.
+ */
+export const cleanTyped = (text: string): string => joined(visible(text).replace(/\t/g, " "));
+
+/**
  * A bullet at the start of a line: signs no word starts with, the bullets of
  * Word's symbol fonts, and Word's "o" and "§", which are bullets only with a
  * tab behind them. Never a tick, a cross or an empty box: those mean

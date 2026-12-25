@@ -85,6 +85,10 @@ const REVIEWED: Record<string, string> = {
   "platform.anonymise_customer":
     "Asks customer_order_money() which orders hold a deposit, owe or have credit, to refuse the delete or have it acknowledged. Writes no ledger row.",
 
+  // Signed agreements (20270101003720): a read that nothing calls yet.
+  "platform_private.agreements_to_clean":
+    "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
+
   // The cash close.
   "platform_private.cash_moves":
     "Its own signs, for the drawer: sales-parity.test.ts, row by row.",

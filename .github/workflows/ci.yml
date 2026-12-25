@@ -173,7 +173,7 @@ jobs:
           (cd "$BEFORE" && npm ci --ignore-scripts)
           (cd "$BEFORE" && npm run papers:samples -w @mango/platform -- "$PICTURES/before")
           npm run papers:pictures -w @mango/platform -- "$PICTURES/before"
-          mapfile -t meant < <(git diff --name-only HEAD^1 HEAD -- apps/platform/tests/papers/expected | sed 's|.*/||; s|\.txt$||')
+          mapfile -t meant < <(git diff --name-only HEAD^1 HEAD -- apps/platform/tests/papers/expected apps/platform/tests/papers/expected-agreements | sed 's|.*/||; s|\.txt$||')
           node apps/platform/scripts/papers-compare.mts "$PICTURES/before" "$PICTURES/after" "${meant[@]}"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: ${{ !cancelled() }}

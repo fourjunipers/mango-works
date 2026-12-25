@@ -1,3 +1,5 @@
+import { agreementSamples } from "@/lib/agreement/pdf-samples";
+import { drawAgreement, drawAgreementToSign } from "@/lib/papers/agreement/draw";
 import { drawPaper } from "@/lib/papers/draw";
 import { sampleRouteIsOn } from "@/lib/papers/live";
 import { samples } from "@/lib/papers/samples";
@@ -15,15 +17,21 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   if (!sampleRouteIsOn()) return new Response(null, { status: 404 });
   const name = new URL(request.url).searchParams.get("name");
-  const sample = name ? samples.find((s) => s.name === name) : samples[0];
+  const all = [...samples, ...agreementSamples];
+  const sample = name ? all.find((s) => s.name === name) : samples[0];
   if (!sample) return new Response(null, { status: 404 });
 
   const started = performance.now();
-  const pdf = await drawPaper(sample.paper, {
-    test: true,
-    copy: sample.copy,
-    passportNumber: sample.passportNumber,
-  });
+  const pdf =
+    "signed" in sample
+      ? await drawAgreement(sample.signed, { test: true })
+      : "offer" in sample
+        ? await drawAgreementToSign(sample.offer, { test: true, printedAt: sample.printedAt })
+        : await drawPaper(sample.paper, {
+            test: true,
+            copy: sample.copy,
+            passportNumber: sample.passportNumber,
+          });
   return new Response(Buffer.from(pdf), {
     headers: {
       "Content-Type": "application/pdf",

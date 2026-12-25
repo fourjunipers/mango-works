@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
+import {
+  AgreementCard,
+  PickupAgreement,
+  type OrderAgreementProps,
+} from "@/components/agreement/order-agreement";
 import { AddCustomerSheet, type AddCustomerFrom } from "@/components/order/add-customer";
 import {
   ChangeDialogs,
@@ -170,6 +175,7 @@ export function OrderPageClient({
   chargeBikes,
   archiveDays,
   savedCounts,
+  agreements,
   customerProfile,
   renewals,
   handovers,
@@ -189,6 +195,8 @@ export function OrderPageClient({
   archiveDays: number | null;
   /** What is free now for a draft's lines, and for what an order saved short waits for. */
   savedCounts: SavedCount[];
+  /** The signed agreements; null when the shop has no terms. */
+  agreements: OrderAgreementProps["agreements"];
   /** The customer's profile and "Do not rent"; null when it can't be read. */
   customerProfile: CustomerCardProfile | null;
   /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
@@ -245,6 +253,9 @@ export function OrderPageClient({
     return () => clearInterval(id);
   }, []);
   const ranOut = holdRanOut(order, now);
+  const pickedUp = order.rentals.some((r) => r.stage === "out" || r.stage === "returned");
+  const agreement = { slug, orderId: order.id, timeZone: order.timeZone, agreements, pickedUp };
+  const addable = mayAddCustomer(order) && !pickedUp;
 
   // The dialog open now, for an answer that comes after its own was closed.
   const openNow = useRef(dialog);
@@ -438,6 +449,9 @@ export function OrderPageClient({
         paperUnder={paperUnder(slug, papers)}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
         depositHeld={depositHeld}
+        agreement={
+          agreements && <AgreementCard {...agreement} onAddCustomer={addable ? () => setAdding("card") : undefined} />
+        }
         banner={
           <>
             <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
@@ -615,6 +629,19 @@ export function OrderPageClient({
         renewals={renewals}
         now={now}
         pending={pending}
+        agreement={
+          <PickupAgreement
+            {...agreement}
+            onAddCustomer={
+              addable
+                ? () => {
+                    setDialog(null);
+                    setAdding("pickup");
+                  }
+                : undefined
+            }
+          />
+        }
         loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
         // The browser says "closed" a moment later: the deposit's dialog may be open by then.
         onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
@@ -826,6 +853,7 @@ type PickUpDialogProps = {
   renewals: Renewal[];
   now: Date;
   pending: boolean;
+  agreement: ReactNode;
   loadChecks: (rentalId: string | null) => ReturnType<typeof handoverSetup>;
   onClose: () => void;
   onConfirm: (

@@ -49,6 +49,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"agreements": {
+                  Row: {
+                    "address": string | null,"answer": string,"checked_at": string | null,"checked_by": string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email": string | null,"erased_at": string | null,"given_by": string,"id": string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone": string | null,"random": string | null,"signed_at": string,"strokes": Json | null,"tenant_id": string,"version_id": string,"way": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"answer": string,"checked_at"?: string | null,"checked_by"?: string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email"?: string | null,"erased_at"?: string | null,"given_by": string,"id"?: string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone"?: string | null,"random"?: string | null,"signed_at": string,"strokes"?: Json | null,"tenant_id": string,"version_id": string,"way": string
+                  }
+                  Update: {
+                    "address"?: string | null,"answer"?: string,"checked_at"?: string | null,"checked_by"?: string | null,"content"?: NonNullable<Json>,"content_hash"?: string,"customer_id"?: string,"differs"?: (string)[],"drawing"?: number,"email"?: string | null,"erased_at"?: string | null,"given_by"?: string,"id"?: string,"language"?: string,"name"?: string,"nationality"?: string,"order_id"?: string,"page_key"?: string,"personal_hash"?: string,"phone"?: string | null,"random"?: string | null,"signed_at"?: string,"strokes"?: Json | null,"tenant_id"?: string,"version_id"?: string,"way"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "agreements_checked_by_fkey"
+      columns: ["checked_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "agreements_given_by_fkey"
+      columns: ["given_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "agreements_order_fkey"
+      columns: ["tenant_id","order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "agreements_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "agreements_version_fkey"
+      columns: ["tenant_id","version_id"]
+isOneToOne: false
+      referencedRelation: "agreement_versions"
+      referencedColumns: ["tenant_id","id"]
+    }
+                  ]
                 },"audit_events": {
                   Row: {
                     "action": string,"actor": string | null,"after": Json | null,"at": string,"before": Json | null,"entity": string,"entity_id": string,"id": number,"tenant_id": string
@@ -2063,6 +2107,12 @@ isOneToOne: false
 "add_unit_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"agreement_offer":
+{ Args: { "p_language"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"agreement_view":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "anonymise_customer":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -2218,6 +2268,9 @@ isOneToOne: false
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"mark_agreement_checked":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "mark_footer_measured":
 { Args: { "p_footer": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2247,6 +2300,9 @@ isOneToOne: false
                            },
 "open_jobs":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
+                           },
+"order_agreements":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "order_buyer":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2485,6 +2541,9 @@ isOneToOne: false
                            },
 "settle_payment_red_line":
 { Args: { "p_id": string,"p_note"?: string,"p_tenant_id": string }; Returns: Json
+                           },
+"sign_agreement":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "staff_charges_with_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json

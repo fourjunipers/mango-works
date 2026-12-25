@@ -777,7 +777,10 @@
     "agreement": {
       "title": "Agreement",
       "intro": "The rental agreement your customers will read and sign.",
-      "notUsedYet": "You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready.",
+      "live": "Every save counts at once: the next customer reads and signs the newest text. \"Give to customer\" is on each order.",
+      "handOver": "Before you hand over the device, close what the customer shouldn't see. If you want to hold the page on the screen, use app pinning on Android or Guided Access on iPhone and iPad.",
+      "legalName": "Your shop's legal name and address stand at the top of the agreement.",
+      "toPapers": "Fill them in under Settings › Papers",
       "languages": {
         "legend": "Language",
         "help": "One language is enough. If you write both, customers choose which one to read.",
@@ -4209,6 +4212,23 @@
     "turnOnJavaScript": "Turn on JavaScript to open this invitation.",
     "cannotJoin": "This account can't join a shop."
   },
+  "AgreementPdf": {
+    "show": "Show PDF",
+    "toSign": "Print, to sign by hand",
+    "toSignIn": "Print, to sign by hand ({language})",
+    "en": "English",
+    "th": "Thai",
+    "newTab": "opens in a new tab",
+    "notFound": "This agreement isn't in your shop, or your role can't open it.",
+    "failed": "This agreement can't be shown right now. Try again in a moment.",
+    "refused": {
+      "order_canceled": "This order is canceled, so there is nothing to sign.",
+      "hold_expired": "The hold on this order has run out. Reserve the order again, then print this.",
+      "no_customer": "Add the customer to the order first.",
+      "customer_deleted": "This customer's details were deleted, so there is nothing to sign.",
+      "no_terms": "Your shop has no agreement yet. The owner can write one in Settings."
+    }
+  },
   "Files": {
     "title": "File storage",
     "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
@@ -4827,6 +4847,126 @@
       "detailsMissing": "Save the shop's legal name and address first, in Settings › Papers.",
       "taxIdMissing": "Save the tax ID first.",
       "changed": "The shop's details changed. Reload the settings page and open the sample again."
+    }
+  },
+  "AgreementPage": {
+    "title": "Rental agreement",
+    "language": "Language",
+    "readAll": "Read all",
+    "showLess": "Show less",
+    "optional": "optional",
+    "chooseCountry": "Choose a country",
+    "notRight": "Not right? Tell the staff.",
+    "tapToSign": "Tap to sign",
+    "signAgain": "Sign again",
+    "dialog": "Sign here with your finger",
+    "clear": "Clear",
+    "done": "Done",
+    "sign": "Sign",
+    "sending": "Sending…",
+    "problem": {
+      "read": "Please read this and tick it.",
+      "detail": "Please fill this in.",
+      "tick": "Please tick this to sign.",
+      "cover": "Please answer this question.",
+      "signature": "Please sign here.",
+      "tooLong": "This is too long: at most {most} letters.",
+      "email": "Please check the email address.",
+      "form": "Please check this.",
+      "letters": "Please don't use {letters}.",
+      "lettersName": "Please don't use {letters}. Write it as in the passport.",
+      "print": "This can't be printed. Please write it another way.",
+      "tooSmall": "Please sign a little larger."
+    },
+    "said": {
+      "signedOut": "Please give the device to the staff.",
+      "signInHint": "After signing in, come back to this page. Everything typed is still here.",
+      "signIn": "Staff: sign in again",
+      "notAllowed": "Nothing was signed. The person signed in here can't give agreements. Please tell the staff.",
+      "wrongAddress": "Nothing was signed. This page wasn't opened at the shop's own address. Please tell the staff.",
+      "bad": "Nothing was signed. Please tell the staff.",
+      "tryAgain": "Nothing was signed. This booking is busy. Please try again.",
+      "unknown": "We don't know yet whether it arrived.",
+      "unknownStaff": "Please tell the staff.",
+      "termsChanged": "The shop has new terms. Please read them again.",
+      "again": "Try again"
+    },
+    "end": {
+      "signed": "Thank you. Please give the device back.",
+      "orderChanged": "Something on this booking was changed. Please give the device back.",
+      "nothing": "Nothing was signed.",
+      "holdExpired": "Staff: the hold on this order has run out. Reserve the order again, then give the agreement again.",
+      "keyUsed": "Something was signed already. Please give the device to the staff.",
+      "continue": "Staff: continue"
+    }
+  },
+  "Agreements": {
+    "title": "Agreement",
+    "notSigned": "Not signed yet",
+    "signedBy": "Signed by {name}",
+    "toCheck": "To check",
+    "check": "Check and save",
+    "at": "Signed {time}",
+    "givenBy": "Given by {name}",
+    "dates": "{from} to {to}",
+    "total": "Total {amount}",
+    "cover": {
+      "yes": "Cover: Yes",
+      "no": "Cover: No",
+      "on_order": "Cover: on the order"
+    },
+    "open": "Open",
+    "older": "Signed before",
+    "give": "Give to customer",
+    "noCustomer": "An agreement needs a customer.",
+    "addCustomer": "Add customer",
+    "cantAdd": "This order has no customer, and one can't be added after pickup.",
+    "noneCantAdd": "This order has no customer, so no agreement can be given.",
+    "refused": {
+      "order_canceled": "This order is canceled, so no agreement can be given.",
+      "customer_deleted": "This order's customer was deleted, so no agreement can be given.",
+      "hold_expired": "The hold on this order has run out, so nothing can be signed now. Reserve the order again, then give the agreement.",
+      "other": "No agreement can be given for this order now."
+    },
+    "unread": "The agreements couldn't be read. Load the page again.",
+    "noPlate": "No plate chosen for {names}. Give it anyway?",
+    "giveAnyway": "Give anyway",
+    "back": "Back",
+    "pickupNone": "No signed agreement",
+    "toOrder": "Back to the order",
+    "notFound": "This agreement isn't there.",
+    "notAllowed": "Your role can't open agreements.",
+    "signedTitle": "Signed agreement",
+    "erased": "This customer was deleted: phone, email, address and signature are gone.",
+    "empty": "empty",
+    "checkPage": {
+      "title": "Check and save",
+      "intro": "The customer typed something that isn't in their record. Tick what to save.",
+      "now": "In the record",
+      "typed": "Signed",
+      "save": "Save: {field}",
+      "field": {
+        "name": "Name",
+        "nationality": "Nationality",
+        "phone": "Phone",
+        "email": "Email",
+        "address": "Local address"
+      },
+      "name": "Another person? Make a new order for them. Don't save the name here.",
+      "emptied": "The customer left this empty. Tick it only if the record should be empty too.",
+      "done": "Done",
+      "working": "Saving…",
+      "nothing": "There is nothing to check here.",
+      "refusal": {
+        "stale": "Somebody changed this customer meanwhile. Nothing was saved. Look at both again, then press Done.",
+        "try_again": "This customer is busy. Nothing was saved. Please try again.",
+        "not_allowed": "Your role can't save this.",
+        "gone": "This customer was merged or deleted. Nothing was saved. Go back to the order.",
+        "not_checked": "The customer was saved, but the agreement still says To check. Please press Done again.",
+        "no_answer": "No answer came back. It may have been saved. Please press Done again.",
+        "other": "Nothing was saved. Please try again.",
+        "unread": "This customer's record couldn't be read. Load the page again."
+      }
     }
   }
 }

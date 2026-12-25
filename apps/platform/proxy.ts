@@ -58,6 +58,8 @@ export async function proxy(request: NextRequest) {
     NextResponse.next({ request }),
   );
   const { pathname, search } = request.nextUrl;
+  // The customer's Sign: its route answers a signed-out browser itself, in JSON, so what was typed stays.
+  if (pathname === "/api/agreement/sign") return response;
 
   if (refresh && !publicPaths.test(pathname)) return refresh;
   if (!signedIn && !publicPaths.test(pathname)) {

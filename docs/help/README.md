@@ -107,6 +107,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Create an order](en/orders/create-an-order.md): New order: reserve, hold or save as a draft
 - [Find an order](en/orders/find-an-order.md): search, quick filters, more filters
 - [Pick up a rental](en/orders/pick-up-a-rental.md)
+- [Have the customer sign the rental agreement](en/orders/sign-the-rental-agreement.md)
 - [Return a rental](en/orders/return-a-rental.md): late charge, back-dated return
 - [Return a vehicle early](en/orders/return-early.md)
 - [Edit a recorded return time](en/orders/edit-return-time.md)
@@ -204,6 +205,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [สร้างออเดอร์](th/orders/create-an-order.md)
 - [ค้นหาออเดอร์](th/orders/find-an-order.md)
 - [รับรถ](th/orders/pick-up-a-rental.md)
+- [ให้ลูกค้าเซ็นสัญญาเช่า](th/orders/sign-the-rental-agreement.md)
 - [คืนรถ](th/orders/return-a-rental.md)
 - [คืนรถก่อนกำหนด](th/orders/return-early.md)
 - [แก้ไขเวลาคืนรถที่บันทึกไว้](th/orders/edit-return-time.md)
