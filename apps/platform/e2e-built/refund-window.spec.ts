@@ -176,8 +176,8 @@ for (const width of [375, 1280])
       await expect(w.dialog).toBeHidden();
       expect(await refunds(id)).toEqual(["200 cash of cash"]);
       expect(await sums(id)).toEqual({ total: 550, credit: 0, balance: 0 });
-      // The order's own VAT goes down with it: 7/107 of ฿550.
-      await expect(main(page)).toContainText(M(35.98));
+      // The order's own VAT goes down with it: 49.07 on the invoice, less 13.08.
+      await expect(main(page)).toContainText(M(35.99));
       const row = main(page).getByRole("listitem").filter({ hasText: "Refund · Cash" });
       await expect(row).toContainText("200.00");
       // The credit note's number, read afterwards.
