@@ -417,12 +417,29 @@ describe("the page's end", () => {
   const terms = (n: number, end: string) =>
     Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n\n") + end;
   it("a heading never stands alone at a page's foot, a list's first point under it", async () => {
-    for (let n = 1; n < 45; n++) {
-      const pages = await read(
-        change((a) => (a.texts.terms = terms(n, "\n\n# HEADING\n\n- POINT"))),
-      );
-      const page = pages.find((p) => pageText(p).includes("HEADING"))!;
-      expect(pageText(page), `${n} lines before`).toContain("POINT");
+    // The first page's end, met at several heights: longer addresses move it.
+    for (const more of [0, 1, 2]) {
+      const pagesOf = (text: string) =>
+        read(
+          change((a) => {
+            a.content.order.shop.address += "\nLine of the address".repeat(
+              more,
+            );
+            a.texts.terms = text;
+          }),
+        );
+      const [first] = await pagesOf(terms(40, ""));
+      const end = pageText(first!).match(/Line \d/g)!.length;
+      const seen = new Set<number>();
+      for (const n of [end - 3, end - 2, end - 1, end]) {
+        const pages = await pagesOf(terms(n, "\n\n# HEADING\n\n- POINT"));
+        const at = pages.findIndex((p) => pageText(p).includes("HEADING"));
+        expect(pageText(pages[at]!), `${more}, ${n} lines before`).toContain(
+          "POINT",
+        );
+        seen.add(at);
+      }
+      expect([...seen]).toEqual([0, 1]);
     }
   });
   it("the signature stays with its name, its date and its total", async () => {
