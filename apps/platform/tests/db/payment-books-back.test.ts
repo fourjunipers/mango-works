@@ -33,12 +33,11 @@ import {
 
 const THAI = { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" };
 let shop: TestTenant;
-let account: string;
 
 withPaymentsSecret();
 beforeAll(async () => {
   shop = await createTenant("books-back", THAI);
-  account = openAccount(shop);
+  openAccount(shop);
 });
 afterAll(async () => {
   await deleteTenant(shop);
