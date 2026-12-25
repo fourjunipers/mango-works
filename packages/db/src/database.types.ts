@@ -2157,11 +2157,11 @@ isOneToOne: false
 "change_late_charge":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
-"change_listing_entry":
-{ Args: { "p_catalog_id": string,"p_product_id": string }; Returns: Json
-                           },
 "change_line_price":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"change_listing_entry":
+{ Args: { "p_catalog_id": string,"p_product_id": string }; Returns: Json
                            },
 "change_rental_dates":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
