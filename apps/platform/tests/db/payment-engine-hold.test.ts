@@ -8,9 +8,9 @@ import { askCardHold, askHoldStep, closeCardHold, readCardHold } from "@/lib/pay
 import { doHoldStep } from "@/lib/payments/hold";
 import type { StepWish } from "@/lib/payments/hold-shown";
 import { closeOrderPage } from "@/lib/payments/open";
-import { askedAgo, askStep, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
+import { askedAgo, askStep, DAY, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
 import { createTenant, deleteTenant, sqlValue, type TestTenant } from "./helpers";
-import { addCharge, asStaff, brokenInvariants, makeOrder, money } from "./ledger";
+import { addCharge, asStaff, brokenInvariants, makeOrder, money, serverPays } from "./ledger";
 import { at, openAccount, redLines, refusing, rowsOf, sumsOf, withPaymentsSecret } from "./payment-books";
 import { engineOn, newWorld, pagesOf, refOf, standingOf, type TestEngine, type World } from "./payment-engine";
 
@@ -70,7 +70,7 @@ describe("keep a part (row 6)", () => {
   it("one call: 2,900.00 taken and paid, 2,100.00 let go, nothing left to pay", async () => {
     const hold = await held();
     const { on, sent } = counted();
-    expect(await press(keepWish(hold), on)).toEqual({ ok: true, what: "keep", amount: OPEN });
+    expect(await press(keepWish(hold), on)).toEqual({ ok: true, what: "keep", amount: OPEN, inBooks: true });
     expect(sent).toEqual([`take ${OPEN}`]);
     expect(stateOf(hold)).toBe("taken");
     expect(sumsOf(hold.orderId)).toEqual(KEPT);
@@ -120,7 +120,7 @@ describe("nobody knows (row 13)", () => {
     // Another wish meanwhile is refused, and sends nothing.
     expect(await press(letGoWish(hold))).toMatchObject({ ok: false, reason: "step_open", what: "keep", amount: OPEN });
 
-    expect(await press(keepWish(hold))).toEqual({ ok: true, what: "keep", amount: OPEN });
+    expect(await press(keepWish(hold))).toEqual({ ok: true, what: "keep", amount: OPEN, inBooks: true });
     expect(await taken(hold)).toBe(OPEN);
     expect(sumsOf(hold.orderId)).toEqual(KEPT);
     expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, "done"]]);
@@ -154,6 +154,35 @@ describe("nobody knows (row 13)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("cut before it got there, the customer pays in cash: Let go is refused now, and goes after 5 minutes", async () => {
+    const hold = await held();
+    world.faults.next("takeFromHold", "line_cut_before");
+    expect(await press(keepWish(hold))).toEqual({ ok: false, reason: "no_answer" });
+    await serverPays(shop, hold.orderId, OPEN);
+    expect(await press(letGoWish(hold))).toMatchObject({ ok: false, reason: "step_open", what: "keep", amount: OPEN });
+    askedAgo(sqlValue(`select id from platform_private.hold_steps where order_id = '${hold.orderId}';`), 6);
+    const { on, sent } = counted();
+    // The provider is silent just then: nobody knows, and nothing is sent.
+    world.faults.next("standing", "line_cut_before");
+    expect(await press(letGoWish(hold), on)).toMatchObject({ ok: false, reason: "step_open", what: "keep", amount: OPEN });
+    expect(sent).toEqual([]);
+    expect(await press(letGoWish(hold), on)).toEqual({ ok: true, what: "let_go", amount: HELD });
+    expect(sent).toEqual(["let go"]);
+    expect(await taken(hold)).toBe(0);
+    expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, "given_up"], ["let_go", HELD, "done"]]);
+  });
+
+  it("Check now after 5 minutes: the hold stands and the step is gone, so another amount can be asked", async () => {
+    const hold = await held();
+    world.faults.next("takeFromHold", "line_cut_before");
+    await press(keepWish(hold));
+    askedAgo(sqlValue(`select id from platform_private.hold_steps where order_id = '${hold.orderId}';`), 6);
+    expect(await readCardHold(engine, db(), shop.id, hold.orderId, hold.pageId, true)).toMatchObject({
+      ok: true, trouble: null, page: { stands: "held", step: null },
+    });
+    expect(await press(keepWish(hold, 100_000))).toEqual({ ok: true, what: "keep", amount: 100_000, inBooks: true });
+  });
+
   it("two presses at the same moment take it once", async () => {
     const hold = await held();
     await Promise.all([press(keepWish(hold)), press(keepWish(hold))]);
@@ -165,7 +194,10 @@ describe("nobody knows (row 13)", () => {
   it("the money was taken and the ledger refuses it (row 17): a red line, and nothing half written", async () => {
     const hold = await held();
     await refusing(hold.orderId, "deposit_capture", async () => {
-      expect(await press(keepWish(hold))).toMatchObject({ ok: true });
+      expect(await press(keepWish(hold))).toEqual({ ok: true, what: "keep", amount: OPEN, inBooks: false });
+    });
+    expect(await readCardHold(engine, db(), shop.id, hold.orderId, hold.pageId, false)).toMatchObject({
+      ok: true, page: { stands: "taken", taken: { amount: OPEN, inBooks: false } },
     });
     expect(sumsOf(hold.orderId)).toEqual([["deposit_hold", HELD]]);
     expect(redLines(hold.orderId)).toEqual(["hold_not_written"]);
@@ -215,6 +247,16 @@ describe("other ends", () => {
     expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, "already_taken"]]);
   });
 
+  it("Check now names what was taken, not what was asked", async () => {
+    const hold = await held();
+    world.faults.next("takeFromHold", "line_cut_before");
+    await press(keepWish(hold));
+    world.dashboard.takeFromHold(hold.ref, 100_000);
+    expect(await readCardHold(engine, db(), shop.id, hold.orderId, hold.pageId, true)).toMatchObject({
+      ok: true, page: { stands: "taken", taken: { amount: 100_000, inBooks: true } },
+    });
+  });
+
   it("the key may not do this: the step ends, it is reported, and the next step is a new one", async () => {
     const hold = await held();
     world.faults.next("takeFromHold", { refuse: "not_allowed" });
@@ -234,13 +276,13 @@ describe("other ends", () => {
   it("unanswered for a day, and the hold still stands: never sent again; given up, and asked anew under a new key", async () => {
     const hold = await held();
     const { step_id } = await askStep(shop.members.staff.db, shop, letGo(hold));
-    askedAgo(step_id!, 25);
+    askedAgo(step_id!, DAY);
     const { on, sent } = counted();
     expect(await doHoldStep(on, step_id!)).toEqual({ ok: false, reason: "given_up" });
     expect(sent).toEqual([]);
     const other = await held();
     const old = await askStep(shop.members.staff.db, shop, letGo(other));
-    askedAgo(old.step_id!, 25);
+    askedAgo(old.step_id!, DAY);
     expect(await press(keepWish(other), on)).toMatchObject({ ok: true, what: "keep" });
     expect(sent).toEqual([`take ${OPEN}`]);
     expect(stepsOf(other.orderId)).toEqual([["let_go", HELD, "given_up"], ["keep", OPEN, "done"]]);
@@ -250,9 +292,9 @@ describe("other ends", () => {
     const hold = await held();
     const { step_id } = await askStep(shop.members.staff.db, shop, keep(hold));
     world.dashboard.takeFromHold(hold.ref, OPEN);
-    askedAgo(step_id!, 25);
+    askedAgo(step_id!, DAY);
     const { on, sent } = counted();
-    expect(await press(letGoWish(hold), on)).toEqual({ ok: true, what: "keep", amount: OPEN });
+    expect(await press(letGoWish(hold), on)).toEqual({ ok: true, what: "keep", amount: OPEN, inBooks: true });
     expect(sent).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { type Held, HELD, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
 import { closedGate, createTenant, deleteTenant, GATE_TIMEOUTS, holding, seenWaitingForLock, sqlBackground, type TestTenant } from "./helpers";
 import { brokenInvariants, deadlocks } from "./ledger";
-import { levelSql, openAccount, pageOf, sumsOf, withPaymentsSecret } from "./payment-books";
+import { levelSql, openAccount, pageOf, SECRET, sumsOf, withPaymentsSecret } from "./payment-books";
 import { engineOn, newWorld, standingOf, type TestEngine, type World } from "./payment-engine";
 
 vi.setConfig(GATE_TIMEOUTS);
@@ -110,5 +110,19 @@ describe("beside others", () => {
     expect(said).toContain('"ok": true');
     expect(answer).toContain('"let_go"');
     expect(sumsOf(hold.orderId)).toEqual([["deposit_hold", HELD], ["deposit_release", HELD]]);
+  });
+
+  const opens = (orderId: string) =>
+    `select public.open_payment_page('${SECRET}', '${shop.id}', '${orderId}', '${JSON.stringify({
+      kind: "payment", part: "open",
+      sent: { methods: ["promptpay"], title: "Order", return_to: "http://localhost/a", back_to: "http://localhost/b", locale: "en" },
+    })}'::jsonb);`;
+  it.each([["the page first", 0], ["Keep first", 1]])("a payment page and Keep, %s: only one of them", async (_, turn) => {
+    const hold = await held();
+    const both = [opens(hold.orderId), asks(keep(hold))];
+    const [first, second] = await oneThenTheOther(both[turn], both[1 - turn]);
+    expect(first).toContain('"ok": true');
+    expect(second).toContain(turn === 0 ? '"page_open"' : '"keep_open"');
+    expect(stepsOf(hold.orderId)).toHaveLength(turn);
   });
 });

@@ -8,14 +8,16 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { lookAtPage } from "@/lib/payments/look";
+import { closeOrderPage, openPaymentPage } from "@/lib/payments/open";
 import { readOrderPayments } from "@/lib/payments/order";
-import { askedAgo, askStep, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
+import { runPaymentWork } from "@/lib/payments/work";
+import { askedAgo, askStep, DAY, HELD, type Held, heldOrder, keep, letGo, mayRefund, OPEN, stepsOf, THAI } from "./card-hold";
 import { callPublic } from "./files";
-import { anonClient, createTenant, deleteTenant, serviceClient, sqlValue, type TestTenant } from "./helpers";
+import { anonClient, createTenant, deleteTenant, serviceClient, sql, sqlValue, type TestTenant } from "./helpers";
 import { addCharge, asStaff, brokenInvariants, ledger, serverPays } from "./ledger";
 import { cancel } from "./order-status";
 import { openAccount, rowsOf, SECRET, server, sumsOf, withPaymentsSecret } from "./payment-books";
-import { engineOn, newWorld, standingOf, type TestEngine, type World } from "./payment-engine";
+import { all, engineOn, newWorld, opened, refOf, rested, standingOf, type TestEngine, type World } from "./payment-engine";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -200,14 +202,24 @@ describe("asking for a step", () => {
     expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, "too_much"], ["let_go", HELD, null]]);
   });
 
-  it("unanswered for more than a day: neither the same nor another, but settle that one first", async () => {
+  it("unanswered for 5 minutes: another wish says look first; the same may still be sent", async () => {
     const hold = await held();
     const { step_id } = await asked(keep(hold));
-    askedAgo(step_id!, 23);
+    askedAgo(step_id!, 4);
+    expect(await asked(letGo(hold))).toEqual({ ok: false, reason: "step_open", what: "keep", amount: OPEN });
+    askedAgo(step_id!, 6);
+    expect(await asked(letGo(hold))).toEqual({ ok: false, reason: "step_old", step_id, what: "keep", amount: OPEN });
     expect(await asked(keep(hold))).toMatchObject({ ok: true, step_id });
-    askedAgo(step_id!, 25);
+  });
+
+  it("unanswered for more than a day: not the same either", async () => {
+    const hold = await held();
+    const { step_id } = await asked(keep(hold));
+    askedAgo(step_id!, 23 * 60);
+    expect(await asked(keep(hold))).toMatchObject({ ok: true, step_id });
+    askedAgo(step_id!, DAY);
     for (const request of [keep(hold), letGo(hold)])
-      expect(await asked(request)).toEqual({ ok: false, reason: "step_old", step_id });
+      expect(await asked(request)).toMatchObject({ ok: false, reason: "step_old", step_id });
   });
 
   it("a hold that stands no longer, or never did", async () => {
@@ -261,39 +273,34 @@ describe("asking for a step", () => {
 });
 
 describe("our server's two doors", () => {
-  it("what to do: the step and its page; old after a day", async () => {
+  const step = async (stepId: string, send = false) =>
+    (await server("hold_step", { p_step_id: stepId, p_send: send })).data as Record<string, unknown>;
+
+  it("what to do: the step and its page; and when it was sent last, only while it may be sent", async () => {
     const hold = await held();
     const { step_id } = await asked(keep(hold));
-    const read = async () => (await server("hold_step", { p_step_id: step_id })).data;
-    expect(await read()).toMatchObject({
-      ok: true, step_id, what: "keep", amount: OPEN, outcome: null, old: false,
+    const sentAt = () => sqlValue(`select sent_at is not null from platform_private.hold_steps where id = '${step_id}';`);
+    expect(await step(step_id!)).toMatchObject({
+      ok: true, step_id, what: "keep", amount: OPEN, outcome: null, send: false, taken: null,
       page: { ok: true, page_id: hold.pageId, provider_ref: hold.ref, state: "held" },
     });
-    askedAgo(step_id!, 25);
-    expect(await read()).toMatchObject({ old: true });
-    expect((await server("hold_step", { p_step_id: randomUUID() })).data).toEqual({ ok: false, reason: "not_found" });
+    expect(sentAt()).toBe("f");
+    expect(await step(step_id!, true)).toMatchObject({ send: true });
+    expect(sentAt()).toBe("t");
+    askedAgo(step_id!, DAY);
+    expect(await step(step_id!, true)).toMatchObject({ send: false });
+    expect(await step(randomUUID())).toEqual({ ok: false, reason: "not_found" });
   });
 
-  it("'done' only when the books say so; an end is never changed", async () => {
+  it("a refusal is noted once; that it was done or given up is never the server's to say", async () => {
     const hold = await held();
     const { step_id } = await asked(keep(hold));
-    expect(await done(step_id!, "done")).toEqual({ ok: false, reason: "not_yet" });
-    world.dashboard.takeFromHold(hold.ref, OPEN);
-    await lookAtPage(engine, hold.pageId);
-    expect(await done(step_id!, "done")).toEqual({ ok: true, outcome: "done" });
-    expect(await done(step_id!, "hold_ended")).toEqual({ ok: true, outcome: "done" });
-    expect(await done(randomUUID(), "done")).toEqual({ ok: false, reason: "not_found" });
-  });
-
-  it("given up only when it is old, and somebody has looked since", async () => {
-    const hold = await held();
-    const { step_id } = await asked(keep(hold));
-    expect(await done(step_id!, "given_up")).toEqual({ ok: false, reason: "not_yet" });
-    askedAgo(step_id!, 25);
-    sqlValue(`update platform_private.payment_pages set asked_at = now() - interval '2 hours' where id = '${hold.pageId}';`);
-    expect(await done(step_id!, "given_up")).toEqual({ ok: false, reason: "not_yet" });
-    await lookAtPage(engine, hold.pageId);
-    expect(await done(step_id!, "given_up")).toEqual({ ok: true, outcome: "given_up" });
+    for (const code of ["done", "given_up"])
+      expect((await server("hold_step_done", { p_step_id: step_id, p_code: code })).error).toMatchObject({ code: "22023" });
+    expect(await done(step_id!, "too_much")).toEqual({ ok: true, outcome: "too_much" });
+    expect(await done(step_id!, "hold_ended")).toEqual({ ok: true, outcome: "too_much" });
+    expect(await done(randomUUID(), "too_much")).toEqual({ ok: false, reason: "not_found" });
+    expect(await step(step_id!, true)).toMatchObject({ send: false, outcome: "too_much" });
   });
 
   it("no other word is an end", async () => {
@@ -304,7 +311,7 @@ describe("our server's two doors", () => {
 
   it("only our server, with the secret, by POST", async () => {
     const { step_id } = await asked(letGo(await held()));
-    for (const [fn, args] of [["hold_step", {}], ["hold_step_done", { p_code: "too_much" }]] as const) {
+    for (const [fn, args] of [["hold_step", { p_send: false }], ["hold_step_done", { p_code: "too_much" }]] as const) {
       const all = { p_step_id: step_id, ...args };
       for (const secret of [null, "", "0".repeat(64)])
         expect((await server(fn, all, secret)).error).toMatchObject({ code: "42501" });
@@ -326,5 +333,123 @@ describe("our server's two doors", () => {
     const hold = await held();
     await asked(letGo(hold));
     expect(rowsOf(hold.orderId)).toHaveLength(1);
+  });
+});
+
+describe("every look settles the step, whoever looks", () => {
+  /** The timer's next run: the pages are due again. */
+  const timer = async () => {
+    rested();
+    await runPaymentWork(engine);
+  };
+  const asks = async (request: "keep" | "let_go") => {
+    const hold = await held();
+    const { step_id } = await asked(request === "keep" ? keep(hold) : letGo(hold));
+    return { hold, step_id: step_id! };
+  };
+
+  it("the timer hears how the hold ended: done, taken by another hand, let go, run out", async () => {
+    const [kept, other, gone, wasKept] = [await asks("keep"), await asks("keep"), await asks("let_go"), await asks("keep")];
+    world.dashboard.takeFromHold(kept.hold.ref, OPEN);
+    world.dashboard.takeFromHold(other.hold.ref, 100_000);
+    world.dashboard.letGoHold(gone.hold.ref);
+    world.dashboard.letGoHold(wasKept.hold.ref);
+    await timer();
+    expect(stepsOf(kept.hold.orderId)).toEqual([["keep", OPEN, "done"]]);
+    expect(stepsOf(other.hold.orderId)).toEqual([["keep", OPEN, "already_taken"]]);
+    expect(stepsOf(gone.hold.orderId)).toEqual([["let_go", HELD, "done"]]);
+    expect(stepsOf(wasKept.hold.orderId)).toEqual([["keep", OPEN, "already_let_go"]]);
+  });
+
+  it("the hold still stands: given up from 5 minutes after it was sent last, not before", async () => {
+    const { hold, step_id } = await asks("keep");
+    await timer();
+    askedAgo(step_id, 4);
+    await timer();
+    expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, null]]);
+    // Asked for long ago, but sent again just now: the 5 minutes start anew.
+    askedAgo(step_id, 60);
+    await server("hold_step", { p_step_id: step_id, p_send: true });
+    await timer();
+    expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, null]]);
+    askedAgo(step_id, 6);
+    await timer();
+    expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, "given_up"]]);
+    expect(sumsOf(hold.orderId)).toEqual([["deposit_hold", HELD]]);
+    expect(await asked(letGo(hold))).toMatchObject({ ok: true });
+  });
+
+  it("a hold of another page's never settles it", async () => {
+    const { hold, step_id } = await asks("keep");
+    askedAgo(step_id, 6);
+    sqlValue(`update platform_private.payment_pages set hold_ref = 'another' where id = '${hold.pageId}';`);
+    await lookAtPage(engine, hold.pageId);
+    expect(stepsOf(hold.orderId)).toEqual([["keep", OPEN, null]]);
+  });
+});
+
+describe("a payment page and Keep, never both", () => {
+  const payment = (hold: Held) => openPaymentPage(engine, all(shop, hold.orderId), { waitsMs: [] });
+
+  it("a QR code over 2,900.00 waits: Keep is refused; closed, it goes. Let go never minds", async () => {
+    const hold = await held();
+    const page = await opened(engine, all(shop, hold.orderId));
+    expect(page.amount).toBe(OPEN);
+    expect(await asked(keep(hold))).toEqual({ ok: false, reason: "page_open" });
+    expect(stepsOf(hold.orderId)).toEqual([]);
+    expect(await closeOrderPage(engine, page.pageId)).toEqual({ ok: true });
+    expect(await asked(keep(hold))).toMatchObject({ ok: true });
+
+    const other = await held();
+    await opened(engine, all(shop, other.orderId));
+    expect(await asked(letGo(other))).toMatchObject({ ok: true });
+  });
+
+  it("paid, and our books haven't heard it; the bank at it; the page's answer lost: refused as well", async () => {
+    const hold = await held();
+    const page = await opened(engine, all(shop, hold.orderId));
+    world.customer.pays(refOf(page.pageId), { method: "promptpay" });
+    expect(await asked(keep(hold))).toEqual({ ok: false, reason: "page_open" });
+    for (const state of ["'processing'", "null"]) {
+      sqlValue(`update platform_private.payment_pages set state = ${state} where id = '${page.pageId}';`);
+      expect(await asked(keep(hold)), state).toEqual({ ok: false, reason: "page_open" });
+    }
+    await lookAtPage(engine, page.pageId);
+    expect(await asked(keep(hold))).toEqual({ ok: false, reason: "order_changed", held: HELD, open: 0 });
+  });
+
+  it("while a Keep has no answer no payment page opens; once it has one, it does", async () => {
+    const hold = await held();
+    const { step_id } = await asked(keep(hold));
+    expect(await payment(hold)).toEqual({ ok: false, reason: "keep_open" });
+    expect(await done(step_id!, "too_much")).toMatchObject({ ok: true });
+    expect(await payment(hold)).toMatchObject({ ok: true, amount: OPEN });
+
+    const going = await held();
+    await asked(letGo(going));
+    expect(await payment(going)).toMatchObject({ ok: true });
+  });
+});
+
+describe("what the order says at the end", () => {
+  it("taken: how much, and whether it is in the books; the order's own state", async () => {
+    const hold = await held();
+    expect((await pageOf(hold)).taken).toBeNull();
+    world.dashboard.takeFromHold(hold.ref, 100_000);
+    await lookAtPage(engine, hold.pageId);
+    expect((await pageOf(hold)).taken).toEqual({ amount: 100_000, in_books: true });
+    const read = await readOrderPayments(shop.members.staff.db as never, shop.id, hold.orderId);
+    expect(read).toMatchObject({ order_status: "booked" });
+  });
+});
+
+describe("no shop's address is 'pay'", () => {
+  it("neither a new shop's nor a renamed one's; 'book' neither, as before", () => {
+    for (const slug of ["pay", "book"]) {
+      expect(sql(`update platform.tenants set slug = '${slug}' where id = '${shop.id}';`).failed).toContain("tenants_slug_reserved_check");
+      expect(
+        sql(`begin; select platform.create_tenant('X', '${slug}', 'TH', 'THB', 'th-TH', 'Asia/Bangkok'); rollback;`).failed,
+      ).toContain("tenants_slug_reserved_check");
+    }
   });
 });

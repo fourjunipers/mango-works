@@ -52,9 +52,11 @@ export const stepsOf = (orderId: string) =>
       from platform_private.hold_steps s where s.order_id = '${orderId}';`),
   ) as [string, number, string | null][];
 
-/** The step was asked for `hours` ago. */
-export const askedAgo = (stepId: string, hours: number) =>
-  sqlValue(`update platform_private.hold_steps set asked_at = now() - interval '${hours} hours' where id = '${stepId}';`);
+/** Asked for, and sent last, `minutes` ago. */
+export const askedAgo = (stepId: string, minutes: number) =>
+  sqlValue(`update platform_private.hold_steps set asked_at = now() - interval '${minutes} minutes',
+    sent_at = case when sent_at is null then null else now() - interval '${minutes} minutes' end where id = '${stepId}';`);
+export const DAY = 24 * 60 + 60;
 
 export const mayRefund = (shop: TestTenant, may: boolean) =>
   sqlValue(`update platform.tenants set staff_can_refund = ${may} where id = '${shop.id}';`);

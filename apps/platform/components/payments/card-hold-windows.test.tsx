@@ -52,6 +52,7 @@ const hold = (more: Partial<HoldPage> = {}): HoldPage => ({
   closesAt: open.closesAt,
   endsAt: "2027-01-20T04:00:00Z",
   step: null,
+  taken: null,
   ...more,
 });
 
@@ -131,7 +132,7 @@ describe("keep a part", () => {
     const face = afterStep(ask, step, no("no_answer"));
     const drawn = keep({ face });
     expect(words(drawn)).toBe(
-      "We don't know yet whether THB 2,900.00 was taken. Sending again takes nothing twice. Another amount can't be sent until this one is answered. Send again: THB 2,900.00 Check now",
+      "We don't know yet whether THB 2,900.00 was taken. Sending again takes nothing twice. Another amount can be sent after 5 minutes, once Check now says that nothing was taken. Send again: THB 2,900.00 Check now",
     );
     expect(drawn).not.toContain("<input");
     // Opened again later, on another tablet too.
@@ -145,14 +146,35 @@ describe("keep a part", () => {
     expect(afterStep(ask, step, no("try_again"))).toMatchObject({ face: "ask" });
   });
 
-  it("Check now looks: taken is kept, still held is still unknown, ended took nothing", () => {
+  it("Check now looks: taken, with the amount that was taken; still held; ended; and given up, asked anew", () => {
     const unknown: StepFace = { face: "unknown", step };
-    const read = (stands: HoldPage["stands"], trouble: "no_answer" | null = null): HoldRead => ({ ok: true, page: hold({ stands }), trouble });
-    expect(words(keep({ face: afterLook(unknown, read("taken")) }))).toBe("THB 2,900.00 kept, THB 2,100.00 let go. Done");
-    expect(words(keep({ face: afterLook(unknown, read("held")) }))).toContain("The whole hold still stands. Nothing was taken so far.");
-    expect(words(keep({ face: afterLook(unknown, read("ended")) }))).toBe("This hold has ended. Nothing was taken. Done");
+    const read = (page: Partial<HoldPage>, trouble: "no_answer" | null = null): HoldRead => ({ ok: true, page: hold(page), trouble });
+    const taken = (amount: number, inBooks = true) => read({ stands: "taken", taken: { amount, inBooks } });
+    expect(words(keep({ face: afterLook(unknown, taken(290_000)) }))).toBe("THB 2,900.00 kept, THB 2,100.00 let go. Done");
+    expect(words(keep({ face: afterLook(unknown, taken(100_000)) }))).toBe("THB 1,000.00 kept, THB 4,000.00 let go. Done");
+    expect(words(keep({ face: afterLook(unknown, taken(290_000, false)) }))).toBe(
+      "THB 2,900.00 taken, but not in the books yet: tell the manager. Done",
+    );
+    expect(words(keep({ face: afterLook(unknown, read({ stands: "held", step })) }))).toContain("The whole hold still stands. Nothing was taken so far.");
+    expect(words(keep({ face: afterLook(unknown, read({ stands: "ended" })) }))).toBe("This hold has ended. Nothing was taken. Done");
+    const anew = keep({ face: afterLook(unknown, read({ stands: "held", step: null })) });
+    expect(words(anew)).toContain("It wasn't done: the whole hold still stands. You can ask again.");
+    expect(anew).toContain('id="keep-amount"');
+    // Another tablet asked for something else meanwhile.
+    expect(afterLook(unknown, read({ stands: "held", step: { what: "let_go", amount: 500_000 } }))).toMatchObject({
+      face: "ask", refused: { reason: "step_open", what: "let_go" },
+    });
     // The provider didn't answer: what our books say is old news.
-    expect(afterLook(unknown, read("held", "no_answer"))).toEqual(unknown);
+    expect(afterLook(unknown, read({ stands: "held", step: null }, "no_answer"))).toEqual(unknown);
+  });
+
+  it("kept only when it is in the books; a payment page first", () => {
+    const answer = (inBooks: boolean): StepAsked => ({ ok: true, what: "keep", amount: 290_000, inBooks });
+    expect(words(keep({ face: afterStep(ask, step, answer(true)) }))).toContain("THB 2,900.00 kept");
+    const not = words(keep({ face: afterStep(ask, step, answer(false)) }));
+    expect(not).toContain("taken, but not in the books yet: tell the manager.");
+    expect(not).not.toContain("kept");
+    expect(words(keep({ face: afterStep(ask, step, no("page_open")) }))).toContain("Close the payment page first.");
   });
 
   it("the hold had ended, or the order changed: said, with the numbers", () => {
