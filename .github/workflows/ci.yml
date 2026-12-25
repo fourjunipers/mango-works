@@ -318,9 +318,10 @@ jobs:
       - name: Platform, built with the switch on, in a browser (this shard's files)
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
-          # Tests per shard, one number for each: the files' order cut so that
-          # handover.spec.ts and sales.spec.ts, the two longest, are apart.
-          PWTEST_SHARD_WEIGHTS: "109:74:104:106"
+          # Tests per shard, one number for each: the files' order cut by
+          # the times of run 51798562795: handover.spec.ts, the longest at 5.5
+          # minutes, has a shard of its own.
+          PWTEST_SHARD_WEIGHTS: "183:35:69:106"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
@@ -406,7 +407,7 @@ jobs:
   # weights predict 10m30s for the slowest of 11 and 9m45s of 12; 14 since
   # 25 Dec 2026: on run 51772180088 a part of 12 took 12m31s, its files
   # 10m18s of it, and a part spends 85 to 133 s outside its files, so the
-  # weights from that run predict 9m22s at most for the slowest of 14). The
+  # weights from that run and the next predict 9m34s at most for the slowest of 14). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
