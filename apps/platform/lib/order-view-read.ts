@@ -953,7 +953,8 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       : { action: "confirm", rentalId: null, productName: null };
   else if (status === "draft")
     main = { action: "reserve", rentalId: null, productName: null };
-  else if (status === "canceled")
+  else if (status === "canceled" && o.cancel_reason !== "expired")
+    // A hold that ran out unpaid doesn't come back (restore_order()).
     main = { action: "restore", rentalId: null, productName: null };
   else if (reserved && openOrder)
     main = {

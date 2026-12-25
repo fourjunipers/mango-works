@@ -189,6 +189,14 @@ describe("paid and due, once", () => {
     expect(text(part(html, "payments-summary"))).not.toContain("Credit");
     expect(t).toContain("Restore as draft");
   });
+
+  it("an online booking comes back reserved: the button says Restore, not draft", () => {
+    const html = render(
+      <OrderPageView order={{ ...canceledOrder, channel: "booking_page" }} now={FIXTURE_NOW} />,
+    );
+    expect(text(part(html, "main-action"))).toContain("Restore");
+    expect(text(html)).not.toContain("Restore as draft");
+  });
 });
 
 describe("the deposit card", () => {

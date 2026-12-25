@@ -1515,6 +1515,12 @@ export async function earlyReturnFor(
   if (!ratio) return { ok: true, preview, request };
   const billed = (await billedLines(ctx, [main.id])).filter((l) => l.kind === "period" && l.amount > 0);
   const charged = billed.reduce((sum, l) => sum + BigInt(l.amount), ZERO);
+  // Handed over early and back before the booked start: no day was used, so
+  // there is nothing to price again, and nothing to choose.
+  if (at.getTime() <= new Date(main.starts_at).getTime()) {
+    request.price_change = "keep";
+    return { ok: true, preview, request };
+  }
   const usedCharged =
     charged - credits.filter((c) => c.rental === 0).reduce((sum, c) => sum + c.amount, ZERO);
   preview.special = {

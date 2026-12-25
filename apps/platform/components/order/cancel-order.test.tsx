@@ -283,4 +283,12 @@ describe("the reason, if they want to give one", () => {
     expect(t.indexOf("Flight moved")).toBeLessThan(t.indexOf(en.OrderActions.history.event.restore));
     expect(history(events, null)).not.toContain('"');
   });
+
+  it("History tells a booking reserved again from one back as a draft", () => {
+    const at = "2026-11-21T03:00:00Z";
+    expect(history([event(at, "Ploy", "restore", { status: "booked" })], null)).toContain(
+      "Restored and reserved",
+    );
+    expect(history([event(at, "Ploy", "restore")], null)).toContain("Restored as draft");
+  });
 });

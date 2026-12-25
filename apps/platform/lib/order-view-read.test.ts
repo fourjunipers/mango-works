@@ -737,6 +737,22 @@ describe("the people an order names", () => {
     ).toBeNull();
   });
 
+  it("Restore is offered on what a person canceled, not on a hold that ran out", () => {
+    const canceled = {
+      status: "canceled",
+      state: "canceled",
+      channel: "booking_page" as const,
+      canceled_at: "2026-11-26T02:00:00Z",
+      cancel_recorded_by_name: null,
+    };
+    expect(
+      order({ ...canceled, cancelled_by: "shop", cancel_reason: "other" }).main,
+    ).toMatchObject({ action: "restore" });
+    expect(
+      order({ ...canceled, cancelled_by: "system", cancel_reason: "expired" }).main,
+    ).toBeNull();
+  });
+
   it("who recorded a cancellation: the system's own is no person's", () => {
     const canceled = {
       status: "canceled",
