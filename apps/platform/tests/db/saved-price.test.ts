@@ -472,6 +472,34 @@ describe("a raised price afterwards (rows 16 to 24)", () => {
     await type(o.orderId, o.rental, 300);
     expect(await datesTo(o, 4)).toBe(1_200);
   });
+  it("row 18: one day less: kept ฿600, or the list ฿500", async () => {
+    for (const [choice, total] of [["keep", 600], ["recalculate", 500]] as const) {
+      const o = await click();
+      await type(o.orderId, o.rental, 300);
+      expect(await datesTo(o, 2, choice)).toBe(total);
+    }
+  });
+  it("row 20: back early, 5 days paid ฿1,500, 3 used: kept ฿600 back, the list ฿750 back", async () => {
+    const bike = await bikeAt(250);
+    const start = new Date(Date.now() - 3 * DAY + 3_600_000);
+    const o = await book([{ product: bike.id, start, end: new Date(start.getTime() + 5 * DAY) }]);
+    await pickUp(o.orderId);
+    await type(o.orderId, o.rentals[0], 300);
+    await pay(o.orderId, 1_500);
+    const credit = async (choice: PriceChoice) => {
+      const built = await earlyReturnFor(await ctxOf(o.orderId), o.rentals[0], new Date(), "credit", choice);
+      if (!built.ok) throw new Error(JSON.stringify(built));
+      const sum = (c?: { total: unknown }[]) => (c ?? []).reduce((all, x) => all + Number(x.total), 0);
+      return (sum([built.request.charge as never]) + sum(built.request.charges as never)) / 100;
+    };
+    expect(await credit("keep")).toBe(-600);
+    expect(await credit("recalculate")).toBe(-750);
+  });
+  it("row 23: ฿300, then ฿240, not paid: ฿720", async () => {
+    const o = await click();
+    await type(o.orderId, o.rental, 300);
+    expect((await type(o.orderId, o.rental, 240)).balance).toBe(thb(720));
+  });
   it("row 22: the paid order canceled: ฿900 too much", async () => {
     const o = await click();
     await type(o.orderId, o.rental, 300);
