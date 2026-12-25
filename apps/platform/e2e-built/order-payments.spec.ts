@@ -67,14 +67,19 @@ async function orderWithPage() {
 }
 
 async function openOrder(browser: Browser, role: Role, orderId: string, width = 1280, locale?: "th") {
-  const { page } = await shop.open(browser, role, width, { locale });
+  const { page } = await shop.open(browser, role, width);
+  if (locale) await page.context().addCookies([{ name: "mw_locale", value: locale, url: page.url() }]);
   await page.goto(`/${shop.slug}/orders/${orderId}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   return page;
 }
 const box = (page: Page) => page.getByTestId("order-payments");
 const setState = (pageId: string, state: string, kind = "payment") =>
-  shop.run("update platform_private.payment_pages set state = $2, kind = $3 where id = $1", [pageId, state, kind]);
+  shop.run(
+    `update platform_private.payment_pages set state = $2, kind = $3, asked_at = coalesce(asked_at, now()),
+       provider_ref = coalesce(provider_ref, id::text) where id = $1`,
+    [pageId, state, kind],
+  );
 const redLine = async (orderId: string, pageId: string, what: string, baht: number) => {
   const { rows } = await shop.run(
     `insert into platform.payment_red_lines (tenant_id, order_id, page_id, what, ref, amount, currency)
