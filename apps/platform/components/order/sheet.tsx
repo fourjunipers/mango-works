@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,13 @@ export function OrderSheet({
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
+  // A press in a list sets something and takes the whole window away: closed
+  // first, so that the browser gives the focus back to what opened it.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!tall || !dialog) return;
+    return () => dialog.close();
+  }, [tall]);
   return (
     <dialog
       ref={ref}

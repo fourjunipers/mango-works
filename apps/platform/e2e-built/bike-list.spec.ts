@@ -242,6 +242,8 @@ test("the keyboard alone: open, type a plate, arrow down, Enter; the focus is ba
   const { mine } = await fleet();
   const { page } = await openOrder(browser, 1280, mine.id);
   await expect(choice(page)).toHaveText("1AB-101");
+  // A key pressed before the page's code is there is lost (a click is kept).
+  await page.waitForLoadState("networkidle");
   await choice(page).focus();
   await page.keyboard.press("Enter");
   await expect(sheet(page).getByLabel("Search by plate")).toBeFocused();
@@ -361,6 +363,37 @@ for (const width of WIDTHS)
     await page.context().close();
   });
 
+test("New order: a colleague takes the chosen bike first; Reserve is refused and the plate says who has it", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const { click } = await fleet();
+  const { page } = await shop.open(browser, "staff", 375);
+  await page.goto(`/${shop.slug}/new-order`);
+  await page.getByLabel("Find a customer").fill("Anna");
+  await page.getByRole("button", { name: /Anna Berg/ }).click();
+  await page.getByLabel("Search to add products").fill(CLICK);
+  await page
+    .getByRole("list", { name: "Products to add" })
+    .getByRole("button", { name: new RegExp(CLICK) })
+    .click();
+  for (const [label, n] of [["Pickup", 20], ["Return", 22]] as const) {
+    await page.getByLabel(`${label}: Date`).fill(shop.day(-n));
+    await page.getByLabel(`${label}: Time`).selectOption("10:00");
+  }
+  await openList(page);
+  await bike(page, "1AB-103").click();
+  const reserve = page.getByTestId("new-reserve");
+  await expect(reserve).toBeEnabled();
+  await expect(page.getByTestId("line-free")).toHaveAttribute("data-short", "false");
+  const theirs = await booked(click, 19, 21, "1AB-103");
+  await reserve.click();
+  await expect(page.getByTestId("refusal")).toContainText(`(order #${theirs.number})`);
+  await expect(page.getByTestId("bike-kept")).toContainText(`on #${theirs.number} until`);
+  await expect(reserve).toBeDisabled();
+  await page.context().close();
+});
+
 for (const width of WIDTHS)
   test(`New order at ${width} px: the list for the dates typed, a chosen plate turns grey with its reason, two lines on one bike`, async ({
     browser,
@@ -400,6 +433,7 @@ for (const width of WIDTHS)
     await bike(page, "2CD-201").click();
     await expect(sheet(page)).toBeHidden();
     await expect(choice(line(0))).toHaveText("2CD-201");
+    await expect(choice(line(0))).toBeFocused();
     await expect(reserve).toBeEnabled();
 
     // Other dates: another order has it then.
@@ -407,6 +441,9 @@ for (const width of WIDTHS)
     await expect(line(0).getByTestId("bike-kept")).toHaveText(new RegExp(`^on #${other.number} until .+10:00$`));
     await expect(choice(line(0))).toHaveClass(/text-muted-foreground/);
     await expect(reserve).toBeDisabled();
+    await expect(page.getByTestId("new-hold")).toBeDisabled();
+    // A draft holds no bike, so it can be saved all the same.
+    await expect(page.getByTestId("new-draft")).toBeEnabled();
     await look(page, "12-new-order-plate-taken");
     await list(0);
     await expect(bike(page, "2CD-201")).toHaveCount(0);

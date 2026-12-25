@@ -220,8 +220,8 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   await expect(refusal).toBeFocused();
   await expect(page).toHaveURL(/\/new-order$/);
   expect(first).toContain("/orders/");
-  // The line is counted again: who has the bike, and no Reserve to press.
-  await expect(page.getByTestId("line-free")).toContainText(`#${number} has it until`);
+  // The bikes are read again: the plate says who has it, and no Reserve to press.
+  await expect(page.getByTestId("bike-kept")).toContainText(`on #${number} until`);
   await expect(reserve).toBeDisabled();
 });
 
