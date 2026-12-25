@@ -173,7 +173,7 @@ describe("asking for a step", () => {
   it("credit on the order is used up first", async () => {
     const hold = await held();
     await serverPays(shop, hold.orderId, OPEN + 50_000);
-    await addCharge(shop, hold.orderId, { kind: "extra", total: 80_000 });
+    await addCharge(shop, hold.orderId, { kind: "difference", total: 80_000 });
     expect(await asked(keep(hold, 30_000, { held: HELD, open: 30_000 }))).toMatchObject({ ok: true, amount: 30_000 });
   });
 
