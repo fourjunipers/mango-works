@@ -2373,3 +2373,29 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 });
+
+describe("the rental and its deposit in one call (20270101003690)", () => {
+  it("take_order_money() is granted to whom record_payment() and record_deposit() are, a member and the server, and has their settings; the two cores stay nobody's", () => {
+    const rows = lines(`
+      select n.nspname || '.' || p.proname || ' '
+        || has_function_privilege('anon', p.oid, 'execute') || ' '
+        || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+        || has_function_privilege('service_role', p.oid, 'execute') || ' '
+        || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+        || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+        || (select string_agg(c, ',' order by c) from unnest(p.proconfig) c)
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where p.proname in ('take_order_money', 'record_payment', 'record_deposit')
+      order by 1;
+    `);
+    // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+    const own = 'true v lock_timeout=6s,search_path=""';
+    expect(rows).toEqual([
+      `platform.record_deposit false true true false | ${own}`,
+      `platform.record_payment false true true false | ${own}`,
+      `platform.take_order_money false true true false | ${own}`,
+      `platform_private.record_deposit false false false false | ${own}`,
+      `platform_private.record_payment false false false false | ${own}`,
+    ]);
+  });
+});

@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## The rental and its deposit in one call (branch `platform/one-payment`, 25 Dec 2026, in review)
+
+Database only, one new function, none changed: `platform.take_order_money(p_tenant_id, p_request)`, migration `20270101003690`. No screen calls it yet (the payment window comes later).
+
+- **Both or neither.** It takes the order's row once and calls the cores `record_payment()` and `record_deposit()`; a refused part undoes the other, and the answer names it (`part`). One part alone is allowed.
+- **Sent again** with the same keys: the first answer, nothing twice. A key that is known while the request is not the same whole one: `key_reused`, with `stored: true` when that part is stored exactly as asked (so the other part is the one missing).
+- **A deposit is taken in cash, by transfer or "other" only**, named in this function, so that a way added for rentals never reaches a deposit through it.
+- Both rows get one time, so they fall on one business day. Two papers, made in one step by `payments_paper`: if one can't be made, both are "missing", and the money stays.
+- **Rule for the window:** after a lost answer the same request is sent, unchanged. A part taken out of it while the other keeps its key gets an answer about that part alone.
+- Tests: `take-order-money.test.ts`, `take-order-money-races.test.ts`. Where a refusal is the cores' own (archived, canceled, a hold that has run out), the test compares with today's two functions on a twin order.
+
 ## 25 Dec 2026: Sign-in, rights and Moto Mangos (branch `platform/rights-fixes`, not merged)
 
 Migrations `20270101003670` (platform), `20270101003680` (Moto Mangos) and `20270101003685` (new stack only). Numbered at the second join (they were `3320`, `3330` and `3340`).

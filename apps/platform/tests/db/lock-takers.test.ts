@@ -76,6 +76,8 @@ const REVIEWED: Record<string, string> = {
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_chargeback":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform.take_order_money":
+    "The rental and its deposit in one call (20270101003690): the order's row `for no key update`, first, with nothing in hand and outside the block that undoes a refused call; then record_payment() and record_deposit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
   "platform_private.record_reversal":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.write_off_credit":

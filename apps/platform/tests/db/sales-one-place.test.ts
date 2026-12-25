@@ -158,6 +158,8 @@ const REVIEWED: Record<string, string> = {
 
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
+  "platform.take_order_money":
+    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). No sum.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",

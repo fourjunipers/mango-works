@@ -412,9 +412,9 @@ describe("the writers of platform.order_charges (static)", () => {
           'record_refund', 'record_reversal', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
-          'record_reversal', 'write_off_credit'))
+          'record_reversal', 'take_order_money', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(13);
+    expect(timeouts).toHaveLength(14);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 
@@ -422,16 +422,18 @@ describe("the writers of platform.order_charges (static)", () => {
   // a signed-in user calls no function that writes charges or a ledger row,
   // nor any of the 14 that take a price, by their own token. The named
   // exceptions take no amount from the caller: revert_return and
-  // restore_order (point 7, "take no amount"), and the four payment
-  // functions, whose money staff counted (point 7, "not on the list": they
+  // restore_order (point 7, "take no amount"), and the five payment
+  // functions (take_order_money() calls two of them), whose money staff counted (point 7, "not on the list": they
   // stay on the user's own token).
-  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from seven named", () => {
+  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from eight named", () => {
     const allowed = [
       "platform.record_deposit",
       "platform.record_payment",
       "platform.record_refund",
       "platform.restore_order",
       "platform.revert_return",
+      // The rental and its deposit in one call (20270101003690).
+      "platform.take_order_money",
       // Takes no amount (20270101002950).
       "platform.void_staff_charge",
       "platform.write_off_credit",
@@ -445,6 +447,7 @@ describe("the writers of platform.order_charges (static)", () => {
       ...Object.keys(REVIEWED),
       ...ledger.map((f) => `platform_private.${f}`),
       ...ledger.map((f) => `platform.${f}`),
+      "platform.take_order_money",
       ...PRICE_WRITERS.map((f) => `platform.${f}`),
     ];
     const rows = sql(`
