@@ -121,6 +121,9 @@ export const REPORT_ARTICLES = [
   "reports/cash-paid-out.md",
 ];
 
+/** The customer's page (rental agreement B1). The Thai text waits for review. */
+export const AGREEMENT_ARTICLES = ["orders/sign-the-rental-agreement.md"];
+
 /** Every article this file checks. */
 const ALL_ARTICLES = [
   ...STAGE_12_ARTICLES,
@@ -130,6 +133,7 @@ const ALL_ARTICLES = [
   ...FLEET_CARE_ARTICLES,
   ...TEAM_ARTICLES,
   ...REPORT_ARTICLES,
+  ...AGREEMENT_ARTICLES,
 ];
 
 /** Kept apart for Fable's check (plan §8 row 12); Fable checked them on PR 125 (MERGE). */

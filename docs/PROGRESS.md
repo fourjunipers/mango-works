@@ -201,6 +201,18 @@ The figures are staging's after each push.
 
 - **Deleting a customer** (Mark, 23 Dec 2026): the customer leaves the customer list and search. Contact details, address, notes, tags, language, the Moto Mangos link and "Do not rent" are erased. The name and nationality stay on past orders. It no longer waits for an accountant's answer.
 
+## 25 Dec 2026: rental agreement B1, the customer's page (branch `platform/signing-page`)
+
+Not merged; on top of A2. No migration, no change to a database function.
+
+- **What it is:** "Give to customer" on the order and in the pickup form opens `/[tenant]/orders/[id]/agreement` (folder `app/(customer)`, no menu): the customer reads, fills in and signs. Then "Staff: continue", and Check and save when a detail differs from the record. The Agreement card and the pickup line are `components/agreement/order-agreement.tsx`: they need only the shop, the order's id and `readOrderAgreements()`, so another order page can place them.
+- **Sign goes through `/api/agreement/sign`**, a route and not a server action, so an ended sign-in answers 401 and nothing typed is lost. The proxy lets exactly this address through; the route asks who is calling itself.
+- **"Nothing was signed" is said only when it is certain.** After a lost answer only the database's own answer settles it, because it looks up the key first.
+- **The page's words are part of what is signed** (`lib/agreement/words/v2.ts`, pinned by its hash): other words are a new file and a new drawing version.
+- **Every save of the terms counts at once.** A shop has no way back to "no agreement" yet.
+- **Known limits:** "I have read it" is not stored apart (the page asks it, the database doesn't know it). The owner's line to Settings › Papers leads nowhere until the papers screens are joined. Deploy previews answer `wrong_address` to Sign unless their address is the site's own.
+- **Not here:** the PDF, the link for the customer's own phone, photos, passport number, Google Drive.
+
 ## 25 Dec 2026: rental agreement A2, the signed agreement in the database (branch `platform/signed-agreement`)
 
 Not merged; on top of file storage's customers part. Migration `20270101003700_platform_signed_agreements.sql` (it gets its last number at the join). No screen, and nothing calls it yet: the customer's page is part B1.

@@ -3419,3 +3419,154 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn. The search and t
 | `OrderActions.history.customerAdded` | Customer added | เพิ่มลูกค้าแล้ว |
 
 Help, `docs/help/th/orders/pick-up-a-rental.md`, one sentence: เพิ่มลูกค้าในออเดอร์ด้วย **เพิ่มลูกค้า** ในการ์ดลูกค้า ถ้าออเดอร์ยังไม่มีลูกค้า ปุ่ม **รับรถ** จะเปิด **เพิ่มลูกค้า** ก่อน
+
+## The customer's page and the agreement on an order (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. `AgreementPage` is read by customers. `Settings.agreement.notUsedYet` is gone.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.agreement.live` | Every save counts at once: the next customer reads and signs the newest text. "Give to customer" is on each order. | ทุกครั้งที่บันทึกจะมีผลทันที ลูกค้ารายต่อไปจะอ่านและเซ็นข้อความล่าสุด ปุ่ม "ส่งให้ลูกค้าเซ็น" อยู่ในแต่ละออเดอร์ |
+| `Settings.agreement.handOver` | Before you hand over the device, close what the customer shouldn't see. If you want to hold the page on the screen, use app pinning on Android or Guided Access on iPhone and iPad. | ก่อนส่งอุปกรณ์ให้ลูกค้า ให้ปิดสิ่งที่ลูกค้าไม่ควรเห็น หากต้องการล็อกหน้านี้ไว้บนหน้าจอ ให้ใช้การปักหมุดแอปบน Android หรือการเข้าถึงแบบมีผู้ช่วยเหลือ (Guided Access) บน iPhone และ iPad |
+| `Settings.agreement.legalName` | Your shop's legal name and address stand at the top of the agreement. | ชื่อตามกฎหมายและที่อยู่ของร้านจะแสดงที่ด้านบนของสัญญา |
+| `Settings.agreement.toPapers` | Fill them in under Settings › Papers | กรอกได้ที่ การตั้งค่า › เอกสาร |
+| `AgreementPage.title` | Rental agreement | สัญญาเช่า |
+| `AgreementPage.language` | Language | ภาษา |
+| `AgreementPage.readAll` | Read all | อ่านทั้งหมด |
+| `AgreementPage.showLess` | Show less | แสดงน้อยลง |
+| `AgreementPage.optional` | optional | ไม่บังคับ |
+| `AgreementPage.chooseCountry` | Choose a country | เลือกประเทศ |
+| `AgreementPage.notRight` | Not right? Tell the staff. | ข้อมูลไม่ถูกต้องใช่ไหม โปรดแจ้งพนักงาน |
+| `AgreementPage.tapToSign` | Tap to sign | แตะเพื่อเซ็นชื่อ |
+| `AgreementPage.signAgain` | Sign again | เซ็นใหม่ |
+| `AgreementPage.dialog` | Sign here with your finger | ใช้นิ้วเซ็นชื่อที่นี่ |
+| `AgreementPage.clear` | Clear | ล้าง |
+| `AgreementPage.done` | Done | เสร็จแล้ว |
+| `AgreementPage.sign` | Sign | เซ็นสัญญา |
+| `AgreementPage.sending` | Sending… | กำลังส่ง… |
+| `AgreementPage.problem.read` | Please read this and tick it. | โปรดอ่านแล้วทำเครื่องหมาย |
+| `AgreementPage.problem.detail` | Please fill this in. | โปรดกรอกข้อมูลนี้ |
+| `AgreementPage.problem.tick` | Please tick this to sign. | โปรดทำเครื่องหมายก่อนเซ็นชื่อ |
+| `AgreementPage.problem.cover` | Please answer this question. | โปรดตอบคำถามนี้ |
+| `AgreementPage.problem.signature` | Please sign here. | โปรดเซ็นชื่อที่นี่ |
+| `AgreementPage.problem.tooLong` | This is too long: at most {most} letters. | ยาวเกินไป ใส่ได้ไม่เกิน {most} ตัวอักษร |
+| `AgreementPage.problem.email` | Please check the email address. | โปรดตรวจสอบอีเมล |
+| `AgreementPage.problem.form` | Please check this. | โปรดตรวจสอบข้อมูลนี้ |
+| `AgreementPage.problem.letters` | Please don't use {letters}. | โปรดอย่าใช้ {letters} |
+| `AgreementPage.problem.lettersName` | Please don't use {letters}. Write it as in the passport. | โปรดอย่าใช้ {letters} เขียนให้ตรงกับหนังสือเดินทาง |
+| `AgreementPage.problem.print` | This can't be printed. Please write it another way. | พิมพ์ข้อความนี้ไม่ได้ โปรดเขียนแบบอื่น |
+| `AgreementPage.problem.tooSmall` | Please sign a little larger. | โปรดเซ็นชื่อให้ใหญ่ขึ้นอีกนิด |
+| `AgreementPage.said.signedOut` | Please give the device to the staff. | โปรดส่งอุปกรณ์ให้พนักงาน |
+| `AgreementPage.said.signInHint` | After signing in, come back to this page. Everything typed is still here. | เมื่อเข้าสู่ระบบแล้ว ให้กลับมาที่หน้านี้ ข้อมูลที่กรอกไว้ยังอยู่ครบ |
+| `AgreementPage.said.signIn` | Staff: sign in again | พนักงาน: เข้าสู่ระบบอีกครั้ง |
+| `AgreementPage.said.notAllowed` | Nothing was signed. The person signed in here can't give agreements. Please tell the staff. | ยังไม่ได้เซ็นสัญญา ผู้ที่เข้าสู่ระบบอยู่ไม่มีสิทธิ์ให้ลูกค้าเซ็นสัญญา โปรดแจ้งพนักงาน |
+| `AgreementPage.said.wrongAddress` | Nothing was signed. This page wasn't opened at the shop's own address. Please tell the staff. | ยังไม่ได้เซ็นสัญญา หน้านี้ไม่ได้เปิดจากที่อยู่เว็บของร้าน โปรดแจ้งพนักงาน |
+| `AgreementPage.said.bad` | Nothing was signed. Please tell the staff. | ยังไม่ได้เซ็นสัญญา โปรดแจ้งพนักงาน |
+| `AgreementPage.said.tryAgain` | Nothing was signed. This booking is busy. Please try again. | ยังไม่ได้เซ็นสัญญา มีผู้อื่นกำลังใช้การจองนี้อยู่ โปรดลองอีกครั้ง |
+| `AgreementPage.said.unknown` | We don't know yet whether it arrived. | เรายังไม่ทราบว่าข้อมูลส่งถึงแล้วหรือไม่ |
+| `AgreementPage.said.unknownStaff` | Please tell the staff. | โปรดแจ้งพนักงาน |
+| `AgreementPage.said.termsChanged` | The shop has new terms. Please read them again. | ร้านมีเงื่อนไขใหม่ โปรดอ่านอีกครั้ง |
+| `AgreementPage.said.again` | Try again | ลองอีกครั้ง |
+| `AgreementPage.end.signed` | Thank you. Please give the device back. | ขอบคุณ โปรดส่งอุปกรณ์คืน |
+| `AgreementPage.end.orderChanged` | Something on this booking was changed. Please give the device back. | มีการเปลี่ยนแปลงในการจองนี้ โปรดส่งอุปกรณ์คืน |
+| `AgreementPage.end.nothing` | Nothing was signed. | ยังไม่ได้เซ็นสัญญา |
+| `AgreementPage.end.keyUsed` | Something was signed already. Please give the device to the staff. | มีการเซ็นสัญญาไปแล้ว โปรดส่งอุปกรณ์ให้พนักงาน |
+| `AgreementPage.end.continue` | Staff: continue | พนักงาน: ดำเนินการต่อ |
+| `Agreements.title` | Agreement | สัญญา |
+| `Agreements.notSigned` | Not signed yet | ยังไม่ได้เซ็น |
+| `Agreements.signedBy` | Signed by {name} | เซ็นโดย {name} |
+| `Agreements.toCheck` | To check | รอตรวจสอบ |
+| `Agreements.check` | Check and save | ตรวจสอบและบันทึก |
+| `Agreements.at` | Signed {time} | เซ็นเมื่อ {time} |
+| `Agreements.givenBy` | Given by {name} | ผู้ให้เซ็น: {name} |
+| `Agreements.dates` | {from} to {to} | {from} ถึง {to} |
+| `Agreements.total` | Total {amount} | รวม {amount} |
+| `Agreements.cover.yes` | Cover: Yes | ความคุ้มครอง: รับ |
+| `Agreements.cover.no` | Cover: No | ความคุ้มครอง: ไม่รับ |
+| `Agreements.cover.on_order` | Cover: on the order | ความคุ้มครอง: มีในออเดอร์แล้ว |
+| `Agreements.open` | Open | เปิด |
+| `Agreements.older` | Signed before | ที่เซ็นไว้ก่อนหน้า |
+| `Agreements.give` | Give to customer | ส่งให้ลูกค้าเซ็น |
+| `Agreements.noCustomer` | An agreement needs a customer. | ต้องมีลูกค้าก่อนจึงจะทำสัญญาได้ |
+| `Agreements.addCustomer` | Add customer | เพิ่มลูกค้า |
+| `Agreements.cantAdd` | This order has no customer, and one can't be added after pickup. | ออเดอร์นี้ไม่มีลูกค้า และเพิ่มลูกค้าหลังรับรถแล้วไม่ได้ |
+| `Agreements.noneCantAdd` | This order has no customer, so no agreement can be given. | ออเดอร์นี้ไม่มีลูกค้า จึงทำสัญญาไม่ได้ |
+| `Agreements.refused.order_canceled` | This order is canceled, so no agreement can be given. | ออเดอร์นี้ถูกยกเลิกแล้ว จึงทำสัญญาไม่ได้ |
+| `Agreements.refused.customer_deleted` | This order's customer was deleted, so no agreement can be given. | ลูกค้าของออเดอร์นี้ถูกลบแล้ว จึงทำสัญญาไม่ได้ |
+| `Agreements.refused.hold_expired` | The hold on this order has run out, so no agreement can be given. | การจองชั่วคราวของออเดอร์นี้หมดเวลาแล้ว จึงทำสัญญาไม่ได้ |
+| `Agreements.refused.other` | No agreement can be given for this order now. | ตอนนี้ทำสัญญาสำหรับออเดอร์นี้ไม่ได้ |
+| `Agreements.unread` | The agreements couldn't be read. Load the page again. | อ่านข้อมูลสัญญาไม่ได้ โปรดโหลดหน้านี้ใหม่ |
+| `Agreements.noPlate` | No plate chosen for {names}. Give it anyway? | ยังไม่ได้เลือกทะเบียนสำหรับ {names} ต้องการให้เซ็นเลยไหม |
+| `Agreements.giveAnyway` | Give anyway | ให้เซ็นเลย |
+| `Agreements.back` | Back | กลับ |
+| `Agreements.pickupNone` | No signed agreement | ยังไม่มีสัญญาที่เซ็นแล้ว |
+| `Agreements.toOrder` | Back to the order | กลับไปที่ออเดอร์ |
+| `Agreements.notFound` | This agreement isn't there. | ไม่พบสัญญานี้ |
+| `Agreements.notAllowed` | Your role can't open agreements. | บทบาทของคุณเปิดดูสัญญาไม่ได้ |
+| `Agreements.signedTitle` | Signed agreement | สัญญาที่เซ็นแล้ว |
+| `Agreements.erased` | This customer was deleted: phone, email, address and signature are gone. | ลูกค้ารายนี้ถูกลบแล้ว: ไม่มีโทรศัพท์ อีเมล ที่อยู่ และลายเซ็นแล้ว |
+| `Agreements.empty` | empty | ว่าง |
+| `Agreements.checkPage.title` | Check and save | ตรวจสอบและบันทึก |
+| `Agreements.checkPage.intro` | The customer typed something that isn't in their record. Tick what to save. | ลูกค้ากรอกข้อมูลที่ไม่ตรงกับในระบบ เลือกข้อมูลที่ต้องการบันทึก |
+| `Agreements.checkPage.now` | In the record | ในระบบ |
+| `Agreements.checkPage.typed` | Signed | ที่เซ็นไว้ |
+| `Agreements.checkPage.save` | Save: {field} | บันทึก: {field} |
+| `Agreements.checkPage.field.name` | Name | ชื่อ |
+| `Agreements.checkPage.field.nationality` | Nationality | สัญชาติ |
+| `Agreements.checkPage.field.phone` | Phone | โทรศัพท์ |
+| `Agreements.checkPage.field.email` | Email | อีเมล |
+| `Agreements.checkPage.field.address` | Local address | ที่พักระหว่างเช่า |
+| `Agreements.checkPage.name` | Another person? Make a new order for them. Don't save the name here. | เป็นคนละคนใช่ไหม ให้สร้างออเดอร์ใหม่ให้เขา อย่าบันทึกชื่อที่นี่ |
+| `Agreements.checkPage.emptied` | The customer left this empty. Tick it only if the record should be empty too. | ลูกค้าเว้นช่องนี้ว่างไว้ เลือกเฉพาะเมื่อต้องการให้ในระบบว่างด้วย |
+| `Agreements.checkPage.done` | Done | เสร็จแล้ว |
+| `Agreements.checkPage.working` | Saving… | กำลังบันทึก… |
+| `Agreements.checkPage.nothing` | There is nothing to check here. | ไม่มีข้อมูลที่ต้องตรวจสอบ |
+| `Agreements.checkPage.refusal.stale` | Somebody changed this customer meanwhile. Nothing was saved. Look at both again, then press Done. | มีคนแก้ไขข้อมูลลูกค้ารายนี้ในระหว่างนี้ ยังไม่ได้บันทึก โปรดดูทั้งสองฝั่งอีกครั้ง แล้วกดเสร็จแล้ว |
+| `Agreements.checkPage.refusal.try_again` | This customer is busy. Nothing was saved. Please try again. | ข้อมูลลูกค้ารายนี้กำลังถูกใช้งาน ยังไม่ได้บันทึก โปรดลองอีกครั้ง |
+| `Agreements.checkPage.refusal.not_allowed` | Your role can't save this. | บทบาทของคุณบันทึกข้อมูลนี้ไม่ได้ |
+| `Agreements.checkPage.refusal.gone` | This customer was merged or deleted. Nothing was saved. Go back to the order. | ลูกค้ารายนี้ถูกรวมหรือถูกลบแล้ว ยังไม่ได้บันทึก โปรดกลับไปที่ออเดอร์ |
+| `Agreements.checkPage.refusal.not_checked` | The customer was saved, but the agreement still says To check. Please press Done again. | บันทึกข้อมูลลูกค้าแล้ว แต่สัญญายังขึ้นว่ารอตรวจสอบ โปรดกดเสร็จแล้วอีกครั้ง |
+| `Agreements.checkPage.refusal.no_answer` | No answer came back. It may have been saved. Please press Done again. | ไม่ได้รับคำตอบ ข้อมูลอาจถูกบันทึกแล้ว โปรดกดเสร็จแล้วอีกครั้ง |
+| `Agreements.checkPage.refusal.other` | Nothing was saved. Please try again. | ยังไม่ได้บันทึก โปรดลองอีกครั้ง |
+
+The page's own words, part of what is signed (`apps/platform/lib/agreement/words/v2.ts`). **Please review these before any shop uses the page: once an agreement is signed they can't be edited, only replaced by a new version.**
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `title` | Rental agreement | สัญญาเช่า |
+| `order` | Order {number} | ออเดอร์ {number} |
+| `details` | Your details | ข้อมูลของคุณ |
+| `notice` | Privacy notice | ประกาศความเป็นส่วนตัว |
+| `read` | I have read it | ฉันอ่านแล้ว |
+| `name` | Name | ชื่อ |
+| `nationality` | Nationality | สัญชาติ |
+| `phone` | Phone | โทรศัพท์ |
+| `email` | Email | อีเมล |
+| `address` | Local address | ที่พักระหว่างเช่า |
+| `rental` | Your rental | รายการเช่าของคุณ |
+| `plate` | Plate | ทะเบียน |
+| `frame` | Frame number | หมายเลขตัวถัง |
+| `pickup` | Pickup | รับรถ |
+| `return` | Return | คืนรถ |
+| `place` | Place | สถานที่ |
+| `also` | Also with this booking | รายการอื่นในการจองนี้ |
+| `quantity` | {count} × {name} | {count} × {name} |
+| `price` | Price | ราคา |
+| `extra` | Extra charge | ค่าใช้จ่ายเพิ่มเติม |
+| `credit` | Credit | เครดิต |
+| `creditFor` | Credit, {name} | เครดิต, {name} |
+| `fee` | Booking fee | ค่าธรรมเนียมการจอง |
+| `vat` | VAT | ภาษีมูลค่าเพิ่ม |
+| `total` | Total | รวม |
+| `deposit` | Deposit | เงินมัดจำ |
+| `terms` | Terms | เงื่อนไข |
+| `ticks` | Please confirm | โปรดยืนยัน |
+| `cover` | Please choose | โปรดเลือก |
+| `coverVehicles` | Your answer counts for all {count} vehicles on this booking. Want it for one only? Ask the staff before you sign. | คำตอบของคุณใช้กับรถทั้ง {count} คันในการจองนี้ หากต้องการเพียงคันเดียว โปรดแจ้งพนักงานก่อนเซ็นชื่อ |
+| `coverOnOrder` | Cover is already part of this booking. | การจองนี้รวมความคุ้มครองไว้แล้ว |
+| `sign` | Date and signature | วันที่และลายเซ็น |
+| `date` | Date | วันที่ |
+| `answerTotal` | Your answer above doesn't change this total. | คำตอบของคุณด้านบนไม่ทำให้ยอดรวมนี้เปลี่ยนแปลง |
+| `signature` | Signature | ลายเซ็น |
+
+Help, new article: `docs/help/th/orders/sign-the-rental-agreement.md`.
