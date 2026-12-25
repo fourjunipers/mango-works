@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { PageAnswer, PageChoice, PageRead, WallTimes } from "@mango/booking/booking-page";
 import { Field, inputClass } from "@/components/form";
@@ -63,12 +63,19 @@ export function Details({
   const key = useRef({ choice: "", key: "" });
   const money = (minor: string) => pageMoney(minor, currency, locale);
 
-  if (booked) return <Done booked={booked} currency={currency} place={place} />;
 
   const chosen = choice.extras.filter((extra) => ticked.includes(extra.id));
   const sums = choice.sets[choice.extras.reduce((set, extra, n) => (ticked.includes(extra.id) ? set | (1 << n) : set), 0)];
   const locked = pending || waiting !== null;
   const toHotel = chosen.some((extra) => extra.hotel);
+  const hotelMissing = errors.hotel !== undefined;
+
+  // The box may come only with the page read anew: then the customer is led to it.
+  useEffect(() => {
+    if (toHotel && hotelMissing) document.getElementById("hotel")?.focus();
+  }, [toHotel, hotelMissing]);
+
+  if (booked) return <Done booked={booked} currency={currency} place={place} />;
 
   function wrong(found: DetailErrors) {
     setErrors(found);
@@ -96,7 +103,13 @@ export function Details({
         setBooked(done);
         return;
       }
-      if (answer.reason === "hotel") return wrong({ hotel: "hotel" });
+      if (answer.reason === "hotel") {
+        wrong({ hotel: "hotel" });
+        // The shop ticked "Ask where to bring it" while this page was open:
+        // read anew, it has the box, with the words above.
+        router.refresh();
+        return;
+      }
       setTrouble(answer.reason);
       if (answer.reason === "price") {
         setNewTotal(answer.total);

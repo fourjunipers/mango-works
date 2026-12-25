@@ -298,6 +298,7 @@ On booking-page-3 (`d38b6ef`), with booking-page-4 (`1d97be3`) merged. Migration
 - **Weight, measured in Chrome:** 21 photos of about 7 KB: 94 KB at once on a phone, 164 KB with the whole list scrolled; at most 20 KB each. The rest of the page 392 KB.
 - **566 functions, aggregate `503d3205f2a771367f6aaa1a3fb81514`** (the standard check: `regprocedure:md5(prosrc)`, one line each, sorted); 564, `6229b5f2b87d3ea41a5f6e66826334c1` before. 2 new, `booking_page_read()` changed.
 - **One line above the page's button:** "Please bring your passport and your driving licence." (`Book.papers`).
+- **The review's cures** (26 Dec 2026): a photo's address with anything after a "?" is the bare 404. A tick set while a customer has the page open: the price is compared before the hotel is asked for, and the page reads itself anew on both answers, so the new price and the hotel's box are there. The hotel is passed on only when a ticked extra asks for one. The server reads a photo's width and height (at most 1,200 on a side; the database's own function doesn't check this). The staff's preview throws when the database's answer doesn't begin with `\x`.
 - **Left out:** the photo in New order's search (its search reads no photo; more than a few lines), several photos, Moto Mangos' photos.
 
 ## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)

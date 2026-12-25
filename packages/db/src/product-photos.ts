@@ -30,8 +30,14 @@ export async function productPhoto(productId: string, size: PhotoSize): Promise<
       ? await atMostOne(supabase.from("product_photos").select("bytes:small").eq("product_id", productId))
       : await atMostOne(supabase.from("product_photos").select("bytes:large").eq("product_id", productId));
   if (read.error) throw Object.assign(new Error("product_photos failed"), { code: read.error.code });
-  // A bytea arrives as "\\x" and hex digits.
-  return read.data ? new Uint8Array(Buffer.from(String(read.data.bytes).slice(2), "hex")) : null;
+  if (!read.data) return null;
+  // A bytea arrives as "\\x" and hex digits. In any other dress the picture
+  // would be a broken one: an error instead, which says nothing of the answer.
+  const { bytes } = read.data as { bytes: unknown };
+  if (typeof bytes !== "string" || !bytes.startsWith("\\x")) {
+    throw new Error("product_photos: not the bytes of a photo");
+  }
+  return new Uint8Array(Buffer.from(bytes.slice(2), "hex"));
 }
 
 /** Saves the photo, or takes it away (null). As the caller: owners and managers. */

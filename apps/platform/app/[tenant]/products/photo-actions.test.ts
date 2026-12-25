@@ -12,7 +12,11 @@ const { saveProductPhotoAction, removeProductPhotoAction } = await import("./pho
 
 const ID = "7d1c1f6e-0000-4000-8000-000000000001";
 const HEAD = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
-const jpeg = (size: number, middle: number[] = []) => {
+/** The part of a JPEG that says how large the picture is (C0: baseline, C2: progressive). */
+const frame = (width: number, height: number, mark = 0xc0) => [
+  0xff, mark, 0, 0x0b, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0,
+];
+const jpeg = (size: number, middle: number[] = frame(1200, 900)) => {
   const bytes = new Uint8Array(size);
   bytes.set([...HEAD, ...middle, 0xff, 0xda, 0, 2]);
   return bytes;
@@ -61,7 +65,10 @@ describe("a model's photo, checked again on the server", () => {
       [null, good, "not_a_photo"],
       [good, jpeg(100 * 1024 + 1), "too_big"],
       [jpeg(20 * 1024 + 1), good, "too_big"],
-      [good, jpeg(5_000, exif), "failed"],
+      [good, jpeg(5_000, [...exif, ...frame(1200, 900)]), "failed"],
+      [good, jpeg(5_000, frame(1201, 900)), "too_big"],
+      [jpeg(5_000, frame(320, 1201)), good, "too_big"],
+      [good, jpeg(5_000, []), "not_a_photo"],
     ] as const)
       expect(await saveProductPhotoAction(form(small, large)), word).toBe(word);
     expect(await saveProductPhotoAction(form(good, good, "nonsense"))).toBe("failed");

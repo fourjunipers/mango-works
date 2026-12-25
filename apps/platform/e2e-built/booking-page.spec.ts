@@ -105,7 +105,7 @@ test.beforeAll(async () => {
       );
       return id;
     };
-    await product(CLICK, "vehicle", 26_000, "day", { units: 6, deposit: 200_000 });
+    await product(CLICK, "vehicle", 26_000, "day", { units: 9, deposit: 200_000 });
     await product(LAST, "vehicle", 30_000, "day", { units: 1, deposit: 200_000 });
     await product("Honda PCX 160", "vehicle", 40_000, "day");
     for (const [name, amount, cover] of [["Damage cover", 10_000, true], ["Bring it to my hotel", 20_000, false]] as const) {
@@ -315,6 +315,7 @@ test("a bike's photo and \"Ask where to bring it\": the owner sets them, the cus
   const missing = await none(at("small.jpg", "no-such-shop"));
   expect(missing.slice(0, 4)).toEqual([404, 0, "no-store", "no-store"]);
   expect(await none(at("small.jpg", SHOP.slug, "0".repeat(64)))).toEqual(missing);
+  expect(await none(`${at("small.jpg")}?x=1`)).toEqual(missing);
   await rows("update platform.products set bookable_online = false where id = $1", [products[CLICK]]);
   expect(await none(at("small.jpg"))).toEqual(missing);
   await rows("update platform.products set bookable_online = true where id = $1", [products[CLICK]]);
@@ -546,6 +547,53 @@ test("the price moves while the customer types: the new one is shown, nothing is
   await book(page).click();
   await expect(code(page)).toBeVisible();
   expect(await orders()).toBe(before + 1);
+});
+
+test("\"Ask where to bring it\" is ticked while the customer has the page open: Book says what is new and asks for the hotel", async ({ browser }) => {
+  const tick = (on: boolean) =>
+    rows("update platform.products set asks_where_to = $2 where id = $1", [products["Bring it to my hotel"], on]);
+  const hotel = (page: Page) => page.getByLabel("Hotel name and address");
+
+  // One bike: the price stays the same, and only the hotel is missing.
+  await tick(false);
+  const one = await phone(browser);
+  await open(one);
+  await one.getByRole("link", { name: new RegExp(CLICK) }).click();
+  await details(one);
+  await one.getByLabel("Bring it to my hotel").check();
+  await expect(hotel(one)).toHaveCount(0);
+  await tick(true);
+  const before = await orders();
+  await book(one).click();
+  await expect(hotel(one)).toBeFocused();
+  await expect(one.getByText("Write the hotel's name and address.")).toBeVisible();
+  await expect(one.getByLabel("Bring it to my hotel")).toBeChecked();
+  await expect(one.getByLabel("Name", { exact: true })).toHaveValue("Anna Berg");
+  expect(await orders()).toBe(before);
+  await hotel(one).fill("Hotel Lotus");
+  await book(one).click();
+  await expect(code(one)).toBeVisible();
+
+  // Two bikes: 400 becomes 200. The new price and the box, both at once.
+  await tick(false);
+  const two = await phone(browser);
+  await open(two);
+  await two.getByLabel("How many bikes").selectOption("2");
+  await two.getByRole("link", { name: new RegExp(CLICK) }).filter({ hasText: "2 bikes" }).click();
+  await details(two);
+  await two.getByLabel("Bring it to my hotel").check();
+  await expect(two.locator("dl").getByText("฿960")).toBeVisible();
+  await tick(true);
+  await book(two).click();
+  await expect(two.getByText("The price is now ฿760.")).toBeVisible();
+  await expect(two.locator("dl").getByText("฿760")).toBeVisible();
+  await expect(hotel(two)).toBeVisible();
+  await look(two, "2-new-price-and-hotel");
+  expect(await orders()).toBe(before + 1);
+  await hotel(two).fill("Hotel Lotus");
+  await book(two).click();
+  await expect(code(two)).toBeVisible();
+  expect(await orders()).toBe(before + 2);
 });
 
 test("the address typed by hand: closed hours, another shop's bike, a wrong shop", async ({ browser }) => {

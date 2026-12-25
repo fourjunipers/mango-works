@@ -256,7 +256,10 @@ describe("a service that is brought somewhere, and one that is not", () => {
       },
     };
     const answer = await bookFromPage(request(more), { secret: "ab".repeat(32), doors, now: () => now });
-    return { answer, lines: (sent[0]?.p_booking as { lines: Record<string, unknown>[] } | undefined)?.lines };
+    const booked = sent[0]?.p_booking as
+      | { lines: Record<string, unknown>[]; customer: { local_address: string | null } }
+      | undefined;
+    return { answer, lines: booked?.lines, hotel: booked?.customer.local_address };
   };
 
   it("what is booked is what was shown: one delivery for two bikes", async () => {
@@ -270,6 +273,20 @@ describe("a service that is brought somewhere, and one that is not", () => {
     const customer = { ...request({}).customer, hotel: null };
     expect((await book(true, { customer })).answer).toEqual({ ok: false, reason: "hotel" });
     expect((await book(false, { customer, seen: "240000" })).answer).toEqual({ ok: true, code: "K7M2QX" });
+  });
+
+  it("ticked while the page was open: the new price is said first, then the hotel is asked for", async () => {
+    const customer = { ...request({}).customer, hotel: null };
+    // Two bikes saw 400 for the delivery, and no box for a hotel.
+    expect((await book(true, { customer, seen: "240000" })).answer).toEqual({ ok: false, reason: "price", total: "220000" });
+    expect((await book(true, { customer })).answer).toEqual({ ok: false, reason: "hotel" });
+  });
+
+  it("a hotel is passed on only when a ticked extra asks for one", async () => {
+    expect((await book(true, {})).hotel).toBe("Hotel");
+    expect((await book(true, { extras: ["papers"], seen: "260000" })).hotel, "another extra").toBeNull();
+    expect((await book(true, { extras: [], seen: "200000" })).hotel, "no extra").toBeNull();
+    expect((await book(false, { seen: "240000" })).hotel, "the tick is gone").toBeNull();
   });
 
   it("a bike's photo is named by its content, on both screens; none is null", () => {
