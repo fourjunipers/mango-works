@@ -333,6 +333,80 @@ describe("a swap's time", () => {
       state.pickedUp = null;
     }
   });
+
+  // The deposit rule (plan 13.6): the swap sends the extra its window
+  // showed, and what is shown is what is stored.
+  describe("the deposit's extra (deposit_more)", () => {
+    const DEPOSIT = { none: false, asked: 500000, taken: 200000, toPay: 300000, more: 300000 };
+    const built = (more: number) =>
+      state.swap.mockReset().mockResolvedValue({
+        ok: true,
+        preview: { ...SWAP_PREVIEW, deposit: { ...DEPOSIT, more } },
+        request: { at: "as built", deposit_more: more },
+      });
+    const P = async () => {
+      const shown = await actions.previewSwap("bsr", ORDER, RENTAL, choice);
+      return (shown as { pricedAt: string }).pricedAt;
+    };
+
+    it("the window showed ฿3,000 more and Confirm builds the same: sent with deposit_more", async () => {
+      built(300000);
+      const at = await P();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: 300000 }),
+      ).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledWith(
+        expect.anything(),
+        "swap_rental_unit",
+        expect.objectContaining({ p_request: { at: "as built", deposit_more: 300000, priced_at: at } }),
+      );
+    });
+
+    it("the window showed ฿3,000 more, Confirm builds ฿2,000 (a deposit changed meanwhile): total_changed, nothing sent", async () => {
+      built(300000);
+      const at = await P();
+      built(200000);
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: 300000 }),
+      ).toMatchObject({ ok: false, refusal: { reason: "total_changed" } });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it("the window showed no extra (null) and Confirm builds one: total_changed, nothing sent", async () => {
+      built(300000);
+      const at = await P();
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, { ...SHOWN_SWAP, depositMore: null }),
+      ).toMatchObject({ ok: false, refusal: { reason: "total_changed" } });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+
+    it("a window from before the rule showed no such number: not shown, not stored", async () => {
+      built(300000);
+      const at = await P();
+      expect(await actions.swapRental("bsr", ORDER, RENTAL, choice, at, SHOWN_SWAP)).toMatchObject({ ok: true });
+      expect(state.call).toHaveBeenCalledWith(
+        expect.anything(),
+        "swap_rental_unit",
+        expect.objectContaining({ p_request: { at: "as built", priced_at: at } }),
+      );
+    });
+
+    it("a number that is no whole amount is refused before anything is priced", async () => {
+      built(300000);
+      const at = await P();
+      state.call.mockClear();
+      expect(
+        await actions.swapRental("bsr", ORDER, RENTAL, choice, at, {
+          ...SHOWN_SWAP,
+          depositMore: 1.5,
+        }),
+      ).toMatchObject({ ok: false });
+      expect(state.call).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // Change bike before pickup (assign_order_units()): a bike another booking
