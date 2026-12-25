@@ -131,3 +131,69 @@ for (const width of [375, 1280])
     await look(page, `order-th-${width}`);
     expect(errors).toEqual([]);
   });
+
+for (const width of [375, 1280])
+  test(`${width} px: a credit of the cash payment is never noted by Credit card, and the way never changes by itself`, async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const order = await shop.order("Mia Mixed");
+    // The rental, which the cash pays, and something more, which the card pays.
+    await shop.charge(order.id, 3000, 0);
+    await shop.charge(order.id, 600, 0);
+    const { page, errors } = await shop.open(browser, "owner", width);
+    const dialog = page.getByRole("dialog");
+    const way = (name: string) => dialog.getByRole("radio", { name, exact: true });
+    const cash = en.OrderPage.payments.method.cash;
+
+    // 3,000 in cash, then 600 by Credit card.
+    for (const [baht, name] of [[3000, cash], [600, card]] as const) {
+      const before = (await rows(order.id)).length;
+      await openOrder(page, order.id);
+      await more(page, en.OrderPage.more.take_payment);
+      await dialog.getByLabel(words.amount, { exact: true }).fill(String(baht));
+      await way(name).check();
+      await dialog.getByRole("button", { name: words.record, exact: true }).click();
+      await expect.poll(async () => (await rows(order.id)).length).toBe(before + 1);
+    }
+    // The rental costs 500 less: a credit of the charge the cash paid.
+    await shop.run(
+      `insert into platform.order_charges (tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, deposit, rate_groups, snapshot)
+       values ($1, $2, 'difference', 'THB', now(), now(), $3, 0, 0, '[]'::jsonb,
+         jsonb_build_object('difference_of', (select jsonb_agg(c.id) from platform.order_charges c where c.order_id = $2 and c.total = $4)))`,
+      [shop.id, order.id, -thb(500), thb(3000)],
+    );
+    await openOrder(page, order.id);
+    await more(page, en.OrderPage.more.refund);
+    await expect(way(card)).toBeChecked();
+    const list = dialog.getByLabel(words.refundOf);
+    await expect(list.locator("option:checked")).toHaveText(/^THB\s600\.00 left of THB\s600\.00 · Credit card/);
+    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s3,000\.00 left of THB\s3,000\.00 · Cash/);
+
+    // The credit is the cash payment's: said, and nothing is switched.
+    const confirm = dialog.getByRole("button", { name: words.refundConfirm, exact: true });
+    await confirm.click();
+    const notice = dialog.getByTestId("refund-not-by-card");
+    await expect(notice).toHaveText(
+      "What was paid too much belongs to a payment made in cash. Credit card can't be noted for it: give it back in cash or by transfer.",
+    );
+    await expect(way(card)).toBeChecked();
+    await look(page, `mixed-${width}`);
+    // The same, chosen from the list: the way stays, and it can't be sent.
+    await list.selectOption({ index: await list.locator("option").evaluateAll((all) => all.findIndex((o) => /3,000/.test(o.textContent ?? ""))) });
+    await expect(way(card)).toBeChecked();
+    await expect(confirm).toBeDisabled();
+    expect((await rows(order.id)).filter((r) => r.kind === "refund")).toEqual([]);
+
+    // Staff choose transfer themselves.
+    await way(en.OrderPage.payments.method.transfer).check();
+    await expect(notice).toHaveCount(0);
+    await confirm.click();
+    await expect
+      .poll(async () => (await rows(order.id)).filter((r) => r.kind === "refund"))
+      .toEqual([{ kind: "refund", method: "transfer", amount: thb(500), named: true }]);
+    await openOrder(page, order.id);
+    await more(page, en.OrderPage.more.refund);
+    await expect(list.locator("option", { hasText: "3,000" })).toHaveText(/^THB\s2,500\.00 left of THB\s3,000\.00 · Cash/);
+    expect(errors).toEqual([]);
+  });

@@ -3058,6 +3058,15 @@
       "moneyAfter": "Money came in after the hold ran out. Check that the vehicle is still free.",
       "ranOut": "The hold has run out: the vehicles are no longer held. Confirm to see what the shop's system says, or hold it again."
     },
+    "paidBy": {
+      "cash": "made in cash",
+      "transfer": "made by transfer",
+      "card": "made by card online",
+      "promptpay": "made by PromptPay",
+      "terminal": "made by credit card",
+      "deposit": "made from the deposit",
+      "other": "made another way"
+    },
     "money": {
       "nothingReserved": "No vehicle is reserved. Reserve the order first.",
       "paymentTitle": "Take payment",
@@ -3073,6 +3082,9 @@
       "refundAny": "Any payment with money paid too much",
       "refundChooseCard": "Choose the card payment",
       "terminalFirst": "First on the terminal. This only notes it.",
+      "refundLeft": "{left} left of {amount}",
+      "cardNotForCredit": "What was paid too much belongs to a payment {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
+      "cardNotForPayment": "This payment was {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
       "refundOtherPayment": "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
       "creditNow": "Paid too much: {amount}.",

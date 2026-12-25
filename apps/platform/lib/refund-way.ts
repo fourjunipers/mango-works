@@ -67,15 +67,18 @@ export function refundStart(
     : { paymentId: "", method: "cash" };
 }
 
-/** A payment is chosen: a card payment suggests the card; another can't have it. */
+/**
+ * A payment is chosen: a card payment suggests the card. Any other leaves
+ * the way as staff set it, Credit card too: money given back on the terminal
+ * must never turn into cash by itself. cardRefusal() then says what is wrong.
+ */
 export function choosePayment(
   paymentId: string,
   method: RefundWay,
   payments: readonly RefundablePayment[],
 ): RefundChoice {
   const chosen = payments.find((p) => p.id === paymentId);
-  if (chosen?.method === "terminal") return { paymentId, method: "terminal" };
-  return { paymentId, method: chosen && method === "terminal" ? "cash" : method };
+  return { paymentId, method: chosen?.method === "terminal" ? "terminal" : method };
 }
 
 /** A way is chosen: the card names the one card payment; of several, staff do. */
@@ -90,9 +93,28 @@ export function chooseWay(
   return { paymentId: cards.length === 1 ? cards[0].id : "", method };
 }
 
-/** By card with no payment named: the database would refuse it. */
-export const refundNeedsPayment = (method: RefundWay, paymentId: string) =>
-  method === "terminal" && paymentId === "";
+/** By card without a card payment named: the database would refuse it. */
+export const refundNeedsPayment = (
+  method: RefundWay,
+  paymentId: string,
+  payments: readonly RefundablePayment[],
+) => method === "terminal" && !byCard(payments).some((p) => p.id === paymentId);
+
+/**
+ * Credit card is set, but the money belongs to a payment the terminal didn't
+ * take: how that one was paid, and whether the database named it as the
+ * credit's (`offered`) or staff chose it. Null: nothing to say.
+ */
+export function cardRefusal(
+  { paymentId, method }: RefundChoice,
+  offered: string | null,
+  payments: readonly RefundablePayment[],
+): { paid: PaymentMethod; credit: boolean } | null {
+  if (method !== "terminal") return null;
+  const payment = payments.find((p) => p.id === (offered ?? paymentId));
+  if (!payment || payment.method === "terminal") return null;
+  return { paid: payment.method ?? "other", credit: offered !== null };
+}
 
 /** The card is offered only where the terminal took something. */
 export const mayRefundByCard = (payments: readonly RefundablePayment[]) =>

@@ -3686,6 +3686,10 @@ New or changed Thai, a draft for Korn.
 | A payment made online (was Card, บัตร): `….method.card` in the same three; papers keep บัตร / Card | Card (online) | บัตร (ออนไลน์) |
 | `OrderActions.money.terminalFirst` | First on the terminal. This only notes it. | คืนเงินที่เครื่องรูดบัตรก่อน ตรงนี้เป็นเพียงการบันทึก |
 | `OrderActions.money.refundChooseCard` | Choose the card payment | เลือกการชำระด้วยบัตรเครดิต |
+| `OrderActions.money.refundLeft` | {left} left of {amount} | เหลือ {left} จาก {amount} |
+| `OrderActions.money.cardNotForCredit` | What was paid too much belongs to a payment {paid}. Credit card can't be noted for it: give it back in cash or by transfer. | เงินที่ชำระเกินเป็นของการชำระ{paid} จึงบันทึกเป็นบัตรเครดิตไม่ได้ ให้คืนเป็นเงินสดหรือโอนเงิน |
+| `OrderActions.money.cardNotForPayment` | This payment was {paid}. Credit card can't be noted for it: give it back in cash or by transfer. | รายการนี้ชำระ{paid} จึงบันทึกเป็นบัตรเครดิตไม่ได้ ให้คืนเป็นเงินสดหรือโอนเงิน |
+| `OrderActions.paidBy` (what {paid} becomes) | made in cash / by transfer / by card online / by PromptPay / by credit card / from the deposit / another way | ด้วยเงินสด / ด้วยการโอนเงิน / ด้วยบัตรออนไลน์ / ด้วยพร้อมเพย์ / ด้วยบัตรเครดิต / จากเงินมัดจำ / ด้วยวิธีอื่น |
 | `Reports.period.own` (was Own dates, กำหนดเอง) | Select dates | เลือกวันที่ |
 
 Help, changed sentences in `docs/help/th`: `orders/take-a-payment.md` (summary, the second paragraph, step 4), `orders/refund-or-write-off-credit.md` (steps 4 and 5), `orders/security-deposit.md` (what staff take a deposit as), `cash/what-the-drawer-figure-means.md` (what is not in the drawer), `reports/read-the-sales-page.md` (steps 2 and 4, the comparisons), `reports/compare-with-the-cash-close.md` (step 1).
