@@ -2212,7 +2212,7 @@ isOneToOne: false
                            },
 "next_pickups":
 { Args: { "p_items": Json,"p_tenant_id": string }; Returns: Json
-                            },
+                           },
 "open_file":
 { Args: { "p_file_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
                            },
