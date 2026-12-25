@@ -235,7 +235,7 @@ test("sent, opened without a sign-in, signed under another name: red on the orde
 
   await openOrder(id);
   const red = card().getByTestId("signed-by");
-  await expect(red).toHaveText(`Name on the order: ${ORDERED}. Signed by Ben Example`);
+  await expect(red).toHaveText(`Name on the order: ${ORDERED}. Signed by Ben Example To check`);
   await expect(red).toHaveClass(/text-destructive/);
   await shot(staff, "6-order-other-name");
   await card().getByRole("button", { name: "Withdraw and erase" }).click();
