@@ -2069,7 +2069,7 @@ describe("old lines, made void by a new price, are not listed under Lines (Mark,
       old("t0", "s0", "r1", { kind: "manual", amount: 500 }),
       line("t1", "s1", "r1", { kind: "manual", amount: 700 }),
     ];
-    const loose = [old("x0", "c0", null, { kind: "service" }), line("x1", "c1", null, { kind: "service" })];
+    const loose = [old("x0", "c0", null, { kind: "fee" }), line("x1", "c1", null, { kind: "fee" })];
     const v = view({
       charges: [...charges, ...staff],
       lines: [old("a1", "c0", "r1"), line("b1", "c1", "r1"), ...typed, ...loose],
