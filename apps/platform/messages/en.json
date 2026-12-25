@@ -2586,7 +2586,7 @@
     "undoReturn": "Undo return",
     "extend": "Extend",
     "swap": "Swap",
-    "months": "{count, plural, one {Month {list}} other {Months {list}}}",
+    "months": "Months {list}",
     "partPaid": "{paid} paid · {open} not yet",
     "inAll": "In all {amount}",
     "next": "next {date}",

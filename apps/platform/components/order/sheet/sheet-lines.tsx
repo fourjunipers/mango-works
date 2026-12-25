@@ -183,7 +183,9 @@ function Row({ row, f, end, leaving = false }: { row: SheetRow; f: OrderFormat; 
     return (
       <li className={cn(base, "text-muted-foreground")} data-testid={`months-${row.state}`}>
         <span className="min-w-0 flex-1">
-          {tSheet("months", { count: row.months.length, list: monthList(row.months) })}
+          {row.months.length === 1
+            ? t("lines.month", { n: row.months[0] })
+            : tSheet("months", { list: monthList(row.months) })}
           {" · "}
           {t(row.state === "paid" ? "payments.paid" : "payments.dueLater")}
         </span>

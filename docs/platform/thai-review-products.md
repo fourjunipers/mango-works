@@ -4154,7 +4154,7 @@ The parts of the new order page; no page shows them yet. The rest of its words a
 | `OrderSheet.undoReturn` | Undo return | ย้อนการคืนรถ |
 | `OrderSheet.extend` | Extend | ต่อเวลา |
 | `OrderSheet.swap` | Swap | เปลี่ยนรถ |
-| `OrderSheet.months` | {count, plural, one {Month {list}} other {Months {list}}} | {count, plural, other {เดือนที่ {list}}} |
+| `OrderSheet.months` | Months {list} | เดือนที่ {list} |
 | `OrderSheet.partPaid` | {paid} paid · {open} not yet | ชำระแล้ว {paid} · ค้าง {open} |
 | `OrderSheet.inAll` | In all {amount} | รวมทั้งหมด {amount} |
 | `OrderSheet.next` | next {date} | ครั้งถัดไป {date} |

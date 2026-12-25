@@ -2586,7 +2586,7 @@
     "undoReturn": "ย้อนการคืนรถ",
     "extend": "ต่อเวลา",
     "swap": "เปลี่ยนรถ",
-    "months": "{count, plural, other {เดือนที่ {list}}}",
+    "months": "เดือนที่ {list}",
     "partPaid": "ชำระแล้ว {paid} · ค้าง {open}",
     "inAll": "รวมทั้งหมด {amount}",
     "next": "ครั้งถัดไป {date}",
