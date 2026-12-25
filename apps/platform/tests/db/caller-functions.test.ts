@@ -940,11 +940,15 @@ const DENIED_WITHOUT_SECRET = [
   "function payment_pages_to_look_at(text,integer) [nulls] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [random] => 42501 payments_not_allowed",
   "function payment_pages_to_look_at(text,integer) [shop] => 42501 payments_not_allowed",
-  // The booking page's two doors (20270101003900), the same way.
+  // The booking page's two doors (20270101003900) and its photos' (20270101003920), the same way.
   "function book_from_page(text,text,jsonb) [model] => 42501 booking_not_allowed",
   "function book_from_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",
   "function book_from_page(text,text,jsonb) [random] => 42501 booking_not_allowed",
   "function book_from_page(text,text,jsonb) [shop] => 42501 booking_not_allowed",
+  "function booking_page_photo(text,text,text,text) [model] => 42501 booking_not_allowed",
+  "function booking_page_photo(text,text,text,text) [nulls] => 42501 booking_not_allowed",
+  "function booking_page_photo(text,text,text,text) [random] => 42501 booking_not_allowed",
+  "function booking_page_photo(text,text,text,text) [shop] => 42501 booking_not_allowed",
   "function show_booking_page(text,text,jsonb) [model] => 42501 booking_not_allowed",
   "function show_booking_page(text,text,jsonb) [nulls] => 42501 booking_not_allowed",
   "function show_booking_page(text,text,jsonb) [random] => 42501 booking_not_allowed",

@@ -19,10 +19,11 @@ import { isChargeRulesChanged, isOrderTryAgain } from "./try-again";
  * The shop's own booking page, /book/<shop> (online-booking.md, part 3).
  *
  * **The one way the page reads and books: two doors** (migration
- * 20270101003900), with a secret of their own and no master key.
- * `show_booking_page` answers everything there is to list and price in one
- * call; `book_from_page` writes the customer and the order together, or
- * neither. What is shown and what is booked is one decision, decideOnline()
+ * 20270101003900), with a secret of their own and no master key (a third,
+ * for the photos, is @mango/db/product-photos's). `show_booking_page`
+ * answers everything there is to list and price in one call;
+ * `book_from_page` writes the customer and the order together, or neither.
+ * What is shown and what is booked is one decision, decideOnline()
  * (./book-online.ts), over what the first door answered; the database asks
  * its own part again under its locks.
  *
@@ -35,8 +36,16 @@ export type PageRead = {
   shop: { name: string; currency: string; locale: string; cancel_text: string | null };
   place: { address: string | null; maps_url: string | null; phone: string | null; whatsapp: string | null };
   limits: { bikes: number; days: number; months_ahead: number };
-  vehicles: { id: string; name: string }[];
-  extras: { id: string; name: string; type: "gear" | "service"; damage_cover: boolean }[];
+  /** `photo` names its content (@mango/db/product-photos). Null: none. */
+  vehicles: { id: string; name: string; photo: string | null }[];
+  extras: {
+    id: string;
+    name: string;
+    type: "gear" | "service";
+    damage_cover: boolean;
+    /** The owner's tick "Ask where to bring it". */
+    asks_where_to: boolean;
+  }[];
   /** Null: the shop offers no bike online. */
   inputs: BookingInputs | null;
   pricing: PricingInputs;
@@ -49,8 +58,9 @@ export type PageRead = {
 export type PageTime = { start: Date; end: Date };
 
 type Reply = { data: unknown; error: { code?: string; message: string } | null };
+type Door = "show_booking_page" | "book_from_page";
 export type PageDoors = {
-  rpc(fn: "show_booking_page" | "book_from_page", args: Record<string, unknown>): PromiseLike<Reply>;
+  rpc(fn: Door, args: Record<string, unknown>): PromiseLike<Reply>;
 };
 export type PageDeps = {
   /** What the doors check: 64 hex characters. */
@@ -61,7 +71,7 @@ export type PageDeps = {
 
 async function door(
   deps: PageDeps,
-  fn: "show_booking_page" | "book_from_page",
+  fn: Door,
   args: Record<string, unknown>,
 ): Promise<Reply> {
   const doors = deps.doors ?? (createPublicClient() as unknown as PageDoors);
@@ -195,8 +205,10 @@ const wallOf = (instant: Date, zone: string) =>
 type Wanted = { bike: string; bikes: number; extras: readonly string[] };
 
 function requestOf(read: PageRead, time: PageTime, wanted: Wanted): OnlineBookingRequest {
+  const asks = new Set(read.extras.filter(asksHotel).map((extra) => extra.id));
   const included = extrasOf(read.pricing, wanted.bike)
-    .filter((row) => row.included_quantity > 0)
+    // One that asks where to is ticked, not sent along unasked.
+    .filter((row) => row.included_quantity > 0 && !asks.has(row.extra_product_id))
     .map((row) => ({ id: row.extra_product_id, quantity: row.included_quantity * wanted.bikes }))
     .filter(({ id, quantity }) => {
       const row = read.stock?.find((s) => s.product_id === id);
@@ -210,8 +222,10 @@ function requestOf(read: PageRead, time: PageTime, wanted: Wanted): OnlineBookin
     mode: "instant",
     lines: [
       { productId: wanted.bike, quantity: wanted.bikes, ...time },
-      // A chosen extra is one with each bike.
-      ...[...included, ...wanted.extras.map((id) => ({ id, quantity: wanted.bikes }))].map(
+      // A chosen extra is one with each bike. One that asks where to is one
+      // for the whole booking, as the counter adds it (new-order-form.tsx):
+      // so the page, the booking and the counter have one price for it.
+      ...[...included, ...wanted.extras.map((id) => ({ id, quantity: asks.has(id) ? 1 : wanted.bikes }))].map(
         ({ id, quantity }) => ({ productId: id, quantity, parent: 0, ...time }),
       ),
     ],
@@ -251,6 +265,7 @@ export type PageBike = {
   total: string | null;
   /** The shortest rental of this bike, when the time is shorter. */
   minDays?: number;
+  photo: string | null;
 };
 export type PageBikes = {
   days: number;
@@ -264,13 +279,13 @@ export type PageBikes = {
 export function bikesOf(read: PageRead, time: PageTime, bikes: number, now: Date): PageBikes | null {
   if (!read.inputs || !read.stock) return null;
   const listed: PageBike[] = [];
-  for (const { id, name } of read.vehicles) {
+  for (const { id, name, photo } of read.vehicles) {
     const decided = decide(read, time, { bike: id, bikes, extras: [] }, now);
-    if (decided.ok) listed.push({ id, name, total: String(totalOf(decided)) });
-    else if (decided.reason === "unavailable") listed.push({ id, name, total: null });
+    if (decided.ok) listed.push({ id, name, photo, total: String(totalOf(decided)) });
+    else if (decided.reason === "unavailable") listed.push({ id, name, photo, total: null });
     else if (decided.reason === "too_short") {
       const own = read.inputs.products.find((p) => p.product_id === id)?.min_days_advance;
-      listed.push({ id, name, total: null, minDays: own ?? read.inputs.location.min_days_advance ?? 1 });
+      listed.push({ id, name, photo, total: null, minDays: own ?? read.inputs.location.min_days_advance ?? 1 });
     }
     // No price yet: the shop isn't ready to rent it. Not shown.
     else if (decided.reason !== "cant_be_priced") return null;
@@ -298,11 +313,8 @@ function shorterOf(read: PageRead, time: PageTime, bikes: number, free: PageBike
   return cheaper ? { to: by, days } : null;
 }
 
-/**
- * No tick says "delivery" yet. A service that isn't cover is brought
- * somewhere or fetched from there: the page asks for the hotel.
- */
-const asksHotel = (extra: PageRead["extras"][number]) => extra.type === "service" && !extra.damage_cover;
+/** The owner's tick "Ask where to bring it": the page asks for the hotel, and charges it once. */
+const asksHotel = (extra: PageRead["extras"][number]) => extra.asks_where_to;
 
 /** At most this many extras can be ticked: each set of ticks has its price ready, 32 in all. */
 const MOST_EXTRAS = 5;
@@ -310,6 +322,7 @@ const MOST_EXTRAS = 5;
 export type PageChoice = {
   id: string;
   name: string;
+  photo: string | null;
   days: number;
   /** What comes with it for nothing: "2 × Helmet". */
   included: { name: string; quantity: number }[];
@@ -333,9 +346,9 @@ export type PageSums = {
 function tickable(read: PageRead, time: PageTime, wanted: Omit<Wanted, "extras">, now: Date) {
   const offered = new Map(extrasOf(read.pricing, wanted.bike).map((row) => [row.extra_product_id, row]));
   return read.extras
-    .filter(({ id }) => {
-      const row = offered.get(id);
-      return row && row.included_quantity === 0 && (row.max_quantity ?? 1) >= 1;
+    .filter((extra) => {
+      const row = offered.get(extra.id);
+      return row && (row.included_quantity === 0 || asksHotel(extra)) && (row.max_quantity ?? 1) >= 1;
     })
     .filter(({ id }) => decide(read, time, { ...wanted, extras: [id] }, now).ok)
     .slice(0, MOST_EXTRAS);
@@ -364,6 +377,7 @@ export function choiceOf(
   return {
     id: bike.id,
     name: bike.name,
+    photo: bike.photo,
     days: daysOf(read, time),
     included: requestOf(read, time, { ...wanted, extras: [] })
       .lines.slice(1)

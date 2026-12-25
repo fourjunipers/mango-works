@@ -206,6 +206,7 @@ describe("the General form", () => {
       description: null,
       track_units: true,
       damage_cover: false,
+      asks_where_to: false,
     });
     expect(
       generalSchema.safeParse({ type: "service", name: "Cover" }).data,
@@ -215,6 +216,7 @@ describe("the General form", () => {
       description: null,
       track_units: false,
       damage_cover: false,
+      asks_where_to: false,
     });
   });
 
@@ -225,6 +227,19 @@ describe("the General form", () => {
     // The box is on a service's form only: a hand-made request is refused.
     for (const type of ["gear", "sale_item"])
       expect(read(type).success, type).toBe(false);
+  });
+
+  it("a service may ask where to bring it; nothing else may, and cover doesn't", () => {
+    const read = (type: string, more = {}) =>
+      generalSchema.safeParse({ type, name: "Delivery", asks_where_to: "on", ...more });
+    expect(read("service").data?.asks_where_to).toBe(true);
+    for (const type of ["gear", "sale_item"])
+      expect(read(type).success, type).toBe(false);
+    // Both ticked: said at the tick, not as "couldn't save".
+    const both = read("service", { damage_cover: "on" });
+    expect(both.error?.issues.map((i) => [i.path, i.message])).toEqual([
+      [["asks_where_to"], "whereOrCover"],
+    ]);
   });
 
   it("refuses a vehicle, an unknown type and a missing name", () => {

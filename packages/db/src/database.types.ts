@@ -1497,6 +1497,32 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id","type"]
     }
                   ]
+                },"product_photos": {
+                  Row: {
+                    "created_at": string,"large": string,"product_id": string,"product_type": string,"small": string,"tenant_id": string,"updated_at": string,"version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"large": string,"product_id": string,"product_type"?: string,"small": string,"tenant_id": string,"updated_at"?: string,"version"?: never
+                  }
+                  Update: {
+                    "created_at"?: string,"large"?: string,"product_id"?: string,"product_type"?: string,"small"?: string,"tenant_id"?: string,"updated_at"?: string,"version"?: never
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_photos_product_fkey"
+      columns: ["tenant_id","product_id","product_type"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id","type"]
+    },{
+      foreignKeyName: "product_photos_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"product_pricing": {
                   Row: {
                     "base_amount": number | null,"created_at": string,"currency": string,"deposit": number | null,"long_stay_day": number | null,"price_amount": number | null,"price_period": string | null,"price_template_id": string | null,"pricing_method": string | null,"product_id": string,"product_type": string,"replacement_price": number | null,"tax_profile_id": string | null,"taxable": boolean,"template_kind": string | null,"tenant_id": string,"updated_at": string
@@ -1569,14 +1595,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "bookable_online": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"catalog_approved_at": string | null,"catalog_id": string | null,"catalog_reject_reason": string | null,"catalog_rejected_at": string | null,"categories": (string)[],"cc": number | null,"created_at": string,"damage_cover": boolean,"description": string | null,"id": string,"licence_class": string | null,"make": string | null,"min_age": number | null,"min_days_advance": number | null,"min_days_walkin": number | null,"model": string | null,"name": string,"photos": (string)[],"retired_at": string | null,"sort_position": number | null,"tenant_id": string,"tracking": string,"transmission": Database["public"]['Enums']["transmission"] | null,"type": string,"updated_at": string,"vehicle_type": string | null
+                    "asks_where_to": boolean,"bookable_online": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"catalog_approved_at": string | null,"catalog_id": string | null,"catalog_reject_reason": string | null,"catalog_rejected_at": string | null,"categories": (string)[],"cc": number | null,"created_at": string,"damage_cover": boolean,"description": string | null,"id": string,"licence_class": string | null,"make": string | null,"min_age": number | null,"min_days_advance": number | null,"min_days_walkin": number | null,"model": string | null,"name": string,"photos": (string)[],"retired_at": string | null,"sort_position": number | null,"tenant_id": string,"tracking": string,"transmission": Database["public"]['Enums']["transmission"] | null,"type": string,"updated_at": string,"vehicle_type": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name": string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id": string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
+                    "asks_where_to"?: boolean,"bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name": string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id": string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
                   }
                   Update: {
-                    "bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name"?: string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id"?: string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
+                    "asks_where_to"?: boolean,"bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name"?: string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id"?: string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
                   }
                   Relationships: [
                     {
@@ -2532,6 +2558,9 @@ isOneToOne: false
 "save_product_extras":
 { Args: { "p_extras": Json,"p_product_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"save_product_photo":
+{ Args: { "p_large": string,"p_product_id": string,"p_small": string }; Returns: string
+                           },
 "save_product_pricing":
 { Args: { "p_product_id": string,"p_settings": Json }; Returns: Json
                            },
@@ -3219,6 +3248,9 @@ isOneToOne: true
                            },
 "book_from_page":
 { Args: { "p_booking": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"booking_page_photo":
+{ Args: { "p_secret": string,"p_shop": string,"p_size": string,"p_version": string }; Returns: string
                            },
 "can_use_catalog":
 { Args: { "p_catalog_id": string,"p_shop_id": string }; Returns: boolean

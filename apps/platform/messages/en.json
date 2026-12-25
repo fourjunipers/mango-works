@@ -986,6 +986,7 @@
   "FormErrors": {
     "required": "Required.",
     "tooLong": "Too long.",
+    "whereOrCover": "Damage cover isn't brought anywhere. Tick only one of the two.",
     "invalidDate": "Enter a real date.",
     "invalidNumber": "Enter a whole number in range.",
     "invalidMoney": "Enter an amount such as 200 or 1,234.50. Use a dot for decimals; a comma only between thousands (1,000). No spaces, and no more decimal places than the currency has.",
@@ -1229,7 +1230,7 @@
       "units": "Vehicles of this product",
       "delete": "Delete product",
       "deleteConfirm": "Delete this product? This can't be undone.",
-      "photosLater": "Photos are added with the online booking page.",
+      "photoAfterSave": "You can add a photo once the product is saved.",
       "newIntro": "Something you rent out, like a Honda Click 160. Add the vehicles themselves afterwards, on the product's Units tab.",
       "saveNew": "Save product",
       "saveThenInventory": "Save and add a vehicle",
@@ -1919,6 +1920,9 @@
         "clamp_booking_counts": "Booking counts were lowered on {what} because a vehicle left the fleet",
         "other": "{who}: {action} on {what}",
         "stock_adjust": "{who} changed the quantity of {what}",
+        "photo_add": "{who} added a photo to {what}",
+        "photo_change": "{who} changed the photo of {what}",
+        "photo_remove": "{who} took away the photo of {what}",
         "units_damaged": "{who} marked {count} in repair on {what}",
         "units_repaired": "{who} marked {count} back in use on {what}",
         "units_lost": "{who} marked {count} lost on {what}",
@@ -1961,6 +1965,7 @@
         "deposit": "Deposit (minor units)",
         "bookable_online": "Can be booked online",
         "damage_cover": "Damage cover",
+        "asks_where_to": "Ask where to bring it",
         "marketplace_listed": "Listed on Moto Mangos",
         "instant_units": "Instant units",
         "request_units": "Request units",
@@ -2108,6 +2113,26 @@
       "general": "General",
       "generalHelp": "Rental gear, items for sale, services and extras."
     },
+    "photo": {
+      "title": "Photo",
+      "intro": "Customers see it on your booking page, while the product can be booked online. One photo for each product.",
+      "none": "No photo yet.",
+      "alt": "Photo of {name}",
+      "add": "Add a photo",
+      "change": "Change the photo",
+      "remove": "Take the photo away",
+      "removeQuestion": "Take this photo away? Customers won't see it any more.",
+      "busy": "Saving…",
+      "saved": "Photo saved.",
+      "removed": "Photo taken away.",
+      "refused": {
+        "not_a_photo": "That is not a photo. Choose a JPEG, PNG or WebP picture.",
+        "too_big": "This photo can't be made small enough. Try another one.",
+        "cant_redraw": "This browser can't read that photo. Take it again as a JPEG, or use another browser.",
+        "not_allowed": "You can't do that.",
+        "failed": "Couldn't save the photo. Please try again."
+      }
+    },
     "general": {
       "typeLegend": "What type of product is it?",
       "typeHelp": {
@@ -2123,6 +2148,8 @@
       "trackUnitsHelp": "Each unit gets its own line, and a label if you want one. Leave it off to count them only.",
       "damageCover": "This is damage cover",
       "damageCoverHelp": "Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service.",
+      "asksWhereTo": "Ask where to bring it",
+      "asksWhereToHelp": "For a delivery, for example. Your booking page then asks for the hotel, and charges this once for the whole booking, however many bikes. Until you tick it, the page asks for no hotel.",
       "quantity": "Quantity",
       "quantityAt": "Quantity at {location}",
       "quantityHelp": "How many you have. You can change it later on the Stock tab.",
@@ -5177,6 +5204,7 @@
     "included": "Included: {list}",
     "extras": "Extras",
     "eachBike": "With each bike.",
+    "onceForAll": "Once for the whole booking.",
     "boxes": {
       "hotel": "Hotel name and address",
       "name": "Name",
@@ -5196,6 +5224,7 @@
       "bring": "Bring with you"
     },
     "payNothing": "You pay nothing now. You pay at pickup.",
+    "papers": "Please bring your passport and your driving licence.",
     "book": "Book",
     "booking": "Booking…",
     "others": "See other bikes and times",

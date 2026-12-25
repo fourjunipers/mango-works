@@ -23,6 +23,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/booking-page-doors.test.ts": 14,
   "tests/db/booking-page-server.test.ts": 18,
   "tests/db/booking-page-settings.test.ts": 6,
+  "tests/db/product-photos.test.ts": 14,
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 5,
   "tests/db/cancel-rental-shown.test.ts": 21,

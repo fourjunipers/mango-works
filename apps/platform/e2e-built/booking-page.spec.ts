@@ -25,6 +25,30 @@ const LAST = "Yamaha Fino, the last one";
 const CANCEL = "Cancel free of charge until 24 hours before pickup: write to us.";
 const WORD = "quittenbrot";
 const products: Record<string, string> = {};
+/** The owner, signed in by the first test. */
+let signedIn: Awaited<ReturnType<ReturnType<Page["context"]>["storageState"]>>;
+
+/**
+ * An invented drawing of a bike, on nobody's photo and like no maker's, with
+ * the grain of a phone's photo so that it weighs what a photo weighs.
+ */
+async function drawing(browser: Browser, colour: string) {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
+  await page.setContent(`<body style="margin:0"><svg width="1600" height="1200" viewBox="0 0 400 300">
+    <filter id="g"><feTurbulence baseFrequency="0.9" numOctaves="3" seed="4"/><feColorMatrix values="0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .35 0"/></filter>
+    <filter id="l"><feTurbulence baseFrequency="0.05" numOctaves="4" seed="9"/><feColorMatrix values="0 0 0 0 .2 .4 0 0 0 .3 0 0 0 0 .15 0 0 0 .8 0"/></filter>
+    <rect width="400" height="300" fill="#bcd6e6"/><rect y="90" width="400" height="110" filter="url(#l)"/>
+    <rect y="200" width="400" height="100" fill="#a89f94"/>
+    <g fill="none" stroke="#222" stroke-width="11"><circle cx="110" cy="205" r="36"/><circle cx="290" cy="205" r="36"/></g>
+    <g fill="#999"><circle cx="110" cy="205" r="13"/><circle cx="290" cy="205" r="13"/></g>
+    <path d="M110 205 L150 150 L235 150 L262 100 L290 205" fill="none" stroke="#444" stroke-width="8"/>
+    <path d="M85 160 Q120 125 175 148 L225 150 Q240 110 262 95 L276 150 Q262 200 215 205 L150 205 Q140 170 85 160Z" fill="${colour}"/>
+    <path d="M100 138 Q150 118 200 138 L196 150 L108 150Z" fill="#2b2b2b"/><path d="M245 88 L285 82" stroke="#222" stroke-width="7"/><circle cx="279" cy="112" r="10" fill="#fff8d8"/>
+    <rect width="400" height="300" filter="url(#g)"/></svg>`);
+  const picture = await page.screenshot({ type: "png" });
+  await page.close();
+  return picture;
+}
 
 const rows = <T extends object>(text: string, values: unknown[] = []) =>
   withLocalStackDb(async (c) => (await c.query<T>(text, values)).rows);
@@ -206,6 +230,154 @@ test("Settings › Online booking: off until saved with a time between and a not
 
   await open(customer);
   await expect(customer.getByRole("heading", { name: SHOP.name })).toBeVisible();
+  signedIn = await page.context().storageState();
+});
+
+test("a bike's photo and \"Ask where to bring it\": the owner sets them, the customer sees them", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ storageState: signedIn, viewport: PHONE, locale: "en-GB" });
+  await ownClientAddress(context);
+  const owner = await context.newPage();
+  const customer = await phone(browser);
+  const pictures = customer.locator("img");
+  const twoBikes = async () => {
+    await open(customer);
+    await customer.getByLabel("How many bikes").selectOption("2");
+    await customer.getByRole("link", { name: new RegExp(CLICK) }).filter({ hasText: "2 bikes" }).click();
+    await customer.getByLabel("Bring it to my hotel").check();
+  };
+
+  // Nothing set yet: no picture, no gap for one, and no hotel; once with each bike.
+  await open(customer);
+  await expect(customer.getByRole("link", { name: new RegExp(CLICK) })).toBeVisible();
+  await expect(pictures).toHaveCount(0);
+  await twoBikes();
+  await expect(customer.getByLabel("Hotel name and address")).toHaveCount(0);
+  await expect(customer.getByText("With each bike.")).toHaveCount(2);
+  await expect(customer.locator("label", { hasText: "Bring it to my hotel" })).toContainText("฿400");
+
+  await owner.goto(`/${SHOP.slug}/products/${products["Bring it to my hotel"]}`);
+  const tick = owner.getByLabel("Ask where to bring it");
+  await expect(tick).not.toBeChecked();
+  await expect(owner.getByText("Until you tick it, the page asks for no hotel.")).toBeVisible();
+  await owner.getByLabel("This is damage cover").check();
+  await tick.check();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.getByText("Damage cover isn't brought anywhere. Tick only one of the two.")).toBeVisible();
+  await owner.getByLabel("This is damage cover").uncheck();
+  await tick.check();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.getByText("Saved", { exact: true })).toBeVisible();
+  await owner.reload();
+  await expect(tick).toBeChecked();
+  await look(owner, "6-tick");
+  await inThai(owner, "6-tick");
+
+  // One delivery for two bikes: 200, not 400.
+  await twoBikes();
+  await expect(customer.getByLabel("Hotel name and address")).toBeVisible();
+  await expect(customer.locator("label", { hasText: "Bring it to my hotel" })).toContainText("Once for the whole booking.");
+  await expect(customer.locator("label", { hasText: "Bring it to my hotel" })).toContainText("฿200");
+  await look(customer, "2-details-two-bikes");
+
+  // The photo.
+  await owner.goto(`/${SHOP.slug}/products/${products[CLICK]}`);
+  await expect(owner.getByText("No photo yet.")).toBeVisible();
+  await look(owner, "5-no-photo");
+  const choose = (name: string, buffer: Buffer) =>
+    owner.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer });
+  await choose("bike.png", Buffer.from("<html>not a photo</html>"));
+  await expect(owner.getByText("That is not a photo.")).toBeVisible();
+  await choose("bike.png", await drawing(browser, "#c8372d"));
+  await expect(owner.getByText("Photo saved.")).toBeVisible();
+  await expect(owner.getByRole("img", { name: `Photo of ${CLICK}` })).toBeVisible();
+  await look(owner, "5-photo");
+  await inThai(owner, "5-photo");
+  const [kept] = await rows<{ small: number; large: number; version: string }>(
+    "select octet_length(small) small, octet_length(large) large, version from platform.product_photos where product_id = $1",
+    [products[CLICK]],
+  );
+  console.log(`one photo: ${kept.small} bytes in the list, ${kept.large} on the second screen`);
+  expect(kept.large).toBeLessThanOrEqual(100 * 1024);
+
+  // Its address: kept for a year, gone with the photo, and a bare 404 for all else.
+  const at = (file: string, shop = SHOP.slug, version = kept.version) => `/book/${shop}/photo/${version}/${file}`;
+  await open(customer);
+  await expect(pictures).toHaveCount(1);
+  await expect(pictures).toHaveAttribute("src", at("small.jpg"));
+  const got = await customer.request.get(at("large.jpg"));
+  expect(got.headers()).toMatchObject({ "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable", "netlify-cdn-cache-control": "public, max-age=3600" });
+  expect((await got.body()).length).toBe(kept.large);
+  const none = async (path: string) => {
+    const answer = await customer.request.get(path);
+    return [answer.status(), (await answer.body()).length, answer.headers()["cache-control"], answer.headers()["netlify-cdn-cache-control"], answer.headers()["content-type"]];
+  };
+  const missing = await none(at("small.jpg", "no-such-shop"));
+  expect(missing.slice(0, 4)).toEqual([404, 0, "no-store", "no-store"]);
+  expect(await none(at("small.jpg", SHOP.slug, "0".repeat(64)))).toEqual(missing);
+  await rows("update platform.products set bookable_online = false where id = $1", [products[CLICK]]);
+  expect(await none(at("small.jpg"))).toEqual(missing);
+  await rows("update platform.products set bookable_online = true where id = $1", [products[CLICK]]);
+
+  await customer.getByRole("link", { name: new RegExp(CLICK) }).click();
+  const large = customer.getByRole("img", { name: CLICK });
+  await expect(large).toHaveAttribute("src", at("large.jpg"));
+  await expect.poll(() => large.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1200);
+
+  // Another photo has another address.
+  await choose("other.png", await drawing(browser, "#2d6fc8"));
+  await expect.poll(async () => (await none(at("small.jpg")))[0]).toBe(404);
+  await open(customer);
+  await expect(pictures).not.toHaveAttribute("src", at("small.jpg"));
+  await look(customer, "1-bikes-photo");
+
+  // Twenty bikes on a phone: what the list loads.
+  const twenty = `Twenty ${run}`;
+  await rows(
+    `with made as (
+       insert into platform.products (tenant_id, name, type, vehicle_type, bookable_online, tracking)
+       select $1, $3 || ' ' || n, 'vehicle', 'motorbike', true, 'unit' from generate_series(1, 20) n returning id, name),
+     priced as (
+       insert into platform.product_pricing (product_id, tenant_id, product_type, currency, pricing_method, price_amount, price_period)
+       select id, $1, 'vehicle', 'THB', 'per_period', 25000, 'day' from made)
+     insert into platform.product_photos (product_id, tenant_id, small, large)
+     select m.id, $1, h.small || convert_to(m.name, 'UTF8'), h.large from made m, platform.product_photos h where h.product_id = $2`,
+    [SHOP.id, products[CLICK], twenty],
+  );
+  const reader = await phone(browser);
+  const loads: { photo: boolean; bytes: Promise<number> }[] = [];
+  reader.on("requestfinished", (request) =>
+    loads.push({
+      photo: request.url().includes("/photo/"),
+      bytes: request.sizes().then((s) => s.responseBodySize + s.responseHeadersSize, () => 0),
+    }),
+  );
+  const weigh = async (photo: boolean) =>
+    Math.round((await Promise.all(loads.filter((l) => l.photo === photo).map((l) => l.bytes))).reduce((a, b) => a + b, 0) / 1024);
+  await open(reader);
+  await reader.waitForLoadState("networkidle");
+  const atOnce = [loads.filter((l) => l.photo).length, await weigh(true)];
+  await reader.getByRole("list", { name: "Bikes" }).locator("li").last().scrollIntoViewIfNeeded();
+  await expect.poll(() => loads.filter((l) => l.photo).length).toBe(21);
+  const photos = await weigh(true);
+  console.log(`a list of 21 photos: ${atOnce[0]} (${atOnce[1]} KB) at once, all ${photos} KB; the rest of the page ${await weigh(false)} KB`);
+  expect(photos).toBeLessThanOrEqual(21 * 21);
+  await look(reader, "1-twenty-bikes");
+  await rows("delete from platform.products where tenant_id = $1 and name like $2 || ' %'", [SHOP.id, twenty]);
+
+  owner.on("dialog", (dialog) => void dialog.accept());
+  await owner.getByRole("button", { name: "Take the photo away" }).click();
+  await expect(owner.getByText("Photo taken away.")).toBeVisible();
+  await owner.goto(`/${SHOP.slug}/products/${products[CLICK]}?tab=history`);
+  for (const line of ["added a photo to this product", "changed the photo of this product", "took away the photo of this product"])
+    await expect(owner.getByText(line)).toBeVisible();
+  await open(customer);
+  await expect(pictures).toHaveCount(0);
+  // For the pictures of the screens that follow.
+  await owner.goto(`/${SHOP.slug}/products/${products[CLICK]}`);
+  await choose("bike.png", await drawing(browser, "#c8372d"));
+  await expect(owner.getByText("Photo saved.")).toBeVisible();
+  await context.close();
 });
 
 test("the way through: when and which bike, extras and details, booked; nothing of it in the address, the page or the phone's store", async ({ browser }) => {
@@ -237,6 +409,7 @@ test("the way through: when and which bike, extras and details, booked; nothing 
   await page.getByRole("link", { name: `${CLICK} 5 days ฿1,300` }).click();
 
   await expect(page.getByText(CANCEL)).toBeVisible();
+  await expect(page.getByText("Please bring your passport and your driving licence.")).toBeVisible();
   await expect(page.getByLabel("Hotel name and address")).toHaveCount(0);
   await page.getByLabel("Damage cover").check();
   await page.getByLabel("Bring it to my hotel").check();

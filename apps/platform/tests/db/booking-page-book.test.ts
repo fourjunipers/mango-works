@@ -409,7 +409,7 @@ describe("what our server gets", () => {
     expect(answer.shop).toEqual({ name: `Test page-book`, currency: "THB", locale: "th-TH", cancel_text: null });
     expect(answer.limits).toEqual({ bikes: 2, days: 14, months_ahead: 6 });
     expect(answer.rules).toMatchObject({ version: 1, day_counting: expect.any(String) });
-    expect(answer.extras).toContainEqual({ id: cover, name: expect.any(String), type: "service", damage_cover: true });
+    expect(answer.extras).toContainEqual({ id: cover, name: expect.any(String), type: "service", damage_cover: true, asks_where_to: false });
     const stock = answer.stock as { product_id: string }[];
     expect(stock.map((row) => row.product_id)).toEqual(expect.arrayContaining([bike, cover]));
   });

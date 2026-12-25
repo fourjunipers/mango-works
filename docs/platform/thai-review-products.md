@@ -4289,3 +4289,36 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Book.notFound.body` | There is no booking page here. | ไม่มีหน้าจองที่นี่ |
 | `Book.broken` | Something went wrong. Please try again. | เกิดข้อผิดพลาด กรุณาลองอีกครั้ง |
 | `Book.again` | Try again | ลองอีกครั้ง |
+
+## Online booking, part 3: a photo for each model, and "Ask where to bring it" (25 Dec 2026)
+
+Branch `platform/booking-photos`. The help article [Show a photo and ask where to deliver on your booking page](../help/th/products/booking-page-photo-and-delivery.md) is new in Thai too. `Fleet.model.photosLater` ("Photos are added with the online booking page.") is gone.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Fleet.model.photoAfterSave` | You can add a photo once the product is saved. | เพิ่มรูปได้หลังจากบันทึกสินค้าแล้ว |
+| `Products.photo.title` | Photo | รูปภาพ |
+| `Products.photo.intro` | Customers see it on your booking page, while the product can be booked online. One photo for each product. | ลูกค้าเห็นรูปนี้บนหน้าจองของร้าน ขณะที่สินค้านี้จองออนไลน์ได้ สินค้าละหนึ่งรูป |
+| `Products.photo.none` | No photo yet. | ยังไม่มีรูป |
+| `Products.photo.alt` | Photo of {name} | รูปของ {name} |
+| `Products.photo.add` | Add a photo | เพิ่มรูป |
+| `Products.photo.change` | Change the photo | เปลี่ยนรูป |
+| `Products.photo.remove` | Take the photo away | นำรูปออก |
+| `Products.photo.removeQuestion` | Take this photo away? Customers won't see it any more. | นำรูปนี้ออกหรือไม่ ลูกค้าจะไม่เห็นรูปนี้อีก |
+| `Products.photo.busy` | Saving… | กำลังบันทึก… |
+| `Products.photo.saved` | Photo saved. | บันทึกรูปแล้ว |
+| `Products.photo.removed` | Photo taken away. | นำรูปออกแล้ว |
+| `Products.photo.refused.not_a_photo` | That is not a photo. Choose a JPEG, PNG or WebP picture. | ไฟล์นี้ไม่ใช่รูป กรุณาเลือกรูป JPEG, PNG หรือ WebP |
+| `Products.photo.refused.too_big` | This photo can't be made small enough. Try another one. | ย่อรูปนี้ให้เล็กพอไม่ได้ กรุณาลองรูปอื่น |
+| `Products.photo.refused.cant_redraw` | This browser can't read that photo. Take it again as a JPEG, or use another browser. | เบราว์เซอร์นี้อ่านรูปนั้นไม่ได้ กรุณาถ่ายใหม่เป็น JPEG หรือใช้เบราว์เซอร์อื่น |
+| `Products.photo.refused.not_allowed` | You can't do that. | คุณทำสิ่งนี้ไม่ได้ |
+| `Products.photo.refused.failed` | Couldn't save the photo. Please try again. | บันทึกรูปไม่สำเร็จ กรุณาลองอีกครั้ง |
+| `Products.general.asksWhereTo` | Ask where to bring it | ถามว่าให้ส่งที่ไหน |
+| `Products.general.asksWhereToHelp` | For a delivery, for example. Your booking page then asks for the hotel, and charges this once for the whole booking, however many bikes. Until you tick it, the page asks for no hotel. | เช่น บริการส่งรถ หน้าจองของร้านจะถามชื่อโรงแรม และคิดเงินรายการนี้ครั้งเดียวต่อการจอง ไม่ว่าจะเช่ากี่คัน หากยังไม่เลือก หน้าจองจะไม่ถามชื่อโรงแรม |
+| `Products.history.field.asks_where_to` | Ask where to bring it | ถามว่าให้ส่งที่ไหน |
+| `Products.history.action.photo_add` | {who} added a photo to {what} | {who} เพิ่มรูปให้{what} |
+| `Products.history.action.photo_change` | {who} changed the photo of {what} | {who} เปลี่ยนรูปของ{what} |
+| `Products.history.action.photo_remove` | {who} took away the photo of {what} | {who} นำรูปของ{what}ออก |
+| `FormErrors.whereOrCover` | Damage cover isn't brought anywhere. Tick only one of the two. | ความคุ้มครองความเสียหายไม่ต้องส่งไปที่ใด กรุณาเลือกเพียงอย่างเดียว |
+| `Book.onceForAll` | Once for the whole booking. | คิดครั้งเดียวต่อการจอง |
+| `Book.papers` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |

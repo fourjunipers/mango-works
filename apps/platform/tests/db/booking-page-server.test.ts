@@ -21,6 +21,7 @@ import { anonClient, createTenant, deleteTenant, sqlValue, type TestTenant } fro
 import {
   extra,
   forgetToday,
+  link,
   newPhone,
   onlineBike,
   pageOn,
@@ -83,7 +84,7 @@ describe("what is shown is what is booked", () => {
   it("Click 125, 5 days, cover and delivery: ฿1,300 + ฿100 + ฿200, the deposit apart, included helmets for nothing", async () => {
     const bike = (await onlineBike(shop, 2)).id;
     const cover = await extra(shop, bike, { cover: true, amount: 10000 });
-    const delivery = await extra(shop, bike, { amount: 20000 });
+    const delivery = await extra(shop, bike, { amount: 20000, where: true });
     const helmet = await extra(shop, bike, { type: "gear", included: 2, max: 2, stock: 4, amount: 5000 });
     const { read, time, choice } = await choose(bike);
     expect(bikesOf(read, time, 1, new Date())?.bikes.find((b) => b.id === bike)?.total).toBe("130000");
@@ -128,6 +129,25 @@ describe("what is shown is what is booked", () => {
     expect(orderOf(answer)).toBe("280000 3");
   });
 
+  it("two bikes and one delivery: 200, not 400, with the hotel", async () => {
+    const bike = (await onlineBike(shop, 2)).id;
+    const delivery = await extra(shop, bike, { amount: 20000, where: true });
+    const { choice } = await choose(bike, week, 2);
+    expect(choice!.extras).toMatchObject([{ id: delivery, adds: "20000", hotel: true }]);
+    expect(choice!.sets.map((s) => s.total)).toEqual(["260000", "280000"]);
+    const ask = booking(bike, "280000", { bikes: 2, extras: [delivery] });
+    expect(await bookFromPage(ask, deps)).toEqual({ ok: false, reason: "hotel" });
+    const answer = await bookFromPage({ ...ask, customer: { ...ask.customer, hotel: "Hotel Lotus" } }, deps);
+    expect(orderOf(answer)).toBe("280000 3");
+    // Without the tick, the same service is one with each bike and asks nothing.
+    sqlValue(`update platform.products set asks_where_to = false where id = '${delivery}';`);
+    const more = (await onlineBike(shop, 2)).id;
+    link(shop, more, delivery, "service");
+    const plain = (await choose(more, week, 2)).choice!;
+    expect(plain.extras).toMatchObject([{ id: delivery, adds: "40000", hotel: false }]);
+    expect(orderOf(await bookFromPage(booking(more, "300000", { bikes: 2, extras: [delivery] }), deps))).toBe("300000 3");
+  });
+
   it("no helmet left: the bike is still booked, and the page doesn't promise one", async () => {
     const bike = (await onlineBike(shop, 2)).id;
     await extra(shop, bike, { type: "gear", included: 2, max: 2, stock: 1, amount: 5000 });
@@ -148,7 +168,7 @@ describe("what is shown is what is booked", () => {
     const shown = bikesOf(read, time, 1, new Date())!;
     const at = (id: string) => shown.bikes.findIndex((b) => b.id === id);
     expect(at(some.id)).toBeLessThan(at(none.id));
-    expect(shown.bikes[at(none.id)]).toEqual({ id: none.id, name: expect.any(String), total: null });
+    expect(shown.bikes[at(none.id)]).toEqual({ id: none.id, name: expect.any(String), photo: null, total: null });
     expect(shown.bikes[at(short.id)]).toMatchObject({ total: null, minDays: 7 });
     expect(at(unpriced.id)).toBe(-1);
     expect(JSON.stringify(shown)).not.toMatch(/available|stock|"free"/);

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Copy, Plus } from "lucide-react";
+import { productPhoto } from "@mango/db/product-photos";
 import { ActionForm, Panel } from "@/components/action-form";
 import { BackLink } from "@/components/back-link";
 import { UnitRow } from "@/components/fleet/unit-bits";
@@ -37,6 +38,7 @@ import { manageTabsFor, type ProductTab } from "@/lib/product-tabs";
 import { PricingTab } from "../pricing-tab";
 import { OldAnchor } from "../old-anchor";
 import { ProductForm } from "../product-form";
+import { ProductPhoto } from "../product-photo";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Fleet.model");
@@ -367,7 +369,11 @@ async function DetailsTab({
   timezone: string;
   locale: string;
 }) {
-  const t = await getTranslations("Fleet.model");
+  const [t, tPhoto, photo] = await Promise.all([
+    getTranslations("Fleet.model"),
+    getTranslations("Products.photo"),
+    productPhoto(model.id, "small"),
+  ]);
   // Waiting on a Moto Mangos review: deleting it withdraws the request.
   const entry = model.catalog_id
     ? (catalog.find((c) => c.id === model.catalog_id) ??
@@ -396,6 +402,22 @@ async function DetailsTab({
             min_age: text(model.min_age),
             licence_class: model.licence_class ?? "",
           }}
+        />
+      </Panel>
+      <Panel
+        id="model-photo"
+        title={tPhoto("title")}
+        intro={tPhoto("intro")}
+        className="max-w-3xl"
+      >
+        <ProductPhoto
+          slug={slug}
+          id={model.id}
+          name={model.name}
+          photo={
+            photo &&
+            `data:image/jpeg;base64,${Buffer.from(photo).toString("base64")}`
+          }
         />
       </Panel>
 

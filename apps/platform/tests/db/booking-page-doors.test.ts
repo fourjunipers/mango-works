@@ -1,6 +1,6 @@
 /**
- * The booking page's two doors (migration 20270101003900; online-booking.md
- * §8): the secret, the shop from the page's address, and "I am the service
+ * The booking page's two doors, and its photos' (migrations 20270101003900
+ * and 20270101003920; online-booking.md §8): the secret, the shop from the page's address, and "I am the service
  * role" only around the one inner call.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -67,9 +67,11 @@ describe("the secret", () => {
       ),
   );
 
-  const DOORS: ["show_booking_page" | "book_from_page", () => Record<string, unknown>][] = [
+  const DOORS: ["show_booking_page" | "book_from_page" | "booking_page_photo", () => Record<string, unknown>][] = [
     ["show_booking_page", () => ({ p_shop: shop.slug, p_ask: {} })],
     ["book_from_page", () => ({ p_shop: shop.slug, p_booking: booking(shop, { bike, from, to }) })],
+    // Migration 20270101003920.
+    ["booking_page_photo", () => ({ p_shop: shop.slug, p_version: "c".repeat(64), p_size: "small" })],
   ];
 
   it.each(DOORS)("%s: one refusal for every wrong secret, before anything else", async (fn, args) => {
@@ -98,7 +100,11 @@ describe("the secret", () => {
 
   it.each(DOORS)("%s: nothing by GET, even with the right secret", async (fn, args) => {
     const { p_shop, ...rest } = args();
-    const query = { p_secret: SECRET, p_shop, [Object.keys(rest)[0]]: "{}" };
+    const query = {
+      p_secret: SECRET,
+      p_shop,
+      ...Object.fromEntries(Object.entries(rest).map(([key, value]) => [key, typeof value === "string" ? value : "{}"])),
+    };
     const { data, error } = await callPublic(anonClient(), fn, query, { get: true });
     expect(data).toBeNull();
     expect(error?.code).toBe("25006");

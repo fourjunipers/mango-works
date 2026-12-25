@@ -120,7 +120,9 @@ export function ProductForm({
           defaultValue={values.licence_class}
         />
       </div>
-      <p className="text-sm text-muted-foreground">{t("photosLater")}</p>
+      {isNew && (
+        <p className="text-sm text-muted-foreground">{t("photoAfterSave")}</p>
+      )}
     </ActionForm>
   );
 }
