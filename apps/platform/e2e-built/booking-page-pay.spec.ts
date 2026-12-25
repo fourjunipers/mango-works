@@ -96,6 +96,8 @@ test.beforeAll(async () => {
         [SHOP.id, products[CLICK], extra],
       );
     }
+    // The owner's tick "Ask where to bring it": only then is there a box for the hotel.
+    await c.query("update platform.products set asks_where_to = true where id = $1", [products["Bring it to my hotel"]]);
     await c.query("update platform.tenants set buffer_after_minutes = 0 where id = $1", [SHOP.id]);
     await c.query("update platform.locations set min_notice_hours = 1 where id = $1", [place]);
     await c.query(
