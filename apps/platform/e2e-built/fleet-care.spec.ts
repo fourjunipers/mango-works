@@ -9,6 +9,7 @@
 // that fails.
 import { test, type Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
+import { asWritten } from "../tests/as-written";
 import { careShop, day, expect, fitsThePhone as fits } from "./care-shop";
 
 test.describe.configure({ mode: "serial" });
@@ -135,7 +136,8 @@ test("a renewal is corrected; an answer that never comes says it may have been s
 
 test("a staff member's vehicle page holds no cost, neither on screen nor in what the server sends", async () => {
   const sent = async () => (await page.request.get(`/${SHOP.slug}/fleet/units/${UNIT}`)).text();
-  const cost = /80\.50?|8050/;
+  // On the screen, and in what the forms are given; never inside an id or a file's hash.
+  const cost = asWritten("80.50", "80.5", "8050");
   // The owner's holds the cost saved just now: the probe finds it when it is there.
   expect(await sent()).toMatch(cost);
   await role("staff");

@@ -6,6 +6,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { localeCookie } from "../i18n/config";
 import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
+import { asWritten } from "../tests/as-written";
 import { makePeople, removePeople, type People, type Role } from "./cash-shop";
 import { aroundMidnight, failing, SalesShop, slowSummary } from "./sales-shop";
 
@@ -622,18 +623,24 @@ for (const width of [375, 1280])
         const csv = `reports/sales/export?period=own&from=${shop.day()}&to=${shop.day()}`;
         // A page has begun to answer (200) by the time it is refused: the
         // app's loading state is above it. So its whole answer is read.
+        // The total on the page, in the CSV and in satang: a page's answer is
+        // full of ids and files' hashes, which can hold 4173 too.
+        const total = asWritten("4,173.00", "4173.00", "4,173", "4173", "417300");
         const refused = async (page: Page, who: string) => {
           for (const path of ["reports", "reports/sales", "reports/owed", "reports/cash-out"]) {
             const answer = await page.request.get(`/${shop.slug}/${path}`);
             const body = await answer.text();
             expect(body, `${who} ${path}`).toContain("NEXT_HTTP_ERROR_FALLBACK;404");
-            expect(body, `${who} ${path}`).not.toMatch(/4,?173|Anna Smith|report-period|owed-total|cash-out-total/);
+            expect(body, `${who} ${path}`).not.toMatch(total);
+            expect(body, `${who} ${path}`).not.toMatch(/Anna Smith|report-period|owed-total|cash-out-total/);
             await page.goto(`/${shop.slug}/${path}`);
             await expect(page.getByRole("heading", { name: en.NotFound.title })).toBeVisible();
           }
           const file = await page.request.get(`/${shop.slug}/${csv}`, { maxRedirects: 0 });
           expect(file.status(), `${who} CSV`).toBe(404);
-          expect(await file.text(), `${who} CSV`).not.toMatch(/4,?173|Patong/);
+          const text = await file.text();
+          expect(text, `${who} CSV`).not.toMatch(total);
+          expect(text, `${who} CSV`).not.toContain("Patong");
         };
         for (const role of ["staff", "mechanic", "driver"] as Role[]) {
           const { page } = await shop.open(browser, role, width);

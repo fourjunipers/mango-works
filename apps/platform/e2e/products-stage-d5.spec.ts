@@ -17,6 +17,7 @@
  * it runs and puts them back after (e2e/shop-settings.ts).
  */
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { asWritten } from "../tests/as-written";
 import { demo, signIn } from "./helpers";
 import { chooseDeposit, withShopSettings } from "./shop-settings";
 import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
@@ -272,7 +273,8 @@ test("a flat fee, and who sees prices: staff read, a mechanic and a driver see n
         other.page.getByRole("link", { name: "Pricing" }),
       ).toHaveCount(0);
       await expect(checkPrice(other.page)).toHaveCount(0);
-      await expect(other.page.getByText("250")).toHaveCount(0);
+      // As a price: the boat's own name ends in random digits.
+      await expect(other.page.getByText(asWritten("250", "250.00"))).toHaveCount(0);
       await other.close();
     }
 

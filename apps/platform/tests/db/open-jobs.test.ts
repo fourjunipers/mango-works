@@ -9,6 +9,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { roles, type Role } from "@/lib/roles";
+import { asWritten } from "../as-written";
 import {
   anonClient,
   createTenant,
@@ -159,7 +160,7 @@ describe("its shape", () => {
     expect(Object.keys(a).sort()).toEqual(["as_of", "jobs", "ok"]);
     const text = JSON.stringify(a);
     expect(text).not.toContain("SECRET");
-    expect(text).not.toContain("987654");
+    expect(text).not.toMatch(asWritten("987654", "9876.54"));
     expect(a.jobs).toEqual([
       {
         job_id: job,

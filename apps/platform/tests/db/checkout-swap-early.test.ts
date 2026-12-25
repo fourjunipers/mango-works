@@ -16,6 +16,7 @@
  * Its own shops and vehicles, on orders that began an hour ago.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { asWritten } from "../as-written";
 import {
   audited,
   BANGKOK,
@@ -724,7 +725,7 @@ describe("correct_check(): Correct reading", () => {
     const due = async () => (await basisOf(owner(), shop.id, [s.a])).units;
     const before = await due();
     expect(before).toHaveLength(1);
-    expect(JSON.stringify(before)).toContain("130500");
+    expect(JSON.stringify(before)).toMatch(asWritten("130500"));
     const wrong = inspections(s.orderId)[0]!;
     const { data } = await correct(s, wrong.id, { no_reading_reason: "Typed wrong" });
     expect(data).toMatchObject({ ok: true });
@@ -735,7 +736,7 @@ describe("correct_check(): Correct reading", () => {
 
     await went(correct(s, data!.inspection_id as string, km(13_050, { confirm_lower: true })));
     expect(odometer(s.a)).toBe(13_050);
-    expect(JSON.stringify(await due())).not.toContain("130500");
+    expect(JSON.stringify(await due())).not.toMatch(asWritten("130500"));
   });
 
   it("after a swap: the old vehicle's and the new one's records, each on its own vehicle", async () => {

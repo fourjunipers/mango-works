@@ -19,6 +19,7 @@ import {
   giveBackDeposit,
   giveOrder,
   historyOf,
+  marked,
   numberOf,
   orderRows,
   pickedUp,
@@ -409,8 +410,8 @@ describe("what goes and what stays", () => {
     for (const mark of marks) {
       expect(history).toContain(`Name ${mark}`);
       // The mark is in every detail: the name is the only place left.
-      expect(history.replaceAll(`Name ${mark}`, "")).not.toContain(mark);
-      expect(rows.replaceAll(`Name ${mark}`, "")).not.toContain(mark);
+      expect(history.replaceAll(`Name ${mark}`, "")).not.toMatch(marked(mark));
+      expect(rows.replaceAll(`Name ${mark}`, "")).not.toMatch(marked(mark));
     }
     expect(history + rows).not.toContain(a.members.driver.id);
     for (const word of ['"vip"', '"sv"']) expect(history + rows).not.toContain(word);
@@ -423,9 +424,9 @@ describe("what goes and what stays", () => {
     sqlValue(`insert into platform.audit_events (tenant_id, entity, entity_id, action, actor, before, after)
       values ('${a.id}', 'customers', '${id}', 'update', '${a.members.owner.id}',
         '{"phone": "+66 81 77077", "full_name": "By Hand"}', '{"phone": "+66 81 88088", "full_name": "By Hand"}');`);
-    expect(historyOf(id)).toContain("77077");
+    for (const mark of ["77077", "88088"]) expect(historyOf(id)).toMatch(marked(mark));
     expect((await deleteCustomer(a, id)).ok).toBe(true);
-    expect(historyOf(id)).not.toMatch(/77077|88088/);
+    for (const mark of ["77077", "88088"]) expect(historyOf(id)).not.toMatch(marked(mark));
     expect(historyOf(id)).toContain('update {"phone": "erased", "full_name": "By Hand"} {"phone": "erased", "full_name": "By Hand"}');
   });
 

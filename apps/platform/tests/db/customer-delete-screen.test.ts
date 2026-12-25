@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { moneyKey, type DeleteCustomer } from "@/lib/customer-delete";
 import { readDeleteCustomer, sendDelete, wasDeleted } from "@/lib/customer-delete-data";
-import { cardHold, details, giveBackDeposit, historyOf, numberOf, pickedUp, returned, takeDeposit } from "./customer-delete";
+import { cardHold, details, giveBackDeposit, historyOf, marked, numberOf, pickedUp, returned, takeDeposit } from "./customer-delete";
 import { baht, holdRow, mergeInto, person, rowOf, THAILAND } from "./customer-merge";
 import { createTenant, createUser, type Db, deleteTenant, deleteUser, serviceClient, sqlValue, type TestTenant, type TestUser } from "./helpers";
 import { serverPays } from "./ledger";
@@ -112,7 +112,7 @@ it("the page's own read and call delete a customer with a chain of two merged on
   for (const mark of marks) {
     expect(left).toContain(`Name ${mark}`);
     // The mark is in every detail: the name is the only place left.
-    expect(left.replaceAll(`Name ${mark}`, "")).not.toContain(mark);
+    expect(left.replaceAll(`Name ${mark}`, "")).not.toMatch(marked(mark));
   }
   expect(left).not.toContain(a.members.driver.id);
   // That the mark was once set stays in the history, as the page says.

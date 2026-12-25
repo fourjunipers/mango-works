@@ -13,7 +13,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { callDelete, deleteCustomer, deleteRequest, deleteSql, historyOf, returned } from "./customer-delete";
+import { callDelete, deleteCustomer, deleteRequest, deleteSql, historyOf, marked, returned } from "./customer-delete";
 import {
   answered,
   baht,
@@ -70,7 +70,7 @@ const someone = (fields: Fields = {}) => person(shop, { ...PERSONAL, ...fields }
 const deleting = async (id: string, more: Fields = {}) => deleteSql(shop, await deleteRequest(id, more));
 const erased = async (id: string) => {
   expect((await rowOf(id)).anonymised_at).not.toBeNull();
-  expect(JSON.stringify(await rowOf(id)) + historyOf(id)).not.toContain("40404");
+  expect(JSON.stringify(await rowOf(id)) + historyOf(id)).not.toMatch(marked("40404"));
 };
 const untouched = async (id: string) =>
   expect(await rowOf(id)).toMatchObject({ ...PERSONAL, anonymised_at: null, merged_into_id: null });
@@ -180,7 +180,7 @@ describe("N3: a merge into the customer, and a merge of them", () => {
     expect(answered(await second.run)).toEqual({ ok: false, reason: "stale" });
     expect((await deleteCustomer(shop, id)).ok).toBe(true);
     await erased(id);
-    expect(historyOf(other)).not.toContain("40404");
+    expect(historyOf(other)).not.toMatch(marked("40404"));
   });
 
   it("into, the delete first: the merge is answered anonymised, and the other customer is as they were", async () => {
@@ -204,7 +204,7 @@ describe("N3: a merge into the customer, and a merge of them", () => {
     expect(answered(await second.run)).toEqual({ ok: false, reason: "merged", merged_into: other });
     expect((await deleteCustomer(shop, other)).ok).toBe(true);
     await erased(other);
-    expect(JSON.stringify(await rowOf(id)) + historyOf(id)).not.toContain("40404");
+    expect(JSON.stringify(await rowOf(id)) + historyOf(id)).not.toMatch(marked("40404"));
   });
 
   it("of, the delete first: the merge is answered anonymised, and nothing of the customer reaches the other", async () => {
@@ -216,7 +216,7 @@ describe("N3: a merge into the customer, and a merge of them", () => {
     expect(answered(await first.finish()).ok).toBe(true);
     expect(answered(await second.run)).toEqual({ ok: false, reason: "anonymised", customer_id: id });
     await erased(id);
-    expect(JSON.stringify(await rowOf(other))).not.toContain("40404");
+    expect(JSON.stringify(await rowOf(other))).not.toMatch(marked("40404"));
   });
 });
 

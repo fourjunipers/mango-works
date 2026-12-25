@@ -135,6 +135,7 @@ import BikeCardPage from "@/app/[tenant]/maintenance/units/[id]/page";
 import StickerPage from "@/app/q/[token]/page";
 import { dashboardTabs, type DashboardTab } from "@/lib/dashboard";
 import { roles, type Role } from "@/lib/roles";
+import { asWritten } from "../as-written";
 
 const readers = roles.filter((role) => role !== "driver");
 const FAILED = en.FleetDue.failed.replace("'", "&#x27;");
@@ -178,6 +179,11 @@ async function html(
   await stream.allReady;
   return new Response(stream).text();
 }
+/**
+ * The open job's parts, 71_350: on the screen, and as the database
+ * keeps it. Never the digits alone: a page's ids can hold them.
+ */
+const PARTS_COST = asWritten("713.50", "713.5", "71350");
 const text = (part: string) =>
   part
     .replace(/<!--.*?-->/g, "")
@@ -415,7 +421,7 @@ describe("the bike card", () => {
         expect(buttons).toContain(name);
       expect(has(page, vehiclePage(units.over.id))).toBe(true);
       // Staff see no cost in this shop (its second switch is off).
-      expect(/713\.5|71350/.test(page)).toBe(role !== "staff");
+      expect(PARTS_COST.test(page)).toBe(role !== "staff");
       expect(
         signedIn.asked.filter((name) => name === "service_basis"),
       ).toHaveLength(1);
@@ -549,7 +555,7 @@ describe("the bike card", () => {
     try {
       for (const role of readers) {
         as(role);
-        expect(await open(units.over.id), role).not.toMatch(/713\.5|71350/);
+        expect(await open(units.over.id), role).not.toMatch(PARTS_COST);
       }
     } finally {
       costSettings(shop.id, true, false);

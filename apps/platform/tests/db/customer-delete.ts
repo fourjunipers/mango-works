@@ -4,6 +4,7 @@
  * customer's history as stored, and orders in the states the delete asks
  * about.
  */
+import { asWritten } from "../as-written";
 import { type Called, type Fields, json, rowOf } from "./customer-merge";
 import { type Db, sql, sqlValue, type TestTenant } from "./helpers";
 import { asStaff, ledger, taken } from "./ledger";
@@ -50,6 +51,12 @@ export const historyOf = (id: string) =>
   sqlValue(
     `select coalesce(string_agg(action || ' ' || coalesce(before::text, '-') || ' ' || coalesce(after::text, '-'), E'\\n' order by id), '') from platform.audit_events where entity = 'customers' and entity_id = '${id}';`,
   );
+
+/**
+ * Finds a mark wherever a detail below holds it, and in the phone as digits
+ * alone. Never the five digits anywhere: an id or a time can hold them.
+ */
+export const marked = (mark: string) => asWritten(mark, `6681${mark}`);
 
 /** Every detail filled in, each with `mark` in it, so that a search finds any that is left. */
 export const details = (mark: string, account: string): Fields => ({
