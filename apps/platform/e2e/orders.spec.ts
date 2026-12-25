@@ -385,11 +385,10 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
       .click();
     await placeOrder(page, "Reserve");
     await expect(deposits).toHaveCount(2);
-    await page.getByRole("button", { name: "Cancel rental" }).first().click();
-    const cancel = page.getByRole("dialog");
-    // The deposit asked changes, so the dialog says it before Confirm.
-    await expect(cancel.getByTestId("cancel-deposit")).toContainText("→");
-    await cancel.getByRole("button", { name: "Cancel rental" }).click();
+    // Nothing is paid, and only the line's own deposit goes: no window.
+    await page.getByRole("button", { name: `Remove ${CLICK}` }).first().click();
+    await expect(page.getByTestId("line-removed")).toContainText("removed.");
+    await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByTestId("refusal")).toHaveCount(0);
     await expect(deposits).toHaveCount(1);
     await expect(deposits.first()).toHaveAttribute(

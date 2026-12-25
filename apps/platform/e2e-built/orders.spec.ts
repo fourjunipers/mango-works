@@ -165,11 +165,9 @@ test("staff: the orders list, a new order, opened from the list, a rental cancel
 
   // One rental cancelled: cancel_rental, re-pricing the order's charges,
   // as platform_server.
-  await page.getByRole("button", { name: "Cancel rental" }).first().click();
-  const cancel = page.getByRole("dialog");
-  // The new total first, half of it; then it is confirmed.
-  await expect(cancel.getByTestId("cancel-total")).toBeVisible();
-  await cancel.getByRole("button", { name: "Cancel rental" }).click();
+  // Nothing is paid and nothing changes for the other: one press.
+  await page.getByRole("button", { name: `Remove ${BIKE}` }).first().click();
+  await expect(page.getByTestId("line-removed")).toHaveText(`${BIKE} removed.`);
   await expect(page.getByRole("dialog")).toBeHidden();
 
   // What the database holds: the order made by this staff member (its
