@@ -210,8 +210,8 @@ export function HistoryCard({
                         : e.event === "price_change_kept" &&
                             typeof e.detail.percent_bp === "number"
                           ? // A change a re-price carried (review of PR 110, S1).
-                            t("priceChangeKept", {
-                              percent: f.percent(e.detail.percent_bp),
+                            t(e.detail.percent_bp < 0 ? "priceChangeKeptOver" : "priceChangeKept", {
+                              percent: f.percent(Math.abs(e.detail.percent_bp)),
                             })
                           : e.event === "reserve" && e.detail.hold === true
                             ? // A hold records the action "reserve" too

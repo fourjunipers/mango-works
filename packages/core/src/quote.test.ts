@@ -811,3 +811,34 @@ describe("splitProportionally", () => {
     expect(() => splitProportionally(5n, [0n, 0n])).toThrow(QuoteError);
   });
 });
+
+describe("a price staff typed above the list (one-order-page plan, 14.5)", () => {
+  const quoted = (source: Discount["source"], amount: bigint) =>
+    run({
+      couponsEnabled: true,
+      lines: [line("bike", fixed("750"))],
+      discounts: [{ id: "x", source, lines: ["bike"], amount }],
+    });
+
+  it("a staff discount below 0 raises the line: ฿750 becomes ฿900, its VAT with it", () => {
+    const q = quoted("staff", -thb("150"));
+    expect(q.lines[0]).toMatchObject({ amount: thb("900"), discount: -thb("150") });
+    expect(q.totals).toMatchObject({ total: thb("900"), discount: -thb("150"), vat: thb("58.88") });
+  });
+
+  it("over several lines in proportion, to the satang", () => {
+    const q = run({
+      lines: [line("a", fixed("100")), line("b", fixed("200"))],
+      discounts: [{ id: "x", source: "staff", lines: "all", amount: -thb("100") }],
+    });
+    expect(q.lines.map((l) => l.amount)).toEqual([thb("133.33"), thb("266.67")]);
+  });
+
+  it("nobody else's may be below 0, a staff one never 0, nor more than ten times the price", () => {
+    for (const source of ["coupon", "returning_customer", "other"] as const)
+      expect(() => quoted(source, BigInt(-1))).toThrow(/more than 0/);
+    expect(() => quoted("staff", BigInt(0))).toThrow(QuoteError);
+    expect(quoted("staff", -thb("7500")).totals.total).toBe(thb("8250"));
+    expect(() => quoted("staff", -thb("7500.01"))).toThrow(/ten times/);
+  });
+});

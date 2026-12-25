@@ -73,7 +73,7 @@ describe("LinePriceSaved", () => {
   });
 
   it("a refusal, a price that is no number, and one it has no words for", () => {
-    expect(text(render(pencil(click, { text: "300", refusal: "price_above_list" })))).toContain("can only go down");
+    expect(text(render(pencil(click, { text: "9000", refusal: "price_over_limit" })))).toContain("more than eleven times");
     expect(text(render(pencil(click, { text: "abc" })))).toContain("Type the price as a number");
     expect(text(render(pencil(click, { text: "220", refusal: "something_new" })))).toContain("The price was not saved");
   });

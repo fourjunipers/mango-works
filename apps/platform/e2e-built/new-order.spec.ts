@@ -370,7 +370,7 @@ test("overbooking on: Reserve says 1 short; the red line stays on the order unti
   }
 });
 
-test("the pencil: Enter saves, Esc undoes, a higher price is refused at the field, the price stays when the dates change", async ({
+test("the pencil: Enter saves, Esc undoes, a higher price is taken, one over eleven times is refused at the field, the price stays when the dates change", async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -389,10 +389,15 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   await expect(price).toBeFocused();
 
   await price.click();
-  await field.fill("280");
+  await field.fill("300");
+  await field.press("Enter");
+  await expect(amount).toContainText("900.00");
+  await expect(line(page, 0)).toContainText(/List price .*250\.00 a day/);
+  await price.click();
+  await field.fill("2800");
   await field.press("Enter");
   await expect(line(page, 0).getByRole("alert")).toHaveText(
-    /^The price can only go down here: .*250\.00 a day at most\.$/,
+    /^That is more than eleven times the price\. At most .*2,750\.00 a day\.$/,
   );
   await expect(button(page, "reserve")).toBeDisabled();
   await look(page, "7-higher-refused");
@@ -429,7 +434,7 @@ test("a refused price holds Reserve back for its own line; a price that no longe
   await start(page, CLICK, 90, 93);
   const price = page.getByTestId("new-line-0-price");
   await price.click();
-  await page.getByLabel("Price a day").fill("280");
+  await page.getByLabel("Price a day").fill("2800");
   await page.keyboard.press("Enter");
   await expect(line(page, 0).getByRole("alert")).toBeVisible();
   await add(page, NMAX);
@@ -448,11 +453,11 @@ test("a refused price holds Reserve back for its own line; a price that no longe
       period,
     ]);
   try {
-    await priced(22500, "day");
+    await priced(2000, "day");
     await dates(page, 90, 94);
     const refused = page.getByTestId("price-refused");
     await expect(refused).toHaveText(
-      /^Line 1, Honda Click 125: The price can only go down here: .*225\.00 a day at most\.$/,
+      /^Line 1, Honda Click 125: That is more than eleven times the price\. At most .*220\.00 a day\.$/,
     );
     await look(page, "11-price-no-longer-fits");
     await priced(600000, "month");

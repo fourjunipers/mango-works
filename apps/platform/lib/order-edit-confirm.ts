@@ -564,7 +564,7 @@ export async function confirmEarly(
   asked: Date | "now",
   pricedAt: Date,
   leftover: LeftoverChoice,
-  price: PriceChoice,
+  price: PriceChoice | undefined,
   shown: ShownEarly,
   send: ConfirmSend,
   /** "check_in", as the database takes it (check-out PR 3); null: none. */

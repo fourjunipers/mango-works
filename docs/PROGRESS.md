@@ -32,7 +32,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
-## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-1`)
+## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-2`)
 
 Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, and `supabase/neon-only/20270101003795` for its grant.
 
@@ -41,6 +41,16 @@ Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, 
 - **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried). With a pencil on it the page shows such a rental's months one by one.
 - **The part on the line** is `components/order/line-price-saved.tsx`, for the order sheet too.
 - **Known limits.** Someone without the permission to change prices can't change the dates of another bike on a charge that also holds a month with a price of its own (`price_change_not_allowed`). A rental whose own dates change takes the rental's price, not a one-month price. No pencil on services, fees, a late charge or a single future month.
+
+## 25 Dec 2026: Prices typed by staff (branch `platform/typed-prices`, not merged; stands on `18e852f`)
+
+Pieces G0 and G1 of `one-order-page.md` (sections 14.9 and 14.5). G2, the pencil on a saved order, is the part above.
+
+- **A typed price ends with its vehicle** (`20270101003770`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
+- **A typed price may be higher than the list** (`20270101003780`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
+- **Decisions:** Prorated counts from the price before the typed one. No charge and Manual stay on what was charged. `laterDayOff()` doesn't carry a price above the list: a typed price is carried as the change in force, and a manual swap surcharge must not be.
+- **Deploy order:** each migration before the app. Between `3770` and the app, a swap of a typed price to another model is refused and writes nothing.
+- **Tests:** `typed-price-swap.test.ts`, `typed-price-higher.test.ts` (helpers in `typed-prices.ts`).
 
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 

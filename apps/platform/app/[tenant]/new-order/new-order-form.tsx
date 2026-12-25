@@ -315,7 +315,7 @@ export function NewOrderForm({
       : -1;
   const priceRefused =
     shownPrice?.ok === false &&
-    ["price_too_high", "price_unit_changed"].includes(shownPrice.reason) &&
+    ["price_over_limit", "price_unit_changed"].includes(shownPrice.reason) &&
     Boolean(lines[refusedLine]?.price && priceUnits[refusedLine]);
   const saveable = lines.length > 0 && unread.length === 0 && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);

@@ -368,3 +368,22 @@ describe("a rental whose dates stay keeps each month's own price", () => {
     expect(built[2]).toMatchObject({ price_change_carried: true, price_change_off: "5" });
   });
 });
+
+describe("a price typed above the list (one-order-page plan, 14.5)", () => {
+  it("reads as what the line came to before it: ฿900 was ฿750, by its record or by its fraction", () => {
+    const line = {
+      amount: 90_000,
+      list_price: 75_000,
+      season_total: 0,
+      price_change_num: -15_000,
+      price_change_den: 75_000,
+    };
+    expect(chargedBeforeTyped(line)).toBe(BigInt(75_000));
+    expect(
+      chargedBeforeTyped({
+        ...line,
+        snapshot: { amount: "90000", quantity: 1, discounts: [{ discount_id: "price_change_0", amount: "-15000" }] },
+      }),
+    ).toBe(BigInt(75_000));
+  });
+});

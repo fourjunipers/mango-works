@@ -26,6 +26,7 @@ If the figures are not there yet, **Save price** waits for them. If something on
 
 What was paid stays as it is; the difference is stored beside it.
 
+- **Higher price:** the order says what is still to pay. Take it with **Take payment**.
 - **Lower price:** the order says that too much was paid. Give it back or keep it: see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
 - **Not paid yet:** the charge is written again at the new price.
 
@@ -45,12 +46,12 @@ Type the list price. From then on, days you add are at the list price again.
 ## What else you should know
 
 - A coupon or a returning customer's discount stays; your price takes off the rest. The deposit does not change.
-- Days added later have your price. A swap to another model takes that model's list price.
+- Days added later have your price. When a rental gets shorter, you choose between your price and the list price. A swap to another model takes that model's list price.
 - **History** says who changed the price, to what, and how far from the list.
 
 ## Common problems
 
-- **"The price can only go down here."** Type a price below the list price.
+- **"That is more than eleven times the price. Check the number."** Look for a digit too many.
 - **"Changing the price needs the permission to change prices. Ask a manager."** The shop doesn't let staff change prices.
 - **"This order just changed. Check the line and type the price again."** A payment or another change came in while you were typing.
 - **"No answer came back."** Look at the price on the line before you try again.

@@ -2626,13 +2626,16 @@ describe("a staff price change on New order (bookAsStaff, as the screen books)",
       if (l.override_reason !== null) expect(l.override_by).toBe(shop.members.staff.id);
   });
 
-  it("a price above what the line comes to is refused (quote() takes no surcharge); the same price is no price change", async () => {
+  it("a price above what the line comes to is a price change too (one-order-page plan, 14.5), up to eleven times it; the same price is none", async () => {
     await settings({ deposit_mode: "none", coupons_enabled: false });
     const start = ahead(8);
     const lines = [{ product: bike.id, start, end: new Date(start.getTime() + DAY) }];
-    expect(await bookChanged(lines, [{ line: 0, amount: thb(301), reason: "More" }])).toMatchObject({
+    const more = await bookChanged(lines, [{ line: 0, amount: thb(301), reason: "More" }]);
+    if (!more.ok) throw new Error(JSON.stringify(more));
+    expect(linesOf(more.booking_id)[0]).toMatchObject({ amount: thb(301), list_price: thb(300), override_reason: "More" });
+    expect(await bookChanged(lines, [{ line: 0, amount: thb(3_300) + 1, reason: "More" }])).toMatchObject({
       ok: false,
-      reason: "price_too_high",
+      reason: "price_over_limit",
       line: 0,
       // The prices the line was worked out from: New order's pencil stays open on them.
       units: [expect.objectContaining({ per: "day", list: thb(300), count: 1 })],

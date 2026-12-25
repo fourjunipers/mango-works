@@ -20,6 +20,7 @@ import type { StoredChargeRules } from "@mango/booking/charge-rules";
 import { rulesFromStored } from "@mango/booking/charge-rules";
 import { differencesOf, lineFigures, type SentCharge, type StoredCharge, type StoredLine } from "@mango/booking/order-edits";
 import { eachNow, totalFor, type LineUnit } from "@mango/core/line-price";
+import { MOST_ADDED } from "@mango/core/price-change";
 import { lineTaxShares, vatFor } from "@mango/core/quote";
 import { readSnapshotLine, upgradeSnapshot, type Json } from "@mango/core/quote-snapshot";
 import { isOwnMonth, storedLineUnit, totalAlong } from "@mango/core/stored-line-unit";
@@ -195,17 +196,16 @@ export type LinePriceAnswer =
       list: number;
       backToList: boolean;
     }
-  | { ok: false; reason: "line_not_found" | "nothing_changed" | "price_above_list" | "price_not_changeable" };
+  | { ok: false; reason: "line_not_found" | "nothing_changed" | "price_over_limit" | "price_not_changeable" };
 
 /** A line's total before a price was typed, and now. */
 type Change = { before: bigint; now: bigint };
 
 /**
- * How a line says that staff typed its price: what came off, of what it was.
- * A price above the list has its own marks (the other half of typed prices).
+ * How a line says that staff typed its price: what came off, of what it was;
+ * below 0 for a price above the list (14.5).
  */
-function marksOf({ before, now }: Change): Record<string, Json> | null {
-  if (now > before) return null;
+function marksOf({ before, now }: Change): Record<string, Json> {
   if (now === before) return {};
   return { price_changed: true, price_change_num: (before - now).toString(), price_change_den: before.toString() };
 }
@@ -227,7 +227,9 @@ export function changeLinePrice(a: LinePriceRequest): LinePriceAnswer {
     if (now !== big(p.line.amount)) changes.set(p.line, { before, now });
   }
   if (changes.size === 0) return { ok: false, reason: "nothing_changed" };
-  if ([...changes.values()].some((c) => marksOf(c) === null)) return { ok: false, reason: "price_above_list" };
+  // At most eleven times the price, as store_charges() takes it.
+  if ([...changes.values()].some((c) => c.now > c.before * (MOST_ADDED + BigInt(1))))
+    return { ok: false, reason: "price_over_limit" };
 
   const gone: PriceCharge[] = [];
   const charges: (SentCharge & { due_at?: string })[] = [];
@@ -298,7 +300,7 @@ function copyWith(own: Obj, id: string, { before, now }: Change): Obj {
   return {
     ...own,
     id,
-    discounts: [...objects(own.discounts).filter((d) => !typedDiscount(d)), ...(off > ZERO ? [typed] : [])],
+    discounts: [...objects(own.discounts).filter((d) => !typedDiscount(d)), ...(off !== ZERO ? [typed] : [])],
     discount_total: (big(own.season_price as string) - now).toString(),
     amount: now.toString(),
   };
@@ -547,7 +549,7 @@ function alone(copy: Obj, l: PriceLine): Obj {
     return { ...d, amount: amount.toString() };
   });
   return {
-    ...own, discounts: staffOff > ZERO || others.length > 0 ? discounts : [],
+    ...own, discounts: staffOff !== ZERO || others.length > 0 ? discounts : [],
     list_price: String(l.list_price), season_total: String(l.season_total),
     season_price: (big(l.list_price) + big(l.season_total)).toString(),
   };

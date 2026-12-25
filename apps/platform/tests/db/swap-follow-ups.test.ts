@@ -2481,16 +2481,18 @@ describe("the reverse mix: the new app's request against 20261231000300's swap_r
   });
 
   // Since a typed price ends with its vehicle (one-order-page plan, 14.9) the
-  // app sends no kept change to another model, and the older body takes it.
-  it("2a special price, re-priced, swapped to another model: billed right, month 2 at the new bike's list price once", async () => {
+  // app sends no kept change to another model. The older body still refuses,
+  // now by its answer (charges_changed) and no longer raised (invalid_charge).
+  it("2a special price, re-priced, swapped to another model: refused (charges_changed), nothing written", async () => {
     const { o, dear, rental } = await specialRepriced(10, 280);
     const built = await swapRequest(o.orderId, rental, dear.units[0]);
     if (!built.ok) throw new Error(JSON.stringify(built));
-    const [, m2, end] = monthsOf(rental);
-    const { failed, result } = againstPrior(o.orderId, rental, built.request, { m2: { rental, from: m2, to: end } });
+    const before = written(o.orderId);
+    const { failed, result } = againstPrior(o.orderId, rental, built.request);
     expect(failed).toBe("");
-    expect(result?.answer, JSON.stringify(result)).toMatchObject({ ok: true });
-    expect(result?.billed.m2).toBe(thb(500) * daysBetween(m2, new Date(end)));
+    expect(result?.answer).toMatchObject({ ok: false, reason: "charges_changed" });
+    expect(result?.written).toBe(0);
+    expect(written(o.orderId)).toBe(before);
   });
 
   it("4a the helmet returned early: refused or billed right (the helmet's month 2 ฿0), never written wrong", async () => {

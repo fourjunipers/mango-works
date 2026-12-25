@@ -77,7 +77,7 @@ describe("the total worked out from the price typed", () => {
 describe("what was typed", () => {
   // ฿250 a day on the list, 10% off for a returning customer: ฿225 now.
   const u: LineUnit = unit(75_000, { kind: "list", days: 3 }, 1, 67_500);
-  it("lower: a change; the price now: none; higher: refused, the list price too", () => {
+  it("lower or higher: a change; the price now: none; more than eleven times it: refused", () => {
     expect(eachNow(u)).toBe(22_500);
     expect(listEach(u)).toBe(25_000);
     expect(typedChange(22_000, u)).toBe("lower");
@@ -85,11 +85,14 @@ describe("what was typed", () => {
     expect(typedChange(22_500, u)).toBe("same");
     expect(typedChange(22_501, u)).toBe("higher");
     expect(typedChange(25_000, u)).toBe("higher");
+    expect(typedChange(247_500, u)).toBe("higher");
+    expect(typedChange(247_501, u)).toBe("tooMuch");
   });
-  it("one below what is shown is always below the line's total", () => {
+  it("one below what is shown is always below the line's total, one above it above", () => {
     for (const [amount, days] of [[70_000, 3], [100_001, 7], [99_999, 30], [1_000, 3]] as const) {
       const x = unit(amount, { kind: "list", days });
       expect(totalFor(eachNow(x) - 1, x)).toBeLessThan(x.before);
+      expect(totalFor(eachNow(x) + 1, x)).toBeGreaterThan(x.before);
     }
   });
 });

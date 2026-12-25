@@ -327,9 +327,10 @@ export type SentPriceChoice =
   | "keep"
   | { amount: number; reason: string };
 
-function priceChoiceOf(sent: SentPriceChoice | null | undefined): PriceChoice | null {
-  if (sent === undefined || sent === null || sent === "recalculate") return "recalculate";
-  if (sent === "keep") return "keep";
+/** Null: not a choice. Undefined: none made yet, the pricing takes its own default. */
+function priceChoiceOf(sent: SentPriceChoice | null | undefined): PriceChoice | null | undefined {
+  if (sent === undefined || sent === null) return undefined;
+  if (sent === "recalculate" || sent === "keep") return sent;
   if (
     typeof sent !== "object" ||
     !Number.isInteger(sent.amount) ||
@@ -348,8 +349,8 @@ function priceChoicesOf(
   for (const [rentalId, choice] of Object.entries(sent ?? {})) {
     if (!UUID.test(rentalId)) return null;
     const clean = priceChoiceOf(choice);
-    if (!clean) return null;
-    map.set(rentalId, clean);
+    if (clean === null) return null;
+    if (clean !== undefined) map.set(rentalId, clean);
   }
   return map;
 }
@@ -802,7 +803,7 @@ export async function previewReturnEarly(
 ): Promise<ActionResult<{ preview: EarlyPreview; pricedAt: string; pricedAs: PricedAs }>> {
   const at = instant(returnedAt);
   const price = priceChoiceOf(priceChoice);
-  if (!at || !price) return bad();
+  if (!at || price === null) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const settings = await readChangeSettings(o.ctx);
@@ -853,7 +854,7 @@ export async function returnEarly(
   const figures = earlyShownOf(shown);
   const checkIn = check === null ? null : checkRequest(check, false);
   if (check !== null && !checkIn) return bad();
-  if (!at || !price || !P || !figures || !["credit", "refund", "no_charge"].includes(leftover))
+  if (!at || price === null || !P || !figures || !["credit", "refund", "no_charge"].includes(leftover))
     return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;

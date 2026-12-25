@@ -38,6 +38,8 @@ When the rental had its price changed by staff and the new dates are fewer days,
 - **Keep the special price (the same % off) for the days used.**
 - **Set a new price**: type **New price for the days used** and, if you like, **Why (optional)**. Only with the permission to change prices.
 
+If the price is above the list, the dialog says **"This rental has a price above the list ({amount} for {days} days, {percent} over)."**, and **Keep this price (the same % over) for the days used** stands first and starts selected.
+
 With the same number of days or more, the price carries on without asking.
 
 ## What it does to money
