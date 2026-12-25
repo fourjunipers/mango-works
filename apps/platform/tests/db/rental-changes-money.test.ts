@@ -38,6 +38,7 @@ import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { brokenInvariants } from "./ledger";
 import { minutes, vehicle } from "./order-status";
 import { orderViewFrom } from "@/lib/order-view-read";
+import { dueOf } from "../due-of";
 
 /** The order's charge rules the differences carry: the default rules (issue 252). */
 const ORDER_RULES = {
@@ -496,7 +497,7 @@ describe("planBookedCharges() through create_order()", () => {
     expect(a.totals.total).toBe(Number(thb(7500 - 5000)));
     expect(a.totals.coupon).toBe(Number(thb(5000)));
     expect(a.totals.listTotal).toBe(Number(thb(7500)));
-    expect(a.payments.dueNow + a.payments.dueLater).toBe(Number(thb(2500)));
+    expect(dueOf(a).dueNow + dueOf(a).dueLater).toBe(Number(thb(2500)));
     expect(a.rentals[0].lines.map((l) => l.period?.n)).toEqual([1, 2, 3]);
 
     // Two long rentals, ten days apart: each numbers its own months.

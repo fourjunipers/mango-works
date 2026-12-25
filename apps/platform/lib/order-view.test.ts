@@ -154,7 +154,7 @@ describe("a deposit's status", () => {
     expect(longRentalOrder.totals.deposit).toBe(d.amount);
     // Deposits are never in what is owed.
     expect(
-      longRentalOrder.payments.dueNow + longRentalOrder.payments.dueLater,
+      longRentalOrder.payments.dues.reduce((sum, d) => sum + d.open, 0),
     ).toBe(
       longRentalOrder.charges
         .filter((c) => c.status.kind === "due")
