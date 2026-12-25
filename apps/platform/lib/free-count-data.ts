@@ -7,10 +7,12 @@ import {
   countLines,
   linesWithNext,
   namedTwice,
+  NO_GAP,
   reasonsFor,
   type CountLine,
   type Dates,
   type FreeRow,
+  type Gap,
   type Keeper,
   type LineFree,
   type Reason,
@@ -58,22 +60,40 @@ export async function readFreeCounts(
   const all = options.nextDates
     ? linesWithNext(lines, options.nextDates)
     : { lines: [...lines], next: [] };
-  const [rows, shop] = await Promise.all([
+  const [rows, shop, models] = await Promise.all([
     readRows(db, tenantId, locationId, all.lines, options.ownWaiting ? lines : []),
-    db.from("tenants").select("allow_overbooking").eq("id", tenantId),
+    db
+      .from("tenants")
+      .select("allow_overbooking, buffer_before_minutes, buffer_after_minutes")
+      .eq("id", tenantId),
+    db
+      .from("products")
+      .select("id, type, buffer_before_minutes, buffer_after_minutes")
+      .eq("tenant_id", tenantId)
+      .in("id", [...new Set(lines.map((l) => l.productId))]),
   ]);
   if (shop.error) throw shop.error;
+  if (models.error) throw models.error;
   const counts = countLines(all.lines, rows);
   const asked = lines.filter((l, i) => counts[i] && (l.unitId || counts[i].short > 0));
-  const keepers = asked.length
-    ? await readKeepers(db, tenantId, locationId, asked, options.exceptOrderId)
-    : new Map<string, Keeper[]>();
+  const set = new Map(models.data.map((m) => [m.id, gapOf(m, shop.data[0])]));
+  const widest = {
+    before: Math.max(0, ...[...set.values()].map((g) => g.before)),
+    after: Math.max(0, ...[...set.values()].map((g) => g.after)),
+  };
+  const [keepers, binds] = asked.length
+    ? await Promise.all([
+        readKeepers(db, tenantId, locationId, asked, widest, options.exceptOrderId),
+        widest.before + widest.after > 0 && gapBindsStaff(db, tenantId, locationId, asked[0]),
+      ])
+    : [new Map<string, Keeper[]>(), false];
   const found = lines.map((line, i): LineFree | null => {
     const count = counts[i];
     if (!count) return null;
-    const twice = namedTwice(lines, i);
+    const gap = (binds && set.get(line.productId)) || NO_GAP;
+    const twice = namedTwice(lines, i, gap);
     const mine = keepers.get(line.productId) ?? [];
-    const kept = line.unitId ? reasonsFor(line, mine) : [];
+    const kept = line.unitId ? reasonsFor(line, mine, gap) : [];
     // A named bike is refused when it is not free, and also when the free
     // ones are owed to an order that waits for one.
     const taken = line.unitId !== null && (twice || kept.length > 0 || count.short > 0);
@@ -81,7 +101,7 @@ export async function readFreeCounts(
       kept.length > 0
         ? kept
         : count.short > 0 && !count.own
-          ? reasonsFor({ ...line, unitId: null }, mine)
+          ? reasonsFor({ ...line, unitId: null }, mine, gap)
           : [];
     return {
       ...count,
@@ -99,6 +119,52 @@ export async function readFreeCounts(
       all.next.map((id, n) => [id, counts[lines.length + n]?.free ?? null]),
     ),
   };
+}
+
+type GapSet = { buffer_before_minutes: number | null; buffer_after_minutes: number | null };
+
+/** The time between rentals set for a model: its own, else for a vehicle the shop's. */
+export function gapOf(model: GapSet & { type: string }, shop: GapSet | undefined): Gap {
+  const shops = model.type === "vehicle" ? shop : undefined;
+  return {
+    before: model.buffer_before_minutes ?? shops?.buffer_before_minutes ?? 0,
+    after: model.buffer_after_minutes ?? shops?.buffer_after_minutes ?? 0,
+  };
+}
+
+/** Once the database lets staff off the time between rentals, it stays so. */
+let staffFree = false;
+
+/**
+ * Whether the time between rentals binds staff. It does until "MW Online
+ * Booking Rules" (migration 20270101003410) makes it a rule for online
+ * bookings alone; from then on availability() takes "online", which the one
+ * before it refuses as invalid_request (22023). Asked of the database, so
+ * that the count is right on both, whichever of the app and the migration
+ * goes out first. To be removed once that migration is live.
+ */
+async function gapBindsStaff(
+  db: Db,
+  tenantId: string,
+  locationId: string,
+  line: Dates,
+): Promise<boolean> {
+  if (staffFree) return false;
+  const { error } = await db.rpc("availability", {
+    p_tenant_id: tenantId,
+    p_items: [
+      {
+        product_id: line.productId,
+        location_id: locationId,
+        starts_at: line.pickupAt,
+        ends_at: line.returnAt,
+        online: false,
+      },
+    ],
+  });
+  if (error && error.code !== "22023") throw error;
+  staffFree = !error;
+  return !staffFree;
 }
 
 async function readRows(
@@ -157,35 +223,72 @@ export function putBack(
   return Math.max(row.free - Math.max(row.shortage_demand - own, 0), 0);
 }
 
-type ReservationRow = {
-  id: string;
+type Booked = {
   booking_id: string;
-  product_id: string;
   state: string;
   hold_expires_at: string | null;
   starts_at: string;
   ends_at: string;
-  shortage: number;
+};
+type BlockRow = {
+  id: string;
+  unit_id: string;
+  period: unknown;
+  unit: UnitOf;
+  /** Null: downtime. */
+  reservation: Booked | null;
+};
+type ReservationRow = Booked & {
+  id: string;
+  product_id: string;
+  block_period: unknown;
   unit_blocks: { unit_id: string }[];
 };
 
-/** What keeps the bikes of these lines' models over their dates, by model. */
+/**
+ * What keeps the bikes of these lines' models over their dates, by model:
+ * every block on them, as the database's free_units() reads them, whatever
+ * its booking says now (a bike back early is blocked for the time after it).
+ */
 async function readKeepers(
   db: Db,
   tenantId: string,
   locationId: string,
   lines: readonly CountLine[],
+  gap: Gap,
   exceptOrderId?: string,
 ): Promise<Map<string, Keeper[]>> {
   const products = [...new Set(lines.map((l) => l.productId))];
-  const start = new Date(Math.min(...lines.map((l) => Date.parse(l.pickupAt)))).toISOString();
-  const end = new Date(Math.max(...lines.map((l) => Date.parse(l.returnAt)))).toISOString();
+  const start = new Date(
+    Math.min(...lines.map((l) => Date.parse(l.pickupAt))) - gap.before * 60_000,
+  ).toISOString();
+  const end = new Date(
+    Math.max(...lines.map((l) => Date.parse(l.returnAt))) + gap.after * 60_000,
+  ).toISOString();
   const span = `[${start},${end})`;
   const now = Date.now();
-  const columns =
-    "id, booking_id, product_id, state, hold_expires_at, starts_at, ends_at, shortage, unit_blocks(unit_id)";
+  const booked = "booking_id, state, hold_expires_at, starts_at, ends_at";
+  const columns = `id, product_id, block_period, ${booked}, unit_blocks(unit_id)` as const;
   const byId = { key: (r: { id: string }) => r.id };
-  const [meeting, late, downtime, repair] = await Promise.all([
+  const [blocks, short, late, repair] = await Promise.all([
+    allPages<BlockRow>(
+      (a, b) =>
+        db
+          .from("unit_blocks")
+          .select(
+            `id, unit_id, period, unit:units!inner(product_id, plate, label), reservation:reservations(${booked})`,
+            { count: "exact" },
+          )
+          .eq("tenant_id", tenantId)
+          .in("unit.product_id", products)
+          .eq("unit.location_id", locationId)
+          .eq("unit.status", "active")
+          .overlaps("period", span)
+          .order("id")
+          .range(a, b),
+      byId,
+    ),
+    // Saved short: they wait for a bike of their own.
     allPages<ReservationRow>(
       (a, b) =>
         db
@@ -194,7 +297,8 @@ async function readKeepers(
           .eq("tenant_id", tenantId)
           .eq("location_id", locationId)
           .in("product_id", products)
-          .in("state", ["held", "reserved", "out"])
+          .in("state", ["held", "reserved"])
+          .gt("shortage", 0)
           .overlaps("block_period", span)
           .order("id")
           .range(a, b),
@@ -215,23 +319,6 @@ async function readKeepers(
           .range(a, b),
       byId,
     ),
-    allPages<{ id: string; unit_id: string; period: unknown; unit: UnitOf }>(
-      (a, b) =>
-        db
-          .from("unit_blocks")
-          .select("id, unit_id, period, unit:units!inner(product_id, plate, label)", {
-            count: "exact",
-          })
-          .eq("tenant_id", tenantId)
-          .eq("kind", "downtime")
-          .in("unit.product_id", products)
-          .eq("unit.location_id", locationId)
-          .eq("unit.status", "active")
-          .overlaps("period", span)
-          .order("id")
-          .range(a, b),
-      byId,
-    ),
     allPages<{ id: string } & UnitOf>(
       (a, b) =>
         db
@@ -247,26 +334,42 @@ async function readKeepers(
     ),
   ]);
   const out = new Map<string, Keeper[]>(products.map((id) => [id, []]));
-  const lateIds = new Set(late.map((r) => r.id));
-  for (const r of [...late, ...meeting.filter((m) => !lateIds.has(m.id))]) {
-    if (r.booking_id === exceptOrderId) continue;
-    // A hold that ran out holds nothing, swept or not.
-    if (r.state === "held" && !(Date.parse(r.hold_expires_at ?? "") > now)) continue;
-    const keeper = (unitId: string | null): Keeper => ({
+  const asOf = new Date(now).toISOString();
+  // A hold that ran out holds nothing, swept or not.
+  const over = (r: Booked) => r.state === "held" && !(Date.parse(r.hold_expires_at ?? "") > now);
+  const keep = (
+    productId: string,
+    r: Booked,
+    period: unknown,
+    unitId: string | null,
+    isLate = false,
+  ) => {
+    if (r.booking_id === exceptOrderId || over(r)) return;
+    const [from, until] = rangeOf(period);
+    out.get(productId)?.push({
       kind: "order",
       unitId,
       orderId: r.booking_id,
       from: r.starts_at,
       until: r.ends_at,
-      late: lateIds.has(r.id),
+      blockedFrom: from ?? r.starts_at,
+      blockedUntil: until ?? r.ends_at,
+      late: isLate,
       waiting: unitId === null,
+      hold: r.state === "held" && r.hold_expires_at ? { until: r.hold_expires_at, asOf } : null,
+      returned: !["held", "reserved", "out"].includes(r.state),
     });
-    out.get(r.product_id)?.push(
-      ...r.unit_blocks.map((b) => keeper(b.unit_id)),
-      ...(r.shortage > 0 ? [keeper(null)] : []),
-    );
-  }
-  for (const b of downtime) {
+  };
+  const lateUnits = new Set(late.flatMap((r) => r.unit_blocks.map((b) => `${r.booking_id}|${b.unit_id}`)));
+  for (const r of late)
+    for (const b of r.unit_blocks) keep(r.product_id, r, r.block_period, b.unit_id, true);
+  for (const r of short) keep(r.product_id, r, r.block_period, null);
+  for (const b of blocks) {
+    if (b.reservation) {
+      if (!lateUnits.has(`${b.reservation.booking_id}|${b.unit_id}`))
+        keep(b.unit.product_id, b.reservation, b.period, b.unit_id);
+      continue;
+    }
     const [from, until] = rangeOf(b.period);
     out.get(b.unit.product_id)?.push({
       kind: "repair",

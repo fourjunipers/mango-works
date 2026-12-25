@@ -64,7 +64,13 @@ function useReasonWords(timeZone: string) {
     }
     const who = typeof r.number === "number" ? `#${r.number}` : t("another");
     if (r.waiting) return t("waiting", { who });
+    if (r.hold) {
+      // Today by the time alone, as on the Hold button.
+      const time = f.date(r.hold.until) === f.date(r.hold.asOf) ? f.time(r.hold.until) : f.when(r.hold.until);
+      return t(r.several ? "holdsFirst" : "holds", { who, time });
+    }
     const time = f.when(r.until);
+    if (r.between) return t(r.between === "after" ? "keptAfter" : "neededBefore", { who, time });
     if (r.late) return t("late", { who, time });
     return r.several ? t("first", { who, time }) : t("has", { who, time });
   };

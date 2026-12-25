@@ -157,6 +157,8 @@ export type PriceAnswer =
       reason: string;
       line?: number | null;
       coupon?: CouponRefusal;
+      /** With a price typed refused: its line keeps its pencil. */
+      units?: (LineUnit | null)[];
       /** With customer_merged: the customer the picked one became. */
       mergedInto?: CustomerHit;
     };

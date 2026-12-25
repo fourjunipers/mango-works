@@ -148,6 +148,13 @@ export function linesWithNext(
 
 // ------------------------------------------------------------ what keeps a bike
 
+/** Minutes a rental's bike must be free before and after it (what binds staff). */
+export type Gap = { before: number; after: number };
+export const NO_GAP: Gap = { before: 0, after: 0 };
+
+/** A hold: when it runs out, and when that was read. */
+export type Hold = { until: string; asOf: string };
+
 export type Keeper =
   | {
       kind: "order";
@@ -156,9 +163,15 @@ export type Keeper =
       orderId: string;
       from: string;
       until: string;
+      /** The time its bike is blocked, as the database keeps it: with the time between rentals. */
+      blockedFrom: string;
+      blockedUntil: string;
       /** Out, and past its return. */
       late: boolean;
       waiting: boolean;
+      hold?: Hold | null;
+      /** Back already: only the time after it is still blocked. */
+      returned?: boolean;
     }
   | { kind: "repair"; unitId: string; plate: string | null; from: string | null; until: string | null };
 
@@ -173,22 +186,57 @@ export type Reason =
       waiting: boolean;
       /** More than one bike of the model is with customers: this one is back first. */
       several: boolean;
+      /** Only held: `until` is when the hold runs out. */
+      hold?: Hold;
+      /**
+       * The dates don't meet, only the time between rentals: `until` is the
+       * earliest pickup after that order, or the latest return before it.
+       */
+      between?: "after" | "before";
     }
   | { kind: "repair"; plate: string | null; until: string | null; count: number };
 
-const endOf = (k: Keeper) => (k.until === null ? Infinity : Date.parse(k.until));
+const MINUTE = 60_000;
+type OrderKeeper = Extract<Keeper, { kind: "order" }>;
+
+/** When the bike is free again: a hold gives it back when it runs out. */
+function endOf(k: Keeper): number {
+  if (k.kind === "order") return Date.parse(k.hold ? k.hold.until : k.blockedUntil);
+  return k.until === null ? Infinity : Date.parse(k.until);
+}
+
+/** The time a keeper blocks its bike. */
+const blocked = (k: Keeper): [number, number] =>
+  k.kind === "order"
+    ? [Date.parse(k.blockedFrom), Date.parse(k.blockedUntil)]
+    : [k.from === null ? -Infinity : Date.parse(k.from), endOf(k)];
+
+/** What the order's sentence needs: until when, and why. */
+function untilOf(k: OrderKeeper, line: CountLine, gap: Gap): Pick<Extract<Reason, { kind: "order" }>, "until" | "hold" | "between"> {
+  if (k.hold) return { until: k.hold.until, hold: k.hold };
+  const meets = !k.returned && Date.parse(k.from) < to(line) && Date.parse(k.until) > from(line);
+  if (k.late || k.waiting || meets) return { until: k.until };
+  const [start, end] = blocked(k);
+  return Date.parse(k.from) < from(line)
+    ? { between: "after", until: new Date(end + gap.before * MINUTE).toISOString() }
+    : { between: "before", until: new Date(start - gap.after * MINUTE).toISOString() };
+}
 
 /**
  * Why a line finds none: the order that gives a bike back first, and a bike
  * in repair. A bike on two orders within the dates is with the later one.
+ * Judged by the time each keeper blocks its bike and by the time this rental
+ * would (`gap`), as Reserve does.
  */
-export function reasonsFor(line: CountLine, keepers: readonly Keeper[]): Reason[] {
-  const inWay = keepers.filter(
-    (k) =>
-      (!line.unitId || k.unitId === line.unitId) &&
-      ((k.kind === "order" && k.late) ||
-        ((k.from === null || Date.parse(k.from) < to(line)) && endOf(k) > from(line))),
-  );
+export function reasonsFor(line: CountLine, keepers: readonly Keeper[], gap: Gap = NO_GAP): Reason[] {
+  const start = from(line) - gap.before * MINUTE;
+  const end = to(line) + gap.after * MINUTE;
+  const inWay = keepers.filter((k) => {
+    if (line.unitId && k.unitId !== line.unitId) return false;
+    if (k.kind === "order" && k.late) return true;
+    const [a, b] = blocked(k);
+    return a < end && b > start;
+  });
   const last = new Map<string, Keeper>();
   for (const k of inWay) {
     if (k.unitId === null) continue;
@@ -210,7 +258,7 @@ export function reasonsFor(line: CountLine, keepers: readonly Keeper[]): Reason[
           {
             kind: "order" as const,
             orderId: order.orderId,
-            until: order.until,
+            ...untilOf(order, line, gap),
             late: order.late,
             waiting: order.waiting,
             several: orders.length > 1,
@@ -230,14 +278,16 @@ export function reasonsFor(line: CountLine, keepers: readonly Keeper[]): Reason[
   ];
 }
 
-/** An earlier line names the same bike at dates that overlap or touch. */
-export function namedTwice(lines: readonly CountLine[], i: number): boolean {
+/** An earlier line names the same bike at dates that overlap, touch, or leave too little time between. */
+export function namedTwice(lines: readonly CountLine[], i: number, gap: Gap = NO_GAP): boolean {
   const line = lines[i];
+  const between = (gap.before + gap.after) * MINUTE;
+  const meet = (a: number, b: number) => a <= b || a < b + between;
   return (
     line.unitId !== null &&
     lines
       .slice(0, i)
-      .some((l) => l.unitId === line.unitId && from(l) <= to(line) && from(line) <= to(l))
+      .some((l) => l.unitId === line.unitId && meet(from(l), to(line)) && meet(from(line), to(l)))
   );
 }
 

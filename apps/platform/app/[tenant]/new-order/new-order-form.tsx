@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -28,6 +28,7 @@ import {
 import { holdUntil, saveState } from "@/lib/free-count";
 import type { CountAnswer } from "@/lib/free-count-data";
 import { searchKeys } from "@/lib/list-keys";
+import { recountWhileShort } from "@/lib/recount";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import {
   priceKey,
@@ -37,7 +38,7 @@ import {
   type PriceShown,
 } from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
-import { LinePrice } from "./line-price";
+import { LinePrice, RefusedLine, withUnread } from "./line-price";
 import { SaveButtons } from "./save-buttons";
 import {
   freeCounts,
@@ -120,8 +121,12 @@ export function NewOrderForm({
   // A new round prices the same draft again: "Price again", or a Save
   // refused total_changed.
   const [round, setRound] = useState(0);
-  // A price field is open with something that can't be taken.
-  const [unread, setUnread] = useState(false);
+  // The lines whose price field is open with something that can't be taken.
+  const [unread, setUnread] = useState<readonly number[]>([]);
+  const onUnread = useCallback(
+    (index: number, is: boolean) => setUnread((now) => withUnread(now, index, is)),
+    [],
+  );
   const [removed, setRemoved] = useState(0);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
@@ -146,7 +151,8 @@ export function NewOrderForm({
   // How many are free for each line's own dates, and what the next line from
   // the search would find: one call for all lines, held with what it counted.
   // Declared before the price: the browser sends its calls one after another,
-  // and the count is the quicker answer.
+  // and the count is the quicker answer. Counted again for the same lines (a
+  // new round), the last answer stands until the next: Reserve doesn't flicker.
   const [counted, setCounted] = useState<{
     key: string;
     products: string[];
@@ -165,7 +171,6 @@ export function NewOrderForm({
       unitId,
     })),
     dates: { pickupAt: next.pickupAt, returnAt: next.returnAt },
-    round: countRound,
   });
   useEffect(() => {
     const ask = JSON.parse(countKey);
@@ -174,11 +179,17 @@ export function NewOrderForm({
     const id = setTimeout(() => {
       void answered(() => freeForLines(ask.slug, ask.locationId, ask.lines, ask.dates), null).then(
         (answer) => {
-          if (live) setCounted({
-              key: countKey,
-              products: ask.lines.map((l: { productId: string }) => l.productId),
-              answer,
-            });
+          if (!live) return;
+          setCounted((now) =>
+            // No answer to a second look: the first one stands.
+            answer === null && now?.key === countKey
+              ? now
+              : {
+                  key: countKey,
+                  products: ask.lines.map((l: { productId: string }) => l.productId),
+                  answer,
+                },
+          );
         },
       );
     }, 300);
@@ -186,10 +197,16 @@ export function NewOrderForm({
       live = false;
       clearTimeout(id);
     };
-  }, [countKey]);
+  }, [countKey, countRound]);
   // Only the count of the lines as they stand turns a button off.
   const countNow = lines.length > 0 && counted?.key === countKey ? counted.answer : null;
   const save = saveState(countNow?.lines ?? null, countNow?.overbooking ?? false);
+  // A bike can come free meanwhile, and Reserve is off until it is counted.
+  const short = save.short > 0;
+  useEffect(() => {
+    if (!short) return;
+    return recountWhileShort(() => setCountRound((n) => n + 1), document, window);
+  }, [short]);
   const now = useNow(nowIso);
   const holdEnds = holdUntil(now, holdMinutes);
 
@@ -231,7 +248,8 @@ export function NewOrderForm({
     setCustomer(next);
   };
   // What each line's price is for (the pencil), and whose lines they are.
-  const priceUnits = shownPrice?.ok ? (shownPrice.units ?? []) : [];
+  // A price refused brings them too: its line must keep the pencil.
+  const priceUnits = shownPrice?.units ?? [];
   const pricedProducts = useMemo(
     () =>
       price
@@ -239,7 +257,16 @@ export function NewOrderForm({
         : [],
     [price],
   );
-  const saveable = lines.length > 0 && !unread && shownForSave(price, key) !== null;
+  // The line whose typed price no longer fits, said by name.
+  const refusedLine =
+    current && shownPrice && !shownPrice.ok && typeof shownPrice.line === "number"
+      ? shownPrice.line
+      : -1;
+  const priceRefused =
+    shownPrice?.ok === false &&
+    ["price_too_high", "price_unit_changed"].includes(shownPrice.reason) &&
+    Boolean(lines[refusedLine]?.price && priceUnits[refusedLine]);
+  const saveable = lines.length > 0 && unread.length === 0 && shownForSave(price, key) !== null;
   const priceAgain = lines.length > 0 && showsPriceAgain(price, key);
 
   const addLine = (product: NewOrderProduct) => {
@@ -558,7 +585,7 @@ export function NewOrderForm({
                         price={l.price ?? null}
                         mayChange={mayChangePrice}
                         onChange={(price) => update(i, { price })}
-                        onUnread={setUnread}
+                        onUnread={onUnread}
                       />
                     </li>
                   );
@@ -634,7 +661,17 @@ export function NewOrderForm({
             </OrderCard>
             </div>
           )}
-          {shownPrice && !shownPrice.ok && current && !merged && (
+          {priceRefused && shownPrice?.ok === false && (
+            <RefusedLine
+              index={refusedLine}
+              name={byId.get(lines[refusedLine].productId)?.name ?? ""}
+              reason={shownPrice.reason}
+              price={lines[refusedLine].price ?? null}
+              unit={priceUnits[refusedLine] ?? null}
+              currency={currency}
+            />
+          )}
+          {shownPrice && !shownPrice.ok && current && !merged && !priceRefused && (
             <RefusalMessage
               refusal={{ ok: false, reason: shownPrice.reason }}
               currency={currency}

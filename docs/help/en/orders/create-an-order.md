@@ -41,7 +41,7 @@ While a price is being worked out the figures are dimmed and the three buttons w
 
 ## When too few are free
 
-The line turns red and says why: **"None free for these dates."** and which order has the vehicle until when, or that it is in repair. If you chose a plate that is taken: **"This vehicle isn't free for these dates."**
+The line turns red and says why: **"None free for these dates."** and which order has the vehicle until when, or that it is in repair. If you chose a plate that is taken: **"This vehicle isn't free for these dates."** An order that is only held is named with the time its hold runs out. The line is counted again every 30 seconds, so **Reserve** comes back by itself when a vehicle is free.
 
 - **Allow overbooking** off: **Reserve** and **Hold until {time}** are grey until you change the dates or the product. You can still save a draft.
 - **Allow overbooking** on: the button reads **Reserve, {count} short**. After saving, the order says **"Still {count} short."** in red until it has its vehicle: set one with **Change bike**.
@@ -67,7 +67,7 @@ After saving, the order page opens. See [Take a payment on an order](take-a-paym
 - **"A pickup or return time isn't on the shop's time step. Pick it again from the list."**
 - **"A product on this order has no price yet. Set its price first."** Ask an owner or manager.
 - **"A price can only be lowered here: type no more than the line comes to now."**
-- **"This line's price is counted another way now. Type its new price again, or undo the change."** You typed a price per day and the new dates make it a monthly rental, or the other way round.
+- **"This price was {was}; the rental is now {now}."** You typed a price per day and the new dates make it a monthly rental, or the other way round. The message names the line: press its price to type the new one, or press **Undo the change**.
 - **"Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager."**
 - **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."** The price is worked out again: check it, then press the button again.
 - **"The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings."**

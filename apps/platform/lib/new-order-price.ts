@@ -23,8 +23,15 @@ import type { PricedDraft } from "./new-order-draft";
  */
 export type PriceAnswer =
   | { ok: true; priced: PricedDraft; units?: (LineUnit | null)[] }
-  /** With customer_merged: the customer the picked one became. */
-  | { ok: false; reason: string; line?: number | null; mergedInto?: PickedCustomer };
+  | {
+      ok: false;
+      reason: string;
+      line?: number | null;
+      /** With a price typed refused: what each line's price is for. */
+      units?: (LineUnit | null)[];
+      /** With customer_merged: the customer the picked one became. */
+      mergedInto?: PickedCustomer;
+    };
 
 /** The answer held, and the key (draft and round) it priced. */
 export type PriceShown = { key: string; answer: PriceAnswer } | null;

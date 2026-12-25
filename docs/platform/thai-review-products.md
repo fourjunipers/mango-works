@@ -3358,7 +3358,7 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 
 | Key | English | Thai |
 | --- | --- | --- |
-| `OrderActions.refusal.price_unit_changed` | This line's price is counted another way now. Type its new price again, or undo the change. | ราคาของรายการนี้คิดเป็นหน่วยอื่นแล้ว พิมพ์ราคาใหม่อีกครั้ง หรือยกเลิกการเปลี่ยนราคา |
+| `OrderActions.refusal.price_unit_changed` | This price no longer fits: the rental is priced another way now. Type it again, or undo the change. | ราคานี้ใช้ไม่ได้แล้ว เพราะการเช่าคิดราคาเป็นแบบอื่น พิมพ์ราคาใหม่อีกครั้ง หรือยกเลิกการเปลี่ยนราคา |
 | `NewOrderForm.reserveShort` | Reserve, {count} short | จอง (ขาด {count}) |
 | `NewOrderForm.hold` | Hold until {time} | กันรถไว้ถึง {time} |
 | `NewOrderForm.draftPlate` | A draft holds no vehicle, so the vehicle you chose isn't kept. | แบบร่างไม่กันรถไว้ รถคันที่เลือกจึงไม่ถูกเก็บไว้ |
@@ -3380,6 +3380,13 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
 | `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
 | `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
+| `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
+| `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
+| `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
+| `NewOrderForm.price.per.day` | per day | ต่อวัน |
+| `NewOrderForm.price.per.week` | per week | ต่อสัปดาห์ |
+| `NewOrderForm.price.per.month` | per month | ต่อเดือน |
+| `NewOrderForm.price.per.rental` | one price for the whole rental | ราคาเดียวตลอดการเช่า |
 | `FreeCount.free` | {count} free | ว่าง {count} |
 | `FreeCount.none` | None free for these dates. | ไม่มีว่างในช่วงวันนี้ |
 | `FreeCount.only` | Only {count} free for these dates. | ว่างเพียง {count} ในช่วงวันนี้ |
@@ -3390,6 +3397,10 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `FreeCount.another` | Another order | คำสั่งซื้ออื่น |
 | `FreeCount.has` | {who} has it until {time}. | {who} ใช้อยู่ถึง {time} |
 | `FreeCount.first` | The first one is with {who} until {time}. | คันแรกที่จะว่างอยู่กับ {who} ถึง {time} |
+| `FreeCount.holds` | {who} holds it until {time}. | {who} กันรถไว้ถึง {time} |
+| `FreeCount.holdsFirst` | {who} holds the first one until {time}. | {who} กันคันแรกไว้ถึง {time} |
+| `FreeCount.keptAfter` | With the time between rentals, {who} keeps it until {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ใช้รถคันนี้ถึง {time} |
+| `FreeCount.neededBefore` | With the time between rentals, {who} needs it back by {time}. | รวมเวลาเว้นระหว่างการเช่า {who} ต้องใช้รถคันนี้ ต้องคืนภายใน {time} |
 | `FreeCount.late` | {who} has it and is late: it was due back {time}. | {who} ยังไม่คืน เลยกำหนดคืน {time} |
 | `FreeCount.waiting` | {who} is still waiting for one. | {who} ยังรอรถอยู่ |
 | `FreeCount.one` | One | หนึ่งคัน |

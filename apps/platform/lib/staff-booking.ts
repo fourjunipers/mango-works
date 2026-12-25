@@ -449,6 +449,8 @@ export async function planStaffBooking(
   | StaffPlanned
   | (Refused & {
       coupon?: CouponRefusal;
+      /** With a price typed refused: what each line's price is for, so that it can be typed again. */
+      units?: (LineUnit | null)[];
     })
 > {
   const typed = booking.priceChanges ?? [];
@@ -472,9 +474,9 @@ export async function planStaffBooking(
     )
       return { ok: false, reason: "invalid_request" };
   const changes = typedTotals(typed, units);
-  if (!Array.isArray(changes)) return changes;
+  if (!Array.isArray(changes)) return { ...changes, units };
   const changed = planWithChanges(read, asked, first, plain, changes);
-  return changed.ok ? { ...changed, units } : changed;
+  return { ...changed, units };
 }
 
 /**

@@ -303,8 +303,8 @@ describe("the vehicle chosen, and the time between rentals", () => {
     const { start, end } = between(-2 * 1440, 1440);
     const other = await order(shop, [{ product: m.id, from: start, to: end, unit: m.units[0] }]);
     const db = shop.members.staff.db;
-    expect(await pickUp(db, shop, other.orderId)).toMatchObject({ ok: true });
-    expect(await returnRental(db, shop, other.orderId)).toMatchObject({ ok: true });
+    expect(await pickUp(db, shop, other.orderId)).toMatchObject({ data: { ok: true } });
+    expect(await returnRental(db, shop, other.orderId, other.rentalIds[0])).toMatchObject({ data: { ok: true } });
     const hour = 3_600_000;
     const from = (Math.floor(Date.now() / hour) + 2) * hour;
     await agree([

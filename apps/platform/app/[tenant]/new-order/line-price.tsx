@@ -22,8 +22,8 @@ export type LinePriceProps = {
   /** The member may change a price (mayChangePrice()). */
   mayChange: boolean;
   onChange: (price: Price | null) => void;
-  /** The open field holds something that can't be taken: Save waits. */
-  onUnread: (unread: boolean) => void;
+  /** The line's open field holds something that can't be taken: Save waits. */
+  onUnread: (index: number, unread: boolean) => void;
   /** For the tests: the field open from the start. */
   startOpen?: boolean;
 };
@@ -40,6 +40,55 @@ export function readTyped(
   const what = typedChange(each, unit);
   if (what === "higher") return { ok: false, why: what };
   return { ok: true, price: what === "same" ? null : { each, per: unit.per } };
+}
+
+/** The lines whose open field can't be taken, after line `index` says how its own is. */
+export function withUnread(lines: readonly number[], index: number, unread: boolean): readonly number[] {
+  if (lines.includes(index) === unread) return lines;
+  return unread ? [...lines, index] : lines.filter((i) => i !== index);
+}
+
+/**
+ * A price typed that no longer fits: the line now comes to less (a discount
+ * came on), or is priced for another time (3 days became a month). Names
+ * its line; anything else refused is not said here.
+ */
+export function RefusedLine({
+  index,
+  name,
+  reason,
+  price,
+  unit,
+  currency,
+}: {
+  index: number;
+  name: string;
+  reason: string;
+  price: Price | null;
+  unit: LineUnit | null;
+  currency: string;
+}) {
+  const t = useTranslations("NewOrderForm.price");
+  const locale = useLocale();
+  if (!price || !unit) return null;
+  const why =
+    reason === "price_unit_changed"
+      ? t("unitChanged", { was: t(`per.${price.per}`), now: t(`per.${unit.per}`) })
+      : reason === "price_too_high"
+        ? t("higher", {
+            price: t(`each.${unit.per}`, { price: formatMoney(eachNow(unit), currency, locale) }),
+          })
+        : null;
+  if (why === null) return null;
+  return (
+    <p
+      role="alert"
+      data-testid="price-refused"
+      className="rounded-lg bg-highlight px-3 py-2.5 text-sm break-words text-highlight-foreground"
+    >
+      {t("refusedLine", { n: index + 1, name, why })}
+    </p>
+  );
 }
 
 /**
@@ -71,9 +120,9 @@ export function LinePrice({
   // A field that goes away (its line removed) keeps nobody from saving.
   const unread = open && why !== null;
   useEffect(() => {
-    onUnread(unread);
-    return () => onUnread(false);
-  }, [unread, onUnread]);
+    onUnread(index, unread);
+    return () => onUnread(index, false);
+  }, [index, unread, onUnread]);
 
   // Typed for another unit than the line has now (its dates changed).
   const mine = price && (!unit || price.per === unit.per) ? price : null;
