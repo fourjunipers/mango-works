@@ -211,6 +211,10 @@ const REVIEWED: Record<string, string> = {
   "platform_private.payment_page_shown":
     "Whether one page's payment was charged back, or given back in full: adds up that payment's own refunds that stand, for a word on the order page. No figure of it is shown.",
 
+  // Paying when booking (20270101003970).
+  "public.booking_page_standing":
+    "What one booking's customer has paid: its payments added up, or order_money_core()'s paid and deposit_due, for that customer's own screen. No report.",
+
   // The card hold (20270101003960): a wish and its key, never money.
   "platform.ask_hold_step":
     "What one hold has left (deposit_left()) and what one order still owes, to refuse more. It writes no ledger row.",

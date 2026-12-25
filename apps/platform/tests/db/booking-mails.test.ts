@@ -47,7 +47,8 @@ beforeAll(async () => {
   const made = await onlineBike(shop, 30);
   bike = { id: made.id, name: sqlValue(`select name from platform.products where id = '${made.id}';`) };
   shopName = sqlValue(`select name from platform.tenants where id = '${shop.id}';`);
-  delivery = await extra(shop, bike.id);
+  // Only an extra with the tick "Ask where to bring it" keeps the hotel.
+  delivery = await extra(shop, bike.id, { where: true });
   sqlValue(`
     update platform.locations set email = 'shop@example.test', address = '1 Test Road',
       maps_url = 'https://maps.example/x', phone = '+6620000000', whatsapp = '+66800000000'

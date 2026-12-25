@@ -45,6 +45,19 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
+
+On `18e852f` (third-join-2). Backup refs `refs/backup/2026-12-25/fourth-join-1` and up, one after each part; no PR. One merge commit per part: stripe-3, engine-4 and -5, booking-page-4 and -5, booking-photo-3 and -4, booking-mail-4 and -5, card-hold-4, book-pay-5, and third-join-3 to -5 (refund-4, the payment window, deposit-5).
+
+- **Functions made again by two parts:** the later migration carries the earlier part's change, and its guard the fingerprint of the body that stands before it. `booking_page_read()` in `20270101003970` has the photos and "Ask where to bring it" of `3920`; `order_payment_pages()` and `open_payment_page()` in `20270101003960` have what engine-5 changed in `3950`.
+- **`open_payment_page()`, part "deposit",** asks what the deposit rule says is still to pay (`deposit_due` of `order_money_core()`), not `deposit_required` less what is held.
+- **No "Send email" for an order that was only held and never booked:** `booking_canceled_state()` (`20270101003910`) asks the order's history whether it was ever `booked`.
+- **The run of the sender after "Book"** starts only when the order is booked. Held for payment it starts nothing; the payment starts it.
+- **"Refundable deposit"** / "เงินมัดจำ (ได้คืน)" on the booking page, as in the emails.
+- **Expectations and set-ups changed:** `payment-lines.test.tsx` (engine-5 hides the amount of a hold that is not known); `booking-page-pay.test.ts` and `e2e-built/booking-page-pay.spec.ts` close the shop's open pages before they end its account, because `payment_account_in_use()` (engine-5) refuses it otherwise; the delivery in `booking-mails.test.ts` has the tick "Ask where to bring it", because only such an extra keeps the hotel (booking-photo-4); `sales-one-place.test.ts` lists `booking_page_standing()`, which adds up what one booking's customer paid, for that customer alone.
+- **CI:** the built-app tests are 488; `PWTEST_SHARD_WEIGHTS` is `135:95:32:117:109`.
+- **Seen, not changed:** `BLANKED` in `packages/db/testing/built-app.mts` lacks `STRIPE_RESTRICTED_KEY`, `STRIPE_ACCOUNT_ID` and `STRIPE_MESSAGE_SECRET` (and `_NEW`): a developer's own keys could reach a built app under test.
+
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
 
 On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.

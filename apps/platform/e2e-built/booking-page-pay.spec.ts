@@ -489,6 +489,13 @@ test("the shop: its orders list says when the page is full, and Settings when no
   await page.goto(`/${SHOP.slug}/settings/online-booking`);
   await expect(page.getByRole("radiogroup", { name: "When booking, the customer pays" })).toBeVisible();
   await expect(ended).toHaveCount(0);
+  // An account can't be ended while a page is open there.
+  await rows(
+    `update platform_private.payment_pages
+     set state = 'expired', asked_at = now(), provider_ref = coalesce(provider_ref, id::text)
+     where tenant_id = $1 and (state is null or state in ('awaiting_customer', 'processing'))`,
+    [SHOP.id],
+  );
   await rows("update platform_private.payment_accounts set ended_at = now() where tenant_id = $1", [SHOP.id]);
   await page.reload();
   await expect(ended).toBeVisible();

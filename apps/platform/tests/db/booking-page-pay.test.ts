@@ -202,7 +202,11 @@ describe("a booking that is to be paid", () => {
   });
 
   it("no account any more: no bike is held for what nobody can pay", async () => {
-    sqlValue(`update platform_private.payment_accounts set ended_at = now() where tenant_id = '${shop.id}';`);
+    // An account can't be ended while a page is open there (payment_account_in_use()).
+    sqlValue(`update platform_private.payment_pages
+        set state = 'expired', asked_at = now(), provider_ref = coalesce(provider_ref, id::text)
+        where tenant_id = '${shop.id}' and (state is null or state in ('awaiting_customer', 'processing'));
+      update platform_private.payment_accounts set ended_at = now() where tenant_id = '${shop.id}';`);
     const before = written(shop);
     expect(await payBook(shop, bike)).toMatchObject({ ok: false, reason: "no_payments" });
     expect(written(shop)).toBe(before);
