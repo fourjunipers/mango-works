@@ -11,8 +11,9 @@ import type { AttachmentMaker } from "./sender";
  * the accountant (Korn 23).
  */
 export function databaseAttachments(): AttachmentMaker {
-  const db = createAdminClient().schema("platform");
   return async ({ kind, tenant_id, payload }) => {
+    // Made only when there is a file to draw: the other mails need none.
+    const db = createAdminClient().schema("platform");
     const answer =
       kind === "paper"
         ? await paperPdf(db as unknown as Parameters<typeof paperPdf>[0], tenant_id, String(payload.document_id))
