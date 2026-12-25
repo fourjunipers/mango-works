@@ -45,6 +45,17 @@ App code and `@mango/core` only: no migration, no change to a database function.
   - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
   - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
+
+## 25 Dec 2026: Payment books (branch `platform/payments-books`, not merged)
+
+- Part 1 of card payments, database only (`20270101003800`; the last number comes at the join): a shop's account at a provider, our own row for each payment page, the server's three doors (`start_payment_page`, `payment_page`, `level_payment`) behind a secret of their own (`payments` in `server_secrets`), **the one routine that brings the ledger level with what the provider says**, and `payment_red_lines`, what a person has to look at. No provider's code, no screen, no timer. No function that was there before is created again.
+- The lock rules are in the root `CLAUDE.md` ("Payment books"). What isn't ours is not written; money that arrived always is.
+- **Left out, a change of another function each:**
+  - A booking paid in time but heard of after its hold ended is not made again: `reserve_core()` takes only a draft or an order that is still `new`. The payment is credit, with a red line of its own (`heard_too_late`).
+  - Paid twice and the *first* payment refunded at the provider: `record_refund()` refuses it (`refund_credit_first`), for a provider's refund too. A red line with the whole amount.
+- **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
+- `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
+
 ## 25 Dec 2026: The payments package (branch `platform/payments-package`, not merged)
 
 - `packages/payments` (`@mango/payments`), stage 2 of `docs/platform/payments-design.md` §9 in the smaller cut Mark decided on 24 Dec: eight calls for one named account, the names of the states, the pretend provider, and one test suite for every provider. No Stripe yet, no table, no screen, and no app uses it yet. Its README says how it works.

@@ -284,13 +284,18 @@ const REVIEWED: Record<string, string> = {
     "The file's row for no key update, then its update and the log line. Nothing else.",
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
+
+  // ---- Payment books (20270101003800).
+  "platform_private.level_payment":
+    "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
 };
 
 /**
  * File storage's server-only functions stand in schema public (the building
  * plan, revision 2, section 3: anon gets no right on platform), so they are
  * read by a list of their own, the same way. They are the functions of
- * public that check the files secret; Moto Mangos' own functions there are
+ * public that check the files secret, and the payment books' that check the
+ * payments secret; Moto Mangos' own functions there are
  * not this list's.
  */
 const REVIEWED_PUBLIC: Record<string, string> = {
@@ -311,6 +316,10 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   // File storage part 4 (20270101003620), the key change.
   "public.rekey_passport_numbers":
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
+
+  // ---- Payment books (20270101003800).
+  "public.start_payment_page":
+    "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
 };
 
 const LOCKS =
@@ -371,7 +380,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'", "and p.prosrc like '%require_files_secret%'");
+    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments)_secret'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",
