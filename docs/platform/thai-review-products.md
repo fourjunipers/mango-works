@@ -4281,7 +4281,7 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Book.errors.phone` | Start with + and your country code, for example +49 171 1234567. | เริ่มด้วย + และรหัสประเทศ เช่น +66 81 234 5678 |
 | `Book.errors.email` | Check your email address. | ตรวจสอบอีเมลของคุณ |
 | `Book.sums.total` | Total | รวมทั้งหมด |
-| `Book.sums.deposit` | Deposit, given back at return | เงินมัดจำ ได้คืนเมื่อคืนรถ |
+| `Book.sums.deposit` | Refundable deposit | เงินมัดจำ (ได้คืน) |
 | `Book.sums.bring` | Due at pickup | ยอดที่ต้องจ่ายตอนรับรถ |
 | `Book.sums.now` | Paid now | จ่ายแล้วตอนนี้ |
 | `Book.sums.rest` | Rental still to pay | ค่าเช่าที่ยังต้องจ่าย |

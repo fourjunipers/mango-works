@@ -280,7 +280,7 @@ test("pay, come back: booked, with what is paid and what is left; and again on a
   await expect(page.getByRole("heading", { name: "Booked" })).toBeVisible();
   await expect(code(page)).toHaveText(/^[A-Z0-9]{6,}$/);
   const sums = page.locator("dl");
-  for (const line of ["Paid now฿160", "Rental still to pay฿1,440", "Deposit, given back at return฿2,000", "Due at pickup฿3,440"])
+  for (const line of ["Paid now฿160", "Rental still to pay฿1,440", "Refundable deposit฿2,000", "Due at pickup฿3,440"])
     await expect(sums).toContainText(line);
   await look(page, "2-booked");
   await inThai(page, "2-booked");

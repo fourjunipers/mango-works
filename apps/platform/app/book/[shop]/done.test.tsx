@@ -31,7 +31,7 @@ const done = (sums: typeof WITH) => (
 );
 
 describe("the sums, in Mark's words", () => {
-  const three = [["Total", "1,600"], ["Deposit, given back at return", "2,000"], ["Due at pickup", "3,600"]];
+  const three = [["Total", "1,600"], ["Refundable deposit", "2,000"], ["Due at pickup", "3,600"]];
   it("with a deposit: total, deposit, due at pickup, on both screens", () => {
     expect(lines(<Sums sums={WITH} money={money} />)).toEqual(three);
     expect(lines(done(WITH))).toEqual(three);
@@ -42,7 +42,7 @@ describe("the sums, in Mark's words", () => {
   });
   it("in Thai", () => {
     expect(lines(<Sums sums={WITH} money={money} />, "th").map(([words]) => words)).toEqual([
-      "รวมทั้งหมด", "เงินมัดจำ ได้คืนเมื่อคืนรถ", "ยอดที่ต้องจ่ายตอนรับรถ",
+      "รวมทั้งหมด", "เงินมัดจำ (ได้คืน)", "ยอดที่ต้องจ่ายตอนรับรถ",
     ]);
   });
 });

@@ -32,7 +32,7 @@ describe("the faces after paying", () => {
     const said = text(draw(booked));
     expect(said).toContain("Booked");
     expect(said).toContain("K7M2QX");
-    expect(said).toContain("Total ฿1,600 Paid now ฿160 Rental still to pay ฿1,440 Deposit, given back at return ฿2,000 Due at pickup ฿3,440");
+    expect(said).toContain("Total ฿1,600 Paid now ฿160 Rental still to pay ฿1,440 Refundable deposit ฿2,000 Due at pickup ฿3,440");
   });
   it("another amount arrived: what arrived is what is said", () => {
     expect(text(draw({ ...booked, now: "10000", rest: "150000", bring: "350000" } as PageStanding))).toContain(
@@ -116,7 +116,7 @@ describe("the sums", () => {
   });
   it("everything paid now: nothing of the rental is left", () => {
     expect(sums({ total: "160000", deposit: "200000", bring: "200000", now: "160000", rest: "0" })).toBe(
-      "Total 1600 Paid now 1600 Rental still to pay 0 Deposit, given back at return 2000 Due at pickup 2000",
+      "Total 1600 Paid now 1600 Rental still to pay 0 Refundable deposit 2000 Due at pickup 2000",
     );
   });
 });

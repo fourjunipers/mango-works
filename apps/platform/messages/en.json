@@ -5304,7 +5304,7 @@
     },
     "sums": {
       "total": "Total",
-      "deposit": "Deposit, given back at return",
+      "deposit": "Refundable deposit",
       "bring": "Due at pickup",
       "now": "Paid now",
       "rest": "Rental still to pay",
