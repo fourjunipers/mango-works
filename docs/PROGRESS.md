@@ -13,6 +13,18 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## Papers and late rentals by email, Messages on the order (branch `platform/email-papers`, 26 Dec 2026)
+
+Part 3.2 of the plan for documents and emails. One migration, `20270101003930_platform_order_mails.sql`. **Sending is off everywhere, and while it is off none of this shows.**
+
+- **"Send by email"** on a paper (after Print) and on a signed agreement (after "Show PDF"): the window shows the address large, one press sends one email with the PDF. The PDF is drawn at the send and stored nowhere; the outbox keeps its name and SHA-256. A paper by email always says COPY until the accountant has answered (Korn 23).
+- **It goes to the address that was on the screen, of the customer the paper was made for, or nowhere.** Asked at the press and again just before the send. An agreement whose details differ from the record goes only after "checked".
+- **End of a rental and overdue, to the customer:** the job queues them no longer; a list on the Dashboard's Late tab and a line on the order offer Send. The migration skips the ones that waited. The shop's own alert is as before. `tests/db/order-jobs.ts` › `queueAndPress()` stands in for the presses in the older outbox tests.
+- **Messages** on the order for owner, manager and staff: a folded line before History. On the new one-order page: right column, between Notes and History.
+- **`/api/webhooks/resend`**: an email that came back, or a complaint, with a right signature only. Red on the order; nothing goes by itself to that address until it is changed (`platform_private.returned_addresses` holds a fingerprint, no address).
+- **To set before sending is switched on:** `EMAIL_SENDING`, `EMAIL_SENDING_SINCE`, `EMAIL_FROM`, `RESEND_API_KEY`, `OUTBOX_ENVIRONMENT`, `OUTBOX_SEND_SECRET`, `RESEND_WEBHOOK_SECRET` (new), `MW_SITE_URL`; the webhook at Resend for `email.bounced` and `email.complained`.
+- **Not in it:** the confirmation and the reminder for bookings made at the counter (part 3.3); a shop-wide list of messages; a sign, outside an order, that the shop's own address sent an email back; the late reminders still come from the plain sender address, papers from the shop's name.
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
