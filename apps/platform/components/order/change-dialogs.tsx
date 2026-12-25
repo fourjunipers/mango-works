@@ -93,6 +93,8 @@ import { Plate } from "./bits";
 import { CancelRentalView } from "./cancel-rental";
 import { DateTimePicker } from "./date-time-picker";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { DepositSentence } from "./deposit-sentence";
+import type { DepositAfter } from "@/lib/deposit-rule";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
 import { NextPickup } from "./next-pickup";
@@ -1142,7 +1144,11 @@ function SwapBody(p: Inner & { rental: RentalView }) {
               </ul>
             </div>
           )}
-          {x.depositDifference !== 0 && (
+          {x.deposit ? (
+            // The deposit rule: what is taken stays taken; only the extra
+            // is said, and it is the number the swap stores.
+            <DepositSentence after={x.deposit} f={p.f} testId="swap-deposit" />
+          ) : x.depositDifference !== 0 && (
             <p className="text-xs text-muted-foreground">
               {t(x.depositDifference > 0 ? "swap.depositHigher" : "swap.depositLower", {
                 amount: p.f.money(Math.abs(x.depositDifference)),
@@ -1184,6 +1190,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
                     total: x.total,
                     laterMonths: x.laterMonths,
                     laterTotal: x.laterTotal,
+                    depositMore: x.deposit ? x.deposit.more : null,
                   },
                   {
                     in: checksToSend(back.state)?.[0] ?? null,
@@ -2101,7 +2108,11 @@ function AddBody(p: Inner) {
   }));
   // Issue 234: a Confirm refused total_changed previews again.
   const [round, setRound] = useState(0);
-  const preview = usePreview<{ total: number; deposit: number }>(
+  const preview = usePreview<{
+    total: number;
+    deposit: number;
+    depositAfter: DepositAfter | null;
+  }>(
     asked.length > 0 && valid ? () => previewAdd(p.slug, p.order.id, asked) : null,
     [JSON.stringify(asked), round],
   );
@@ -2214,8 +2225,18 @@ function AddBody(p: Inner) {
       {preview.value && (
         <div data-testid="add-preview" className="flex flex-col gap-1 rounded-lg border p-3">
           <Row label={t("add.total")} value={p.f.money(preview.value.total)} strong />
-          {preview.value.deposit > 0 && (
-            <Row label={t("add.deposit")} value={p.f.money(preview.value.deposit)} />
+          {preview.value.depositAfter ? (
+            // The deposit rule: the order's deposit once this is added, and
+            // what of it is still to pay.
+            <DepositSentence
+              after={preview.value.depositAfter}
+              f={p.f}
+              testId="add-deposit"
+            />
+          ) : (
+            preview.value.deposit > 0 && (
+              <Row label={t("add.deposit")} value={p.f.money(preview.value.deposit)} />
+            )
           )}
         </div>
       )}

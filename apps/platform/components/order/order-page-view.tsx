@@ -18,6 +18,7 @@ import { OrderCard } from "./bits";
 import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
+import { DepositSum } from "./deposit-sum";
 import { useOrderFormat } from "./format";
 import type { LineRemoval } from "./line-remove";
 import { OrderHeader } from "./order-header";
@@ -107,6 +108,8 @@ export type OrderPageHandlers = {
   onTakeDeposit?: (rentalId: string) => void;
   onTakeDepositTopUp?: (rentalId: string) => void;
   onSettleDeposit?: (rentalId: string) => void;
+  /** The deposit's pencil; given only to those who may change a price. */
+  onEditDeposit?: () => void;
   onOtherOrdersOpen?: (rentalId: string) => void;
   /** Extra charges typed by staff: a new one, one taken off, one kept from the deposit. */
   onAddCharge?: () => void;
@@ -291,6 +294,15 @@ export function OrderPageView({
             onRemove={handlers.onRemoveCharge}
             onKeepFromDeposit={handlers.onKeepFromDeposit}
           />
+          {/* The deposit rule (plan 13.5): the sum, from the database's numbers. */}
+          {order.depositSum && (
+            <DepositSum
+              sum={order.depositSum}
+              currency={order.currency}
+              timeZone={order.timeZone}
+              onEdit={handlers.onEditDeposit}
+            />
+          )}
           <DepositCard
             deposits={order.deposits}
             currency={order.currency}

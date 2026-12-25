@@ -2862,6 +2862,58 @@
       "periods_24h": "24-hour periods",
       "calendar_days": "calendar days"
     },
+    "depositRule": {
+      "title": "Deposit",
+      "edit": "Change the deposit",
+      "toPay": "To pay",
+      "ownAmount": "Own amount",
+      "asked": "Asked {asked} · {taken} taken {date}",
+      "askedNoDate": "Asked {asked} · {taken} taken",
+      "giveBack": "Give back {amount}",
+      "word": {
+        "notYetReceived": "Not yet received",
+        "more": "{amount} more for the {product}",
+        "moreNoName": "{amount} more to pay",
+        "paid": "Paid",
+        "heldOnCard": "Held on card",
+        "holdReleased": "Hold released",
+        "paidWithShop": "Paid, still with the shop",
+        "refunded": "Refunded",
+        "keptPart": "Kept {kept}, {refunded} refunded",
+        "kept": "Kept",
+        "noDeposit": "No deposit",
+        "notNeeded": "Not needed"
+      },
+      "sentence": {
+        "none": "No deposit on this order.",
+        "first": "Deposit {asked} to pay.",
+        "more": "Deposit {asked}, {taken} taken: {toPay} more to pay.",
+        "covered": "Deposit {asked}, {taken} taken: nothing more to pay."
+      },
+      "pencil": {
+        "title": "Deposit for this order",
+        "choose": "What this order asks",
+        "bikes": "Each bike's own deposit",
+        "asSet": "As set",
+        "own": "Own amount",
+        "none": "No deposit",
+        "ownHint": "Own amount: for the bikes on the order now. A bike added later brings its own deposit.",
+        "noneHint": "No deposit: nothing is asked on this order, also for bikes added later.",
+        "share": "{product}: {amount}",
+        "save": "Save",
+        "loading": "Loading…",
+        "refusal": {
+          "price_change_not_allowed": "Changing the deposit needs the permission to change prices. Ask a manager.",
+          "order_changed": "The bikes on this order changed meanwhile. Nothing was saved: close this and open it again.",
+          "key_reused": "Your first press was saved, with what was chosen then: look at the order. For another change, close this and start again.",
+          "not_per_vehicle": "This shop's deposit is not per vehicle, so an own amount can't be set. Choose \"As set\" or \"No deposit\".",
+          "order_canceled": "The order is canceled: its deposit can't be changed.",
+          "order_archived": "The order is archived: unarchive it first.",
+          "try_again": "Someone else was changing this order. Nothing was saved: try again.",
+          "other": "The deposit was not changed. Close this and try again."
+        }
+      }
+    },
     "paidTooMuch": {
       "label": "Paid too much",
       "refund": "Refund",
@@ -3222,7 +3274,8 @@
         "price_changed": "Price changed",
         "price_change_kept": "Price change kept",
         "price_change_dropped": "Special price dropped: standard price",
-        "price_change_restored": "Special price restored (early return undone)"
+        "price_change_restored": "Special price restored (early return undone)",
+        "set_deposit": "Deposit changed"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)",
@@ -3230,7 +3283,9 @@
       "returnedLateWaived": "Returned late, late charge waived",
       "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
       "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
-      "customerAdded": "Customer added"
+      "customerAdded": "Customer added",
+      "depositSet": "Deposit set to {amount}",
+      "depositSetNone": "Deposit set to: no deposit"
     }
   },
   "NewOrderForm": {

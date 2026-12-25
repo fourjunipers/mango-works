@@ -78,6 +78,7 @@ import {
   type RentalChargeRequest,
 } from "@mango/booking/rental-changes";
 import {
+  depositOf,
   pricingOf,
   quoteInputFor,
   seasonsOf,
@@ -85,6 +86,14 @@ import {
   type LineRequest,
   type PricingInputs,
 } from "@mango/booking/pricing-inputs";
+import {
+  depositAfter,
+  depositStateOf,
+  swapDepositMore,
+  type DepositAfter,
+  type DepositState,
+  type DepositMode,
+} from "./deposit-rule";
 import type { Db } from "./order-calls";
 import { readOrderView, readStoredCharges } from "./order-data";
 import type { OrderViewRead } from "./order-view-read";
@@ -1848,6 +1857,58 @@ export async function changeLateFor(
   };
 }
 
+// ------------------------------------------------------------ the deposit rule
+
+/**
+ * The deposit's four numbers as the order's read gives them (the deposit
+ * rule, plan section 13). Null on a read from before its migration: then no
+ * window says a deposit sentence and no change sends a deposit.
+ */
+export function depositNumbersOf(
+  read: ChangeContext["read"],
+): DepositState | null {
+  return depositStateOf(read.deposits);
+}
+
+/**
+ * A vehicle's own deposit under the shop's setting "Per vehicle": its own,
+ * else the shop's amount for a vehicle with none. 0 under every other
+ * setting: there no bike has a deposit of its own.
+ */
+export function ownDeposit(pricing: PricingInputs, productId: string): number {
+  const shop = depositOf(pricing.settings);
+  if (shop.mode !== "per_product") return 0;
+  const row = pricing.products.find((p) => p.product_id === productId);
+  return Number(row?.deposit ?? shop.amount ?? 0);
+}
+
+/** What the swap window says about the deposit, and the number the swap sends with it. */
+export type SwapDeposit = DepositAfter & {
+  /** swap_rental_unit()'s "deposit_more": added to what the rental asked. */
+  more: number;
+};
+
+/** The deposit after a change from `oldProduct` to `newProduct` on this rental. */
+function swapDepositFor(
+  ctx: ChangeContext,
+  pricing: PricingInputs,
+  rentalId: string,
+  oldProduct: string,
+  newProduct: string,
+): SwapDeposit | null {
+  const numbers = depositNumbersOf(ctx.read);
+  if (!numbers) return null;
+  const rentalAsks = numbers.asks[rentalId] ?? 0;
+  const more = swapDepositMore({
+    mode: numbers.mode,
+    perVehicle: depositOf(pricing.settings).mode === "per_product",
+    difference: ownDeposit(pricing, newProduct) - ownDeposit(pricing, oldProduct),
+    rentalAsks,
+  });
+  const asks = { ...numbers.asks, [rentalId]: rentalAsks + more };
+  return { ...depositAfter(numbers, { asks }), more };
+}
+
 // ------------------------------------------------------------ swap
 
 export type SwapUnit = {
@@ -1879,6 +1940,12 @@ export type SwapPreview = {
    */
   laterTotal: number;
   depositDifference: number;
+  /**
+   * The deposit after the change (the deposit rule): what the window says,
+   * and `more`, which goes to the database with the swap. Null on a
+   * database from before the rule.
+   */
+  deposit: SwapDeposit | null;
   /**
    * The new bike costs what the old one does for the rest of the rental:
    * only the vehicle changes, every charge stays as it is (Mark, 4 Dec 2026,
@@ -2222,6 +2289,13 @@ export async function swapFor(
   }
   if (kind === "same_price") {
     const settingsNow = settings;
+    const depositNow = swapDepositFor(
+      ctx,
+      pricing,
+      rentalId,
+      out.reservation.product_id,
+      unit.product_id,
+    );
     return {
       ok: true,
       preview: {
@@ -2237,6 +2311,7 @@ export async function swapFor(
         depositDifference:
           Number(byProduct.get(unit.product_id)?.deposit ?? 0) -
           Number(byProduct.get(out.reservation.product_id)?.deposit ?? 0),
+        deposit: depositNow,
         samePrice: true,
       },
       request: {
@@ -2245,6 +2320,9 @@ export async function swapFor(
         at: at.toISOString(),
         repair: choice.repair,
         same_price: true,
+        // Sent only when it changes what the rental asks: 0 more is nothing
+        // to store, and a database from before the rule knows no such key.
+        ...(depositNow && depositNow.more !== 0 ? { deposit_more: depositNow.more } : null),
       },
     };
   }
@@ -2744,6 +2822,16 @@ export async function swapFor(
     repair: choice.repair,
     charge,
   };
+  // The deposit rule: the extra the window shows is the extra that is stored.
+  const depositNow = swapDepositFor(
+    ctx,
+    pricing,
+    rentalId,
+    out.reservation.product_id,
+    unit.product_id,
+  );
+  // As above: only a difference is sent.
+  if (depositNow && depositNow.more !== 0) request.deposit_more = depositNow.more;
   if (reissued.replace.length > 0) request.replace = reissued.replace;
   if (reissued.charges.length > 0) request.charges = reissued.charges;
   // How many of them swap_rental_unit() stores before the swap charge (the
@@ -2795,6 +2883,7 @@ export async function swapFor(
       laterTotal: Number(laterMonthsChange(later, reissued)),
       depositDifference:
         deposit(unit.product_id) - deposit(out.reservation.product_id),
+      deposit: depositNow,
       ...lastDayPreview,
     },
     request,
@@ -4115,10 +4204,13 @@ export async function additionFor(
       charge: AdditionCharge;
       total: number;
       deposit: number;
+      /** The order's deposit once this is added (the deposit rule); null before its migration. */
+      depositAfter: DepositAfter | null;
     }>
   | BuildRefused
 > {
   if (added.length === 0) return { ok: false, reason: "nothing_to_reserve" };
+  const numbersNow = depositNumbersOf(ctx.read);
   const pricing = await readPricing(ctx, added.map((l) => l.productId));
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const offset = ctx.rentals.length;
@@ -4201,8 +4293,76 @@ export async function additionFor(
     charge: { ...booking, kind: "addition" },
     total: Number(booking.total),
     deposit: Number(booking.deposit),
+    depositAfter: numbersNow
+      ? depositAfter(
+          numbersNow,
+          depositOf(pricing.settings).mode === "per_product"
+            ? { added: Number(booking.deposit) }
+            : { orderOwnMore: Number(booking.deposit) },
+        )
+      : null,
   };
 }
 
 /** A figure the dialogs show: Json-safe. */
 export type Figures = Record<string, Json>;
+
+// ------------------------------------------------------------ the pencil
+
+/** What the deposit's pencil shows (the deposit rule, plan 13.5). */
+export type DepositPencil = {
+  mode: DepositMode;
+  /** "Own amount" is offered: each bike has a deposit of its own, and the order asks for none itself. */
+  ownOffered: boolean;
+  /** What the order asks now. */
+  asked: number;
+  /** The order's numbers, for the sentence under each choice. */
+  now: DepositState;
+  /** The bikes on the order now: neither canceled nor back. */
+  bikes: {
+    rentalId: string;
+    name: string;
+    /** What this rental asks now. */
+    asks: number;
+    /** Its bike's own deposit under the shop's setting: the share's weight. */
+    own: number;
+  }[];
+};
+
+/**
+ * The pencil's choices for this order. The bikes are the ones
+ * set_order_deposit() wants named: vehicle rentals that are neither
+ * canceled nor returned. Null on a database from before the deposit rule.
+ */
+export async function depositPencilFor(
+  ctx: ChangeContext,
+): Promise<DepositPencil | null> {
+  const numbers = depositNumbersOf(ctx.read);
+  if (!numbers) return null;
+  const on = ctx.rentals.filter(
+    (r) =>
+      r.product_type === "vehicle" &&
+      r.status !== "canceled" &&
+      r.returned_at === null,
+  );
+  const shown = (id: string) => ctx.read.rentals.find((r) => r.id === id);
+  const productOf = (r: RentalRow) =>
+    shown(r.id)?.current_product_id ?? r.product_id;
+  const pricing = await readPricing(ctx, on.map(productOf));
+  return {
+    mode: numbers.mode,
+    ownOffered:
+      depositOf(pricing.settings).mode === "per_product" &&
+      on.length > 0 &&
+      ctx.read.deposits.order_required === 0,
+    asked: numbers.asked,
+    now: numbers,
+    bikes: on.map((r) => ({
+      rentalId: r.id,
+      name: shown(r.id)?.current_product_name ?? shown(r.id)?.product_name ?? "",
+      asks:
+        ctx.read.deposits.required.find((x) => x.rental_id === r.id)?.amount ?? 0,
+      own: ownDeposit(pricing, productOf(r)),
+    })),
+  };
+}

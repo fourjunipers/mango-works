@@ -40,6 +40,7 @@ import {
 } from "@/components/order/dialog-bits";
 import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
 import { PickUpForm } from "@/components/order/pickup-form";
+import { DepositPencilDialog } from "@/components/order/deposit-pencil";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { OrderSheet } from "@/components/order/sheet";
 import { nextAfterCancel, type AfterCancel } from "@/lib/after-cancel";
@@ -112,6 +113,7 @@ import {
   writeOffCredit,
 } from "./actions";
 import { cancelRental, previewCancelRental, previewReserve, reserveOrHold } from "./change-actions";
+import { depositPencil, setOrderDeposit } from "./deposit-actions";
 import { correctSetup, handoverSetup } from "./handover-actions";
 
 type Failed = Extract<ActionResult, { ok: false }> & {
@@ -139,6 +141,7 @@ type Dialog =
   | { kind: "deposit_in"; rentalId: string }
   /** `keep`: the extra charge it was opened from, to keep what is open on it. */
   | { kind: "deposit_settle"; rentalId: string; keep?: ChargeView }
+  | { kind: "deposit_pencil" }
   | { kind: "add_charge" }
   | { kind: "remove_charge"; chargeId: string }
   | { kind: "revert" }
@@ -629,6 +632,14 @@ export function OrderPageClient({
             depositSources.length > 0 && order.status !== "archived"
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
+          // The pencil: for those who may change a price, on an order that is
+          // neither canceled nor archived (the database refuses the rest).
+          onEditDeposit:
+            read.may.change_price &&
+            order.status !== "archived" &&
+            order.status !== "canceled"
+              ? () => setDialog({ kind: "deposit_pencil" })
+              : undefined,
           onAddCharge:
             chargeBikes.length > 0 ? () => setDialog({ kind: "add_charge" }) : undefined,
           onRemoveCharge:
@@ -779,6 +790,15 @@ export function OrderPageClient({
             kept,
           )
         }
+      />
+      <DepositPencilDialog
+        open={dialog?.kind === "deposit_pencil"}
+        currency={order.currency}
+        timeZone={order.timeZone}
+        load={() => depositPencil(slug, order.id)}
+        save={(chosen) => setOrderDeposit(slug, order.id, chosen)}
+        onClose={() => setDialog(null)}
+        onSaved={() => void readAgain.now()}
       />
       <SettleDepositDialog
         open={dialog?.kind === "deposit_settle"}

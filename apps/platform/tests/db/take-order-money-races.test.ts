@@ -60,6 +60,8 @@ const request = (orderId: string, more: Record<string, unknown> = {}) => ({
   method: "cash",
   rental: part(RENTAL),
   deposit: part(DEPOSIT),
+  // owing() asks no deposit; what is typed may be more than what is asked.
+  shown: { rental_open: RENTAL, deposit_due: 0 },
   ...more,
 });
 
@@ -137,14 +139,65 @@ describe("two at the same moment", () => {
     expect(answers.filter((a) => a.ok)).toHaveLength(1);
     expect(answers.find((a) => !a.ok)).toEqual({
       ok: false,
-      reason: "overpayment",
-      open: 0,
-      part: "rental",
+      reason: "figures_changed",
+      rental_open: 0,
+      deposit_due: 0,
     });
     expect(await rowsOf(id)).toEqual(BOTH_ROWS);
     expect((await money(shop, id)).balance).toBe(0);
     expect((await papers(id)).map((p) => p.kind).sort()).toEqual(["DP", "TI"]);
   });
+
+  it.each([
+    ["the deposit", ["deposit"], [RENTAL, 0]],
+    ["the rental", ["rental"], [0, DEPOSIT]],
+    ["both", ["rental", "deposit"], [0, 0]],
+  ] as const)(
+    "two tablets that show the same take %s: stored once, the other gets both new numbers; the first sent again gets its answer",
+    async (_, parts, now) => {
+      const id = await makeOrder(shop);
+      await addCharge(shop, id, {
+        total: RENTAL,
+        groups: [[700, RENTAL]],
+        deposit: DEPOSIT,
+      });
+      const pressed = () => ({
+        order_id: id,
+        method: "cash",
+        ...Object.fromEntries(
+          parts.map((p) => [p, part(p === "rental" ? RENTAL : DEPOSIT)]),
+        ),
+        shown: { rental_open: RENTAL, deposit_due: DEPOSIT },
+      });
+      const bodies = [pressed(), pressed()];
+      const answers = await behindTheRow(id, [
+        takeIt("staff", bodies[0]),
+        takeIt("manager", bodies[1]),
+      ]);
+      expect(answers.filter((a) => a.ok)).toHaveLength(1);
+      expect(answers.find((a) => !a.ok)).toEqual({
+        ok: false,
+        reason: "figures_changed",
+        rental_open: now[0],
+        deposit_due: now[1],
+      });
+      const rows = await rowsOf(id);
+      expect(rows).toEqual(
+        BOTH_ROWS.filter((r) =>
+          (parts as readonly string[]).includes(
+            r.startsWith("payment") ? "rental" : "deposit",
+          ),
+        ),
+      );
+      const first = answers.findIndex((a) => a.ok);
+      const again = await sqlBackground(
+        takeIt(first === 0 ? "staff" : "manager", bodies[first]),
+      );
+      expect(again.failed).toBe("");
+      expect(again.out).toContain('"repeat": true');
+      expect(await rowsOf(id)).toEqual(rows);
+    },
+  );
 
   it("beside today's payment of the same rental: one of them has the rental, never both, and no half", async () => {
     const id = await owing();

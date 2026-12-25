@@ -168,7 +168,7 @@ const REVIEWED: Record<string, string> = {
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
   "platform.take_order_money":
-    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). No sum.",
+    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). It compares what the window showed with order_balance() and order_deposits() and adds up nothing itself. take-order-money-shown.test.ts.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
@@ -301,14 +301,14 @@ const PINNED: Record<string, string> = {
     "526c0506129d889af33524bbeb05d52c",
   "platform_private.order_balances(uuid)": "e4d500b94bd05e7372e7bf35bd606911",
   "platform_private.order_money_core(uuid,uuid)":
-    "0ecbc2877ddbd4efe769620715fe7cde",
+    "8d4d853d5fe078283545f6cdaab02202",
   "platform_private.payment_money(uuid,uuid)":
     "6353156d2baa5a4fbce479edc6541e6b",
   "platform_private.payment_vat(jsonb)": "f5121d0648b675203ba7d34d11c9ec40",
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "19aa5a9f9d3d05f0d8121a45a9b650d4",
+    "dea27a0c4d319114520bc48b4e8eaa1d",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
     "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
@@ -360,6 +360,10 @@ function changed(lines: string[]): string[] {
 const CHECKS: Record<string, string> = {
   payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
+  // The deposit rule (20270101003740): how much of what was asked a deposit
+  // entry covered, only on a deposit entry's row. No money that moved: a
+  // report's plus and minus are the row's amount, as before.
+  payments_deposit_covers_check: "9e3e07113d9c3cdb261e0338f26a7730",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
   // Papers 1.R: what a refund's invoice had left, only on a refund's row; a

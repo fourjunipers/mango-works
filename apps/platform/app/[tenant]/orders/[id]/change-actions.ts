@@ -4,6 +4,7 @@ import type { ShownCancel } from "@/lib/cancel-figures";
 import { cancelFor } from "@/lib/cancel-rental";
 import type { RemovalPreview } from "@/lib/remove-line";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
+import type { DepositAfter } from "@/lib/deposit-rule";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@mango/db/platform-server";
 import type { LeftoverChoice } from "@mango/core/rental-period";
@@ -242,6 +243,7 @@ function swapShownOf(shown: unknown): ShownSwap | null {
   const pricedAs = shownAsOf(f.pricedAs);
   if (!pricedAs || !isFigure(f.newCharged) || !isFigure(f.unusedCredit)) return null;
   if (!isSigned(f.total) || !isFigure(f.laterMonths) || !isSigned(f.laterTotal)) return null;
+  if (f.depositMore !== null && f.depositMore !== undefined && !isSigned(f.depositMore)) return null;
   return {
     pricedAs,
     newCharged: f.newCharged,
@@ -249,6 +251,9 @@ function swapShownOf(shown: unknown): ShownSwap | null {
     total: f.total,
     laterMonths: f.laterMonths,
     laterTotal: f.laterTotal,
+    ...(f.depositMore === undefined
+      ? null
+      : { depositMore: f.depositMore === null ? null : f.depositMore }),
   };
 }
 
@@ -1352,7 +1357,9 @@ export async function previewAdd(
   slug: string,
   orderId: string,
   asked: AddAsked[],
-): Promise<ActionResult<{ total: number; deposit: number }>> {
+): Promise<
+  ActionResult<{ total: number; deposit: number; depositAfter: DepositAfter | null }>
+> {
   const added = addedOf(asked);
   if (!added) return bad();
   const o = await open(slug, orderId);
@@ -1361,7 +1368,12 @@ export async function previewAdd(
   if (!place) return bad("location_needed");
   const built = await additionFor(o.ctx, place, added);
   if (!built.ok) return refused(built);
-  return { ok: true, total: built.total, deposit: built.deposit };
+  return {
+    ok: true,
+    total: built.total,
+    deposit: built.deposit,
+    depositAfter: built.depositAfter,
+  };
 }
 
 /**

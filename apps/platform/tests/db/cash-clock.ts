@@ -350,6 +350,8 @@ export class FixedDay {
       source: "staff",
       recorded_by: this.shop.members.staff.id,
       received_at: at,
+      // A deposit entry carries what it covers (20270101003740).
+      ...(kind === "deposit_in" || kind === "deposit_hold" ? { deposit_covers: amount } : {}),
       ...more,
       order_id,
     };

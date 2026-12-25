@@ -61,6 +61,7 @@ export const historyEvents = [
   "price_change_kept",
   "price_change_dropped",
   "price_change_restored",
+  "set_deposit",
 ] as const;
 type HistoryEvent = (typeof historyEvents)[number];
 
@@ -164,7 +165,13 @@ export function HistoryCard({
                 data-event={e.event}
               >
                 <span>
-                  {e.event === "return" &&
+                  {e.event === "set_deposit"
+                    ? // The pencil (the deposit rule, plan 13.5): "Ploy set the
+                      // deposit to ฿1,000"; who is said in the line below.
+                      e.detail.deposit_mode === "none" || amount === null
+                      ? t("depositSetNone")
+                      : t("depositSet", { amount: f.money(amount) })
+                    : e.event === "return" &&
                   e.detail.late === true &&
                   e.detail.free_booking === true
                     ? // Decision H: a free booking's late time is free too
@@ -198,7 +205,7 @@ export function HistoryCard({
                             : isEvent(e.event)
                               ? t(`event.${e.event}`)
                             : e.event}
-                  {amount !== null && ` · ${f.money(amount)}`}
+                  {amount !== null && e.event !== "set_deposit" && ` · ${f.money(amount)}`}
                   {way && ` · ${tWay(way)}`}
                   {reason && (
                     <span className="text-muted-foreground"> · {reason}</span>

@@ -97,6 +97,19 @@ Part I of the one-page order plan. App code only: no migration; `cancel_rental()
 - **Known and accepted:** a deposit or a card hold taken in the same split second as the X goes through without a window. Nothing is lost: the Deposit card shows it.
 - **Known:** a helmet of a bike that is out can't be removed.
 
+## 25 Dec 2026: The deposit rule (branch `platform/deposit-rule`, not merged)
+
+Part D of `one-order-page.md` (section 13). Migration `20270101003740` (it was 3745). `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
+
+- **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
+- New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
+- The pencil, `platform.set_order_deposit()`: each bike's own deposit, an own amount (shared over the bikes on the order now), or no deposit. For those who may change a price. History says who and how much.
+- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent; the database works the number out itself and refuses another.
+- After the review: a kept deposit covers its own bike and no later one; ended holds are each measured by themselves; "As set for the bikes" keeps a bike change; every deposit entry carries its "covers" number.
+- On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
+- **A press from an old screen stores nothing twice** (Mark, 25 Dec): `take_order_money()` gets what the window showed (`shown`: `rental_open`, `deposit_due`), compares it under the order's row after the look for a request sent again, and answers `figures_changed` with both new numbers. Staff must send both. No screen calls it yet; today's own deposit window (`record_deposit()`) has no such check.
+- **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
+
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 
 Parts C and F of the one-page order plan. App code and `@mango/core` only: no migration.
