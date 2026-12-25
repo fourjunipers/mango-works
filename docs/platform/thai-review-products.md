@@ -3667,3 +3667,11 @@ New sentences in the help articles (`docs/help/th/`): `orders/papers.md` ("ด�
 | `Papers.again.refused.not_there` | This isn't open yet. No paper was made. | ยังไม่เปิดใช้งาน ยังไม่ได้ออกเอกสาร |
 | `Papers.again.refused.failed` | The paper could not be made again. The old one still counts. Try again. | ออกเอกสารใหม่ไม่ได้ ใบเดิมยังใช้ได้ ลองอีกครั้ง |
 | `Papers.again.refused.no_answer` | No answer came back. The paper may have been made: reload this page and look. | ไม่ได้รับคำตอบกลับ เอกสารอาจออกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+
+## Settings › File storage: the box to tick at Google (25 Dec 2026)
+
+Branch `platform/file-storage`. One line under the Connect button. Google's own page shows the Google Drive box not ticked.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Files.drive.tickBox` | On Google's page, tick the box for Google Drive. | ในหน้าของ Google ให้ติ๊กช่อง Google Drive |

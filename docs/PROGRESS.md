@@ -87,7 +87,7 @@ App code and `@mango/core` only: no migration, no change to a database function.
 - **The booked price stays for what the customer didn't change** (Mark, 24 Dec): price, season, discount and VAT rate as booked, up or down; coupon and returning-customer discount worked out again on it; the deposit asked as booked. A draft keeps today's prices. A rental that only gets longer pays today's list for the added time alone (`packages/core/src/booked-price.ts`), as Extend does.
 - **Known, left as it is:** with money on the booking's charge, a percentage deposit stays as first asked after a cancel (`deposits_required()`). A shop that switched VAT between "in the price" and "on top" since the booking: a mixed order goes by today's prices.
 - **Papers agree with the order page** after a cancel, made at once or late (`apps/platform/tests/db/booked-price-papers.test.ts`). **Known, needs a migration in the papers part (no shop has papers on):** `platform_private.paper_charge()` takes a line's plate from the vehicles still assigned, and a canceled rental has none any more. So the credit note for a canceled bike prints the plate of the one that stays, and a tax invoice for both made after the cancel prints that one plate for both; made in time it leaves the plate out. With two models the credit note names both. The amounts and the VAT are right.
-- **A lost answer and the page.** Next's `router.refresh()` without a connection loads the whole page anew, and the key of money on its way went with it. The page is now read again only after the next answer or once the sheet is closed, and then only if the server answers first (`apps/platform/lib/use-read-again.ts`: the order page, the calendar, Add customer, Cash). A new sheet that keeps a key uses it too.
+- **A lost answer and the page.** Next's `router.refresh()` without a connection loads the whole page anew, and the key of money on its way went with it. The page is now read again only after the next answer or once the sheet is closed, and then only if the server answers first (`apps/platform/lib/use-read-again.ts`: the order page, the calendar, Add customer, Cash). A new sheet that keeps a key uses it too. A sheet opened before that read has come back takes the new sum over by itself, unless somebody typed in the field (`components/order/use-suggested-amount.ts`: payment, refund, deposit, pickup).
 - **Open points** (review of PR 388):
   - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
   - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
@@ -247,6 +247,22 @@ The figures are staging's after each push.
 ### E. Decisions
 
 - **Deleting a customer** (Mark, 23 Dec 2026): the customer leaves the customer list and search. Contact details, address, notes, tags, language, the Moto Mangos link and "Do not rent" are erased. The name and nationality stay on past orders. It no longer waits for an accountant's answer.
+
+## 25 Dec 2026: file storage, photos and documents in the shop's own Google Drive (branch `platform/file-storage`, PR 387, draft)
+
+Not merged; on top of PR 388 (lost answers, merged) and PR 385 (agreement terms). Migrations `20270101003600`, `20270101003610` and `20270101003620`.
+
+- **What it is:** photos of passports and licences, and other documents of a customer, kept in the shop's own Google Drive. The platform keeps a list and a log, never a file. **Nothing shows but Settings › File storage, and that only on a site with every setting below.** The photo field is built (`apps/platform/components/files`), and no page shows it until the customer's page does.
+- **A send has 20 seconds as a whole.** After that the photo stays "being checked", the page says so in one line, and it is finished later: by the page, by "Check now" or by the hourly run (`netlify/functions/storage-work.mts`). No call to Google is made while a lock is held; the lock order is in the root CLAUDE.md.
+- **Ready only with its folders' word.** Right after a folder goes into the bin, Drive still says "not in the bin" of the files in it; the folder's own answer is right at once. So before a photo is called ready, the folder and the top folder noted on its row are asked too (`withItsFolders()` in `lib/files/session.ts`), by a send and by the timer. One in the bin or gone: the photo counts as in the bin. One silent: "being checked". Five calls to Google for a new photo, not three.
+- **Every opening through the site is logged before Drive is asked.** A file found gone in Drive is marked so. A deleted one stays under "Still to delete" until Drive says it is gone.
+- **Customers:** a merge moves the files to the kept customer, a delete marks them. `save_customer()`, `merge_customers()`, `anonymise_customer()` and `customers_audit()` have new bodies. The passport number has a column that takes only the encrypted form; no screen uses it yet.
+- **Before a site can be switched on** (a step of its own, on the platform's site only, never on Moto Mangos'): `FILES_GOOGLE_CLIENT_ID`, `FILES_GOOGLE_CLIENT_SECRET`, `FILES_KEYS`, `FILES_DB_SECRET` and `MW_SITE_URL`, each environment with its own values. The database gets the SHA-256 of `FILES_DB_SECRET` in `platform_private.server_secrets` (name `files`), never the secret itself. **If `FILES_KEYS` is lost, every shop must reconnect and every passport number is gone for good.**
+- **Open points:**
+  - `delete_file()` takes no server secret: a signed-in owner, manager or staff member can call it past our server. It only marks the file, and the hourly run removes it.
+  - An old key taken out of `FILES_KEYS` too early: the shop's token can't be opened any more, while Settings still says "connected".
+  - The photo field on iPhones before iOS 16.4; a deleted shop's "Still to delete" list; the lines for the SPEC.
+- **Tried with the real Google** (the sitting, `npm run drive-sitting`, 25 Dec 2026): old files open after access was removed and given again; a send under a deleted id is refused (400); the checksum comes every time. Google's page shows the Drive box not ticked, so Settings says to tick it.
 
 ## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)
 

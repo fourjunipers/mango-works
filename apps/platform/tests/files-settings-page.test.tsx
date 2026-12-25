@@ -68,6 +68,19 @@ beforeEach(() => {
   Object.assign(said, { locale: "en", role: "owner", status: connected, toDelete: { ok: true, files: [] } });
 });
 
+describe("before the trip to Google", () => {
+  it.each(["en", "th"] as const)("%s: under Connect the owner reads which box to tick; nobody else, and not once connected", async (locale) => {
+    const line = { en, th }[locale].Files.drive.tickBox;
+    said.locale = locale;
+    said.status = disconnected;
+    expect(await shown()).toContain(line);
+    said.role = "manager";
+    expect(await shown()).not.toContain(line);
+    Object.assign(said, { role: "owner", status: connected });
+    expect(await shown()).not.toContain(line);
+  });
+});
+
 describe("what could not be read is said, never made up (point 2)", () => {
   it("the list could not be read: that is said, not 'Nothing is waiting to be deleted'", async () => {
     said.toDelete = { ok: false, reason: "failed" };

@@ -4,7 +4,7 @@
  * Drive. Points 1, 3, 4, 9 and 10; the page's own are in
  * tests/files-settings-page.test.tsx.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createPretendDrive } from "@mango/db/testing/pretend-drive";
 import { deleteFileByHand } from "@/lib/files/delete";
 import { openFile } from "@/lib/files/open";
@@ -244,5 +244,149 @@ describe("a file that turns out to be gone when somebody opens it", () => {
     pretend.loseFile(folders().root);
     expect(await open(id)).toEqual({ ok: false, reason: "not_in_drive" });
     expect(fileRow(id).problem).toBeNull();
+  });
+});
+
+/**
+ * The sitting with the real Google (25 Dec 2026): right after a folder goes
+ * into the bin, Drive still says "not in the bin" of the files in it, and
+ * the folder's own answer is right at once. So the two folders noted on the
+ * file's row are asked before a photo is called ready.
+ */
+describe("a folder that has just gone into the bin", () => {
+  const harms: [string, () => void][] = [
+    ["the documents folder is in the bin", () => pretend.bin(folders().docs)],
+    ["the top folder is in the bin", () => pretend.bin(folders().root)],
+    ["the documents folder is gone", () => pretend.loseFile(folders().docs)],
+    ["the top folder is gone", () => pretend.loseFile(folders().root)],
+  ];
+  const faults = ["silentFolders", "noTrashedFolders"] as const;
+  /** The calls since the last clear, each in a word; the two folders in either order. */
+  const asked = (fileId: string) => {
+    const { root, docs } = folders();
+    const file = fileRow(fileId).drive_file_id!;
+    return pretend.calls().map(({ method, path }) =>
+      path.includes("oauth2") ? "token"
+      : path.endsWith("/generateIds") ? "id"
+      : path.includes("/upload/") ? "send"
+      : path.endsWith(file) ? `${method} file`
+      : path.endsWith(docs) || path.endsWith(root) ? `${method} folder`
+      : path);
+  };
+  /** A photo that Drive has, and whose answer was lost. */
+  const lost = async () => {
+    pretend.setFault("loseUploadAnswer", 1);
+    const done = await send();
+    if (done.ok || !done.fileId) throw new Error("not lost");
+    age(done.fileId, 6);
+    pretend.clearCalls();
+    return done.fileId;
+  };
+
+  beforeEach(() => pretend.setFault("binLag", true));
+  afterEach(() => {
+    pretend.setFault("binLag", false);
+    for (const fault of faults) pretend.setFault(fault, false);
+  });
+
+  it.each(harms.slice(0, 2))("%s: a new photo is not ready there; it is removed, and arrives in a new folder with one more send", async (_what, harm) => {
+    const before = folders();
+    harm();
+    const done = await send();
+    expect(done).toMatchObject({ ok: true });
+    if (!done.ok) return;
+    expect(folders().docs).not.toBe(before.docs);
+    expect(driveOf(done.fileId)!.parents).toEqual([folders().docs]);
+    expect(calls().sends).toBe(2);
+    const old = filesOf(a, customer).filter((r) => r.id !== done.fileId);
+    expect(old.map((r) => [r.state, r.delete_reason])).toEqual([["to_delete", "checks_failed"]]);
+    expect(pretend.file(old[0].drive_file_id!)).toBeNull();
+  });
+
+  it.each(harms)("%s: the same photo again, ready before, is not said to be there; it arrives anew", async (_what, harm) => {
+    const s = shot();
+    const first = await sent(s);
+    const before = folders();
+    harm();
+    const again = await send(s);
+    expect(again).toMatchObject({ ok: true });
+    if (!again.ok) return;
+    expect(again.fileId).not.toBe(first);
+    expect(fileRow(first).problem).toBe("in_bin");
+    expect(folders().docs).not.toBe(before.docs);
+    expect(driveOf(again.fileId)!.parents).toEqual([folders().docs]);
+  });
+
+  it.each(harms)("%s: the timer never calls the photo ready; it is removed from Drive", async (_what, harm) => {
+    const id = await lost();
+    harm();
+    const report = await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id });
+    expect(report).toMatchObject({ tried: 1, finished: 0, failed: 0 });
+    const row = fileRow(id);
+    expect([row.state === "ready", row.delete_reason]).toEqual([false, "checks_failed"]);
+    expect(driveOf(id)).toBeNull();
+  });
+
+  it.each(faults)("%s: a new photo stays 'being checked' and in Drive; the timer waits too, then finishes it", async (fault) => {
+    pretend.setFault(fault, true);
+    const done = await send();
+    expect(done).toMatchObject({ ok: false, reason: "no_answer", checking: true });
+    if (done.ok || !done.fileId) return;
+    expect(calls().sends).toBe(1);
+    expect(fileRow(done.fileId).state).toBe("uploading");
+
+    age(done.fileId, 6);
+    expect(await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id })).toMatchObject({ tried: 1, finished: 0, failed: 0, deleted: 0, leftAlone: 1 });
+    expect(fileRow(done.fileId).state).toBe("uploading");
+    expect(driveOf(done.fileId)).not.toBeNull();
+
+    pretend.setFault(fault, false);
+    age(done.fileId, 6);
+    expect(await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id })).toMatchObject({ tried: 1, finished: 1 });
+    expect(fileRow(done.fileId).state).toBe("ready");
+  });
+
+  it.each(faults)("%s, of a photo that was ready: neither 'there' nor a new one", async (fault) => {
+    const s = shot();
+    const id = await sent(s);
+    pretend.clearCalls();
+    pretend.setFault(fault, true);
+    expect(await send(s)).toEqual({ ok: false, reason: "no_answer", fileId: id });
+    expect(calls().sends).toBe(0);
+    expect([fileRow(id).state, fileRow(id).problem]).toEqual(["ready", null]);
+  });
+
+  it("one folder silent and the other in the bin: in the bin", async () => {
+    const id = await lost();
+    const { root, docs } = folders();
+    pretend.bin(docs);
+    const half: typeof fetch = async (input, init) => {
+      if (String(input).includes(root)) throw new TypeError("fetch failed");
+      return pretend.fetch(input, init);
+    };
+    expect(await runFileWork(appConfig, half, server(), { tenantId: a.id })).toMatchObject({ tried: 1, finished: 0 });
+    expect(fileRow(id).delete_reason).toBe("checks_failed");
+  });
+
+  it("the shop renamed and moved our folder: the photo is ready", async () => {
+    const { docs } = folders();
+    pretend.change((s) => {
+      s.files[docs].name = "Papers 2026";
+      s.files[docs].parents = ["a-folder-of-the-shop"];
+    });
+    expect(await send()).toMatchObject({ ok: true });
+    expect(calls()).toEqual({ sends: 1, madeFolders: 0 });
+  });
+
+  it("the ordinary case: five calls for a new photo, four for one that is there, four for the timer", async () => {
+    const s = shot();
+    const id = await sent(s);
+    expect(asked(id)).toEqual(["token", "id", "send", "GET folder", "GET folder"]);
+    pretend.clearCalls();
+    expect(await sent(s)).toBe(id);
+    expect(asked(id)).toEqual(["token", "GET file", "GET folder", "GET folder"]);
+    const other = await lost();
+    expect(await runFileWork(appConfig, pretend.fetch, server(), { tenantId: a.id })).toMatchObject({ finished: 1 });
+    expect(asked(other)).toEqual(["token", "GET file", "GET folder", "GET folder"]);
   });
 });

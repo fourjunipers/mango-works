@@ -1,6 +1,6 @@
 import type { FilesConfig } from "./config";
 import { tokenBinding, unseal } from "./crypto";
-import { drive, saysBin, type Drive } from "./drive";
+import { drive, saysBin, type Drive, type DriveFile } from "./drive";
 import { accessToken, type Fetch } from "./google";
 
 /**
@@ -50,6 +50,36 @@ export async function askTopFolder(api: Drive, rootFolderId: string | null | und
   const root = await api.get(rootFolderId);
   if (root.ok) return saysBin(root.value) ? "readable" : "unknown";
   return root.reason === "not_found" ? "gone" : "unknown";
+}
+
+/**
+ * A file's answer, with "in the bin?" made true to its folders. Right after
+ * a folder goes into the bin, Drive still says "not in the bin" of the files
+ * in it, while the folder's own answer is right at once (seen at the sitting
+ * of 25 Dec 2026). So before a photo is called ready, the folder and the top
+ * folder noted on ITS row are asked too, both at once:
+ *
+ * - one of them in the bin or gone: the file is in the bin;
+ * - one of them silent, or not saying "in the bin?": null, as if Drive had
+ *   left it out of the file's own answer, so nothing is judged now;
+ * - where the folders lie and what they are called is the shop's business.
+ *
+ * `silent`: a folder's question was not answered at all.
+ */
+export async function withItsFolders(
+  api: Drive,
+  file: DriveFile,
+  folderId: string | null,
+  rootFolderId: string | null,
+): Promise<{ file: DriveFile; silent: boolean }> {
+  // In the bin by its own answer, or that was left out: the folders can't change it.
+  if (file.trashed !== false) return { file, silent: false };
+  if (!folderId || !rootFolderId) return { file: { ...file, trashed: null }, silent: false };
+  const answers = await Promise.all([api.get(folderId), api.get(rootFolderId)]);
+  if (answers.some((a) => (a.ok ? a.value.trashed === true : a.reason === "not_found")))
+    return { file: { ...file, trashed: true }, silent: false };
+  if (answers.every((a) => a.ok && a.value.trashed === false)) return { file, silent: false };
+  return { file: { ...file, trashed: null }, silent: answers.some((a) => !a.ok && a.reason === "no_answer") };
 }
 
 /**

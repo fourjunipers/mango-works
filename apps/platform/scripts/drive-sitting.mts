@@ -218,9 +218,9 @@ ${rows}
 const send = (res: http.ServerResponse, status: number, body = "", headers: Record<string, string> = {}) => {
   res.writeHead(status, {
     "cache-control": "no-store",
-    "referrer-policy": "no-referrer",
+    "referrer-policy": "same-origin",
     "x-content-type-options": "nosniff",
-    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://accounts.google.com",
     ...headers,
   });
   res.end(body);

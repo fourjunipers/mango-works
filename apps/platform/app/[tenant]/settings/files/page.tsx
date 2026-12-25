@@ -124,7 +124,10 @@ export default async function FilesSettingsPage({
               )}
               {!connected &&
                 (owner ? (
-                  <ConnectDrive slug={slug} again={drive.state === "disconnected"} />
+                  <div className="space-y-2">
+                    <ConnectDrive slug={slug} again={drive.state === "disconnected"} />
+                    <p className="text-sm">{t("drive.tickBox")}</p>
+                  </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">{t("drive.ownerOnly")}</p>
                 ))}

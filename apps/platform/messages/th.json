@@ -4146,6 +4146,7 @@
       "connect": "เชื่อมต่อ Google Drive",
       "connectAgain": "เชื่อมต่อ Google Drive อีกครั้ง",
       "connecting": "กำลังไปที่ Google…",
+      "tickBox": "ในหน้าของ Google ให้ติ๊กช่อง Google Drive",
       "ownerOnly": "เฉพาะเจ้าของเท่านั้นที่เชื่อมต่อหรือยกเลิกการเชื่อมต่อ Google Drive ได้",
       "yours": "ไฟล์เหล่านี้เป็นของคุณ ถ้าคุณลบใน Google Drive เราจะกู้คืนให้ไม่ได้",
       "logged": "ทุกครั้งที่เปิดไฟล์ผ่านเว็บไซต์นี้จะถูกบันทึก แต่การเปิดไฟล์ใน Google Drive เองจะไม่ถูกบันทึก",

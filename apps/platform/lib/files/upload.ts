@@ -4,7 +4,7 @@ import type { FilesDb } from "./connect";
 import { dbWithDeadline, withDeadline } from "./deadline";
 import { saysAll, type Drive, type DriveFile } from "./drive";
 import type { Fetch } from "./google";
-import { afterRemoval404, askTopFolder, driveFor } from "./session";
+import { afterRemoval404, askTopFolder, driveFor, withItsFolders } from "./session";
 import { MAX_FILE_BYTES, carriesCameraData, extensionOf, sniff, type FileMime } from "./sniff";
 import { runDriveChecks } from "./work";
 import { isOrderTryAgain } from "../try-again";
@@ -21,7 +21,9 @@ import { isOrderTryAgain } from "../try-again";
  *    the row (or the row of the same photo), the sealed token, the folder.
  * 3. Google reserves an id; it is noted on the row BEFORE sending, and the
  *    file is always sent with the id that stands.
- * 4. One request to Drive; the same answer says what Drive now holds.
+ * 4. One request to Drive; the same answer says what Drive now holds. The
+ *    file's folder and the top folder are asked whether they are in the bin
+ *    (withItsFolders): the file's own answer is late there.
  * 5. finish_upload() makes it ready, or "to delete" if a check fails, and
  *    then our server removes it from Drive at once.
  *
@@ -228,7 +230,8 @@ export async function sendFile(
       const known = text(row.drive_file_id);
       const held = known ? await api.get(known) : null;
       if (held?.ok) {
-        const told = await finish(seenInDrive(held.value));
+        const seen = await withItsFolders(api, held.value, folderId, rootFolderId);
+        const told = await finish(seenInDrive(seen.file));
         if (!told || told.unsure === true) return noAnswer();
         if (told.state === "ready" && told.problem === null) return { ok: true, fileId };
         continue; // In the bin, or another file by now: the row has a problem; a new row.
@@ -298,14 +301,15 @@ export async function sendFile(
       if (!asked.ok || !saysAll(asked.value)) return noAnswer();
       held = asked.value;
     }
-    const told = await finish(seenInDrive(held!));
+    held = (await withItsFolders(api, held!, folderId, rootFolderId)).file;
+    const told = await finish(seenInDrive(held));
     if (!told || told.unsure === true) return noAnswer();
     if (told.state === "ready") return { ok: true, fileId };
     if (told.remove === true) {
       unfinished = undefined;
       await removeNow(config, serverDb, api, fileId, driveFileId, rootFolderId);
       // It arrived in the bin: our folder lies there. The same, once.
-      if (told.delete_reason === "checks_failed" && held!.trashed === true && (await checkOnce())) continue;
+      if (told.delete_reason === "checks_failed" && held.trashed === true && (await checkOnce())) continue;
       return { ok: false, reason: told.delete_reason === "checks_failed" ? "checks_failed" : "deleted", fileId };
     }
     return { ok: false, reason: "failed", fileId };
