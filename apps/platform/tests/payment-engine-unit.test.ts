@@ -202,7 +202,7 @@ describe("the timer, when a page hangs", () => {
     const queue = [...refs.keys()];
     const levelled: string[] = [];
     const engine = engineWith(world, {
-      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString(), stuck_since: null }] }),
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString(), stuck_since: null, gap_from: null }] }),
       changesHeard: async () => [],
       nextPage: async () => queue.shift() ?? null,
       look: async (id) => ({ ok: true, ...row(1, { page_id: id, provider_ref: refs.get(id)! }) }),
@@ -223,7 +223,7 @@ describe("the timer, when a page hangs", () => {
     world.faults.next("changedSince", "error_before");
     const heard = vi.fn(async () => []);
     const engine = engineWith(world, {
-      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since: null }] }),
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since: null, gap_from: null }] }),
       changesHeard: heard,
       nextPage: async () => null,
     });
@@ -235,7 +235,7 @@ describe("the timer, when a page hangs", () => {
     const paymentsFor = vi.fn();
     const engine = {
       ...engineWith(newPretendWorld(), {
-        accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString(), stuck_since: null }] }),
+        accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString(), stuck_since: null, gap_from: null }] }),
         nextPage: async () => null,
       }),
       paymentsFor,
@@ -434,6 +434,50 @@ describe("an answer that can't be read", () => {
       await runPaymentWork(engine);
       expect(steps).toEqual(["later"]);
       expect(engine.troubles).toEqual(stuck_since ? [] : ["not_understood:changes"]);
+    }
+  });
+});
+
+describe("a genuine message while the database is at fault", () => {
+  const genuine = (engine: Engine, standing: () => Promise<unknown>) => ({
+    ...engine,
+    paymentsFor: (() => ({ readMessage: async () => ({ ok: true, about: "ref-1" }), standing })) as unknown as Engine["paymentsFor"],
+  });
+  const broken = async () => {
+    throw new DoorError("broken", "XX000");
+  };
+
+  it("is 'later' (503), so that it is sent again: no door answers", async () => {
+    const ours = { ok: true, standing: { reference: row(1).page_id } };
+    const engine = engineWith(newPretendWorld(), { look: broken });
+    expect(await hearMessage(genuine(engine, async () => ours), ACCOUNT, "{}", new Headers())).toBe("later");
+    const unread = engineWith(newPretendWorld(), { notUnderstood: broken });
+    const cant = async () => ({ ok: false, code: "not_understood" });
+    expect(await hearMessage(genuine(unread, cant), ACCOUNT, "{}", new Headers())).toBe("later");
+    expect(unread.troubles).toEqual(["books_refused:XX000"]);
+  });
+
+  it("whatever else breaks: 'later' too, and reported", async () => {
+    const engine = engineWith(newPretendWorld(), {});
+    const heard = hearMessage(genuine(engine, async () => Promise.reject(new TypeError(SECRET))), ACCOUNT, "{}", new Headers());
+    expect(await heard).toBe("later");
+    expect(engine.troubles).toEqual(["message_failed"]);
+  });
+});
+
+describe("a gap longer than the provider remembers", () => {
+  it("is reported when the database says so, and only then", async () => {
+    for (const gap_from of ["2026-11-20", null]) {
+      const engine = engineWith(newPretendWorld(), {
+        accounts: async () => ({
+          total: 1,
+          due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since: null, gap_from }],
+        }),
+        nextPage: async () => null,
+        changesHeard: async () => [],
+      });
+      await runPaymentWork(engine);
+      expect(engine.troubles).toEqual(gap_from ? ["changes_gap:from 2026-11-20"] : []);
     }
   });
 });

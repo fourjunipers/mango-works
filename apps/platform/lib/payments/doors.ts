@@ -99,6 +99,8 @@ export type AccountToAsk = PaymentAccount & {
   since: string;
   /** Since when its changes can't be heard to the end; null while all is well. */
   stuck_since: string | null;
+  /** The day after which changes are lost, said once for each gap of more than 29 days. */
+  gap_from: string | null;
 };
 
 /**
@@ -140,6 +142,14 @@ export function doorsOf(db: PaymentsDb, secret: string) {
       call<({ ok: true } & PageRow) | { ok: false; reason: "not_found" }>("payment_look", { p_page_id: pageId }),
     level: (pageId: string, askedAt: string, standing: Standing) =>
       call<Levelled>("level_payment", { p_page_id: pageId, p_asked_at: askedAt, p_standing: standing }),
+    /** What a customer can still pay on, or whose answer was lost; no hold that is held. */
+    openPages: async (tenantId: string, orderId: string) =>
+      (
+        await call<{ ok: true; pages: PageRow[] }>("payment_open_pages", {
+          p_tenant_id: tenantId,
+          p_order_id: orderId,
+        })
+      ).pages,
     looked: (pageId: string, askedAt: string, neverOpened = false) =>
       call<{ ok: boolean }>("payment_looked", {
         p_page_id: pageId,

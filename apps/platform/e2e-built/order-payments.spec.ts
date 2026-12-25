@@ -119,9 +119,12 @@ for (const width of WIDTHS) {
     await page.reload();
     await expect(box(page)).toContainText("Hold on the card");
     await expect(box(page)).toContainText("Held");
+    await expect(box(page)).not.toContainText("10,500.00");
     await setState(pageId, "paid");
     await page.reload();
     await expect(box(page).locator("[data-stands=paid]")).toContainText("Paid");
+    // How much arrived is the order's to say, not the page's.
+    await expect(box(page)).not.toContainText("10,500.00");
     await expect(box(page)).not.toContainText("Please don't take it again.");
     await fits(page);
     await shot(page, "paid");
@@ -162,13 +165,24 @@ test("Thai, on a phone", async ({ browser }) => {
   await shot(page, "thai");
 });
 
-test("staff see the payment, not the red lines", async ({ browser }) => {
-  const { orderId, pageId } = await orderWithPage();
-  await redLine(orderId, pageId, "paid_twice", 10_500);
-  const page = await openOrder(browser, "staff", orderId);
-  await expect(box(page)).toContainText("Still checking");
-  await expect(page.getByTestId("payment-red-lines")).toHaveCount(0);
-});
+for (const width of WIDTHS)
+  test(`${width}: staff see the payment, not the red lines: 'Ask a manager'`, async ({ browser }) => {
+    const { orderId, pageId } = await orderWithPage();
+    const line = await redLine(orderId, pageId, "paid_twice", 10_500);
+    const page = await openOrder(browser, "staff", orderId, width);
+    await expect(box(page)).toContainText("Still checking");
+    await expect(box(page)).toContainText("Ask a manager.");
+    await expect(page.getByTestId("payment-red-lines")).toHaveCount(0);
+    await fits(page);
+    await shot(page, "staff");
+    await shop.run("update platform.payment_red_lines set settled_at = now(), settled_by = $2 where id = $1", [
+      line,
+      people!.owner.id,
+    ]);
+    await page.reload();
+    await expect(box(page)).toContainText("Still checking");
+    await expect(box(page)).not.toContainText("Ask a manager.");
+  });
 
 test("no answer: it says so, and not to take the money again", async ({ browser }) => {
   const { orderId } = await orderWithPage();

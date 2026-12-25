@@ -1,5 +1,6 @@
 import "server-only";
 import { PaymentsSetupError, type PaymentAccount } from "@mango/payments";
+import { DoorError } from "./doors";
 import type { Engine } from "./engine";
 import { again, lookAtPage } from "./look";
 import { isNotUnderstood } from "./not-understood";
@@ -50,7 +51,16 @@ export async function hearMessage(
     if (error instanceof PaymentsSetupError) return "nothing_here";
     throw error;
   }
-  return about === null ? "done" : lookByRef(engine, account, about);
+  if (about === null) return "done";
+  // From here on it is genuine. Whatever breaks on our side, the database above
+  // all, the provider is told to send it again.
+  try {
+    return await lookByRef(engine, account, about);
+  } catch (error) {
+    if (!(error instanceof DoorError)) engine.report({ what: "message_failed" });
+    else if (error.code !== "try_again") engine.report({ what: "books_refused", detail: error.detail });
+    return "later";
+  }
 }
 
 /**

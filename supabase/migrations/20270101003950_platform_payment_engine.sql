@@ -14,7 +14,11 @@
 --       public.payment_accounts_to_ask(secret)
 --       public.payment_changes_heard(secret, account, refs, then, until)
 --       public.payment_not_understood(secret, page, asked_at, provider, account, ref)
+--       public.payment_open_pages(secret, tenant, order)
 --  3. platform.order_payment_pages(): what the order page shows.
+--  4. Two triggers: a shop's account is not ended or changed while something is
+--     open there (payment_accounts_in_use), and money noted at the counter and
+--     a page that both paid are a red line (payment_pages_counter_paid_too).
 --
 -- No function that was there before is created again, and no function of the
 -- ledger is changed: the ledger is written by level_payment() alone.
@@ -29,6 +33,11 @@
 -- row for key share, as its red line's key does, then the page's. Whoever holds a page's row waits for no other
 -- page's. payment_accounts_to_ask() takes account rows skip locked, with nothing
 -- else in hand, and never waits. None of them takes an order's row after a page's.
+-- open_payment_page() takes the account's row for share after the order's and
+-- before it inserts the page's: so an account is ended before a page is opened
+-- there or not at all, and whoever ends one holds that row and waits for no
+-- other. payment_open_pages() and the two triggers take no lock of their own
+-- (the red line's keys, under the order's row, apart).
 --
 -- This migration's own locks: ACCESS EXCLUSIVE on the two tables for the new
 -- columns (no default, so nothing is rewritten) and on the red lines for their
@@ -66,7 +75,10 @@ alter table platform_private.payment_accounts
   -- Since when its changes can't be heard to the end.
   add column changes_stuck_at timestamptz,
   -- The provider's own time up to which its changes were heard.
-  add column changes_until timestamptz;
+  add column changes_until timestamptz,
+  -- That time, when it was further back than a provider remembers and somebody
+  -- was told: one error mail for each gap.
+  add column changes_gap_from timestamptz;
 
 -- One more thing for a person to look at: the provider answered, and its answer
 -- can't be read. Nothing was written.
@@ -225,8 +237,10 @@ begin
   if v_order.status in ('canceled', 'archived') then
     return jsonb_build_object('ok', false, 'reason', 'order_closed');
   end if;
+  -- For share: it is not ended while a page is being opened there.
   select a.id into v_account_id from platform_private.payment_accounts a
-  where a.tenant_id = p_tenant_id and a.ended_at is null;
+  where a.tenant_id = p_tenant_id and a.ended_at is null
+  for share;
   if not found then
     return jsonb_build_object('ok', false, 'reason', 'no_account');
   end if;
@@ -295,6 +309,135 @@ revoke all on function public.open_payment_page(text, uuid, uuid, jsonb)
   from public, anon, authenticated, service_role;
 grant execute on function public.open_payment_page(text, uuid, uuid, jsonb) to anon;
 
+-- The pages of an order a customer can still pay on, or whose answer was lost:
+-- as payment_look() gives each, for our server to close. A hold that is held is
+-- not one of them. { ok, pages }; an order that isn't the shop's has none.
+create function public.payment_open_pages(p_secret text, p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+begin
+  if current_setting('transaction_read_only') = 'on' then
+    raise exception 'use_post' using errcode = '25006';
+  end if;
+  perform platform_private.require_payments_secret(p_secret);
+  return jsonb_build_object('ok', true, 'pages', coalesce((
+    select jsonb_agg(public.payment_look(p_secret, g.id) order by g.created_at, g.id)
+    from platform_private.payment_pages g
+    where g.tenant_id = p_tenant_id and g.order_id = p_order_id
+      and (g.state in ('awaiting_customer', 'processing')
+        or platform_private.payment_page_is_lost(g))), '[]'::jsonb));
+end;
+$function$;
+
+revoke all on function public.payment_open_pages(text, uuid, uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function public.payment_open_pages(text, uuid, uuid) to anon;
+
+-- The shop's account stays while a page is open there or an amount is held on a
+-- card: another account can't close the one or take the other. Whoever writes:
+-- set_payment_account() too, which ends the account in use. (A delete is refused
+-- by the pages' own key.) The account's row is held here, and open_payment_
+-- page() takes it before it opens one.
+create function platform_private.payment_account_in_use()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  v_open bigint;
+  v_held bigint;
+begin
+  select count(*) filter (where g.state is distinct from 'held'),
+    count(*) filter (where g.state = 'held')
+  into v_open, v_held
+  from platform_private.payment_pages g
+  where g.account_id = old.id
+    and (g.state in ('awaiting_customer', 'processing', 'held')
+      or platform_private.payment_page_is_lost(g));
+  if v_open + v_held > 0 then
+    raise exception 'payment_account_in_use' using errcode = '55006',
+      detail = format('Pages still open: %s. Holds on a card: %s.', v_open, v_held),
+      hint = 'Close the pages and let the holds go or take them, then try again.';
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function platform_private.payment_account_in_use()
+  from public, anon, authenticated, service_role;
+
+create trigger payment_accounts_in_use
+  before update on platform_private.payment_accounts
+  for each row
+  when ((old.ended_at is null and new.ended_at is not null)
+    or (old.tenant_id, old.provider, old.account, old.live)
+      is distinct from (new.tenant_id, new.provider, new.account, new.live))
+  execute function platform_private.payment_account_in_use();
+
+-- PAID TWICE, AT THE COUNTER AND ONLINE. A page asks for what was open when it
+-- was opened. Money noted at the counter since then may have paid the same. It
+-- is asked once, when the page's first money is written (level_arrivals(), under
+-- the order's row), and is a red line
+--   - when that money doesn't all fit into the order any more: for so much of it
+--     as the counter took meanwhile;
+--   - when the counter took just as much, though more is still open (a share).
+-- What was given back at the counter by then doesn't count. Between two pages it
+-- is level_arrivals()'s own line, and the same one when both are true.
+create function platform_private.payment_counter_paid_too()
+returns trigger
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $function$
+declare
+  v_amount bigint;
+  v_free bigint;
+  v_counter bigint;
+  v_same boolean;
+  v_twice bigint;
+begin
+  select m.amount, greatest(m.free, 0) into v_amount, v_free
+  from platform_private.payment_money(new.tenant_id, new.order_id) m
+  join platform.payments p on p.id = m.payment_id
+  join platform_private.payment_accounts a on a.id = new.account_id
+  where p.provider = a.provider and p.provider_ref = new.paid_ref;
+  -- A payment's created_at is when its call began, and it may have waited for
+  -- the order's row (6 seconds at most) while the page was opened. Such a one
+  -- counts only where there is too much money, never for the same amount alone.
+  select coalesce(sum(m.amount - m.out_amount), 0),
+    coalesce(bool_or(m.amount - m.out_amount = v_amount) filter (
+      where p.created_at >= new.created_at), false)
+      or sum(m.amount - m.out_amount) filter (where p.created_at >= new.created_at) = v_amount
+  into v_counter, v_same
+  from platform_private.payment_money(new.tenant_id, new.order_id) m
+  join platform.payments p on p.id = m.payment_id
+  where p.source <> 'provider' and p.capture_id is null
+    and p.created_at >= new.created_at - interval '8 seconds';
+  v_twice := case when v_same then v_amount else least(v_free, v_counter) end;
+  if v_twice > 0 then
+    perform platform_private.payment_red_line(new, 'paid_twice', new.paid_ref, v_twice);
+  end if;
+  return null;
+end;
+$function$;
+
+revoke all on function platform_private.payment_counter_paid_too()
+  from public, anon, authenticated, service_role;
+
+create trigger payment_pages_counter_paid_too
+  after update of paid_ref on platform_private.payment_pages
+  for each row
+  when (old.paid_ref is null and new.paid_ref is not null and new.kind = 'payment')
+  execute function platform_private.payment_counter_paid_too();
+
 -- 4. Looked, and nothing to write ---------------------------------------------------------------
 -- What level_payment() doesn't note itself: an answer that isn't ours was
 -- heard (p_asked_at), or the provider has no such page and never had
@@ -343,7 +486,8 @@ grant execute on function public.payment_looked(text, uuid, timestamptz, boolean
 --   - that waits for the customer or the bank, or holds an amount.
 -- A page handed out rests: two runs at once never take the same one, and one
 -- that hangs comes again after the others. Four minutes for a timer of five;
--- an hour for a hold and for a page older than a day.
+-- an hour for a page older than a day; six hours for a hold, which stands for
+-- days: what happens to it meanwhile is among the changes asked for every hour.
 -- A page whose answer can't be read comes up once an hour and no oftener,
 -- whatever its state, until an answer can be read again.
 create function public.payment_pages_to_look_at(p_secret text, p_limit integer default 1)
@@ -380,8 +524,9 @@ begin
           or (platform_private.payment_page_is_lost(g)
             and g.created_at < v_now - interval '1 minute'))
         and (g.tried_at is null or g.tried_at < v_now - case
-          when g.state = 'held' or g.created_at < v_now - interval '1 day'
-          then interval '1 hour' else interval '4 minutes' end))
+          when g.state = 'held' then interval '5 hours 57 minutes 30 seconds'
+          when g.created_at < v_now - interval '1 day' then interval '1 hour'
+          else interval '4 minutes' end))
       end
     order by greatest(g.asked_at, g.looked_at, g.tried_at) nulls first, g.id
     limit p_limit
@@ -422,6 +567,9 @@ create index payment_pages_ref_idx on platform_private.payment_pages (account_id
 -- that has more to tell, in a few minutes (payment_changes_heard()).
 -- `since` is three minutes before the last "until": less than the five minutes a
 -- provider's answer covers at least, or a slow run would never get on.
+-- `gap_from` is the day up to which the changes were heard, when that is more
+-- than 29 days ago: what changed between that day and `since` nobody can be
+-- asked for any more. Answered once for each gap, for the error mail; else null.
 -- Answers { ok, total, accounts }: how many there are, and those due now.
 create function public.payment_accounts_to_ask(p_secret text)
 returns jsonb
@@ -443,7 +591,10 @@ begin
   select count(*) into v_total from platform_private.payment_accounts a
   where a.ended_at is null or a.ended_at > v_now - interval '180 days';
   with due as (
-    select a.id from platform_private.payment_accounts a
+    select a.id, case when coalesce(a.changes_until, a.created_at) < v_now - interval '29 days'
+        and coalesce(a.changes_until, a.created_at) is distinct from a.changes_gap_from
+      then coalesce(a.changes_until, a.created_at) end as gap_from
+    from platform_private.payment_accounts a
     where (a.ended_at is null or a.ended_at > v_now - interval '180 days')
       and (a.changes_next_at is null or a.changes_next_at <= v_now)
     order by a.id
@@ -451,13 +602,15 @@ begin
   ), taken as (
     -- Half a timer's step short of the hour, so that it is never 65 minutes.
     update platform_private.payment_accounts a
-    set changes_next_at = v_now + interval '57 minutes 30 seconds'
+    set changes_next_at = v_now + interval '57 minutes 30 seconds',
+      changes_gap_from = coalesce(due.gap_from, a.changes_gap_from)
     from due where a.id = due.id
-    returning a.*
+    returning a.*, due.gap_from
   )
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', a.id, 'provider', a.provider, 'account', a.account, 'live', a.live,
-      'stuck_since', a.changes_stuck_at, 'since', to_char(greatest(
+      'stuck_since', a.changes_stuck_at,
+      'gap_from', to_char(a.gap_from at time zone 'UTC', 'YYYY-MM-DD'), 'since', to_char(greatest(
         coalesce(a.changes_until, a.created_at) - interval '3 minutes',
         v_now - interval '29 days') at time zone 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by a.changes_until nulls first, a.id),
@@ -604,8 +757,52 @@ grant execute on function public.payment_not_understood(text, uuid, timestamptz,
 
 -- 7. What the order page shows ------------------------------------------------------------------
 -- For whoever sees orders: the order's payment pages, newest first; for owner
--- and manager also the red lines nobody has settled. No provider's number and
--- no account. { ok, pages, red_lines } or not_allowed, not_found.
+-- and manager also the red lines nobody has settled, and for everybody else
+-- whether there is one (ask_manager). No provider's number and no account.
+-- { ok, pages, red_lines, ask_manager } or not_allowed, not_found.
+--
+-- A page's state is the provider's, but where that would mislead:
+--   unread        the last answer about it can't be read;
+--   charged_back  it was paid, and the customer's bank took money back;
+--   refunded      it was paid, and all of it was given back,
+-- written in the ledger or, where it didn't fit there, as a red line.
+create function platform_private.payment_page_shown(p platform_private.payment_pages)
+returns text
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select case
+    when platform_private.payment_page_is_unread(p) then 'unread'
+    when (p).state is distinct from 'paid' then (p).state
+    when exists (
+        select 1 from platform.payments c
+        where c.kind = 'chargeback' and c.reverses_payment_id = m.id
+          and not platform_private.is_reversed(c.id))
+      or exists (
+        select 1 from platform.payment_red_lines l
+        where l.page_id = (p).id and l.what = 'chargeback_not_written') then 'charged_back'
+    when m.amount <= coalesce((
+        select sum(r.amount) from platform.payments r
+        where r.kind = 'refund' and r.refunds_payment_id = m.id
+          and not platform_private.is_reversed(r.id)), 0)
+      + coalesce((
+        select sum(l.amount) from platform.payment_red_lines l
+        where l.page_id = (p).id and l.what = 'refund_not_written'
+          and not platform_private.has_payment_red_line((p).id, 'refund_failed', l.ref)), 0)
+      then 'refunded'
+    else 'paid' end
+  from (select 1) one
+  left join (platform.payments m
+    join platform_private.payment_accounts a on a.provider = m.provider)
+    on a.id = (p).account_id and m.tenant_id = (p).tenant_id and m.kind = 'payment'
+      and m.provider_ref = (p).paid_ref;
+$function$;
+
+revoke all on function platform_private.payment_page_shown(platform_private.payment_pages)
+  from public, anon, authenticated, service_role;
+
 create function platform.order_payment_pages(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -627,7 +824,8 @@ begin
   return jsonb_build_object('ok', true,
     'pages', coalesce((
       select jsonb_agg(jsonb_build_object(
-        'id', g.id, 'kind', g.kind, 'state', g.state, 'amount', g.amount,
+        'id', g.id, 'kind', g.kind, 'state', platform_private.payment_page_shown(g),
+        'amount', g.amount,
         'currency', g.currency, 'closes_at', g.closes_at)
         order by g.created_at desc, g.id)
       from platform_private.payment_pages g
@@ -640,7 +838,11 @@ begin
         order by l.created_at, l.what collate "C", l.id)
       from platform.payment_red_lines l
       where l.tenant_id = p_tenant_id and l.order_id = p_order_id
-        and l.settled_at is null), '[]'::jsonb) else '[]'::jsonb end);
+        and l.settled_at is null), '[]'::jsonb) else '[]'::jsonb end,
+    'ask_manager', v_role not in ('owner', 'manager') and exists (
+      select 1 from platform.payment_red_lines l
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+        and l.settled_at is null));
 end;
 $function$;
 
@@ -668,6 +870,11 @@ begin
         array['anon']),
       ('public.payment_not_understood(text,uuid,timestamptz,text,text,text)', true, 'v', true,
         array['anon']),
+      ('public.payment_open_pages(text,uuid,uuid)', true, 'v', true, array['anon']),
+      ('platform_private.payment_account_in_use()', true, 'v', false, array[]::text[]),
+      ('platform_private.payment_counter_paid_too()', true, 'v', false, array[]::text[]),
+      ('platform_private.payment_page_shown(platform_private.payment_pages)', true, 's', false,
+        array[]::text[]),
       ('platform.order_payment_pages(uuid,uuid)', true, 's', false,
         array['authenticated', 'service_role'])
     ) as t(name, definer, volatility, waits, grantees)

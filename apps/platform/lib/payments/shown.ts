@@ -6,7 +6,9 @@
 export type OrderPage = {
   id: string;
   kind: "payment" | "hold";
+  /** The provider's, or "unread", "refunded", "charged_back" (payment_page_shown()). */
   state: string | null;
+  /** What the page asked for, never what arrived. */
   amount: number;
   currency: string;
   closes_at: string;
@@ -21,22 +23,29 @@ export type RedLine = {
   created_at: string;
 };
 
-export type OrderPayments = { pages: OrderPage[]; red_lines: RedLine[] };
+export type OrderPayments = {
+  pages: OrderPage[];
+  red_lines: RedLine[];
+  /** There is a red line, and this member doesn't see it. */
+  ask_manager: boolean;
+};
 
-export type Stands = "waiting" | "checking" | "paid" | "held" | "taken" | "ended";
+export type Stands = "waiting" | "checking" | "paid" | "refunded" | "charged_back" | "held" | "taken" | "ended";
 export type ShownPage = Omit<OrderPage, "state" | "closes_at"> & { stands: Stands; closesAt: string };
 
 const OPEN: readonly Stands[] = ["waiting", "checking", "held"];
 
 /**
  * "Still checking" is everything we can't be sure of: no answer yet, the bank
- * is at it, or a page that should have closed and nobody has asked since.
+ * is at it, one that can't be read, or a page that should have closed and nobody has asked since.
  */
 export function standsOf({ state, closes_at }: Pick<OrderPage, "state" | "closes_at">, now: number): Stands {
   switch (state) {
     case "awaiting_customer":
       return now < Date.parse(closes_at) ? "waiting" : "checking";
     case "paid":
+    case "refunded":
+    case "charged_back":
     case "held":
     case "taken":
       return state;

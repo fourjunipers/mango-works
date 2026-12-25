@@ -3693,6 +3693,9 @@ Branch `platform/payments-engine`. How a payment made on a payment page stands, 
 | `OnlinePayments.stands.ended` | Ended | สิ้นสุดแล้ว |
 | `OnlinePayments.until` | open until {time} | เปิดถึง {time} |
 | `OnlinePayments.notAgain` | Please don't take it again. | กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.stands.refunded` | Refunded | คืนเงินแล้ว |
+| `OnlinePayments.stands.charged_back` | Taken back by the bank | ธนาคารเรียกเงินคืนแล้ว |
+| `OnlinePayments.askManager` | Ask a manager. | กรุณาสอบถามผู้จัดการ |
 | `OnlinePayments.unread` | The online payments can't be shown right now. | ยังแสดงการชำระเงินออนไลน์ไม่ได้ในขณะนี้ |
 | `OnlinePayments.check.button` | Check now | ตรวจสอบตอนนี้ |
 | `OnlinePayments.check.working` | Checking… | กำลังตรวจสอบ… |

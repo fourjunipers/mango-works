@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { Payments } from "@mango/payments/types";
 import { lookAtPage } from "@/lib/payments/look";
 import { lookByRef } from "@/lib/payments/message";
+import { readOrderPayments } from "@/lib/payments/order";
 import { openPaymentPage } from "@/lib/payments/open";
 import { runPaymentWork } from "@/lib/payments/work";
 import { anonClient, createTenant, deleteTenant, serviceClient, sqlValue, type TestTenant } from "./helpers";
@@ -56,7 +57,7 @@ describe("which pages come up", () => {
     return seen;
   };
 
-  it("one that waits, every four minutes; a paid one no more; a held one every hour", async () => {
+  it("one that waits, every four minutes; a paid one no more; a held one every six hours", async () => {
     const { pageId } = await opened(engine, all(shop, await booked(shop)));
     expect(await next()).toEqual([pageId]);
     expect(await next()).toEqual([]);
@@ -64,9 +65,9 @@ describe("which pages come up", () => {
     expect(await next()).toEqual([]);
     set(pageId, "tried_at = now() - interval '5 minutes'");
     expect(await next()).toEqual([pageId]);
-    set(pageId, "kind = 'hold', state = 'held', tried_at = now() - interval '50 minutes'");
+    set(pageId, "kind = 'hold', state = 'held', tried_at = now() - interval '355 minutes'");
     expect(await next()).toEqual([]);
-    set(pageId, "tried_at = now() - interval '61 minutes'");
+    set(pageId, "tried_at = now() - interval '361 minutes'");
     expect(await next()).toEqual([pageId]);
     set(pageId, "kind = 'payment', state = 'paid', tried_at = null");
     expect(await next()).toEqual([]);
@@ -339,6 +340,82 @@ describe("ten days without a timer", () => {
   });
 });
 
+describe("a gap of more than 29 days", () => {
+  const heardUntil = (days: number) =>
+    sqlValue(`update platform_private.payment_accounts set changes_until = now() - interval '${days} days', changes_next_at = null where account = '${account}';`);
+
+  it("one error mail, not one with every run; the next gap has its own", async () => {
+    heardUntil(28);
+    await runPaymentWork(engine);
+    expect(engine.troubles).toEqual([]);
+
+    heardUntil(35);
+    const day = sqlValue(`select to_char(changes_until at time zone 'UTC', 'YYYY-MM-DD') from platform_private.payment_accounts where account = '${account}';`);
+    world.faults.next("changedSince", "error_before", "error_before");
+    for (let run = 0; run < 3; run += 1) {
+      await runPaymentWork(engine);
+      minutesPass(61);
+    }
+    expect(engine.troubles).toEqual([`changes_gap:from ${day}`]);
+
+    heardUntil(40);
+    await runPaymentWork(engine);
+    expect(engine.troubles).toHaveLength(2);
+  });
+});
+
+describe("what the order says", () => {
+  const read = async (orderId: string, who: "owner" | "staff" = "owner") => {
+    const answer = await readOrderPayments(shop.members[who].db as never, shop.id, orderId);
+    if (!answer || answer === "not_allowed") throw new Error("not read");
+    return { states: answer.pages.map((p) => p.state), lines: answer.red_lines.length, ask: answer.ask_manager };
+  };
+  async function paidOnline(baht = 130_000) {
+    const orderId = await booked(shop, baht);
+    const { pageId } = await opened(engine, all(shop, orderId));
+    world.customer.pays(refOf(pageId), { method: "card" });
+    await lookAtPage(engine, pageId);
+    return { orderId, pageId, ref: await payRef(pageId) };
+  }
+
+  it("1,300 paid, 300 refunded: paid; the other 1,000 too: refunded", async () => {
+    const { orderId, pageId, ref } = await paidOnline();
+    world.dashboard.refund(ref, 30_000);
+    await lookAtPage(engine, pageId);
+    expect(await read(orderId)).toEqual({ states: ["paid"], lines: 0, ask: false });
+    world.dashboard.refund(ref, 100_000);
+    await lookAtPage(engine, pageId);
+    expect((await read(orderId)).states).toEqual(["refunded"]);
+  });
+
+  it("500 of 1,300 charged back: not paid; staff are sent to a manager until it is settled", async () => {
+    const { orderId, pageId, ref } = await paidOnline();
+    world.bank.dispute(ref, { amount: 50_000 });
+    await lookAtPage(engine, pageId);
+    expect(await read(orderId)).toEqual({ states: ["charged_back"], lines: 1, ask: false });
+    expect(await read(orderId, "staff")).toEqual({ states: ["charged_back"], lines: 0, ask: true });
+    sqlValue(`update platform.payment_red_lines set settled_at = now(), settled_by = '${shop.members.owner.id}' where order_id = '${orderId}';`);
+    expect(await read(orderId, "staff")).toEqual({ states: ["charged_back"], lines: 0, ask: false });
+  });
+
+  it("a refund that didn't fit into the ledger is money gone all the same", async () => {
+    const { orderId, pageId } = await paidOnline();
+    sqlValue(`insert into platform.payment_red_lines (tenant_id, order_id, page_id, what, ref, amount, currency)
+      values ('${shop.id}', '${orderId}', '${pageId}', 'refund_not_written', 'r1', 130000, 'THB');`);
+    expect((await read(orderId)).states).toEqual(["refunded"]);
+  });
+
+  it("an answer we can't read, after 'expired' or 'paid': unread, until one can be read", async () => {
+    const { orderId, pageId } = await paidOnline();
+    for (const state of ["expired", "paid"]) {
+      set(pageId, `state = '${state}', not_understood_at = clock_timestamp()`);
+      expect((await read(orderId)).states).toEqual(["unread"]);
+    }
+    await lookAtPage(engine, pageId);
+    expect((await read(orderId)).states).toEqual(["paid"]);
+  });
+});
+
 describe("an answer that can't be read", () => {
   /** The provider's answers about these pages can't be read while `unread` is true. */
   function reader() {
@@ -442,6 +519,7 @@ describe("the doors", () => {
   const calls: [string, object][] = [
     ["payment_look", { p_page_id: "00000000-0000-4000-8000-000000000000" }],
     ["open_payment_page", { p_tenant_id: "00000000-0000-4000-8000-000000000000", p_order_id: "00000000-0000-4000-8000-000000000000", p_ask: {} }],
+    ["payment_open_pages", { p_tenant_id: "00000000-0000-4000-8000-000000000000", p_order_id: "00000000-0000-4000-8000-000000000000" }],
     ["payment_looked", { p_page_id: "00000000-0000-4000-8000-000000000000", p_asked_at: "2026-12-01T00:00:00Z" }],
     ["payment_pages_to_look_at", {}],
     ["payment_accounts_to_ask", {}],

@@ -291,6 +291,12 @@ Since 16 Nov 2026 BSR on staging has four shared price lists ("300–3000", "350
 - `STAGING_ANON_KEY` is the staging project's anon key (Project Settings › API). It is a public key, kept in `apps/platform/.env.local` like the others and never committed.
 - `apps/platform/.env.local` must hold **one** `DEMO_PASSWORD` line. A second, stale one was removed from the main checkout on 16 Nov 2026; staging takes the one that is left.
 
+## A shop's payment account
+
+Set by hand, with `platform_private.set_payment_account(shop, provider, account, live)`; naming another account ends the one in use. **A shop's payment account can't be ended or changed while one of its payment pages is open or an amount is held on a card: the database refuses it (`payment_account_in_use`) and says how many of each there are. Wait until the pages have closed (about half an hour; "Check now" on the order asks at once), let each hold go or take it, then run the command again.** Never switch off the trigger that refuses it: a page that stays open there could be paid with nobody watching.
+
+The error mail `changes_gap: from <day>` means that nobody asked the provider what changed for more than 29 days, further back than it remembers. Compare the refunds and disputes since that day in its Dashboard with the orders, by hand. It comes once for each gap.
+
 ## Publishing: production comes from the `release` branch
 
 Since 16 Nov 2026 both Netlify sites publish production from the **`release`** branch, not from `main`.

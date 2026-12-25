@@ -57,11 +57,21 @@ describe("how a page stands", () => {
     expect(says(page({ state: "processing" }))).toBe(
       "Online payment THB 1,050.00 Still checking Please don't take it again. Check now",
     );
-    expect(says(page({ state: "paid" }))).toBe("Online payment THB 1,050.00 Paid Check now");
-    expect(says(page({ kind: "hold", state: "held", amount: 500000 }))).toBe(
-      "Hold on the card THB 5,000.00 Held Check now",
+    // How much arrived may be another amount: the ledger beside it says it.
+    expect(says(page({ state: "paid" }))).toBe("Online payment Paid Check now");
+    expect(says(page({ kind: "hold", state: "held", amount: 500000 }))).toBe("Hold on the card Held Check now");
+    expect(says(page({ state: "expired" }))).toBe("Online payment Ended Check now");
+  });
+
+  it("money that went back is not 'Paid'", () => {
+    expect(says(page({ state: "refunded" }))).toBe("Online payment Refunded Check now");
+    expect(says(page({ state: "charged_back" }))).toBe("Online payment Taken back by the bank Check now");
+  });
+
+  it("an answer we can't read: still checking, whatever it was before", () => {
+    expect(says(page({ state: "unread" }))).toBe(
+      "Online payment THB 1,050.00 Still checking Please don't take it again. Check now",
     );
-    expect(says(page({ state: "expired" }))).toBe("Online payment THB 1,050.00 Ended Check now");
   });
 
   it("no answer yet, or past its time and nobody has asked: still checking, never 'ended'", () => {
@@ -99,6 +109,13 @@ describe("the red lines", () => {
       "THB 1,050.00 The customer's bank disputes the payment. Answer before the date. Answer by Fri, Jan 1, 10:00. Settled",
     );
     expect(text({ redLines: [line({ amount: null })] })).toBe("The customer paid twice. Settled");
+  });
+
+  it("who doesn't see them reads 'Ask a manager'", () => {
+    const pages = shownPages([page({ state: "paid" })], NOW);
+    expect(text({ pages, askManager: true })).toBe("Online payment Paid Check now Ask a manager.");
+    expect(text({ pages, askManager: true }, "th")).toContain("สอบถามผู้จัดการ");
+    expect(text({ pages })).not.toContain("manager");
   });
 
   it("a code the screen doesn't know still says that somebody must look", () => {

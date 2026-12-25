@@ -4710,12 +4710,15 @@
       "waiting": "Waiting for the customer",
       "checking": "Still checking",
       "paid": "Paid",
+      "refunded": "Refunded",
+      "charged_back": "Taken back by the bank",
       "held": "Held",
       "taken": "Taken from the hold",
       "ended": "Ended"
     },
     "until": "open until {time}",
     "notAgain": "Please don't take it again.",
+    "askManager": "Ask a manager.",
     "unread": "The online payments can't be shown right now.",
     "check": {
       "button": "Check now",

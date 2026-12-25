@@ -330,7 +330,7 @@ const REVIEWED_PUBLIC: Record<string, string> = {
 
   // ---- The payment engine (20270101003950). No provider is asked under a lock.
   "public.open_payment_page":
-    "The order's row for no key update, then start_payment_page() (above), which takes it again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
+    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
   "public.payment_pages_to_look_at":
     "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
   "public.payment_accounts_to_ask":

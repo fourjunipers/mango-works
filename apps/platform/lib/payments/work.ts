@@ -75,6 +75,9 @@ export async function runPaymentWork(
       report.trouble += 1;
       return;
     }
+    // What a provider no longer remembers can't be asked for: somebody compares
+    // that time with its Dashboard by hand.
+    if (account.gap_from) engine.report({ what: "changes_gap", detail: `from ${account.gap_from}` });
     // One stretch after the other: the provider's "until" may lie hours before
     // now, or only minutes in a busy account. Each question starts at exactly
     // the last "until"; only a run's first starts earlier, by

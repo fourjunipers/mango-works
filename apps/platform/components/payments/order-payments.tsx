@@ -22,7 +22,7 @@ export async function OrderPayments({
   if (!paymentsConfig()) return null;
   const read = await readOrderPayments(await createClient(), tenant.id, orderId);
   if (read === "not_allowed") return null;
-  if (read && read.pages.length === 0 && read.red_lines.length === 0) return null;
+  if (read && read.pages.length === 0 && read.red_lines.length === 0 && !read.ask_manager) return null;
   return (
     <PaymentLines
       slug={slug}
@@ -30,6 +30,7 @@ export async function OrderPayments({
       timeZone={tenant.timezone}
       pages={read ? shownPages(read.pages, new Date().getTime()) : null}
       redLines={read?.red_lines ?? []}
+      askManager={read?.ask_manager}
     />
   );
 }
