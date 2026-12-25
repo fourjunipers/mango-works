@@ -3805,3 +3805,6 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `OrderPage.canceled.mail.unclear` | We don't know if the email reached the customer. They may get it twice if you send it again. | ไม่แน่ใจว่าอีเมลถึงลูกค้าหรือไม่ ถ้าส่งอีกครั้ง ลูกค้าอาจได้รับซ้ำ |
 | `OrderPage.canceled.mail.send` | Send email | ส่งอีเมล |
 | `OrderPage.canceled.mail.again` | Send again | ส่งอีกครั้ง |
+| `OrderActions.refusal.nothing_to_send` | There is no email to send for this order now. | ตอนนี้ไม่มีอีเมลที่ต้องส่งสำหรับออเดอร์นี้ |
+| `OrderActions.refusal.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
+| `OrderActions.refusal.may_have_been_sent` | The last email may have arrived. Look at the order again before you send another. | อีเมลครั้งก่อนอาจส่งถึงแล้ว กรุณาดูออเดอร์อีกครั้งก่อนส่งซ้ำ |

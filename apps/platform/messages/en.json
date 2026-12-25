@@ -3105,7 +3105,10 @@
       "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
-      "not_found_unit_charge": "This vehicle is no longer in the fleet."
+      "not_found_unit_charge": "This vehicle is no longer in the fleet.",
+      "nothing_to_send": "There is no email to send for this order now.",
+      "no_email": "The customer has no email address. Tell them another way.",
+      "may_have_been_sent": "The last email may have arrived. Look at the order again before you send another."
     },
     "working": "Working…",
     "back": "Back",
