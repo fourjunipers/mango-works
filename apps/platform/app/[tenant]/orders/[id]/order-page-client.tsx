@@ -54,6 +54,7 @@ import type { OrderViewRead } from "@/lib/order-view-read";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
 import {
+  cardRefusal,
   choosePayment,
   chooseWay,
   mayRefundByCard,
@@ -783,6 +784,7 @@ function MoneyForm({
 }) {
   const t = useTranslations("OrderActions.money");
   const tWay = useTranslations("OrderPage.payments.method");
+  const tPaid = useTranslations("OrderActions.paidBy");
   const f = useOrderFormat(order.currency, order.timeZone);
   const [amount, setAmount] = useState(() =>
     suggested > 0 ? moneyInputValue(suggested, order.currency) : "",
@@ -799,7 +801,9 @@ function MoneyForm({
         : { paymentId, method: way },
     );
   const [note, setNote] = useState("");
-  const needsPayment = kind === "refund" && refundNeedsPayment(method, paymentId);
+  const needsPayment = kind === "refund" && refundNeedsPayment(method, paymentId, payments);
+  const notByCard =
+    kind === "refund" ? cardRefusal({ paymentId, method }, offered, payments) : null;
   const [key] = useState(() => crypto.randomUUID());
   const minor = parseMoney(amount, order.currency);
   const invalid = amount !== "" && (minor === null || minor <= 0);
@@ -875,7 +879,7 @@ function MoneyForm({
         value={method}
         onChange={setMethod}
       />
-      {kind === "refund" && method === "terminal" && (
+      {kind === "refund" && method === "terminal" && !notByCard && (
         <p
           data-testid="refund-terminal-first"
           className="mt-2 rounded-lg border border-highlight-border bg-highlight px-3 py-2.5 text-sm font-medium text-highlight-foreground"
@@ -899,14 +903,25 @@ function MoneyForm({
             </option>
             {payments.map((p) => (
               <option key={p.id} value={p.id}>
-                {f.money(p.amount)} · {f.short(p.receivedAt)}
-                {p.method === "terminal" && ` · ${tWay("terminal")}`}
+                {t("refundLeft", { left: f.money(p.left), amount: f.money(p.amount) })}
+                {p.method && ` · ${tWay(p.method)}`} · {f.short(p.receivedAt)}
               </option>
             ))}
           </select>
         </div>
       )}
-      {other && (
+      {notByCard && (
+        <p
+          role="alert"
+          data-testid="refund-not-by-card"
+          className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
+        >
+          {t(notByCard.credit ? "cardNotForCredit" : "cardNotForPayment", {
+            paid: tPaid(notByCard.paid),
+          })}
+        </p>
+      )}
+      {other && !notByCard && (
         <div
           role="alert"
           data-testid="refund-other-payment"

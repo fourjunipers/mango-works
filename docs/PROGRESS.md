@@ -39,7 +39,7 @@ Migration `20270101003740`; `docs/platform/credit-card-functions.md` lists each 
 - Staff note a payment taken on the bank's terminal, and its refund, as "Credit card" (`terminal`). `card` stays a payment a provider confirmed; the screens call it "Card (online)" now, papers keep "Card".
 - Never for a deposit (`payments_terminal_check`). A refund by it names the terminal payment it gives back.
 - Not cash: the cash close lists it under the other takings. It has its own line and filter in Sales, and its word in the file, in History and on the papers.
-- The refund window starts on the latest payment that has the whole credit left, and suggests Credit card if that one was by card.
+- The refund window starts on the latest payment that has the whole credit left, and suggests Credit card if that one was by card. The way never changes to another by itself after that: Credit card on a credit of a cash payment is said to be wrong, and staff choose. The list shows what is left of each payment.
 - Papers stay at template version 1: a paper keeps the code of its way, the words come from a list, and one entry was added.
 - "Own dates" in Reports is "Select dates".
 

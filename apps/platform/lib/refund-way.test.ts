@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  cardRefusal,
   choosePayment,
   chooseWay,
   refundablePayments,
@@ -52,8 +53,8 @@ describe("the payment and the way follow each other", () => {
   it("a card payment chosen: by card", () => {
     expect(choosePayment("card", "cash", list)).toEqual({ paymentId: "card", method: "terminal" });
   });
-  it("another payment chosen while the card was: cash; another way stays", () => {
-    expect(choosePayment("cash", "terminal", list)).toEqual({ paymentId: "cash", method: "cash" });
+  it("another payment chosen: the way stays, Credit card too; staff change it themselves", () => {
+    expect(choosePayment("cash", "terminal", list)).toEqual({ paymentId: "cash", method: "terminal" });
     expect(choosePayment("cash", "transfer", list)).toEqual({ paymentId: "cash", method: "transfer" });
   });
   it("the card chosen: the one card payment is named; of two, staff name it", () => {
@@ -67,9 +68,20 @@ describe("the payment and the way follow each other", () => {
     expect(chooseWay("cash", "card", list)).toEqual({ paymentId: "card", method: "cash" });
   });
   it("by card with no payment named can't be sent", () => {
-    expect(refundNeedsPayment("terminal", "")).toBe(true);
-    expect(refundNeedsPayment("terminal", "card")).toBe(false);
-    expect(refundNeedsPayment("cash", "")).toBe(false);
+    expect(refundNeedsPayment("terminal", "", list)).toBe(true);
+    expect(refundNeedsPayment("terminal", "cash", list)).toBe(true);
+    expect(refundNeedsPayment("terminal", "card", list)).toBe(false);
+    expect(refundNeedsPayment("cash", "", list)).toBe(false);
+  });
+  it("Credit card on a payment it didn't take: said, with how that one was paid; nothing for another way", () => {
+    const by = (paymentId: string, method: "terminal" | "cash") => ({ paymentId, method });
+    expect(cardRefusal(by("card", "terminal"), "cash", list)).toEqual({ paid: "cash", credit: true });
+    expect(cardRefusal(by("cash", "terminal"), null, list)).toEqual({ paid: "cash", credit: false });
+    expect(cardRefusal(by("card", "terminal"), null, list)).toBeNull();
+    expect(cardRefusal(by("", "terminal"), null, list)).toBeNull();
+    expect(cardRefusal(by("card", "terminal"), "card", list)).toBeNull();
+    expect(cardRefusal(by("card", "cash"), "cash", list)).toBeNull();
+    expect(cardRefusal(by("x", "terminal"), null, [pay("x", null, 1)])).toEqual({ paid: "other", credit: false });
   });
 });
 
