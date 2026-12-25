@@ -3,6 +3,7 @@
  * section 2), for its tests and its pictures. No real customer, bike or plate.
  * The figures are filled in by hand, as the database would give them.
  */
+import { vatOfGross } from "@mango/core/payment-vat";
 import { DEFAULT_RULES } from "@mango/core/rental-days";
 import { depositToGiveBack, depositWord, type DepositMode } from "@/lib/deposit-rule";
 import type { SheetInput, SheetMay } from "@/lib/order-sheet";
@@ -82,6 +83,7 @@ function order(over: Partial<Omit<OrderView, "payments">> & { payments?: Partial
   const { payments, ...rest } = over;
   const charges = rest.charges ?? [charge()];
   const total = charges.reduce((sum, c) => sum + (c.status.kind === "void" ? 0 : c.total), 0);
+  const vat = Number(vatOfGross(BigInt(total), 700));
   return {
     id: "o1", number: 1042, code: "K7QX4M", status: "reserved", stageCounts: { out: 0, reserved: 1, returned: 0 },
     channel: "walk_in", currency: "THB", timeZone: "Asia/Bangkok", locationName: "Old Town", returnLocationName: null,
@@ -93,8 +95,8 @@ function order(over: Partial<Omit<OrderView, "payments">> & { payments?: Partial
       earlierOrders: 2, note: null, depositWaived: false,
     },
     totals: {
-      listTotal: null, priceChanges: null, coupon: null, credits: null, total, net: Math.round(total / 1.07),
-      vat: total ? [{ rateBp: 700, amount: total - Math.round(total / 1.07) }] : [], taxInclusive: true, deposit: baht(2000),
+      listTotal: null, priceChanges: null, coupon: null, credits: null, total, net: total - vat,
+      vat: total ? [{ rateBp: 700, amount: vat }] : [], taxInclusive: true, deposit: baht(2000),
     },
     ...rest,
     charges,
