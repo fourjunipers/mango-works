@@ -24,6 +24,9 @@ export type PretendFaults = {
   noParents: number;
   noType: number;
   noTrashed: number;
+  binLag: boolean;
+  silentFolders: boolean;
+  noTrashedFolders: boolean;
   refuseRemoval: boolean;
   answerAs: { sub: string; email: string } | null;
   rotateRefresh: number;

@@ -81,6 +81,16 @@ export const emptyState = () => ({
     noType: 0,
     /** The next n answers about a file leave out whether it is in the bin. */
     noTrashed: 0,
+    /**
+     * Right after a folder goes into the bin, Drive still answers "not in
+     * the bin" for what lies in it (seen at the sitting of 25 Dec 2026). The
+     * folder's own answer is right at once.
+     */
+    binLag: false,
+    /** A question about a folder is not answered. */
+    silentFolders: false,
+    /** An answer about a folder leaves out whether it is in the bin. */
+    noTrashedFolders: false,
     /** A removal is refused (403), and not done. */
     refuseRemoval: false,
     /**
@@ -274,7 +284,9 @@ export function createPretendDrive(store) {
     const about = (id, file) => {
       const answer = shown(id, file, fields);
       // Drive says it of a file in a folder that is in the bin, too.
-      if ("trashed" in answer) answer.trashed = inBin(state, id);
+      // Right after the folder went there it doesn't yet (binLag).
+      if ("trashed" in answer) answer.trashed = state.faults.binLag ? file.trashed : inBin(state, id);
+      if (file.mimeType === FOLDER && state.faults.noTrashedFolders) delete answer.trashed;
       if ("sha256Checksum" in answer && state.faults.noChecksum > 0) {
         state.faults.noChecksum -= 1;
         delete answer.sha256Checksum;
@@ -388,6 +400,10 @@ export function createPretendDrive(store) {
               headers: { "content-type": file.mimeType, "content-disposition": `inline; filename="${file.name}"` },
             }),
           );
+        if (file.mimeType === FOLDER && state.faults.silentFolders) {
+          save(state);
+          throw new TypeError("fetch failed");
+        }
         return done(json(200, about(id, file)));
       }
       if (method === "DELETE") {
