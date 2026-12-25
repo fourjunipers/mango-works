@@ -371,7 +371,8 @@
       "coupons": "Coupons",
       "bookingRules": "Booking rules",
       "orders": "Orders",
-      "fleetCare": "Fleet care"
+      "fleetCare": "Fleet care",
+      "agreement": "Agreement"
     },
     "pricing": {
       "title": "Pricing and tax",
@@ -763,6 +764,84 @@
         "tryAgain": "Someone else is saving at the same moment. Nothing was saved: try again.",
         "saveFailed": "Could not save. Nothing was changed: try again.",
         "noShowWait": "Enter whole minutes from 0 to 1,440."
+      }
+    },
+    "agreement": {
+      "title": "Agreement",
+      "intro": "The rental agreement your customers will read and sign.",
+      "notUsedYet": "You can prepare the agreement here. It is not used yet: customers can't see or sign it until their page is ready.",
+      "languages": {
+        "legend": "Language",
+        "help": "One language is enough. If you write both, customers choose which one to read.",
+        "written": "written",
+        "empty": "empty"
+      },
+      "language": {
+        "en": "English",
+        "th": "Thai"
+      },
+      "signs": {
+        "label": "How to type it",
+        "heading": "<sign># Fuel</sign> a heading",
+        "bullet": "<sign>- Helmet</sign> a bullet",
+        "number": "<sign>1. Fuel</sign> a numbered line, with a space after the number; <sign>4.2</sign> and <sign>a)</sign> work too",
+        "deeper": "<sign>  - Helmet</sign> two spaces in front: one level deeper",
+        "bold": "<sign>**Helmet**</sign> bold",
+        "paragraph": "Leave an empty line between paragraphs.",
+        "only": "These signs work only in Terms and Privacy notice."
+      },
+      "look": "Finished look",
+      "lookEmpty": "Your text appears here as customers will see it.",
+      "struck": "The pasted text had struck-through passages. Please check them: they are in the text now.",
+      "terms": {
+        "title": "Terms",
+        "intro": "Type or paste your text. A paste keeps the words, the paragraphs and the typed numbers; colours, sizes, bold and pictures are left out, and tables lose their columns.",
+        "box": "Your terms",
+        "placeholder": "# First heading\nYour text"
+      },
+      "ticks": {
+        "title": "Tick boxes",
+        "intro": "Up to five sentences the customer must tick before signing, in your words. Leave a box empty if you don't need it.",
+        "box": "Tick box {number}"
+      },
+      "question": {
+        "title": "Cover question",
+        "intro": "One question with two answers, in your words. The customer must choose one. Leave all three empty for no question.",
+        "ask": "Question",
+        "yes": "Answer that counts as Yes",
+        "yesHelp": "Staff will see: “Cover: Yes”.",
+        "no": "Answer that counts as No",
+        "noHelp": "Staff will see: “Cover: No”."
+      },
+      "notice": {
+        "title": "Privacy notice",
+        "intro": "What you do with the customer's details. It will stand above the boxes the customer fills in.",
+        "box": "Your privacy notice",
+        "placeholder": "Your text",
+        "missing": "There is no privacy notice yet ({languages}). Please add one before customers sign."
+      },
+      "saveHelp": "Save makes a new version. Older versions are kept and never change.",
+      "saved": "Saved as version {version}.",
+      "version": "Version {version} is saved.",
+      "noVersion": "Nothing is saved yet.",
+      "errors": {
+        "noTerms": "Write the terms in this language, or empty its other boxes.",
+        "noQuestion": "Write the question, or empty both answers.",
+        "noAnswer": "A question needs both answers. Write this one.",
+        "tooLong": "This is too long. The most is {most, number} letters.",
+        "marks": "Line {line}: too many marks on one letter to print.",
+        "lettersInLine": "Line {line}: {letters} can't be printed.",
+        "letters": "{letters} can't be printed.",
+        "otherTicks": "{other} has a sentence in this box. Write it in this language too, or empty both.",
+        "otherQuestion": "{other} has a cover question. Write it in this language too, or leave it out of both.",
+        "check": "{count, plural, one {Not saved. Please check the marked place.} other {Not saved. Please check the # marked places.}}",
+        "stale": "Not saved: version {version} was saved meanwhile. Nothing was overwritten, and your text is still here. Open the saved version beside it and copy over what you need.",
+        "staleOpen": "Open the saved version",
+        "not_allowed": "Only an owner or a manager can save the agreement.",
+        "try_again": "Someone else is saving at the same moment. Nothing was saved: try again.",
+        "failed": "Could not save. Nothing was changed: try again.",
+        "signed_out": "Your sign-in has ended, so nothing was saved. Your text is still here. Please sign in again in another tab, then press Save.",
+        "no_answer": "No answer came back, so it may have been saved. Your text is still here: press Save again. It won't be saved twice. If that doesn't help, please sign in again in another tab, then press Save."
       }
     }
   },

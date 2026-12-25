@@ -278,6 +278,8 @@ describe("the feeders keep platform.users equal to auth.users", () => {
 
 /** Every foreign key from public, platform and platform_private to platform.users or auth.*. */
 const USER_KEYS = [
+  // The rental agreement's texts (20270101003400): who saved the version.
+  "platform.agreement_versions.created_by no action",
   "platform.audit_events.actor no action",
   "platform.cash_closes.closed_by no action",
   "platform.cash_closes.reopened_by no action",
