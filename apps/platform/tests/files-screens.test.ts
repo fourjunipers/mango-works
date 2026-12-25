@@ -60,6 +60,9 @@ describe("the words of file storage", () => {
   });
 });
 
+/** The photo field: the list, the two buttons, and the photos that wait for a new customer. */
+const fieldFiles = ["record-files", "photo-buttons", "waiting-photos"].map((name) => `components/files/${name}.tsx`);
+
 describe("Settings, File storage", () => {
   const page = code("app/[tenant]/settings/files/page.tsx");
   const buttons = code("app/[tenant]/settings/files/storage-actions.tsx");
@@ -97,11 +100,11 @@ describe("Settings, File storage", () => {
   });
 
   it("uses no link of Next's own, which may load a page in advance: an opening is logged", () => {
-    for (const source of [page, buttons, code("components/files/record-files.tsx")]) expect(source).not.toMatch(/from "next\/link"/);
+    for (const source of [page, buttons, ...fieldFiles.map(code)]) expect(source).not.toMatch(/from "next\/link"/);
   });
 
   it("every button and link is 44 px high", () => {
-    for (const source of [buttons, code("components/files/record-files.tsx")]) {
+    for (const source of [buttons, fieldFiles.map(code).join("\n")]) {
       const controls = [...source.matchAll(/<(Button|a|label)\b[^>]*>/g)].map((m) => m[0]);
       expect(controls.length).toBeGreaterThan(2);
       for (const control of controls) expect(control).toMatch(/\bh-11\b|underline/);
@@ -111,14 +114,25 @@ describe("Settings, File storage", () => {
 
 describe("a record's files (components/files/record-files.tsx)", () => {
   const field = code("components/files/record-files.tsx");
+  const send = code("components/files/send-photo.ts");
 
   it("the field stands in no form: a photo that fails takes no typed text with it", () => {
     expect(field).not.toMatch(/<form\b|ActionForm|useActionState/);
-    expect(field).toMatch(/fetch\("\/api\/files", \{ method: "POST", body: form \}\)/);
+    expect(send).toMatch(/fetch\("\/api\/files", \{ method: "POST", body: form \}\)/);
   });
 
   it("a photo is shrunk and redrawn in the browser before it is sent", () => {
-    expect(field.indexOf("shrinkPhoto(")).toBeGreaterThan(0);
-    expect(field.indexOf("shrinkPhoto(")).toBeLessThan(field.indexOf('fetch("/api/files"'));
+    // One place sends, and takes only what readyPhoto() made.
+    expect(send).toMatch(/export async function readyPhoto\([\s\S]*?shrinkPhoto\(/);
+    expect(send).toMatch(/photo: ReadyPhoto,\n\): Promise<PhotoSent>/);
+    for (const source of fieldFiles.map(code)) {
+      expect(source).not.toMatch(/fetch\("\/api\/files"|shrinkPhoto/);
+      if (source.includes("sendPhoto({")) expect(source.indexOf("await readyPhoto(")).toBeGreaterThan(0);
+    }
+  });
+
+  it("nothing of a photo is kept in the browser: it is in the page's memory only", () => {
+    for (const source of [send, ...fieldFiles.map(code)])
+      expect(source).not.toMatch(/localStorage|sessionStorage|indexedDB|caches\.|createObjectURL/);
   });
 });

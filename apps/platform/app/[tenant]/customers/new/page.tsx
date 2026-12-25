@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page";
 import { countryChoices, languageChoices } from "@/lib/customer-choices";
 import { canSeeCustomers, emptyCustomer } from "@/lib/customers";
 import { customersReady } from "@/lib/customers-data";
+import { photoField } from "@/lib/files/customer-photos";
 import { requireMembership } from "@/lib/session";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,6 +25,7 @@ export default async function NewCustomerPage({
   const ready = canSeeCustomers(membership.role)
     ? await customersReady(membership.tenant.id)
     : ({ ok: false, reason: "not_allowed" } as const);
+  const photos = ready === true ? await photoField(membership) : null;
   return (
     <>
       <BackLink href={`/${slug}/customers`} label={t("back")} />
@@ -31,9 +33,11 @@ export default async function NewCustomerPage({
       {ready === true ? (
         <CustomerForm
           slug={slug}
-          initial={emptyCustomer}
+          // The passport number shows with the photos: file storage is on.
+          initial={photos ? { ...emptyCustomer, passport_number: "" } : emptyCustomer}
           countries={countryChoices(locale, "")}
           languages={languageChoices(locale, "")}
+          photos={photos}
         />
       ) : (
         <CustomersClosed reason={ready.reason} />

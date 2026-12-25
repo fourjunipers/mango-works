@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
   // The papers' PDF library reads files of its own: run it from
   // node_modules, not from a bundle.
   serverExternalPackages: ["pdfkit"],
+  // A development server prints what each server function was sent: a typed
+  // passport number would stand there in plain text.
+  logging: { serverFunctions: false },
   // Nothing imports the papers' fonts (lib/papers/fonts.ts reads them), so
   // say which routes need them beside the server's code: the sample, and
   // the route that sends a paper (/[tenant]/papers/[id]/pdf, part 2.1).

@@ -3620,7 +3620,8 @@
       "language": "Language",
       "local_address": "Local address",
       "notes": "Notes",
-      "tags": "Tags"
+      "tags": "Tags",
+      "passport_number": "Passport number"
     },
     "form": {
       "addTitle": "Add customer",
@@ -3644,7 +3645,8 @@
         "tooLong": "This is too long.",
         "emailInvalid": "Check the email address.",
         "tagTooLong": "A tag can have 40 characters at most.",
-        "tooManyTags": "A customer can have 20 tags at most."
+        "tooManyTags": "A customer can have 20 tags at most.",
+        "numberLetters": "Use only the letters A to Z, digits, spaces, / and -."
       }
     },
     "duplicates": {
@@ -3791,7 +3793,15 @@
         "server_error": "The shop's system couldn't do this. Nothing was merged. Try again.",
         "no_answer": "No answer came back. The two may have been merged: look at the profile before you try again. What you chose is kept.",
         "read_failed": "These two customers couldn't be read. Try again."
-      }
+      },
+      "photos": "{count, plural, one {# document photo moves} other {# document photos move}}.",
+      "whichNumber": "Which passport number stays?",
+      "numberOf": "{number}, {name}",
+      "numberUnreadable": "{name}: this number can't be read any more",
+      "numberOther": "The other number will be lost.",
+      "numberNeeded": "Choose which passport number stays.",
+      "notShown": "can't be shown here",
+      "numberChanged": "{name}'s passport number was changed. Check it."
     },
     "delete": {
       "title": "Delete customer",
@@ -3803,7 +3813,9 @@
         "details": "Phone, email, LINE ID, local address, notes, tags and language",
         "account": "The link to a Moto Mangos account",
         "flag": "“Do not rent” and its reason",
-        "history": "These details go from the change history too, and from the history of customers who were merged into this one."
+        "history": "These details go from the change history too, and from the history of customers who were merged into this one.",
+        "number": "The passport number",
+        "photos": "{count, plural, one {# document photo} other {# document photos}}, from Google Drive too"
       },
       "stays": {
         "title": "What stays",
@@ -3852,7 +3864,15 @@
         "unread": "Whether a tax paper is still missing can't be read right now. Look at Papers first.",
         "open": "Open Papers",
         "stay": "Tax papers already issued keep the name, address and tax ID, because the law asks for it."
-      }
+      },
+      "filesLeft": "{count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive.",
+      "filesLeftLink": "See what is left in Settings",
+      "filesLeftUnknown": "We couldn't check whether photos are still in Google Drive."
+    },
+    "number": {
+      "unreadable": "Can't be read, type it again.",
+      "failed": "The passport number couldn't be read. Refresh the page.",
+      "help": "As printed in the passport. You can leave it empty."
     }
   },
   "Cash": {
@@ -4279,6 +4299,7 @@
       "generic": "That didn't work. Refresh the page."
     },
     "photos": {
+      "title": "Documents",
       "kind": "Kind of document",
       "none": "No photo yet.",
       "row": "{type}, added on {date} by {name}",
@@ -4286,7 +4307,6 @@
       "open": "Open",
       "delete": "Delete",
       "deleteQuestion": "Delete this file from Google Drive for good? There is no way back.",
-      "add": "Add a photo",
       "adding": "Sending…",
       "checking": "{count, plural, one {# photo is} other {# photos are}} still being checked.",
       "failed": "This photo didn't arrive. Refresh the page and add it again.",
@@ -4304,7 +4324,19 @@
         "not_connected": "Google Drive is not connected.",
         "not_allowed": "You can't do that.",
         "not_found": "This customer is no longer there."
-      }
+      },
+      "take": "Take photo",
+      "choose": "Choose from phone",
+      "chooseFile": "Choose a file",
+      "count": "{count, plural, one {# photo} other {# photos}}",
+      "waiting": "They are sent when you save the customer.",
+      "remove": "Remove",
+      "removeOne": "Remove {type}",
+      "sending": "Customer saved. Sending photo {number} of {count}…",
+      "notArrived": "{count, plural, one {The customer is saved, but # photo didn't arrive. Add it again on their page.} other {The customer is saved, but # photos didn't arrive. Add them again on their page.}}",
+      "notArrivedOne": "{type}: {why}",
+      "openCustomer": "Open the customer",
+      "listFailed": "The photos couldn't be read. Refresh the page."
     }
   },
   "Reports": {

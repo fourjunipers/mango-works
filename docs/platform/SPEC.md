@@ -10,7 +10,7 @@ Yes, Claude Code can build this. It can match Booqable's core features and quali
 
 - Every vehicle is a unique unit with a plate, VIN, tax and insurance log, odometer, service schedule, purchase/sale price and lifetime profit. Booqable treats vehicles as generic stock items.
 - A guided check-out/check-in on a phone: photos, fuel, odometer, a tap-to-mark damage diagram and a signed contract.
-- Customer KYC: passport, driving licence and IDP capture with expiry checks, plus deposit tracking.
+- Customer KYC: passport, driving licence and IDP photos and the passport number, plus deposit tracking.
 - Long-term rentals as a first-class flow: monthly rates, extensions, recurring payments and renewal reminders.
 - Thailand-ready: THB, Thai VAT, PromptPay, and LINE notifications next to email.
 
@@ -271,8 +271,7 @@ The core idea: renters book a **model** (e.g. Honda PCX 160). Staff assign a spe
 | price\_structures | model\_id, day\_totals (1–30, from anchors 1/7/14/21/30), hourly\_rate (optional); beyond 30 days derived from the 30-day total | Example: 30 days ฿5,500 → 45 days ฿8,250, 60 days ฿11,000, 90 days ฿16,500 |
 | price\_rules | scope (model or all), date range or weekdays, adjustment (% or fixed), priority | Seasonal, weekend, holiday |
 | coupons | code, kind, value, limits, valid range |  |
-| customers | name, email, phone, line\_id, nationality, language, dob, local\_address, tags, custom\_fields, deposit\_waived, blacklisted, notes, archived\_at | Phase 3 builds name, phone, email, LINE, nationality, language and notes. Customer profiles PR 1 (`20270101001600`) builds local\_address, tags (up to 20, each up to 40 characters), "Do not rent" (do\_not\_rent with do\_not\_rent\_reason, do\_not\_rent\_at and do\_not\_rent\_by; it is the spec's blacklisted, set by owners and managers through `set_customer_flag()`), and the columns a merge and a deletion fill: merged\_into\_id, merged\_at, merged\_by, anonymised\_at, anonymised\_by. Merging two customers is `merge_customers()` (`20270101002700`, owners and managers; no screen yet): every order, coupon use and message moves to the kept customer, no amount changes, and the merged one stays as an emptied, archived row that names it. Deleting a customer is `anonymise_customer()` (`20270101002900`, owners only; no screen yet): phone, email, LINE, local address, notes, tags, language, the Moto Mangos link and "Do not rent" with its reason, time and person are erased, in the row and in the change history (the flag itself, its time and its person stay in the history); the name and the nationality stay in both, so past orders still show them (Mark, 23 Dec 2026); every order and amount stays. It is refused while an order is open or a deposit or a card hold is held, and money owed or in credit needs the owner's tick. It can't be undone. A merged or anonymised customer is never changed again (`customers_guard`). dob, custom\_fields and deposit\_waived are not built |
-| customer\_documents | customer\_id, kind (passport, licence, IDP, visa), number, country, expires\_at, images (rows in files naming this document as owner kind and id, slots front and back; each file's delete\_after is set by the shop's document\_retention\_months after the rental closes, held while a case is open), verified\_by, delete\_after | Files live in the shop's Drive; access logged |
+| customers | name, email, phone, line\_id, nationality, language, dob, local\_address, tags, custom\_fields, deposit\_waived, blacklisted, notes, archived\_at | Phase 3 builds name, phone, email, LINE, nationality, language and notes. Customer profiles PR 1 (`20270101001600`) builds local\_address, tags (up to 20, each up to 40 characters), "Do not rent" (do\_not\_rent with do\_not\_rent\_reason, do\_not\_rent\_at and do\_not\_rent\_by; it is the spec's blacklisted, set by owners and managers through `set_customer_flag()`), and the columns a merge and a deletion fill: merged\_into\_id, merged\_at, merged\_by, anonymised\_at, anonymised\_by. Merging two customers is `merge_customers()` (`20270101002700`, owners and managers; no screen yet): every order, coupon use and message moves to the kept customer, no amount changes, and the merged one stays as an emptied, archived row that names it. Deleting a customer is `anonymise_customer()` (`20270101002900`, owners only; no screen yet): phone, email, LINE, local address, notes, tags, language, the Moto Mangos link and "Do not rent" with its reason, time and person are erased, in the row and in the change history (the flag itself, its time and its person stay in the history); the name and the nationality stay in both, so past orders still show them (Mark, 23 Dec 2026); every order and amount stays. It is refused while an order is open or a deposit or a card hold is held, and money owed or in credit needs the owner's tick. It can't be undone. A merged or anonymised customer is never changed again (`customers_guard`). passport\_number (encrypted, with a keyed fingerprint; file storage part 4) is optional and is read by owner, manager and staff; the customer's document photos are rows in `files` naming the customer. dob, custom\_fields and deposit\_waived are not built |
 | storage\_connections | scope (tenant or platform), tenant\_id, provider, account\_id, account\_email, root\_folder\_id, folder\_ids, state, granted\_scopes, grant\_expires\_at, connected\_by, connected\_at, last\_ok\_at, last\_error, encrypted refresh token | One active per shop, plus Mango Works' own; owner connects; token readable by no signed-in role (file-storage-design §2.5) |
 | files | tenant\_id, connection\_id, owner\_kind, owner\_id, slot, client\_key, provider\_file\_id, preview\_file\_id, name, mime, size, sha256, state, source, created\_by, delete\_after, deleted\_at | A link to one file in the shop's Drive; names its owner, so no owning table carries a file column; no path or URL stored |
 | file\_access\_log | tenant\_id, file\_id, kind, user\_id, action, purpose, at | Append-only; written in the same call that opens the file |
@@ -321,7 +320,7 @@ A simple installable app for front-desk staff and mechanics, separate from the f
 &#91;embedded content: staff app · 4 tabs, wireframe\]
 
 1. **Dashboard: what's coming up.** Four tabs, each showing its items once: Today, Tomorrow, Upcoming (the next 7 days after tomorrow) and Late. Today, Tomorrow and Upcoming list pickups, returns, deliveries/collections, services due and tax/insurance renewals due. Late lists overdue bikes, missed pickups, deliveries and collections, overdue services and renewals, failed scheduled card charges and unpaid orders past their deadline. Each tab shows its item count, and Late is highlighted when it isn't empty. Each item opens the order or bike. A Refresh button reloads the list.
-2. **Orders: find any order.** One search box for order number, customer name, phone, passport number or plate. Quick filters: today, upcoming, out now, overdue, unpaid. Opening an order shows its details and the actions for its status: check out, check in, extend, take payment, resend agreement, call or LINE the customer.
+2. **Orders: find any order.** One search box for order number, customer name, phone or plate. Quick filters: today, upcoming, out now, overdue, unpaid. Opening an order shows its details and the actions for its status: check out, check in, extend, take payment, resend agreement, call or LINE the customer.
 3. **New order: book and take payment.** Pick dates → see the bikes available → choose the customer (search, or add a new one and photograph passport and licence) → extras and delivery → price with any discount → sign the agreement on screen → take payment: PromptPay QR on screen, payment link by LINE/email, card saved for a later charge, or cash. Card tap-on-phone (Stripe Tap to Pay) is added in Phase 12, close to completion.
 4. **Maintenance: bike lookup.** Search by plate or scan the bike's QR. The bike card shows key numbers, GPS tracker, tax and insurance status and the service tasks due. Actions: update odometer, log a service job, record a renewal, mark the bike in or out of maintenance. Below the search: a list of every task due or overdue across the fleet.
 
@@ -393,7 +392,7 @@ The full admin (settings, pricing, reports, fleet setup) stays in the desktop we
 ### Check-out and check-in (phone-first)
 
 1. Scan the unit's QR, or pick the unit.
-2. Confirm customer documents are on file and valid (licence class matches the vehicle, licence and passport not expired).
+2. Look at the customer's papers: the licence fits the vehicle, and licence and passport are in date. The platform keeps no dates and blocks nothing (decided 23 Dec 2026).
 3. Record odometer and fuel level (fuel gauge slider).
 4. Take guided photos: front, back, left, right, dash; extra photos optional. Without a connected Google Drive the check-out completes without photos, and the screen warns clearly, before this step and again where the hand-over is confirmed, that no photos will be kept (decided 20 Nov 2026).
 5. Tap to mark existing damage on a vehicle diagram (scratch, dent, crack, missing), with a photo per mark.
@@ -406,7 +405,7 @@ Check-in repeats steps 1, 3, 4, 5 and 6, then shows the out/in comparison side b
 ### Traffic fines
 
 - Staff enter a fine: plate, date and time, place, offence, amount, fine reference and a photo of the notice.
-- The system finds which order had that bike at that moment and shows the customer, their passport and licence numbers and the signed agreement.
+- The system finds which order had that bike at that moment and shows the customer, their passport number and the signed agreement.
 - One tap emails (and LINEs) the customer the fine notice, adds the fine plus the shop's admin fee to the order, and takes it from the saved card or deposit if the agreement allows, or sends a payment link.
 - Each fine is tracked: received, customer notified, paid by customer, paid to police, closed. Fines with no matching order (bike was in the shop) are flagged for staff.
 - Fines appear on the bike's timeline and the customer's history.
@@ -414,15 +413,15 @@ Check-in repeats steps 1, 3, 4, 5 and 6, then shows the out/in comparison side b
 ### Customers and KYC
 
 - Profile with nationality, phone, LINE, email, local address and tags; full order history and lifetime value.
-- Documents: passport and driving licence (plus IDP or visa if needed), with number, expiry, front/back photos and who verified them. An expired document blocks pickup. Never hold the original passport.
-- Online booking collects documents at checkout or by a pre-arrival link: a signed link for one document record, with size and count caps, an expiry and rate limits, writing into the shop's Drive; staff check every file it brings (file-storage-design §3.5; built in Phase 4).
+- Documents: photos of the passport and driving licence (plus IDP or visa if needed), kept in the shop's Drive, and the passport number, typed in once, optional, stored encrypted and printed on the rental agreement. No expiry dates are kept, and no document blocks a pickup (decided 23 Dec 2026). Never hold the original passport.
+- Online booking collects documents at checkout or by a pre-arrival link: a signed link for one customer, with size and count caps, an expiry and rate limits, writing into the shop's Drive; staff check every file it brings (file-storage-design §3.5; built in Phase 4).
 - Blacklist with reason (within the shop only, never shared across shops).
 
 **Is storing passport and licence copies legal?** Yes, under Thailand's PDPA, if it's handled properly. The PDPA treats these copies as personal data. A shop can keep them when it has a clear purpose: identifying the renter, the rental contract, traffic fines, theft and accidents. The platform builds in what the law expects:
 
 1. A privacy notice shown and accepted at booking or check-out, saying what is collected, why, and for how long.
-2. Only the data needed: document number, expiry and photos. No other ID cards.
-3. Access limited by role and logged: who viewed which document and when.
+2. Only the data needed: the passport number and document photos. No other ID cards.
+3. Access limited by role: owner, manager and staff. Every opening of a document photo through the platform is logged, who and when. Views of the passport number are not logged, and openings in Google Drive itself can't be seen (decided 23 Dec 2026).
 4. Automatic deletion of images a set time after the rental closes (default 12 months), unless a damage or fine case is open.
 5. Customers can ask for a copy of their data or its deletion; the shop handles this from the customer page.
 6. Files kept in the shop's own Google Drive, private to that account, plus a breach checklist for the shop.
@@ -440,7 +439,7 @@ This is general information, not legal advice. Have a Thai lawyer review the pri
 
 ### Documents and messages
 
-- **Rental agreement:** the shop's own template, in English and Thai, with fields filled in automatically (customer, passport and licence numbers, bike, plate, frame number, dates, price, deposit, fuel and km at check-out, existing damage). Optional initials on key clauses.
+- **Rental agreement:** the shop's own template, in English and Thai, with fields filled in automatically (customer, passport number, bike, plate, frame number, dates, price, deposit, fuel and km at check-out, existing damage). Optional initials on key clauses.
 - **Signing:** with a finger on a phone or tablet, a stylus, or a mouse/trackpad on a laptop, on the same signature pad. Staff countersign. The customer can also sign remotely through a pre-arrival link.
 - **Signed record:** the signed agreement is kept as data (its text, the signature strokes, the time, signer name, device and a tamper-check fingerprint). Its PDF is always generated from that data and stored in the shop's Drive when one is connected; staff send it to the customer with "Send agreement" (email) only when they choose to, never automatically (decided 21 Nov 2026). Extensions and unit swaps produce a signed addendum.
 - Invoice, tax invoice/receipt and credit note, numbered per tenant (e.g. INV-2026-00042). Templates per tenant: logo, colours, terms, custom fields. Each document's data is frozen at issue and kept 5 years on the platform; its PDF is regenerated identically on request, with a copy in the shop's Drive when one is connected (decided 20 Nov 2026).
@@ -715,8 +714,8 @@ Read the phases left to right, band by band. Nothing reaches other shops until B
 3. **Orders + calendar.** Order editor, status workflow with revert, reservations and unit blocks, shortage flag, today board, unit timeline (drag to reassign/extend), order list with filters, end-of-rental email, overdue alert schedule, audit events.
    - Accept: full new → returned lifecycle in Playwright; drag-extend re-prices; an overlap is refused with a clear message.
    - Each clause is a test named after it, and docs/phase-3-plan.md §8 adds each stage's own (checked by apps/platform/tests/phase-3-accept-suites.test.ts).
-4. **Customers + KYC.** Customer profiles, documents with expiry, blacklist, privacy notice, documents stored in the shop's connected Google Drive (the file storage stage, docs/platform/file-storage-design.md, comes first; a shop without a Drive records document numbers and expiry without images), access logging, retention purge job.
-   - Accept: pickup blocked when licence expired; document image views appear in the audit log.
+4. **Customers + KYC.** Customer profiles, document photos and the passport number, blacklist, privacy notice, documents stored in the shop's connected Google Drive (the file storage stage, docs/platform/file-storage-design.md, comes first; a shop without a Drive can still keep the passport number), access logging, retention purge job.
+   - Accept: a mechanic and a driver can open no document photo and read no passport number; every opening of a document photo through the platform appears in the file access log.
 5. **Check-out / check-in.** The phone and desktop flow (phone optional): QR scan, odometer, fuel, guided photos, damage diagram, extras, rental agreement template + signature pad (finger, stylus, mouse/trackpad) with signed PDF record, comparison at return, damage charges.
    - Accept: whole check-out in under 3 minutes on a mid-range Android; works on poor signal (photos queue and upload); the same check-out and check-in complete in a desktop browser.
 6. **Documents + messages.** PDF templates (contract, invoice, tax invoice/receipt, credit note), numbering, email (Resend) and LINE, event-based automations, template editor. The "Powered by" line in the footer of customer emails (never on the tax documents or the agreement).
@@ -797,6 +796,7 @@ This log tracks your additions and removals. Each one is already worked into the
 
 | # | Request | Type | Where in the spec | Phase |
 | --- | --- | --- | --- | --- |
+| 60 | Customer documents (Mark, 23 Dec 2026): photos in the shop's own Drive and one optional, encrypted passport number, for owner, manager and staff; no expiry dates, and no document blocks a pickup; openings of a photo are logged, views of the number are not | Change | Customer database; Check-out; Data model; Phase 4 |
 | 59 | Sales reports, first version (Mark, 23 Dec 2026): Sales, Money owed and Cash paid out, for owners and managers only; what counts as a sale (kept deposits do, on the day they are kept; deposits, credit kept and tax withheld stand beside); the comparison with the cash close; the CSV; sales today and this month on the Dashboard. Quick periods for yesterday, last week, last month and last year come later, and so do rental days sold, average daily rate and discounts, which come from bills and not from payments. No revenue basis switch (change request 4) | Add | Sales history, reports and dashboard; Build plan (Phase 10) | 10, first part now |
 | 58 | Words only (23 Dec 2026): the data model's inspections row and the pickup line say what is built (`platform.inspections`, `platform.pick_up()`) and mark what is planned and not built. Nothing planned is removed | Change | Data model (inspections); Orders and calendar | 3, 1b |
 | 57 | Team invitations by link (Mark, 23 Dec 2026): how an owner or a manager brings people in. A link for one role, never owner; used once, until the end of the third day; the token only after the # of the address and shown once; open links listed, withdrawn and replaced on the Team page, with a reminder of them when someone is removed or may have a lower role | Add | Team, settings and platform; Review decisions › Before Gate A | Before Gate A |
