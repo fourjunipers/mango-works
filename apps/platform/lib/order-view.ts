@@ -1,4 +1,5 @@
 import type { FullChargeRules } from "@mango/core/rental-days";
+import type { DepositNumbers, DepositWord } from "./deposit-rule";
 /**
  * The order page's view model (docs/phase-3-plan.md §9, §9.1, §9.2): exactly
  * what the page shows, and nothing it has to work out. Stage 9 fills it from
@@ -423,6 +424,19 @@ export function depositOwed(deposits: DepositView[]): boolean {
   return deposits.some((d) => depositStatus(d).owed);
 }
 
+/**
+ * The deposit in the order's sum (the deposit rule, plan section 13): the
+ * four numbers as the database gives them, the state as one word, and what
+ * the small grey line and "Give back" need.
+ */
+export type DepositSumView = DepositNumbers & {
+  word: DepositWord;
+  /** In hand beyond what is asked: offered as a word, never a debt. */
+  toGiveBack: number;
+  /** When the first deposit entry was taken or held; null with none. */
+  takenAt: string | null;
+};
+
 // ------------------------------------------------------------ cancel
 
 /** `orders.cancelled_by`: `system` is written only for an expired hold. */
@@ -545,6 +559,11 @@ export type OrderView = {
   totals: OrderTotals;
   payments: PaymentsView;
   deposits: DepositView[];
+  /**
+   * The deposit's line in the sum. Null when the database does not give the
+   * deposit rule's numbers yet (the app deployed before its migration).
+   */
+  depositSum: DepositSumView | null;
   cancel: CancelView | null;
   /** The shop's no-show wait (tenants.no_show_wait_minutes), for the Moto Mangos no-show rule. */
   noShowWaitMinutes: number;

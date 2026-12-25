@@ -122,6 +122,7 @@ export const reservedOrder: OrderView = {
   lastReturnAt: bkk("2026-12-05 09:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.lukas,
   rentals: [
     {
@@ -281,6 +282,7 @@ export const longRentalOrder: OrderView = {
   lastReturnAt: bkk("2027-01-26 10:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.priya,
   rentals: [
     {
@@ -407,6 +409,7 @@ export const returnedOrder: OrderView = {
   lastReturnAt: bkk("2026-11-25 12:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.tom,
   rentals: [
     {
@@ -636,6 +639,7 @@ export const canceledOrder: OrderView = {
   lastReturnAt: bkk("2026-12-04 09:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.sara,
   rentals: [
     {
@@ -758,6 +762,7 @@ export const motoMangosOrder: OrderView = {
   lastReturnAt: bkk("2026-12-01 09:30"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.mei,
   rentals: [
     {

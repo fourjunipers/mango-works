@@ -55,6 +55,7 @@ export type OrderFunction =
   | "unit_charge_target"
   | "extend_rental"
   | "swap_rental_unit"
+  | "set_order_deposit"
   | "return_early"
   | "edit_return_time"
   | "change_late_charge"

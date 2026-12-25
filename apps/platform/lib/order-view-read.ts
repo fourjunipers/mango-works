@@ -36,6 +36,11 @@ import { defaultNoShowWaitMinutes } from "./order-settings";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
+import {
+  depositToGiveBack,
+  depositWord,
+  type DepositMode,
+} from "./deposit-rule";
 import type {
   ChargeKind,
   ChargeName,
@@ -43,6 +48,7 @@ import type {
   ChargeView,
   DepositEvent,
   DepositEventType,
+  DepositSumView,
   DepositView,
   LineKind,
   LineView,
@@ -207,6 +213,17 @@ export type OrderViewRead = {
     required: { rental_id: string; amount: number }[];
     order_required: number;
     required_total: number;
+    /**
+     * The deposit rule (migration 20270101003730): which of the pencil's
+     * choices is on, what was covered once, what is still to pay, and what
+     * is in hand as money and as open card holds. Absent on a read from
+     * before it.
+     */
+    mode?: DepositMode;
+    covered?: number;
+    due?: number;
+    held?: number;
+    holds_open?: number;
     taken: {
       mode: "hold" | "charge";
       /** What is still held of it (money or a card hold) to hand back. */
@@ -837,6 +854,46 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         ? held
         : Math.max(0, held - asked.reduce((sum, a) => sum + a.amount, 0));
 
+  // The deposit's line in the sum (the deposit rule): the database's four
+  // numbers, never worked out again here. "More for …" names the vehicle put
+  // on the order last that is neither cancelled nor back: the one a bike
+  // change or an addition was about.
+  const dep = read.deposits;
+  let depositSum: DepositSumView | null = null;
+  if (dep.due !== undefined && dep.covered !== undefined) {
+    const heldMoney = dep.held ?? 0;
+    const holdsOpen = dep.holds_open ?? 0;
+    const numbers = {
+      mode: dep.mode ?? "bikes",
+      asked: dep.required_total,
+      covered: dep.covered,
+      inHand: heldMoney + holdsOpen,
+      due: dep.due,
+    };
+    const sumOf = (type: DepositEventType) =>
+      events.filter((e) => e.type === type).reduce((s, e) => s + e.amount, 0);
+    const asking = vehicles.filter(
+      (r) => r.stage !== "canceled" && r.stage !== "returned",
+    );
+    const newest = asking.at(-1);
+    depositSum = {
+      ...numbers,
+      word: depositWord({
+        ...numbers,
+        held: heldMoney,
+        holdsOpen,
+        taken: events.length > 0,
+        kept: sumOf("kept"),
+        refunded: sumOf("refunded"),
+        moreFor: newest ? currentOf(newest).name : null,
+      }),
+      toGiveBack: depositToGiveBack(numbers),
+      takenAt:
+        events.find((e) => e.type === "held" || e.type === "charged")?.at ??
+        null,
+    };
+  }
+
   // Actions (§9 "actions by status", §9.2 answer 10).
   const name = (r: (typeof top)[number] | undefined) =>
     vehicles.length > 1 && r ? currentOf(r).name : null;
@@ -961,6 +1018,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       entries,
     },
     deposits,
+    depositSum,
     cancel:
       o.status === "canceled" &&
       o.canceled_at &&
