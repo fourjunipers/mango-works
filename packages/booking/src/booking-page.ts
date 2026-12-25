@@ -308,12 +308,17 @@ export type PageChoice = {
   /** What can be ticked, each with what it adds. `hotel`: it asks where to. */
   extras: { id: string; name: string; adds: string; hotel: boolean }[];
   /**
-   * The total for every set of ticks: totals[0] with none, bit n set for the
+   * The sums for every set of ticks: sets[0] with none, bit n set for the
    * nth extra. Worked out here, so the page adds nothing up by itself.
    */
-  totals: string[];
-  /** The deposit at pickup, given back at the return. */
+  sets: PageSums[];
+};
+export type PageSums = {
+  total: string;
+  /** Taken at pickup, given back at the return. */
   deposit: string;
+  /** Both together: what to bring. */
+  bring: string;
 };
 
 /** What can be ticked with this bike for this time. */
@@ -340,12 +345,13 @@ export function choiceOf(
   const plain = decide(read, time, { ...wanted, extras: [] }, now);
   if (!plain.ok) return null;
   const extras = tickable(read, time, wanted, now);
-  const totals: string[] = [];
+  const sets: PageSums[] = [];
   for (let set = 0; set < 2 ** extras.length; set++) {
     const ticked = extras.filter((_, n) => set & (1 << n)).map((e) => e.id);
     const decided = decide(read, time, { ...wanted, extras: ticked }, now);
     if (!decided.ok) throw new Error("An extra can't be booked with the others");
-    totals.push(String(totalOf(decided)));
+    const [total, deposit] = [totalOf(decided), BigInt(decided.quote.deposit.amount)];
+    sets.push({ total: String(total), deposit: String(deposit), bring: String(total + deposit) });
   }
   return {
     id: bike.id,
@@ -360,13 +366,12 @@ export function choiceOf(
     extras: extras.map((e, n) => ({
       id: e.id,
       name: e.name,
-      adds: String(BigInt(totals[1 << n]) - BigInt(totals[0])),
+      adds: String(BigInt(sets[1 << n].total) - BigInt(sets[0].total)),
       // No tick says "delivery" yet. A service that isn't cover is brought
       // somewhere or fetched from there: the page asks for the hotel.
       hotel: e.type === "service" && !e.damage_cover,
     })),
-    totals,
-    deposit: String(plain.quote.deposit.amount),
+    sets,
   };
 }
 

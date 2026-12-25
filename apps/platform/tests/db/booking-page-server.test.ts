@@ -87,7 +87,11 @@ describe("what is shown is what is booked", () => {
     const helmet = await extra(shop, bike, { type: "gear", included: 2, max: 2, stock: 4, amount: 5000 });
     const { read, time, choice } = await choose(bike);
     expect(bikesOf(read, time, 1, new Date())?.bikes.find((b) => b.id === bike)?.total).toBe("130000");
-    expect(choice).toMatchObject({ days: 5, deposit: "200000", included: [{ quantity: 2 }] });
+    expect(choice).toMatchObject({
+      days: 5,
+      sets: { 0: { total: "130000", deposit: "200000", bring: "330000" } },
+      included: [{ quantity: 2 }],
+    });
     expect(choice!.extras.map((e) => [e.id, e.adds, e.hotel])).toEqual(
       expect.arrayContaining([
         [cover, "10000", false],
@@ -95,7 +99,7 @@ describe("what is shown is what is booked", () => {
       ]),
     );
     expect(choice!.extras).toHaveLength(2);
-    expect(choice!.totals.at(-1)).toBe("160000");
+    expect(choice!.sets.at(-1)).toEqual({ total: "160000", deposit: "200000", bring: "360000" });
     const answer = await bookFromPage(booking(bike, "160000", { extras: [delivery, cover] }), deps);
     expect(answer).toEqual({ ok: true, code: expect.any(String) });
     expect(orderOf(answer)).toBe("160000 4");
@@ -109,7 +113,7 @@ describe("what is shown is what is booked", () => {
     const bike = (await onlineBike(shop, 2)).id;
     const cover = await extra(shop, bike, { cover: true, amount: 10000 });
     const { choice } = await choose(bike, week, 2);
-    expect(choice!.totals).toEqual(["260000", "280000"]);
+    expect(choice!.sets.map((s) => s.total)).toEqual(["260000", "280000"]);
     const answer = await bookFromPage(booking(bike, "280000", { bikes: 2, extras: [cover] }), deps);
     expect(orderOf(answer)).toBe("280000 3");
   });
@@ -119,7 +123,7 @@ describe("what is shown is what is booked", () => {
     await extra(shop, bike, { type: "gear", included: 2, max: 2, stock: 1, amount: 5000 });
     const { choice } = await choose(bike);
     expect(choice!.included).toEqual([]);
-    expect(orderOf(await bookFromPage(booking(bike, choice!.totals[0]), deps))).toBe("130000 1");
+    expect(orderOf(await bookFromPage(booking(bike, choice!.sets[0].total), deps))).toBe("130000 1");
   });
 
   it("free ones first, the others without a price, one with no price not at all; and never how many", async () => {
