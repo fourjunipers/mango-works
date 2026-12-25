@@ -175,6 +175,27 @@ describe("two refunds at the same moment", () => {
     threeChecks(shop, id, noteBefore, thb(200), thb(200));
   });
 
+  it("500 paid too much, two tablets press 200 at once: 200 goes out, not 400", async () => {
+    const id = await click();
+    await pays(shop, id, thb(500));
+    const noteBefore = noted(shop, id);
+    const answers = await behindTheRow(id, [
+      call("owner", "refund_order", request(id, thb(200), 0)),
+      call("manager", "refund_order", request(id, thb(200), 0)),
+    ]);
+    expect(answers.filter((a) => a.ok)).toHaveLength(1);
+    expect(answers.find((a) => !a.ok)).toEqual({
+      ok: false,
+      reason: "credit_changed",
+      lowers: 0,
+      credit: thb(300),
+      total: thb(750),
+    });
+    expect((await refundRows(id)).map((r) => r.amount)).toEqual([thb(200)]);
+    expect(await refundCharges(id)).toEqual([]);
+    threeChecks(shop, id, noteBefore, thb(200), 0);
+  });
+
   it("two people, 300 and 400 on 750: the first is stored, the second is told the order costs less now; asked again with that, it is stored too", async () => {
     const id = await click();
     const noteBefore = noted(shop, id);

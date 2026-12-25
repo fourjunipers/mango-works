@@ -443,4 +443,62 @@ describe("an old screen: the order costs something else by now", () => {
       { charge_id: helmet, rate_bp: VAT_7, open: thb(300) },
     ]);
   });
+
+  it("500 paid too much, 200 on each of two tablets: the second is refused, though neither the lowering nor the total moved", async () => {
+    const c = await paidClick(1250);
+    const before = noted(shop, c.order);
+    const tabletA = request(c.order, thb(200), 0);
+    const tabletB = request(c.order, thb(200), 0);
+    refunded(await refundOrder(owner, shop, tabletB));
+    expect((await refundOrder(owner, shop, tabletA)).data).toEqual(changed(0, 300, 750));
+    expect(await refundRows(c.order)).toHaveLength(1);
+    threeChecks(shop, c.order, before, thb(200), 0);
+    // Pressed again on the new numbers, it is another refund, and wanted.
+    refunded(await refundOrder(owner, shop, { ...tabletA, credit: thb(300) }));
+    threeChecks(shop, c.order, before, thb(400), 0);
+  });
+
+  it("200 of the 500 paid too much, the answer lost and sent again unchanged: the first answer, stored once", async () => {
+    const c = await paidClick(1250);
+    const before = noted(shop, c.order);
+    const sent = request(c.order, thb(200), 0);
+    const first = refunded(await refundOrder(owner, shop, sent));
+    expect(refunded(await refundOrder(owner, shop, sent))).toEqual({
+      ...first,
+      repeat: true,
+    });
+    expect(await refundRows(c.order)).toHaveLength(1);
+    threeChecks(shop, c.order, before, thb(200), 0);
+  });
+
+  it("exactly the 500 paid too much: all of it goes back, the order costs what it did", async () => {
+    const c = await paidClick(1250);
+    const before = noted(shop, c.order);
+    const sent = request(c.order, thb(500), 0);
+    expect(sent.credit).toBe(thb(500));
+    expect(refunded(await refundOrder(owner, shop, sent))).toMatchObject({
+      lowered: 0,
+      credit_refunded: thb(500),
+      charge_id: null,
+      total: thb(750),
+      credit: 0,
+    });
+    threeChecks(shop, c.order, before, thb(500), 0);
+  });
+
+  it("nothing paid too much: credit 0 is sent and it is given; credit left out, or a wrong one, is not", async () => {
+    const c = await paidClick();
+    const before = noted(shop, c.order);
+    const sent = request(c.order, thb(200), thb(200));
+    expect(sent.credit).toBe(0);
+    const without: Record<string, unknown> = { ...sent };
+    delete without.credit;
+    expect((await refundOrder(owner, shop, without)).error?.code).toBe("22023");
+    expect(
+      (await refundOrder(owner, shop, { ...sent, credit: thb(100) })).data,
+    ).toEqual(changed(200, 0, 750));
+    expect(await refundRows(c.order)).toEqual([]);
+    refunded(await refundOrder(owner, shop, sent));
+    threeChecks(shop, c.order, before, thb(200), thb(200));
+  });
 });

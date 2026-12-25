@@ -53,9 +53,9 @@ export async function refundOrder(
 }
 
 /**
- * The window's request: cash, a key of its own, and what the order costs as
- * the window shows it: read now, when the request is made. An old screen is
- * a request made before something else happened.
+ * The window's request: cash, a key of its own, and what the order costs and
+ * what is paid too much as the window shows them: read now, when the request
+ * is made. An old screen is a request made before something else happened.
  */
 export const request = (
   orderId: string,
@@ -67,6 +67,7 @@ export const request = (
   amount,
   method: "cash",
   total: totalOf(orderId),
+  credit: creditOf(orderId),
   lowers,
   idempotency_key: randomUUID(),
   ...more,
@@ -176,6 +177,15 @@ export const totalOf = (orderId: string) =>
     sqlValue(`
       select coalesce(sum(c.total), 0) from platform.order_charges c
       where c.order_id = '${orderId}' and c.status <> 'void';
+    `),
+  );
+
+/** What is paid too much on the order, as order_money() says it. */
+export const creditOf = (orderId: string) =>
+  Number(
+    sqlValue(`
+      select platform_private.order_money_core(o.tenant_id, o.id) ->> 'credit'
+      from platform.orders o where o.id = '${orderId}';
     `),
   );
 

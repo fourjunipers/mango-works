@@ -23,6 +23,8 @@
 -- request sent again: 200.00 refunded on one tablet and pressed again on
 -- another, whose window still shows 750.00, is refused (credit_changed, with
 -- the new numbers), at the same moment too. (Mark, 25 Dec 2026.)
+-- It sends what is paid too much as well ("credit"), compared with it: of
+-- 500.00 paid too much, 200.00 given back moves neither "lowers" nor "total".
 --
 -- THE CREDIT CHARGE. kind 'difference', below 0, one credit line for each
 -- charge and VAT rate the refund rows came off, the amounts turned round. Its
@@ -80,7 +82,7 @@
 --
 -- p_request:
 --   { "order_id", "amount", "method" (cash, transfer, terminal, other),
---     "lowers", "total", "idempotency_key", "note"?, "payment_id"? (needed by
+--     "lowers", "total", "credit", "idempotency_key", "note"?, "payment_id"? (needed by
 --     terminal), "received_at"? }
 --
 -- Answers { ok: true, order_id, amount, lowered, credit_refunded, charge_id
@@ -99,7 +101,8 @@
 --                           way is terminal and it did not come by it;
 --   refund_exceeds_payment  more than can be given back, with "left";
 --   credit_changed          the order does not cost what the window showed, or
---                           the lowering is another, with "lowers", "credit"
+--                           another sum is paid too much, or the lowering is
+--                           another, with "lowers", "credit"
 --                           and "total" as they are now;
 --   terminal_credit_elsewhere  by terminal, and what is paid too much does
 --                           not belong to the payment named, with "credit";
@@ -170,6 +173,7 @@ declare
   v_amount bigint;
   v_lowers bigint;
   v_shown bigint;
+  v_shown_credit bigint;
   v_total bigint;
   v_method text;
   v_key uuid;
@@ -210,23 +214,24 @@ begin
   end if;
   if p_request is null or jsonb_typeof(p_request) <> 'object'
     or p_request - array['order_id', 'amount', 'method', 'lowers', 'idempotency_key', 'note',
-      'payment_id', 'received_at', 'total'] <> '{}'::jsonb
+      'payment_id', 'received_at', 'total', 'credit'] <> '{}'::jsonb
     or jsonb_typeof(p_request -> 'method') is distinct from 'string'
     or (p_request ->> 'method') not in ('cash', 'transfer', 'terminal', 'other')
   then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
-  perform platform_private.ledger_staff_request(p_request - array['lowers', 'total']);
-  perform platform_private.ledger_request(p_request - array['lowers', 'total'], array['payment_id']);
+  perform platform_private.ledger_staff_request(p_request - array['lowers', 'total', 'credit']);
+  perform platform_private.ledger_request(p_request - array['lowers', 'total', 'credit'], array['payment_id']);
   v_order_id := platform_private.json_uuid(p_request, 'order_id', 'invalid_request');
   v_amount := platform_private.json_whole(p_request, 'amount', 'invalid_request');
   v_lowers := platform_private.json_whole(p_request, 'lowers', 'invalid_request');
   v_shown := platform_private.json_whole(p_request, 'total', 'invalid_request');
+  v_shown_credit := platform_private.json_whole(p_request, 'credit', 'invalid_request');
   v_method := p_request ->> 'method';
   v_named := platform_private.json_uuid(p_request, 'payment_id', 'invalid_request');
   v_key := platform_private.json_uuid(p_request, 'idempotency_key', 'invalid_request');
   if v_order_id is null or v_amount is null or v_amount < 1 or v_lowers is null
-    or v_shown is null
+    or v_shown is null or v_shown_credit is null
     or (v_method = 'terminal' and v_named is null)
   then
     raise exception 'invalid_request' using errcode = '22023';
@@ -307,14 +312,15 @@ begin
     v_before := platform_private.order_open_parts(p_tenant_id, v_order_id);
     v_credit := (platform_private.order_money_core(p_tenant_id, v_order_id) ->> 'credit')::bigint;
     v_lowering := greatest(v_amount - v_credit, 0);
-    -- An old screen: the order does not cost what the window showed. Another
+    -- An old screen: the order does not cost what the window showed, or not
+    -- the same is paid too much. Another
     -- refund, or a change of the order, was stored since; the same press must
     -- not give the money back a second time. (A request sent again is
     -- answered above and never comes here.)
     select coalesce(sum(c.total), 0)::bigint into v_total
     from platform.order_charges c
     where c.tenant_id = p_tenant_id and c.order_id = v_order_id and c.status <> 'void';
-    if v_total <> v_shown then
+    if v_total <> v_shown or v_credit <> v_shown_credit then
       return jsonb_build_object('ok', false, 'reason', 'credit_changed',
         'lowers', v_lowering, 'credit', v_credit, 'total', v_total);
     end if;
@@ -349,7 +355,7 @@ begin
     end if;
 
     -- One time for every row, read once: midnight never falls between them.
-    v_shared := p_request - array['lowers', 'total', 'amount', 'payment_id', 'idempotency_key'];
+    v_shared := p_request - array['lowers', 'total', 'credit', 'amount', 'payment_id', 'idempotency_key'];
     if (v_shared ->> 'received_at') is null then
       v_shared := v_shared || jsonb_build_object('received_at',
         to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'));
