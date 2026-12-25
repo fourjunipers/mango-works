@@ -4140,3 +4140,37 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 | `FreeCount.freeNowSet` | {count} free now: set it with “Assign a bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “ระบุรถ” |
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
+
+## The payment window (25 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The window opens with "Take payment" (รับชำระเงิน) on an order, and takes the rental and the deposit in one press. The last three are in the Pick up window.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.depositRule.take` | Take deposit | รับเงินมัดจำ |
+| `OrderPage.depositRule.takeMore` | Take {amount} more | รับเพิ่ม {amount} |
+| `OrderActions.refusal.figures_changed` | The order changed. Look again. | ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง |
+| `OrderActions.take.order` | Order #{number} | ออเดอร์ #{number} |
+| `OrderActions.take.reading` | Reading the order… | กำลังอ่านออเดอร์… |
+| `OrderActions.take.rental` | Rental | ค่าเช่า |
+| `OrderActions.take.deposit` | Deposit | เงินมัดจำ |
+| `OrderActions.take.rentalPaid` | Rental paid | ชำระค่าเช่าแล้ว |
+| `OrderActions.take.rentalLater` | Rental {amount} due later | ค่าเช่า {amount} ชำระภายหลัง |
+| `OrderActions.take.depositTaken` | Deposit {amount} taken | รับเงินมัดจำแล้ว {amount} |
+| `OrderActions.take.depositHeld` | Deposit {amount} held on card | กันวงเงินบัตรเป็นมัดจำแล้ว {amount} |
+| `OrderActions.take.atMost` | At most {amount} | ไม่เกิน {amount} |
+| `OrderActions.take.moreThanAsked` | {amount} more than asked. | มากกว่าที่เรียกเก็บ {amount} |
+| `OrderActions.take.noCard` | The deposit can't go on the terminal. Empty it to pay the rental by card. | เงินมัดจำรับผ่านเครื่องรูดบัตรไม่ได้ ลบยอดมัดจำออกก่อนเพื่อชำระค่าเช่าด้วยบัตร |
+| `OrderActions.take.credit` | {amount} paid too much is on this order. It does not pay the deposit. | ออเดอร์นี้มีเงินที่ชำระเกิน {amount} ซึ่งไม่นับเป็นเงินมัดจำ |
+| `OrderActions.take.addNote` | Add a note | เพิ่มหมายเหตุ |
+| `OrderActions.take.note` | Note | หมายเหตุ |
+| `OrderActions.take.none` | Take | รับเงิน |
+| `OrderActions.take.sum` | Take {amount} | รับเงิน {amount} |
+| `OrderActions.take.sumDeposit` | Take {amount} deposit | รับเงินมัดจำ {amount} |
+| `OrderActions.pickUp.toPay` | To pay {amount} | ต้องชำระ {amount} |
+| `OrderActions.pickUp.takePayment` | Take payment | รับชำระเงิน |
+| `OrderActions.pickUp.confirmUnpaid` | Pick up, {amount} not paid | ยืนยันรับรถ ยังไม่ชำระ {amount} |
+
+Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
+
+Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.

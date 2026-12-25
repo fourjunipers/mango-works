@@ -1,6 +1,6 @@
 ---
 title: Pick up a rental
-summary: Record that the customer has taken a booked vehicle, and take the security deposit at the same time if the shop asks for one.
+summary: Record that the customer has taken a booked vehicle, and see what is not paid yet.
 roles: [owner, manager, staff]
 keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
 screens: [/[tenant]/orders/[id]]
@@ -11,7 +11,7 @@ updated: 2026-12-25
 
 When the customer comes for the vehicle, **Pick up** records that they have it. The rental changes from **Reserved** to **Out**, and the order shows **Picked up** once every rental on it is out. The pickup time is recorded as now.
 
-Pick up doesn't need the order to be paid: take money separately (see [Take a payment on an order](take-a-payment.md)).
+Pick up doesn't need the order to be paid, and it takes no money itself. Money is taken with **Take payment** (see [Take a payment on an order](take-a-payment.md)).
 
 Who can do this: owners, managers and staff. No staff permission is needed. Mechanics and drivers can't open orders.
 
@@ -24,14 +24,12 @@ Who can do this: owners, managers and staff. No staff permission is needed. Mech
    - **Odometer**, in the shop's distance unit. The vehicle's last reading is shown under the box.
    - If you can't read it, tick **No reading** and type why, for example that the odometer is broken.
    - **Fuel**: move the slider to the level. You can leave it: the order then says **Fuel not recorded**. **Clear** takes a level away again.
-5. If the vehicle has a security deposit, **Take the deposit now ({amount})** is ticked. Check the **Amount**, choose **Paid by** (**Cash**, **Transfer** or **Other**). Untick it to hand over the vehicle without the deposit. With no deposit the dialog says **"No deposit is asked for."**
-6. Press **Pick up** in the dialog. It waits until every vehicle has a reading, or a reason for having none.
+5. When something is to pay now, the rental or the deposit, one line says how much: **"To pay {amount}"**. Press **Take payment** on it to take the money first: the payment window opens over the dialog, and what you typed stays.
+6. Press **Pick up** in the dialog. With money still open the button says so: **"Pick up, {amount} not paid"**. You can press it all the same. It waits until every vehicle has a reading, or a reason for having none.
 
 If a reading is lower than the vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** Check the number, then tick **Yes, this reading is right**. With several vehicles you may be asked about one after the other.
 
-The pickup is recorded first, then the deposit. If the deposit is refused, the vehicle is still picked up: take the deposit afterwards with **Take deposit** in the **Security deposit** box (see [Take, give back or keep a security deposit](security-deposit.md)). Items for sale on the order leave stock at pickup.
-
-If no answer comes back, the deposit is not recorded, whether or not the pickup was. If **Take the deposit now** was ticked, the dialog then says **"The deposit is NOT recorded. If you took it, record it on the order with Take deposit."** Nothing records it for you later. If the vehicle turns out not to be picked up, pressing **Pick up** again records both.
+Items for sale on the order leave stock at pickup. What is not paid stays on the order: take it later with **Take payment**.
 
 The order's History shows **Picked up**, and the rental on the order page gets a **Check-out / Check-in** box with the reading, the fuel, who handed the vehicle over and when. A rental picked up before these fields existed says **No reading**.
 
@@ -55,4 +53,4 @@ A refusal shows at the top of the order page. Questions about the readings, "try
 - **"The vehicles on this order changed. Check each one before you confirm."** Someone changed a vehicle while the dialog was open.
 - **"The last readings could not be loaded."** Press **Load again**.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
-- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** The dialog stays open. Press **Pick up** again: a pickup is never recorded twice. If the answer is then **"Nothing on this order is waiting to be picked up."**, the first press was probably saved: check that the rental shows **Out** (a colleague may have cancelled it instead). With the deposit ticked, that answer shows in the dialog: close it, and record the deposit if you took one. Without it, the dialog closes and the answer shows at the top of the page.
+- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** The dialog stays open. Press **Pick up** again: a pickup is never recorded twice. If the answer is then **"Nothing on this order is waiting to be picked up."**, the first press was probably saved: check that the rental shows **Out** (a colleague may have cancelled it instead). The dialog closes and that answer shows at the top of the page.

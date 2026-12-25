@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
+
+Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
+
+- **The window**: `apps/platform/components/order/take-money.tsx`; its rules, pure, in `lib/take-money.ts`; its calls in `app/[tenant]/orders/[id]/use-take-money.ts` and `takeOrderMoney()` / `readTakeSum()` in `actions.ts`. It reads the order each time it opens and sends the two numbers it showed (`rental_open` is the order's balance, never below 0).
+- **Pick up takes no money** and is never refused for it: one line says what is to pay, the button says what is not paid. The deposit's second call after a pickup is gone.
+- **Gone**: the old payment and deposit windows. `recordDeposit()` only gives back or keeps. `RefundDialog` and `RefundForm` in `order-page-client.tsx` are the refund as it was, in one piece, for the refund window's build.
+- **Decisions to look at**: a pickup within 60 minutes counts as due now; after Reserve the window opens by itself for such a pickup (New order hands it on as `?reserved=1`, taken off the address at once); money due later is only named after a press.
+- **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
+- **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.

@@ -1,8 +1,8 @@
 ---
 title: Take a payment on an order
-summary: Record money the customer paid, in cash, by transfer, by credit card on the bank's terminal or another way, against what the order owes.
+summary: Take the rental and the deposit in one go, or one of them, in cash, by transfer, by credit card on the bank's terminal or another way.
 roles: [owner, manager, staff]
-keywords: [take payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
+keywords: [take payment, take deposit, split payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
 screens: [/[tenant]/orders/[id]]
 updated: 2026-12-25
 ---
@@ -13,26 +13,36 @@ The order page's **Payments** box shows what the order still owes: **Due now** a
 
 Recording a payment writes down money you have received. It doesn't charge a card: for a credit card, take the payment on the bank's terminal first, then record it here. Online payments come in a later update.
 
-The security deposit is not counted in these amounts. Take it with **Take deposit** in the **Security deposit** box.
+**Take payment** takes the rental and the security deposit in one go, or one of the two. The deposit is not counted in the amounts above: it stands in the **Security deposit** box.
 
 Who can do this: owners, managers and staff.
 
 ## Steps
 
 1. Open the order.
-2. In **Payments**, press **Take payment**. (It is also under **More actions**.)
-3. The dialog shows **"Due now {now} · due later {later}."** The **Amount** starts at what is due now, or what is due later when nothing is due now. Change it if the customer pays a different amount.
-4. Choose **Paid by**: **Cash**, **Transfer**, **Credit card** or **Other**. **Credit card** is a payment taken on the bank's terminal on the counter.
-5. Optional: type a **Note (optional)**, such as a transfer reference.
-6. Press **Record**.
+2. In **Payments**, press **Take payment**. (It is also under **More actions**, and on the line about money in the **Pick up** dialog.) When you reserve an order whose pickup is now, the window opens by itself.
+3. The window has two amounts, **Rental** and **Deposit**, filled in with what is to pay. Leave both, change one, or empty the one the customer doesn't pay now.
+4. Choose how it is paid: **Cash**, **Transfer**, **Credit card** or **Other**. **Credit card** is a payment taken on the bank's terminal on the counter. It can't be chosen while the **Deposit** field holds an amount: **"The deposit can't go on the terminal. Empty it to pay the rental by card."**
+5. Optional: press **Add a note** and type one, such as a transfer reference.
+6. Press the button. It says what it takes, for example **"Take {amount}"**.
 
-The payment appears in the list, and **Due now** goes down.
+Rental and deposit are saved together or not at all. The payment appears in the list, and **Due now** goes down.
 
-In the **Payments** box, **Take payment** is greyed out when nothing is owed. It isn't offered on a cancelled or an archived order.
+**Take payment** is greyed out when nothing is to pay. It isn't offered on a cancelled or an archived order.
+
+## If the customer pays in two ways
+
+Take one part first, for example the rental by **Credit card** with **Deposit** emptied. The window stays open with what is left to pay now. Choose the other way and press again. You can close the window at any time: what is left stays on the order.
+
+Money that is due later is filled in when you open the window yourself. After a press it is only mentioned: **"Rental {amount} due later"**.
 
 ## If the customer pays too much
 
-You can't record more than the order owes. Give the change in cash and record what the order owes.
+You can't take more rental than the order owes: the window says **"At most {amount}"**. Give the change in cash and take what the order owes.
+
+The deposit may be more than what is asked. The window says so in grey: **"{amount} more than asked."**
+
+Money that was paid too much for the rental is not used for the deposit: **"{amount} paid too much is on this order. It does not pay the deposit."**
 
 ## Common problems
 
@@ -40,7 +50,8 @@ You can't record more than the order owes. Give the change in cash and record wh
 - **"Type an amount above 0, with no more decimals than the currency has."**
 - **"The order is archived: unarchive it first."**
 - **"Someone else was changing this order. Nothing was saved: try again."**
-- **"No answer came back (the connection dropped). It may have been saved: check before sending it again. Your entries are kept."** Reload the order and look at the payments list before recording it again, so it isn't recorded twice.
+- **"The order changed. Look again."** Someone else took money or changed the order while your window was open. Nothing was saved. The window shows the new amounts: check them, choose the way again and press.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you close the window and open it again, it reads the order and shows what is still to pay.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 
 See also [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).
