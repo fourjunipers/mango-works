@@ -1,17 +1,17 @@
 ---
 title: Take a payment on an order
-summary: Record money the customer paid, in cash, by transfer or another way, against what the order owes.
+summary: Record money the customer paid, in cash, by transfer, by credit card on the bank's terminal or another way, against what the order owes.
 roles: [owner, manager, staff]
-keywords: [take payment, record payment, paid, cash, transfer, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, ยอดค้างชำระ]
+keywords: [take payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-15
+updated: 2026-12-25
 ---
 
 # Take a payment on an order
 
 The order page's **Payments** box shows what the order still owes: **Due now** and **Due later** (later months of a long rental, for example), any **Credit**, and what was **Paid**. Below are the payments recorded so far, each with how it was paid and who recorded it.
 
-Recording a payment writes down money you have received. It doesn't charge a card: card and online payments come in a later update.
+Recording a payment writes down money you have received. It doesn't charge a card: for a credit card, take the payment on the bank's terminal first, then record it here. Online payments come in a later update.
 
 The security deposit is kept apart: it is never part of the total or what is due. Take it with **Take deposit** in the **Security deposit** box.
 
@@ -22,7 +22,7 @@ Who can do this: owners, managers and staff.
 1. Open the order.
 2. In **Payments**, press **Take payment**. (It is also under **More actions**.)
 3. The dialog shows **"Due now {now} · due later {later}. The deposit is never part of this."** The **Amount** starts at what is due now, or what is due later when nothing is due now. Change it if the customer pays a different amount.
-4. Choose **Paid by**: **Cash**, **Transfer** or **Other**.
+4. Choose **Paid by**: **Cash**, **Transfer**, **Credit card** or **Other**. **Credit card** is a payment taken on the bank's terminal on the counter.
 5. Optional: type a **Note (optional)**, such as a transfer reference.
 6. Press **Record**.
 

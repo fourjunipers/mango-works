@@ -6,14 +6,16 @@
  * (parseMoney).
  * Nothing here decides money: the ledger checks every amount it is sent.
  */
-import type { OrderView, RentalView } from "./order-view";
+import type { OrderView, PaymentMethod, RentalView } from "./order-view";
 
 /** The ledger rows the page reads (platform.payments). */
 export type LedgerRow = {
   id: string;
   kind: string;
+  method: PaymentMethod | null;
   amount: number;
   deposit_source_id: string | null;
+  refunds_payment_id: string | null;
   received_at: string;
 };
 

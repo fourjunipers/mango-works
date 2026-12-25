@@ -552,7 +552,7 @@ describe("which rows move cash (platform_private.cash_moves)", () => {
       "CHECK ((kind = ANY (ARRAY['payment'::text, 'refund'::text, 'withholding'::text, 'reversal'::text, 'chargeback'::text, 'credit_write_off'::text, 'credit_applied'::text, 'deposit_in'::text, 'deposit_out'::text, 'deposit_hold'::text, 'deposit_release'::text, 'deposit_capture'::text])))",
     );
     expect(methods).toBe(
-      "CHECK ((method = ANY (ARRAY['cash'::text, 'transfer'::text, 'card'::text, 'promptpay'::text, 'deposit'::text, 'other'::text])))",
+      "CHECK ((method = ANY (ARRAY['cash'::text, 'transfer'::text, 'card'::text, 'promptpay'::text, 'terminal'::text, 'deposit'::text, 'other'::text])))",
     );
   });
 });
