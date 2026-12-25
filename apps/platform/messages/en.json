@@ -3066,8 +3066,8 @@
       "chargeback_exceeds_payment": "That is more than the payment.",
       "write_off_not_kept": "That money can't be kept now.",
       "credit_refunded": "What was paid too much was refunded already.",
-      "credit_changed": "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
-      "refund_other_payment": "What was paid too much belongs to another payment. Nothing was refunded: open Refund again and choose that payment, or \"Any payment with money paid too much\".",
+      "credit_changed": "The order changed. Look again.",
+      "refund_other_payment": "What was paid too much belongs to another payment. Nothing was refunded: choose \"Automatically\".",
       "dates_invalid": "Each return must be after its pickup.",
       "invalid_request": "The request wasn't complete. Reload and try again.",
       "invalid_customer": "Check the customer's phone and email.",
@@ -3104,7 +3104,9 @@
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet.",
       "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
-      "figures_changed": "The order changed. Look again."
+      "figures_changed": "The order changed. Look again.",
+      "terminal_credit_elsewhere": "Give back the {credit} paid too much first, in cash or by transfer. Then the card.",
+      "open_changed": "Someone else was changing this order. Nothing was saved: try again."
     },
     "working": "Working…",
     "back": "Back",
@@ -3118,15 +3120,6 @@
       "moneyAfter": "Money came in after the hold ran out. Check that the vehicle is still free.",
       "ranOut": "The hold has run out: the vehicles are no longer held. Confirm to see what the shop's system says, or hold it again."
     },
-    "paidBy": {
-      "cash": "made in cash",
-      "transfer": "made by transfer",
-      "card": "made by card online",
-      "promptpay": "made by PromptPay",
-      "terminal": "made by credit card",
-      "deposit": "made from the deposit",
-      "other": "made another way"
-    },
     "money": {
       "nothingReserved": "No vehicle is reserved. Reserve the order first.",
       "paymentTitle": "Take payment",
@@ -3135,19 +3128,22 @@
       "amountInvalid": "Type an amount above 0, with no more decimals than the currency has.",
       "method": "Paid by",
       "note": "Note (optional)",
-      "refundConfirm": "Record refund",
       "refundOf": "Refund of",
-      "refundAny": "Any payment with money paid too much",
       "refundChooseCard": "Choose the card payment",
       "terminalFirst": "First on the terminal. This only notes it.",
       "refundLeft": "{left} left of {amount}",
-      "cardNotForCredit": "What was paid too much belongs to a payment {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
-      "cardNotForPayment": "This payment was {paid}. Credit card can't be noted for it: give it back in cash or by transfer.",
       "refundOtherPayment": "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
       "creditNow": "Paid too much: {amount}.",
-      "refundOwedWarning": "This makes {amount} owed again.",
-      "refundOwedConfirm": "Refund and make {amount} owed again"
+      "refundSum": "Refund {amount}",
+      "reason": "Reason (if you want)",
+      "refundAuto": "Automatically",
+      "fromDeposit": "From the deposit {amount} · {date}",
+      "creditFirst": "{amount} was paid too much and goes first.",
+      "thenCosts": "The order then costs {then} (now {now}).",
+      "toPayStays": "To pay stays {amount}.",
+      "refundSplit": "{deposit} from the deposit, {rental} from the rental's payments.",
+      "refundAtMost": "At most {amount}."
     },
     "take": {
       "order": "Order #{number}",

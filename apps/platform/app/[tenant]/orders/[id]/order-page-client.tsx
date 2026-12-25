@@ -26,18 +26,12 @@ import { CorrectReadingDialog } from "@/components/order/correct-reading";
 import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
 import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
-import { RefundOwedWarning } from "@/components/order/refund-owed";
+import { RefundSheet, type RefundKept } from "@/components/order/refund-form";
 import { RefusalMessage } from "@/components/order/refusal";
 import { DepositPapers, PapersOnTop, paperUnder, type OrderPapers } from "@/components/papers/order-papers";
 import { DraftNote, RentalCounts } from "@/components/order/rental-count";
 import type { SavedCount } from "@/lib/saved-counts-data";
-import {
-  AmountField,
-  field,
-  Footer,
-  MethodField,
-  type Money,
-} from "@/components/order/dialog-bits";
+import { field, Footer } from "@/components/order/dialog-bits";
 import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
 import { PickUpForm } from "@/components/order/pickup-form";
 import { DepositPencilDialog } from "@/components/order/deposit-pencil";
@@ -63,7 +57,6 @@ import { removeAtOnce } from "@/lib/remove-line";
 import { reserveAtOnce } from "@/lib/reserve-at-once";
 import { seenOf } from "@/lib/reserve-seen";
 import { useReadAgain } from "@/lib/use-read-again";
-import { useSuggestedAmount } from "@/components/order/use-suggested-amount";
 import {
   holdRanOut,
   moneyAfterHold,
@@ -78,17 +71,7 @@ import {
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView, RemoveTarget } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
-import { parseMoney } from "@/lib/money";
-import { offeredPayment, refundOwedAgain, refundStep } from "@/lib/refund-limit";
-import {
-  cardRefusal,
-  choosePayment,
-  chooseWay,
-  mayRefundByCard,
-  refundNeedsPayment,
-  refundStart,
-  type RefundablePayment,
-} from "@/lib/refund-way";
+import type { RefundablePayment } from "@/lib/refund-way";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type { ChargeBike } from "@/lib/staff-charges";
@@ -103,7 +86,8 @@ import {
   otherOrders,
   pickUp,
   recordDeposit,
-  refundCredit,
+  readRefundSum,
+  refundOrder,
   restoreOrder,
   revertPickup,
   revertReturn,
@@ -215,9 +199,6 @@ export function OrderPageClient({
   const [failed, setFailed] = useState<Failed[]>([]);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [change, setChange] = useState<ChangeOpen | null>(null);
-  // Papers 1.R: the payment a refused refund's credit belongs to, offered
-  // in the refund dialog (refund_other_payment).
-  const [refundOffer, setRefundOffer] = useState<string | null>(null);
   const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
   const [adding, setAdding] = useState<AddCustomerFrom | null>(null);
   // What opens by itself once the canceled order was read again.
@@ -461,7 +442,7 @@ export function OrderPageClient({
    * page keeps it: its dialog then shows it in place of the form, and the
    * next press sends the very same.
    */
-  const sendMoney = (sent: MoneySent) => {
+  const sendMoney = (sent: MoneySent, kept?: RefundKept) => {
     const from = dialog;
     if (!from) return;
     const key = sent.money.idempotencyKey;
@@ -476,21 +457,16 @@ export function OrderPageClient({
       () => sentAs(base, sent),
       () => {
         closeAgain();
-        setRefundOffer(null);
         setWaiting((all) => settled(all, key));
       },
       "money",
       (refusal) => {
         const { reason } = refusal;
-        // The form stays open and asks: "Refund that one?" Closed meanwhile,
-        // or sent again after a lost answer (no form with the amount typed
-        // is there any more), the page says the refusal instead.
-        const offer =
-          sent.kind === "refund" && !lostBefore && openNow.current === from
-            ? offeredPayment(refusal, payments)
-            : null;
-        setRefundOffer(offer);
-        const stays = offer !== null || stillInDoubt(reason, lostBefore);
+        // The refund's form stays open and says it. Closed meanwhile, or sent
+        // again after a lost answer (no form with what was typed is there any
+        // more), the page says the refusal instead.
+        const says = !lostBefore && openNow.current === from && kept?.(refusal).stays === true;
+        const stays = says || stillInDoubt(reason, lostBefore);
         setWaiting((all) => refusedWith(all, key, reason));
         if (!stays) closeAgain();
         return { stays };
@@ -760,18 +736,15 @@ export function OrderPageClient({
         onSend={take.send}
         onClose={take.close}
       />
-      <RefundDialog
+      <RefundSheet
         open={dialog?.kind === "refund"}
         order={order}
         payments={payments}
+        read={() => readRefundSum(base)}
         lost={lostAnswer || undefined}
-        offered={refundOffer}
         pending={pending}
-        onClose={() => {
-          setRefundOffer(null);
-          setDialog(null);
-        }}
-        onConfirm={(money) => sendMoney({ kind: "refund", money })}
+        onClose={() => setDialog(null)}
+        onSend={(money, kept) => sendMoney({ kind: "refund", money }, kept)}
       />
       <AddChargeDialog
         open={dialog?.kind === "add_charge"}
@@ -898,7 +871,7 @@ export function OrderPageClient({
 function sentAs(base: { slug: string; orderId: string }, sent: MoneySent) {
   switch (sent.kind) {
     case "refund":
-      return refundCredit(base, sent.money);
+      return refundOrder(base, sent.money);
     case "deposit_settle":
       return recordDeposit(base, sent.money);
   }
@@ -985,198 +958,6 @@ function PickUpBody({
         />
       )}
     </>
-  );
-}
-
-type RefundProps = {
-  order: OrderView;
-  payments: RefundablePayment[];
-  /** The payment a refused refund's credit belongs to (papers 1.R). */
-  offered: string | null;
-  pending: boolean;
-  onClose: () => void;
-  onConfirm: (money: Money & { paymentId?: string | null; owedAgain?: number }) => void;
-};
-
-/** The refund's window. Its code is all here, down to the end of RefundForm. */
-function RefundDialog({
-  open,
-  lost,
-  ...rest
-}: RefundProps & {
-  open: boolean;
-  /** One sent and not surely answered: shown in place of the form. */
-  lost?: ReactNode;
-}) {
-  const t = useTranslations("OrderActions.money");
-  return (
-    <OrderSheet open={open} onClose={rest.onClose} title={t("refundTitle")}>
-      {open && (lost ?? <RefundForm {...rest} />)}
-    </OrderSheet>
-  );
-}
-
-function RefundForm({ order, payments, offered, pending, onClose, onConfirm }: RefundProps) {
-  const t = useTranslations("OrderActions.money");
-  const tWay = useTranslations("OrderPage.payments.method");
-  const tPaid = useTranslations("OrderActions.paidBy");
-  const f = useOrderFormat(order.currency, order.timeZone);
-  const [amount, setAmount] = useSuggestedAmount(order.payments.credit, order.currency);
-  // The payment and the way of giving it back follow each other (refund-way.ts).
-  const [{ paymentId, method }, setChoice] = useState(() =>
-    refundStart(payments, order.payments.credit),
-  );
-  const setPaymentId = (id: string) => setChoice(choosePayment(id, method, payments));
-  const setMethod = (way: Money["method"]) =>
-    setChoice(chooseWay(way, paymentId, payments));
-  const [note, setNote] = useState("");
-  const needsPayment = refundNeedsPayment(method, paymentId, payments);
-  const notByCard = cardRefusal({ paymentId, method }, offered, payments);
-  const [key] = useState(() => crypto.randomUUID());
-  const minor = parseMoney(amount, order.currency);
-  const invalid = amount !== "" && (minor === null || minor <= 0);
-  // Issue 130: a refund above the credit makes the rest owed again. Said as
-  // the amount is typed; the first press then asks again, and only a second
-  // press of that figure sends it. Another amount (or a credit the page
-  // read again) is another figure, so it asks again.
-  const owed = minor ? refundOwedAgain(minor, order.payments.credit) : 0;
-  const [askedOwed, setAskedOwed] = useState<number | null>(null);
-  const step = refundStep(owed, askedOwed);
-  const confirming = step === "confirm";
-  // The credit belongs to another payment than the one chosen: asked until
-  // staff choose it.
-  const other =
-    offered !== paymentId
-      ? (payments.find((p) => p.id === offered) ?? null)
-      : null;
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!minor || minor <= 0 || needsPayment) return;
-        if (step === "warn") {
-          setAskedOwed(owed);
-          return;
-        }
-        onConfirm({
-          amount: minor,
-          method,
-          note: note.trim() || null,
-          idempotencyKey: key,
-          paymentId: paymentId || null,
-          // The server refuses (credit_changed) a refund that would take
-          // more off paid charges than this: 0 when nothing was warned of.
-          owedAgain: owed,
-        });
-      }}
-    >
-      <p className="mb-3 text-sm text-muted-foreground">
-        {t("creditNow", { amount: f.money(order.payments.credit) })}
-      </p>
-      <AmountField
-        id="money-amount"
-        label={t("amount")}
-        value={amount}
-        onChange={setAmount}
-        invalid={invalid}
-      />
-      <RefundOwedWarning
-        owed={owed}
-        confirming={confirming}
-        currency={order.currency}
-        timeZone={order.timeZone}
-      />
-      <MethodField
-        terminal={mayRefundByCard(payments)}
-        value={method}
-        onChange={setMethod}
-      />
-      {method === "terminal" && !notByCard && (
-        <p
-          data-testid="refund-terminal-first"
-          className="mt-2 rounded-lg border border-highlight-border bg-highlight px-3 py-2.5 text-sm font-medium text-highlight-foreground"
-        >
-          {t("terminalFirst")}
-        </p>
-      )}
-      {payments.length > 0 && (
-        <div className="mt-3">
-          <label htmlFor="refund-payment" className="mb-1 block text-sm font-medium">
-            {t("refundOf")}
-          </label>
-          <select
-            id="refund-payment"
-            className={field}
-            value={paymentId}
-            onChange={(e) => setPaymentId(e.target.value)}
-          >
-            <option value="">
-              {t(method === "terminal" ? "refundChooseCard" : "refundAny")}
-            </option>
-            {payments.map((p) => (
-              <option key={p.id} value={p.id}>
-                {t("refundLeft", { left: f.money(p.left), amount: f.money(p.amount) })}
-                {p.method && ` · ${tWay(p.method)}`} · {f.short(p.receivedAt)}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {notByCard && (
-        <p
-          role="alert"
-          data-testid="refund-not-by-card"
-          className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-        >
-          {t(notByCard.credit ? "cardNotForCredit" : "cardNotForPayment", {
-            paid: tPaid(notByCard.paid),
-          })}
-        </p>
-      )}
-      {other && !notByCard && (
-        <div
-          role="alert"
-          data-testid="refund-other-payment"
-          className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-        >
-          <p>
-            {t("refundOtherPayment", {
-              payment: `${f.money(other.amount)} · ${f.short(other.receivedAt)}`,
-            })}
-          </p>
-          <button
-            type="button"
-            className="mt-2 font-medium underline"
-            onClick={() => setPaymentId(other.id)}
-          >
-            {t("refundOtherYes")}
-          </button>
-        </div>
-      )}
-      <div className="mt-3">
-        <label htmlFor="money-note" className="mb-1 block text-sm font-medium">
-          {t("note")}
-        </label>
-        <input
-          id="money-note"
-          className={field}
-          value={note}
-          maxLength={2000}
-          onChange={(e) => setNote(e.target.value)}
-        />
-      </div>
-      <Footer
-        pending={pending}
-        onClose={onClose}
-        confirm={
-          confirming
-            ? t("refundOwedConfirm", { amount: f.money(owed) })
-            : t("refundConfirm")
-        }
-        destructive={confirming}
-        disabled={!minor || minor <= 0 || needsPayment}
-      />
-    </form>
   );
 }
 

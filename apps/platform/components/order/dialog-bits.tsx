@@ -63,13 +63,11 @@ export type Money = {
   idempotencyKey: string;
 };
 
+/** The ways of a deposit: never "Credit card", the terminal holds none. */
 export function MethodField({
-  terminal = false,
   value,
   onChange,
 }: {
-  /** Offers "Credit card". A deposit's windows leave it out: the terminal never holds one. */
-  terminal?: boolean;
   value: Money["method"];
   onChange: (m: Money["method"]) => void;
 }) {
@@ -79,7 +77,7 @@ export function MethodField({
     <fieldset className="mt-3">
       <legend className="mb-1 text-sm font-medium">{tA("method")}</legend>
       <div className="flex flex-wrap gap-2">
-        {(["cash", "transfer", ...(terminal ? ["terminal" as const] : []), "other"] as const).map((m) => (
+        {(["cash", "transfer", "other"] as const).map((m) => (
           <label
             key={m}
             className="flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm has-checked:border-primary"

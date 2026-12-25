@@ -4,16 +4,15 @@ import { useMemo, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import type { Shown } from "@/lib/lost-answer";
-import { Footer, type Money } from "./dialog-bits";
+import type { RefundPress } from "@/lib/refund-limit";
+import { Footer } from "./dialog-bits";
 import { useOrderFormat } from "./format";
 import { RefusalMessage } from "./refusal";
 import type { SettledDeposit } from "./settle-deposit";
 
-export type RefundMoney = Money & { paymentId?: string | null; owedAgain?: number };
-
 /** Money as a dialog sent it: `kind` is the dialog's own. Money taken is lib/take-money.ts's. */
 export type MoneySent =
-  | { kind: "refund"; money: RefundMoney }
+  | { kind: "refund"; money: RefundPress }
   | { kind: "deposit_settle"; money: SettledDeposit };
 
 /** What it was: "Refund", "Give it back", … */
@@ -69,7 +68,6 @@ export function LostAnswer({
   const { money } = sent;
   const of =
     sent.kind === "refund" ? payments.find((p) => p.id === sent.money.paymentId) : undefined;
-  const owedAgain = sent.kind === "refund" ? (sent.money.owedAgain ?? 0) : 0;
   const kept = sent.kind === "deposit_settle" && sent.money.kind === "deposit_capture";
   return (
     <form
@@ -105,7 +103,14 @@ export function LostAnswer({
         )}
         {money.note && <Row label={t("note")}>{money.note}</Row>}
       </dl>
-      {owedAgain > 0 && <p>{tM("refundOwedWarning", { amount: f.money(owedAgain) })}</p>}
+      {sent.kind === "refund" && sent.money.lowers > 0 && (
+        <p>
+          {tM("thenCosts", {
+            then: f.money(sent.money.total - sent.money.lowers),
+            now: f.money(sent.money.total),
+          })}
+        </p>
+      )}
       {reopened && lost && (
         <>
           <p>{t("look")}</p>

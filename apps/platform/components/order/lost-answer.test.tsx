@@ -28,7 +28,8 @@ const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
 const money = { amount: 100_000, method: "cash" as const, note: "Front desk", idempotencyKey: "k1" };
-const refund: MoneySent = { kind: "refund", money };
+const press = { ...money, paymentId: null, lowers: 0, total: 750_000, credit: 100_000 };
+const refund: MoneySent = { kind: "refund", money: press };
 const at = "2026-12-21T03:05:00Z";
 const view = (
   sent: MoneySent,
@@ -63,7 +64,7 @@ describe("the dialog after a lost answer", () => {
   it("everything that was sent is shown and nothing of it can be changed", () => {
     const sent: MoneySent[] = [
       refund,
-      { kind: "refund", money: { ...money, paymentId: "p1", owedAgain: 5_000 } },
+      { kind: "refund", money: { ...press, paymentId: "p1", lowers: 5_000 } },
       { kind: "deposit_settle", money: { ...money, kind: "deposit_out", sourceId: "d1" } },
       { kind: "deposit_settle", money: { ...money, kind: "deposit_capture", sourceId: "d1" } },
     ];
@@ -77,7 +78,7 @@ describe("the dialog after a lost answer", () => {
     expect(text(view(sent[0]))).toContain("Refund");
     expect(text(view(sent[0]))).toContain("Cash");
     expect(text(view(sent[1]))).toMatch(/Refund of THB 2,500\.00 · Dec 21/);
-    expect(text(view(sent[1]))).toContain("This makes THB 50.00 owed again.");
+    expect(text(view(sent[1]))).toContain("The order then costs THB 7,450.00 (now THB 7,500.00).");
     expect(text(view(sent[2]))).toContain("Give it back");
     expect(text(view(sent[3]))).toContain("Keep it (in part or whole)");
     // Kept money changes no hands: no way of paying is sent, none is shown.

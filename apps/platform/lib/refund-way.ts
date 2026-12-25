@@ -5,7 +5,7 @@ import type { PaymentMethod } from "./order-view";
  * The refund window's two choices that depend on each other: the payment
  * and the way of giving back. The bank's terminal ("Credit card") gives back
  * only a payment it took itself, and that payment has to be named
- * (record_refund(), migration 20270101003700). Cash, transfer and "Other"
+ * (refund_order(), migration 20270101003750). Cash, transfer and "Other"
  * give back any payment, a card payment too.
  */
 export type RefundWay = "cash" | "transfer" | "terminal" | "other";
@@ -21,7 +21,7 @@ export type RefundablePayment = {
 };
 
 export type RefundChoice = {
-  /** "" for "Any payment with credit left". */
+  /** "" for "Automatically". */
   paymentId: string;
   method: RefundWay;
 };
@@ -44,7 +44,7 @@ export function refundablePayments(rows: readonly LedgerRow[]): RefundablePaymen
 }
 
 const byCard = (payments: readonly RefundablePayment[]) =>
-  payments.filter((p) => p.method === "terminal");
+  payments.filter((p) => p.method === "terminal" && p.left > 0);
 
 /**
  * What the window opens with. The latest payment that still has the whole
@@ -70,7 +70,7 @@ export function refundStart(
 /**
  * A payment is chosen: a card payment suggests the card. Any other leaves
  * the way as staff set it, Credit card too: money given back on the terminal
- * must never turn into cash by itself. cardRefusal() then says what is wrong.
+ * must never turn into cash by itself.
  */
 export function choosePayment(
   paymentId: string,
@@ -101,21 +101,23 @@ export const refundNeedsPayment = (
 ) => method === "terminal" && !byCard(payments).some((p) => p.id === paymentId);
 
 /**
- * Credit card is set, but the money belongs to a payment the terminal didn't
- * take: how that one was paid, and whether the database named it as the
- * credit's (`offered`) or staff chose it. Null: nothing to say.
+ * The rows of "Refund of": "Automatically", each card payment and each kept
+ * deposit with money left. Between ordinary payments there is no choice; one
+ * is a row only while it is chosen, after the database named it. By card,
+ * only what the terminal took. Null: nothing to choose, no list.
  */
-export function cardRefusal(
-  { paymentId, method }: RefundChoice,
-  offered: string | null,
+export function refundRows(
   payments: readonly RefundablePayment[],
-): { paid: PaymentMethod; credit: boolean } | null {
-  if (method !== "terminal") return null;
-  const payment = payments.find((p) => p.id === (offered ?? paymentId));
-  if (!payment || payment.method === "terminal") return null;
-  return { paid: payment.method ?? "other", credit: offered !== null };
+  { paymentId, method }: RefundChoice,
+): { automatically: boolean; payments: RefundablePayment[] } | null {
+  if (method === "terminal") return { automatically: false, payments: byCard(payments) };
+  const rows = payments.filter(
+    (p) =>
+      p.id === paymentId || ((p.method === "terminal" || p.method === "deposit") && p.left > 0),
+  );
+  return rows.length ? { automatically: true, payments: rows } : null;
 }
 
-/** The card is offered only where the terminal took something. */
+/** The card is offered only where the terminal took something that isn't all given back. */
 export const mayRefundByCard = (payments: readonly RefundablePayment[]) =>
   byCard(payments).length > 0;

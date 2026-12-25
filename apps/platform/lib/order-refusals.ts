@@ -122,10 +122,13 @@ export const refusalReasons = [
   // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
   "keep_changed",
   "credit_refunded",
-  // A refund that would take more off paid charges than the dialog warned
-  // of: the credit went down since the page was read (issue 130,
-  // 20261231000100)
+  // The order doesn't cost what the refund window showed, or not the same is
+  // paid too much (refund_order(), 20270101003750)
   "credit_changed",
+  // By card, while what was paid too much lies on another payment (the same)
+  "terminal_credit_elsewhere",
+  // Something else would have been open after it: nothing was stored (the same)
+  "open_changed",
   // Staff named a payment the credit does not belong to; the answer
   // carries the one it does (papers 1.R, 20270101003210)
   "refund_other_payment",
@@ -258,7 +261,7 @@ export function refusalWords(
   const values: Record<string, string | number> = {};
   if (typeof answer.late_from === "string")
     values.time = format.time(answer.late_from);
-  for (const key of ["open", "left", "amount", "owed", "max"] as const) {
+  for (const key of ["open", "left", "amount", "max", "credit"] as const) {
     const v = answer[key];
     if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
       values[key] = format.money(Number(v));

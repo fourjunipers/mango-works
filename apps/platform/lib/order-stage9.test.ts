@@ -83,16 +83,16 @@ describe("refusals in words", () => {
     );
   });
 
-  it("issue 130: credit_changed, a refund that would make more owed again than the dialog said, is known and says the figure in English and Thai", () => {
+  it("issue 130: credit_changed, a refund from an old screen, is known and says so in English and Thai", () => {
     expect(isKnownRefusal("credit_changed")).toBe(true);
     expect(
-      refusalWords({ ok: false, reason: "credit_changed", owed: 10000 }, fmt),
-    ).toEqual({ key: "credit_changed", values: { owed: "M(10000)" } });
+      refusalWords({ ok: false, reason: "credit_changed", credit: 10000 }, fmt),
+    ).toEqual({ key: "credit_changed", values: { credit: "M(10000)" } });
     expect((en.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount.",
+      "The order changed. Look again.",
     );
     expect((th.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "ยอดชำระเกินเปลี่ยนไปหลังจากเปิดหน้าต่างคืนเงิน การคืนเงินนี้จะทำให้มียอดค้างชำระอีก {owed} ยังไม่มีการคืนเงิน โปรดเปิดการคืนเงินอีกครั้งและตรวจสอบจำนวนเงิน",
+      "ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง",
     );
   });
 
