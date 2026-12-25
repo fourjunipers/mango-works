@@ -510,8 +510,8 @@ test("the pencil on a monthly rental asks for the price a month; without the rig
 });
 
 // The pencil on a saved order (one-order-page.md, 14.4).
-const saved = (page: Page) => page.locator('[data-testid^="line-price-"]:not([data-testid^="line-price-form"])').first();
-const says = (page: Page) => page.getByTestId("line-price-says");
+const saved = (page: Page) => page.locator('[data-testid^="pencil-line-"]').first();
+const says = (page: Page) => page.getByTestId("pencil-says");
 
 test("a saved order: the sentence before Enter, Esc undoes, lower and higher, and what is paid too much", async ({ page }) => {
   test.setTimeout(150_000);
@@ -529,6 +529,8 @@ test("a saved order: the sentence before Enter, Esc undoes, lower and higher, an
   await expect(saved(page)).toContainText("250.00");
   await saved(page).click();
   await field.fill("220");
+  // Enter stores what the sentence says, so it is there first.
+  await expect(says(page)).toHaveText(/^.*90\.00 less to pay$/);
   await field.press("Enter");
   await expect(saved(page)).toContainText("220.00", { timeout: 20_000 });
   await expect(page.getByText(/List price .*250\.00 a day/).first()).toBeVisible();

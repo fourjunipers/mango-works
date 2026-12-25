@@ -91,12 +91,12 @@ describe("the pencil on the order's lines", () => {
   const order = { ...reservedOrder, rentals: [{ ...rental, lines: [line] }] };
   it("stands on its line, and the list price is said once", () => {
     const html = render(<OrderLines order={order} linePrice={(p) => pencil(p)} />);
-    expect(html).toContain(`line-price-${line.id}`);
+    expect(html).toContain(`pencil-line-${line.id}`);
     expect(html).not.toContain("line-through");
   });
   it("a page that gives no pencil shows the line as before", () => {
     const html = render(<OrderLines order={order} />);
-    expect(html).not.toContain("line-price-");
+    expect(html).not.toContain("pencil-line-");
     expect(html).toContain("line-through");
   });
 });

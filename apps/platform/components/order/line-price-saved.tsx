@@ -129,7 +129,7 @@ export function LinePriceSaved({
         <button
           ref={button}
           type="button"
-          data-testid={`line-price-${pencil.lineId}`}
+          data-testid={`pencil-line-${pencil.lineId}`}
           title={t("change")}
           className="-mx-1 flex min-h-11 items-center gap-2 rounded-md px-1 text-left text-sm text-foreground tabular-nums hover:bg-muted sm:min-h-8"
           onClick={() => setText(moneyInputValue(pencil.each, currency))}
@@ -149,7 +149,7 @@ export function LinePriceSaved({
   return (
     <form
       className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1 text-sm"
-      data-testid={`line-price-form-${pencil.lineId}`}
+      data-testid={`pencil-form-${pencil.lineId}`}
       aria-busy={saving || undefined}
       onSubmit={(e) => {
         e.preventDefault();
@@ -212,7 +212,7 @@ export function LinePriceSaved({
       <p
         id={`${id}-says`}
         aria-live="polite"
-        data-testid="line-price-says"
+        data-testid="pencil-says"
         className={cn(
           "basis-full",
           invalid || refusal ? "text-destructive" : saying ? "font-medium text-foreground" : undefined,
