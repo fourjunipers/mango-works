@@ -137,7 +137,14 @@ function Bike({
             {own && <ListPrice line={own} f={f} />}
           </p>
         </div>
-        <span className="flex min-h-7 items-center font-medium tabular-nums" data-testid={own ? `line-${own.id}` : undefined}>
+        <span
+          className={cn(
+            "flex min-h-7 items-center font-medium tabular-nums",
+            // As high as the plate that opens the bike list is on a phone.
+            onRentalAction && bike.assign && "max-lg:min-h-11",
+          )}
+          data-testid={own ? `line-${own.id}` : undefined}
+        >
           {own && <span className={own.void ? "line-through" : undefined}>{f.money(own.amount)}</span>}
           {end(r.remove)}
         </span>
@@ -176,7 +183,7 @@ function Row({ row, f, end, leaving = false }: { row: SheetRow; f: OrderFormat; 
     return (
       <li className={cn(base, "text-muted-foreground")} data-testid={`months-${row.state}`}>
         <span className="min-w-0 flex-1">
-          {tSheet("months", { count: row.months.length, list: monthList(row.months, f.locale) })}
+          {tSheet("months", { count: row.months.length, list: monthList(row.months) })}
           {" · "}
           {t(row.state === "paid" ? "payments.paid" : "payments.dueLater")}
         </span>
@@ -252,10 +259,8 @@ function ListPrice({ line: l, f }: { line: LineView; f: OrderFormat }) {
   );
 }
 
-/** "1–6" for months in a row, "1 and 3" for others. */
-export function monthList(months: readonly number[], locale: string): string {
-  const row = months.length > 2 && months.every((n, i) => i === 0 || n === months[i - 1] + 1);
-  return row
-    ? `${months[0]}–${months[months.length - 1]}`
-    : new Intl.ListFormat(locale, { type: "conjunction" }).format(months.map(String));
+/** "1–6" for months in a row, "1, 3" for others: alike in every language. */
+export function monthList(months: readonly number[]): string {
+  const row = months.length > 1 && months.every((n, i) => i === 0 || n === months[i - 1] + 1);
+  return row ? `${months[0]}–${months[months.length - 1]}` : months.join(", ");
 }

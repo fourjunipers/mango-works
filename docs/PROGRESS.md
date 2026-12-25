@@ -32,6 +32,17 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: the new order page's parts (branch `platform/order-sheet`, not merged)
+
+On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees changes: no page uses the parts yet, only tests.
+
+- **`lib/order-sheet.ts`**: the one button, the dots, the sum, the lines and the dates for each state. The deposit's "to pay" is the database's `deposit_due`, passed on.
+- **`components/order/product-search.tsx`**: the one product search, lifted out of New order, which works as before.
+- **`components/order/sheet/`**: the sheet and its parts, with one invented order for each state (`sheet-samples.ts`). A press calls what is handed in; a word without its function isn't shown. The bar holds the page's only `main-action`: in the head from 1024 px, at the bottom edge below. It must stand in nothing that holds `fixed` (a transform, a container query).
+- **The page that uses them hands in** `may`, `depositHeld` and `now`, when a hold made now would end, and today's windows, the cancel window among them.
+- **Amounts on the sheet** are written short (`sheet-format.ts`: "฿2,750"); everywhere else as before.
+- **Left out until there is a function for it**: the pencil on a saved line's price, a held order back to draft, "Hold instead" and a discount on a reserved order.
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Three finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4) and the X that removes a line (`2893d19`, remove-line-3). Nothing new is built here. The deposit rule and the refund function come later.

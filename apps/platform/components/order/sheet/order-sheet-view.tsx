@@ -37,7 +37,7 @@ export function SheetFrame({
   side?: ReactNode;
 }) {
   return (
-    <div data-testid="order-sheet" className="rounded-lg bg-card px-4 py-4 max-lg:-mx-4 max-lg:mb-16 max-lg:rounded-none lg:px-7 lg:py-6">
+    <div data-testid="order-sheet" className="rounded-lg bg-card px-4 py-4 max-lg:-mx-4 max-lg:mb-8 max-lg:rounded-none lg:px-7 lg:py-6">
       {head}
       {note && <div className="mt-3 flex flex-col gap-2 text-sm empty:hidden">{note}</div>}
       <div className="mt-4 border-t pt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:gap-x-8">
@@ -92,6 +92,7 @@ export function OrderSheetView({
   const { order } = input;
   const f = useSheetFormat(order.currency, order.timeZone);
   const h = handlers;
+  const main = sheetMain(input);
   const sum = sheetSum(input);
   const dates = sheetDates(input);
   const step = (rentalId: string | null, action: RentalActionKey) =>
@@ -104,15 +105,15 @@ export function OrderSheetView({
           now={input.now}
           bar={
             <SheetBar
-              main={sheetMain(input)}
+              main={main}
               menu={sheetMenu(input)}
               total={sum.total}
               holdEnds={holdEnds}
               f={f}
               pending={pending}
               tabBar={tabBar}
-              onMain={(main: SheetMain | UnsavedMain) => {
-                if (!("waitsFor" in main)) h.onMain?.(main);
+              onMain={(pressed: SheetMain | UnsavedMain) => {
+                if (!("waitsFor" in pressed)) h.onMain?.(pressed);
               }}
               onMenu={h.onMenu}
             />
@@ -151,7 +152,7 @@ export function OrderSheetView({
           onRentalAction={h.onRentalAction}
         />
       }
-      sum={<SheetSum sum={sum} totals={order.totals} f={f} handlers={h} archived={order.status === "archived"} />}
+      sum={<SheetSum sum={sum} totals={order.totals} main={main} f={f} handlers={h} archived={order.status === "archived"} />}
       side={
         <SheetSide
           payments={order.payments}

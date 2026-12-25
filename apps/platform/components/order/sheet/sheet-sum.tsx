@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
-import type { SheetDeposit, SheetSum as Sum } from "@/lib/order-sheet";
+import type { SheetDeposit, SheetMain, SheetSum as Sum } from "@/lib/order-sheet";
 import type { ChargeView, OrderTotals } from "@/lib/order-view";
 import { cn } from "@/lib/utils";
 import { useChargeWords } from "../charge-words";
@@ -34,12 +34,15 @@ export type SumHandlers = {
 export function SheetSum({
   sum,
   totals,
+  main = null,
   f,
   handlers = {},
   archived = false,
 }: {
   sum: Sum;
   totals: OrderTotals;
+  /** The page's one button: its own word isn't said a second time here. */
+  main?: SheetMain | null;
   f: OrderFormat;
   handlers?: SumHandlers;
   archived?: boolean;
@@ -53,13 +56,16 @@ export function SheetSum({
   const { rental, later, deposit, tooMuch, total } = sum;
   const totalLabel =
     total.kind === "to_pay" ? t("depositRule.toPay") : total.kind === "too_much" ? t("paidTooMuch.label") : tSheet("toGiveBack");
-  const refund = tooMuch?.refund && h.onRefund;
+  const refund = tooMuch?.refund && main?.action !== "refund" && h.onRefund;
+  const giveBack = main?.action === "give_back" ? undefined : h.onGiveBack;
+  const takePayment = sum.takePayment && main?.action !== "take_payment" ? h.onTakePayment : undefined;
+  const rows = rental || sum.charges.length > 0 || deposit || later || (tooMuch && total.kind !== "too_much");
   const keep = tooMuch?.keep && h.onKeep;
   const tooMuchWords = tooMuch && (
     <span className="flex flex-wrap gap-x-5">
       {refund && <Word onClick={refund}>{t("paidTooMuch.refund")}</Word>}
       {keep && <Word onClick={keep}>{t("paidTooMuch.keep")}</Word>}
-      {!refund && !keep && (
+      {!refund && !keep && main?.action !== "refund" && (
         <span className="text-sm text-muted-foreground">
           {archived ? refusal("order_archived") : t("paidTooMuch.askManager")}
         </span>
@@ -129,7 +135,7 @@ export function SheetSum({
           </SumRow>
         ))}
         {deposit && (
-          <DepositRow deposit={deposit} f={f} said={total.kind === "to_give_back"} onEdit={h.onEditDeposit} onGiveBack={h.onGiveBack} />
+          <DepositRow deposit={deposit} f={f} said={total.kind === "to_give_back"} onEdit={h.onEditDeposit} onGiveBack={giveBack} />
         )}
         {tooMuch && total.kind !== "too_much" && (
           <SumRow testId="paid-too-much" label={t("paidTooMuch.label")} amount={f.money(tooMuch.amount)} open>
@@ -145,7 +151,7 @@ export function SheetSum({
             open={false}
           />
         )}
-        <div className="mt-1 border-t pt-2" data-testid={total.kind === "too_much" ? "paid-too-much" : undefined}>
+        <div className={cn(rows && "mt-1 border-t pt-2")} data-testid={total.kind === "too_much" ? "paid-too-much" : undefined}>
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-base font-semibold">{totalLabel}</dt>
             <dd className="text-2xl font-bold tabular-nums" data-testid="sheet-total" data-kind={total.kind}>
@@ -153,20 +159,20 @@ export function SheetSum({
             </dd>
           </div>
           {total.kind === "too_much" && <dd>{tooMuchWords}</dd>}
-          {total.kind === "to_give_back" && h.onGiveBack && (
+          {total.kind === "to_give_back" && giveBack && (
             <dd>
-              <Word data-testid="deposit-give-back" onClick={h.onGiveBack}>
+              <Word data-testid="deposit-give-back" onClick={giveBack}>
                 {t("canceled.giveBack")}
               </Word>
             </dd>
           )}
         </div>
       </dl>
-      {((sum.takePayment && h.onTakePayment) || h.onAddCharge) && (
+      {(takePayment || h.onAddCharge) && (
         <p className="flex flex-wrap gap-x-5 lg:justify-end">
           {h.onAddCharge && <Word onClick={h.onAddCharge}>{tStaff("add")}</Word>}
-          {sum.takePayment && h.onTakePayment && (
-            <Word data-testid="sheet-take-payment" onClick={h.onTakePayment}>
+          {takePayment && (
+            <Word data-testid="sheet-take-payment" onClick={takePayment}>
               {t("payments.take")}
             </Word>
           )}

@@ -47,7 +47,11 @@ export function SheetSide({
       <Fold
         title={t("payments.title")}
         testId="side-payments"
-        short={payments.paid > 0 ? tSheet("sumPaid", { amount: f.money(payments.paid) }) : t("payments.none")}
+        short={payments.paid > 0
+            ? tSheet("sumPaid", { amount: f.money(payments.paid) })
+            : payments.entries.length === 0
+              ? t("payments.none")
+              : undefined}
       >
         {payments.entries.length === 0 ? (
           <p className="text-sm text-muted-foreground max-lg:hidden">{t("payments.none")}</p>

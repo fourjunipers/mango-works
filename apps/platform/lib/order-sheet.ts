@@ -242,7 +242,7 @@ export type SheetDeposit = {
   word: DepositSumView["word"];
   /** The pencil's "Own amount". */
   own: boolean;
-  /** "Asked ฿5,000 · ฿2,000 taken 20 Dec": only when the two differ. */
+  /** "Asked ฿5,000 · ฿2,000 taken 20 Dec": only when the two differ and something is asked. */
   asked: { asked: number; taken: number; at: string | null } | null;
   /** Offered as a word, never a debt. */
   giveBack: number;
@@ -333,7 +333,7 @@ function depositRow({ order, may }: SheetInput, giveBack: number): SheetDeposit 
     open: d.due > 0,
     word: d.word,
     own: d.mode === "own",
-    asked: taken > 0 && taken !== d.asked ? { asked: d.asked, taken, at: d.takenAt } : null,
+    asked: taken > 0 && d.asked > 0 && taken !== d.asked ? { asked: d.asked, taken, at: d.takenAt } : null,
     giveBack,
     edit: may.change_price && !closed(order),
   };

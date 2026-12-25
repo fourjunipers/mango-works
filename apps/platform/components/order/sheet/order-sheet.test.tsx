@@ -157,7 +157,7 @@ describe("the sum", () => {
     expect(said(html, "sum-rental")).toContain("Rental Month 3 ฿6,000 Due since Dec 12 In all ฿24,000");
     expect(said(html, "sum-later")).toBe("Due later next Jan 12 ฿6,000");
     expect(said(html, "deposit-word")).toBe("Hold released");
-    expect(said(html, "months-paid")).toBe("Months 1 and 2 · Paid ฿12,000");
+    expect(said(html, "months-paid")).toBe("Months 1–2 · Paid ฿12,000");
     expect(said(html, "months-later")).toBe("Month 4 · Due later ฿6,000");
   });
   it("a dearer bike: how much more, what was asked and taken, what was paid", () => {
@@ -173,9 +173,17 @@ describe("the sum", () => {
     expect(row).toContain("Remove this charge");
   });
   it("paid too much: Refund and Keep the money, or a manager", () => {
-    expect(said(sheet("returned_paid_too_much"), "paid-too-much")).toBe("Paid too much ฿250 Refund Keep the money");
+    expect(said(sheet("returned_paid_too_much"), "paid-too-much")).toBe("Paid too much ฿250 Keep the money");
     const none = { ...sheetSamples.returned_paid_too_much, may: { ...sheetSamples.reserved.may, refund: false, write_off_credit: false } };
     expect(said(view(none), "paid-too-much")).toContain("Ask a manager to refund it.");
+  });
+  it("the big button's own word doesn't stand at the sum a second time", () => {
+    expect(sheet("out_monthly")).not.toContain("sheet-take-payment");
+    expect(sheet("returned_deposit")).not.toContain("deposit-give-back");
+    expect(said(sheet("returned_deposit"), "sheet-take-payment")).toBe("Take payment");
+  });
+  it("nothing is asked any more: no line about it", () => {
+    expect(sheet("returned_deposit")).not.toContain("deposit-asked");
   });
   it("a word shows only when something is handed in for it", () => {
     const html = view(sheetSamples.returned_deposit, { handlers: {} });
@@ -214,9 +222,9 @@ describe("the lines", () => {
     expect(sheet("returned_done", { search })).not.toContain("the-search");
   });
   it("months in a row, and not", () => {
-    expect(monthList([1, 2, 3, 4], "en")).toBe("1–4");
-    expect(monthList([1, 2], "en")).toBe("1 and 2");
-    expect(monthList([1, 3, 4], "en")).toBe("1, 3, and 4");
+    expect(monthList([1, 2, 3, 4])).toBe("1–4");
+    expect(monthList([3])).toBe("3");
+    expect(monthList([1, 3, 4])).toBe("1, 3, 4");
   });
 });
 
@@ -248,6 +256,10 @@ describe("the right column", () => {
     expect(html).toContain("side-history");
     expect(html).not.toContain("side-notes");
     expect(html).not.toContain("side-agreement");
+  });
+  it("all given back again: not 'No payments yet'", () => {
+    expect(sheet("canceled_done")).not.toContain(en.OrderPage.payments.none);
+    expect(sheet("reserved")).toContain(en.OrderPage.payments.none);
   });
   it("a paper under its payment", () => {
     const html = sheet("reserved_paid", { paperUnder: (id) => <span>paper of {id}</span> });

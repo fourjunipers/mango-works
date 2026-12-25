@@ -4140,3 +4140,23 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 | `FreeCount.freeNowSet` | {count} free now: set it with “Assign a bike”. | ตอนนี้ว่าง {count} เลือกรถได้ที่ปุ่ม “ระบุรถ” |
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
+
+## The order page's sheet (25 Dec 2026)
+
+The parts of the new order page; no page shows them yet. The rest of its words are today's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderSheet.pickUpNotPaid` | Pick up, {amount} not paid | รับรถ ยังไม่ได้ชำระ {amount} |
+| `OrderSheet.pickUpNamedNotPaid` | Pick up {name}, {amount} not paid | รับรถ {name} ยังไม่ได้ชำระ {amount} |
+| `OrderSheet.addDiscount` | Add a discount | เพิ่มส่วนลด |
+| `OrderSheet.undoPickup` | Undo pickup | ย้อนการรับรถ |
+| `OrderSheet.undoReturn` | Undo return | ย้อนการคืนรถ |
+| `OrderSheet.extend` | Extend | ต่อเวลา |
+| `OrderSheet.swap` | Swap | เปลี่ยนรถ |
+| `OrderSheet.months` | {count, plural, one {Month {list}} other {Months {list}}} | {count, plural, other {เดือนที่ {list}}} |
+| `OrderSheet.partPaid` | {paid} paid · {open} not yet | ชำระแล้ว {paid} · ค้าง {open} |
+| `OrderSheet.inAll` | In all {amount} | รวมทั้งหมด {amount} |
+| `OrderSheet.next` | next {date} | ครั้งถัดไป {date} |
+| `OrderSheet.toGiveBack` | To give back | ต้องคืนลูกค้า |
+| `OrderSheet.sumPaid` | {amount} paid | ชำระแล้ว {amount} |

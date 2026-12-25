@@ -204,7 +204,7 @@ export const sheetSamples = {
   /** One out, one more added (picture 15). */
   mixed: sample(order({
     status: "mixed", stageCounts: { out: 1, reserved: 1, returned: 0 },
-    rentals: [out(), remove(dear({ pickupAt: at("2026-12-21 10:00") }))],
+    rentals: [out(), remove(dear({ pickupAt: at("2026-12-21 10:00"), days: 2 }))],
     charges: [paidCharge, charge({ id: "c2", kind: "addition", name: { kind: "addition" }, total: baht(3300) })],
     depositSum: sampleDeposit(7000, 2000, 2000, 5000, { moreFor: "Honda CB500X", at: "2026-12-20 10:05" }),
     payments: { ...paid750, dueNow: baht(3300) },
@@ -228,7 +228,7 @@ export const sheetSamples = {
   returned_paid_too_much: sample(order({
     status: "returned", stageCounts: { out: 0, reserved: 0, returned: 1 }, rentals: [back()], charges: [paidCharge],
     depositSum: sampleDeposit(0, 0, 0, 0, { refunded: 2000 }),
-    payments: { ...paid750, paid: baht(1000), credit: baht(250) },
+    payments: { paid: baht(1000), credit: baht(250), entries: [entry("pay1", 1000, "2026-12-20 10:05")] },
   }), 0, later),
   canceled_paid: sample(canceled),
   canceled_done: sample({
