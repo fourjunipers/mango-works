@@ -1201,20 +1201,13 @@ describe("orders from before the migration get their numbers in it", () => {
   const forget = (orderIds: string[]) => {
     const done = sql(`
       alter table platform.payments disable trigger payments_append_only;
-      alter table platform.payments drop constraint payments_deposit_covers_check;
       update platform.payments set deposit_covers = null
         where order_id in (${orderIds.map((id) => `'${id}'`).join(", ")});
       alter table platform.payments enable trigger payments_append_only;`);
     if (done.failed) throw new Error(done.failed);
   };
   const remember = () => {
-    const done = sql(
-      `begin; ${backfill()}
-       alter table platform.payments add constraint payments_deposit_covers_check check (
-         (kind in ('deposit_in', 'deposit_hold')) = (deposit_covers is not null)
-         and (deposit_covers is null or deposit_covers between 0 and amount));
-       commit;`,
-    );
+    const done = sql(`begin; ${backfill()} commit;`);
     if (done.failed) throw new Error(done.failed);
   };
   const coversOf = (o: Order) =>

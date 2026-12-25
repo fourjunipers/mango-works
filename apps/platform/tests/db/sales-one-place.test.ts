@@ -273,14 +273,14 @@ const PINNED: Record<string, string> = {
     "526c0506129d889af33524bbeb05d52c",
   "platform_private.order_balances(uuid)": "e4d500b94bd05e7372e7bf35bd606911",
   "platform_private.order_money_core(uuid,uuid)":
-    "0ecbc2877ddbd4efe769620715fe7cde",
+    "8d4d853d5fe078283545f6cdaab02202",
   "platform_private.payment_money(uuid,uuid)":
     "6353156d2baa5a4fbce479edc6541e6b",
   "platform_private.payment_vat(jsonb)": "f5121d0648b675203ba7d34d11c9ec40",
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "87f115e9dba380ae59f9f4e0d244e3f3",
+    "c343fde67e579d4f6614412777622d04",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
     "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments

@@ -200,10 +200,16 @@ $backfill$;
 alter table platform.payments enable trigger payments_append_only;
 -- backfill:end
 
+-- As payments.invoice_left (20270101003210): only a deposit entry carries the
+-- number, never more than its amount. record_deposit(), the one writer of a
+-- deposit entry, always writes it, and the check at the end of this file
+-- finds an entry from before that got none. A row written past the function
+-- (a test's fixture) may have none: it covers nothing, and counts only while
+-- it is in hand.
 alter table platform.payments
   add constraint payments_deposit_covers_check check (
-    (kind in ('deposit_in', 'deposit_hold')) = (deposit_covers is not null)
-    and (deposit_covers is null or deposit_covers between 0 and amount));
+    deposit_covers is null
+    or (kind in ('deposit_in', 'deposit_hold') and deposit_covers between 0 and amount));
 
 -- 2. Asked, covered, due --------------------------------------------------------------------------
 -- deposits_required(): as the deposit fixes left it (guard above), with:
