@@ -325,7 +325,7 @@ export type PageSums = {
   total: string;
   /** Taken at pickup, given back at the return. */
   deposit: string;
-  /** Both together: what to bring. */
+  /** Both together: what is due at pickup. */
   bring: string;
 };
 

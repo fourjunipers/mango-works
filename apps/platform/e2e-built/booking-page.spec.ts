@@ -241,7 +241,7 @@ test("the way through: when and which bike, extras and details, booked; nothing 
   await page.getByLabel("Damage cover").check();
   await page.getByLabel("Bring it to my hotel").check();
   await expect(page.getByText("฿1,600")).toBeVisible();
-  await expect(page.getByText("฿3,600")).toBeVisible();
+  await expect(page.getByText("Due at pickup฿3,600")).toBeVisible();
   await look(page, "2-details");
   await book(page).click();
   await expect(page.getByText("Write the hotel's name and address.")).toBeVisible();
@@ -271,6 +271,7 @@ test("the way through: when and which bike, extras and details, booked; nothing 
     [SHOP.id, shown],
   );
   expect(made).toMatchObject({ status: "booked", name: `${WORD} name`, hotel: `${WORD} hotel` });
+  await expect(page.getByText("Due at pickup฿3,600")).toBeVisible();
   await look(page, "3-booked");
 
   // The marked word: in no address, no header, no console line, nothing kept.
