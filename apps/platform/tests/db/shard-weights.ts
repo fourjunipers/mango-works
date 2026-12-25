@@ -26,6 +26,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/booking-rules.test.ts": 41,
   "tests/db/caller-functions.test.ts": 5,
   "tests/db/cancel-rental-shown.test.ts": 21,
+  // Card hold: timed locally beside payment-books (24, 14, engine-hold 21 s : 68 s), scaled to its 26.
+  "tests/db/card-hold-races.test.ts": 5,
+  "tests/db/card-hold.test.ts": 9,
   "tests/db/cash-clock.test.ts": 2,
   "tests/db/cash-close-money.test.ts": 37,
   "tests/db/cash-close-races.test.ts": 37,
@@ -166,6 +169,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/payment-books-races.test.ts": 16,
   "tests/db/payment-books.test.ts": 26,
   // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
+  "tests/db/payment-engine-hold.test.ts": 8,
   "tests/db/payment-engine-look.test.ts": 41,
   "tests/db/payment-engine-open.test.ts": 11,
   "tests/db/payment-engine-timer.test.ts": 24,
