@@ -170,7 +170,7 @@ const money = (fn: "record_payment" | "record_deposit", order: string, kind: str
     JSON.stringify({ order_id: order, amount: thb(baht), method: "cash", kind, idempotency_key: randomUUID() }),
   ]);
 
-/** What is stored: each line's state, what the open charges come to, and which products hold a bike or a helmet. */
+/** What is stored: each line's state, what the open charges come to, and which products hold a bike or a helmet from now on. */
 async function stored(order: string) {
   const [r] = await rows<{ states: string[]; total: number; holding: string[] | null }>(
     `select (select array_agg(p.name || ': ' || n.status order by n.position)
@@ -180,7 +180,7 @@ async function stored(order: string) {
                from platform.unit_blocks b
                join platform.reservations v on v.id = b.reservation_id
                join platform.products p on p.id = v.product_id
-              where v.booking_id = $1) holding`,
+              where v.booking_id = $1 and (upper_inf(b.period) or upper(b.period) > now())) holding`,
     [order],
   );
   return { ...r, total: r.total / 100, holding: r.holding ?? [] };

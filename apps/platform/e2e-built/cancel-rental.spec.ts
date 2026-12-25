@@ -1,9 +1,11 @@
-// Cancel rental shows the whole order's new total before anything is stored
+// The window behind the X at the end of a line shows the whole order's new
+// total before anything is stored
 // (components/order/cancel-rental.tsx), in a browser against the built app:
 // the examples of its plan in baht, on a phone (375) and a desktop (1280),
 // in English and in Thai; a payment that lands while the dialog is open; an
-// answer lost on the way; and a preview that can't be made. The shop is
-// made here and taken away after.
+// answer lost on the way; and a preview that can't be made. Money is on the
+// order, or its coupon comes off: without either the line goes at once
+// (remove-line.spec.ts). The shop is made here and taken away after.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect as baseExpect, test, type Page, type Route } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
@@ -190,9 +192,10 @@ const stored = async (orderId: string) => {
 
 const sheet = (page: Page) => page.getByRole("dialog");
 const confirm = (page: Page) => sheet(page).getByTestId("cancel-rental-confirm");
-/** Cancel rental of the second bike, opened; its figures not waited for. */
-const open = (page: Page) =>
-  page.getByRole("button", { name: /^(Cancel rental|ยกเลิกการเช่า)$/ }).last().click();
+/** The X of each bike that has one. */
+const crosses = (page: Page) => page.locator('[data-testid^="line-remove-"]');
+/** The X of the second bike, pressed; the window's figures not waited for. */
+const open = (page: Page) => crosses(page).last().click();
 
 /** The open dialog in both widths and languages, nothing wider than the screen. */
 async function look(page: Page, orderId: string, name: string) {
@@ -229,12 +232,13 @@ test("nothing else changes: ฿1,800 becomes ฿900, shown before it is stored",
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 3, 3);
+  await paid(orderId, 100);
   await look(page, orderId, "example-1");
   const was = await stored(orderId);
   await open(page);
   await expect(sheet(page).getByTestId("cancel-before")).toContainText("1,800.00");
   await expect(sheet(page).getByTestId("cancel-total")).toContainText("900.00");
-  await expect(sheet(page).getByTestId("cancel-owed")).toContainText("900.00 is still owed");
+  await expect(sheet(page).getByTestId("cancel-owed")).toContainText("800.00 is still owed");
   await expect(sheet(page).getByTestId("cancel-changed")).toHaveCount(0);
   // Shown, and nothing stored; Back leaves it so.
   await sheet(page).getByRole("button", { name: "Back" }).click();
@@ -261,6 +265,7 @@ test("a price that changed since the booking: the bike that stays keeps its book
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 10, 1);
+  await paid(orderId, 100);
   await setPrice(350);
   try {
     await look(page, orderId, "example-2b");
@@ -299,6 +304,8 @@ test("the answer is lost: pressed again, it says the rental is canceled already 
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 3, 3);
+  await paid(orderId, 100);
+  await page.reload();
   await open(page);
   await expect(confirm(page)).toBeEnabled();
   let lost = false;
@@ -318,14 +325,10 @@ test("the answer is lost: pressed again, it says the rental is canceled already 
   await expect(refusal).toContainText("This rental is canceled already.");
   await expect(confirm(page)).toBeDisabled();
   expect(await stored(orderId)).toEqual(was);
-  // The page behind it has read the order again: one bike is left, and it
-  // can't be canceled here.
+  // The page behind it has read the order again: one bike is left, and the
+  // only bike has no X (Cancel order does that).
   await sheet(page).getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("button", { name: "Cancel rental", exact: true })).toHaveCount(1);
-  await open(page);
-  await expect(refusal).toHaveAttribute("data-reason", "last_rental");
-  await expect(confirm(page)).toBeDisabled();
-  await expect(sheet(page).getByTestId("price-again")).toHaveCount(0);
+  await expect(crosses(page)).toHaveCount(0);
   expect(await stored(orderId)).toEqual(was);
 });
 
@@ -333,13 +336,16 @@ test("the figures can't be worked out: Price again, and no Confirm until they ar
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 3, 3);
+  await paid(orderId, 100);
+  await page.reload();
   const again = sheet(page).getByTestId("price-again");
-  // No answer.
+  // The X hears that there is something to ask; the window's own figures get no answer.
+  let asked = 0;
   await page.route("**/orders/**", (route) =>
-    route.request().method() === "POST" ? route.abort("failed") : route.fallback(),
+    route.request().method() === "POST" && ++asked > 1 ? route.abort("failed") : route.fallback(),
   );
   await open(page);
-  await expect(sheet(page).getByTestId("refusal")).toContainText("Nothing is canceled.");
+  await expect(sheet(page).getByTestId("refusal")).toContainText("Nothing is removed.");
   await expect(confirm(page)).toBeDisabled();
   await page.unroute("**/orders/**");
   // The bike that stays has no price any more: it keeps the booked one.
@@ -379,6 +385,8 @@ test("the answer is lost and the sheet closed: the page shows the rental cancele
   test.setTimeout(120_000);
   await signIn(page);
   const orderId = await reserve(page, 3, 3);
+  await paid(orderId, 100);
+  await page.reload();
   await open(page);
   await expect(confirm(page)).toBeEnabled();
   await answerLost(page);
@@ -386,9 +394,9 @@ test("the answer is lost and the sheet closed: the page shows the rental cancele
   await expect(sheet(page).getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
   expect(await stored(orderId)).toMatchObject({ states: ["booked", "canceled"], total: thb(900) });
   await back(page);
-  await expect(page.getByRole("button", { name: "Cancel rental", exact: true })).toHaveCount(1);
+  await expect(crosses(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
-  await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^900(\.00)?$/);
+  await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^800(\.00)?$/);
 });
 
 test("Change dates, the answer lost and the sheet closed: the page shows the new price", async ({ page }) => {
