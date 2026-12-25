@@ -26,7 +26,6 @@ import {
 import {
   answer as answered,
   asBookedBefore,
-  customer,
   minutes,
   name,
   order,
@@ -205,7 +204,7 @@ async function makeFleet(): Promise<Fleet> {
   const place = await exactlyOne(
     service
       .from("locations")
-      .insert({ tenant_id: shop.id, name: name("Beach") })
+      .insert({ tenant_id: shop.id, name: name("Beach"), timezone: "Asia/Bangkok" })
       .select("id")
       .throwOnError(),
   );
@@ -636,10 +635,12 @@ describe("speed", () => {
   it("60 bikes with 40 rentals each behind them and one ahead: under 150 ms in the database, on one connection, both requests", async () => {
     const bike = await vehicle(shop, 60);
     const made = await order(shop, [{ product: bike.id, from: at(FROM), to: at(TO) }]);
-    const guest = await customer(shop);
-    expect(guest).toBeTruthy();
+    const past = await order(shop, [
+      { product: (await vehicle(shop, 1)).id, from: at(FROM), to: at(TO) },
+    ]);
     // 40 returned rentals a bike, and one reserved over the time asked on
-    // every second bike: copies of the order's own row, the triggers off.
+    // every second bike: copies of the order's own row, put on another
+    // order, the triggers off.
     run(`
       begin;
       set local session_replication_role = replica;
@@ -653,7 +654,8 @@ describe("speed", () => {
           and u.id <> '${made.unitIds[0][0]}' and (k > 0 or hashtext(u.id::text) % 2 = 0);
       insert into platform.reservations
       select (jsonb_populate_record(r, jsonb_build_object(
-        'id', c.id, 'starts_at', c.starts_at, 'ends_at', c.starts_at + interval '2 days',
+        'id', c.id, 'booking_id', '${past.orderId}', 'rental_id', '${past.rentalIds[0]}',
+        'starts_at', c.starts_at, 'ends_at', c.starts_at + interval '2 days',
         'block_period', tstzrange(c.starts_at, c.starts_at + interval '2 days', '[)'),
         'state', case when c.k = 0 then 'reserved' else 'returned' end))).*
       from copies c cross join platform.reservations r where r.id = '${made.reservationIds[0]}';
