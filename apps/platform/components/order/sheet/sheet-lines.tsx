@@ -62,7 +62,7 @@ export function SheetLines({
             aria-busy={removal?.leaving === b.rental.id || undefined}
             className={cn("py-3", removal?.leaving === b.rental.id && "opacity-50")}
           >
-            <Bike order={order} bike={b} f={f} end={end} leaving={removal?.leaving ?? null} onRentalAction={onRentalAction} />
+            <Bike order={order} bike={b} days={lines.bikes.length > 1 || b.ownDates} f={f} end={end} leaving={removal?.leaving ?? null} onRentalAction={onRentalAction} />
             {rentalBelow && <Flat className="empty:hidden">{rentalBelow(b.rental)}</Flat>}
           </li>
         ))}
@@ -84,10 +84,12 @@ export function SheetLines({
 type End = (target?: RemoveTarget) => ReactNode;
 
 function Bike({
-  order, bike, f, end, leaving, onRentalAction,
+  order, bike, days, f, end, leaving, onRentalAction,
 }: {
   order: OrderView;
   bike: SheetBike;
+  /** Not for an order's only bike with the order's dates: they stand at the dates. */
+  days: boolean;
   f: OrderFormat;
   end: End;
   leaving: string | null;
@@ -121,13 +123,13 @@ function Bike({
               r.plate && <Plate>{r.plate}</Plate>
             )}
           </p>
-          <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+          <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground empty:hidden">
             {bike.ownDates && (
               <span className="tabular-nums">
                 {f.short(r.pickupAt)} → {f.short(r.returnAt)}
               </span>
             )}
-            <span>{t("lines.days", { count: r.days })}</span>
+            {days && <span>{t("lines.days", { count: r.days })}</span>}
             {r.returnedAt && <span>{t("lines.back", { time: f.short(r.returnedAt) })}</span>}
             {state.map((s) => (
               <span key={s.text} className={s.bad ? "font-medium text-destructive" : "font-medium text-foreground"}>

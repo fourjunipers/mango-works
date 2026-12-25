@@ -16,7 +16,7 @@ export const SAMPLE_NOW = new Date("2026-12-20T03:00:00Z");
 const at = (local: string) => new Date(`${local.replace(" ", "T")}:00+07:00`).toISOString();
 const baht = (n: number) => n * 100;
 
-const may: SheetMay = { refund: true, revert: true, archive: true, change_price: true, write_off_credit: true };
+const may: SheetMay = { refund: true, revert: true, archive: true, change_price: true, write_off_credit: true, keep_deposit: true };
 
 export function sampleDeposit(
   asked: number, covered: number, inHand: number, due: number,

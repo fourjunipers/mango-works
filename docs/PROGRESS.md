@@ -40,6 +40,7 @@ On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees 
 - **`components/order/product-search.tsx`**: the one product search, lifted out of New order, which works as before.
 - **`components/order/sheet/`**: the sheet and its parts, with one invented order for each state (`sheet-samples.ts`). A press calls what is handed in; a word without its function isn't shown. The bar holds the page's only `main-action`: in the head from 1024 px, at the bottom edge below. It must stand in nothing that holds `fixed` (a transform, a container query).
 - **The page that uses them hands in** `may`, `depositHeld` and `now`, when a hold made now would end, and today's windows, the cancel window among them.
+- **Money open after the return, a deposit in hand:** the button is "Keep ฿500 from the deposit", for the oldest open charge (the ledger pays that one first); "Give back" is in the dots until nothing is open. A canceled order the same. `may.keep_deposit` false: "Take payment".
 - **Amounts on the sheet** are written short (`formatMoneyShort()` in `lib/money.ts`: "฿2,750"); everywhere else as before.
 - **Left out until there is a function for it**: the pencil on a saved line's price, a held order back to draft, "Hold instead" and a discount on a reserved order.
 

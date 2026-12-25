@@ -27,13 +27,14 @@ import type {
 } from "./order-view";
 import { datesEditable } from "./order-view";
 
-/** What this member may do (order_view()'s `may`). */
+/** What this member may do (order_view()'s `may`; `keep_deposit`: whoever works with orders, as record_deposit() asks). */
 export type SheetMay = {
   refund: boolean;
   revert: boolean;
   archive: boolean;
   change_price: boolean;
   write_off_credit: boolean;
+  keep_deposit: boolean;
 };
 
 export type SheetInput = {
@@ -56,6 +57,8 @@ export type SheetMain =
   | { action: "pick_up"; rentalId: string; productName: string | null; notPaid: number }
   | { action: "return"; rentalId: string; productName: string | null }
   | { action: "take_payment"; amount: number }
+  /** Today's window, opened from this charge: what is open on it, at most what is in hand. */
+  | { action: "keep_deposit"; amount: number; chargeId: string }
   | { action: "give_back"; amount: number }
   | { action: "refund"; amount: number };
 
@@ -78,6 +81,15 @@ export const toPay = (order: OrderView) => order.payments.dueNow + (order.deposi
 const toGiveBack = ({ order, depositHeld }: SheetInput) =>
   order.depositSum ? Math.min(depositHeld, order.depositSum.toGiveBack) : 0;
 
+/**
+ * The oldest charge with money open, a later day's too: a deposit isn't given
+ * back over one. Oldest by the day it is due, as the ledger pays them.
+ */
+const oldestOpen = (order: OrderView): ChargeView | null =>
+  order.charges
+    .filter((c) => leftOf(c) > 0)
+    .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0] ?? null;
+
 /** With several bikes a step names the one it is about. */
 function named(order: OrderView, r: RentalView) {
   return { rentalId: r.id, productName: live(order).length > 1 ? r.productName : null };
@@ -94,11 +106,19 @@ export function sheetMain(input: SheetInput): SheetMain | null {
     order.payments.credit > 0 && may.refund ? { action: "refund", amount: order.payments.credit } : null;
   const back = toGiveBack(input);
   const giveBack: SheetMain | null = back > 0 ? { action: "give_back", amount: back } : null;
-  if (order.status === "canceled") return refund ?? giveBack;
+  if (order.status === "canceled" || order.status === "returned") {
+    const charge = oldestOpen(order);
+    if (charge && input.depositHeld > 0 && may.keep_deposit)
+      return {
+        action: "keep_deposit", amount: Math.min(leftOf(charge), input.depositHeld), chargeId: charge.id,
+      };
+    const owed = toPay(order) || (back > 0 ? order.payments.dueLater : 0);
+    if (owed > 0) return { action: "take_payment", amount: owed };
+    return order.status === "canceled" ? (refund ?? giveBack) : (giveBack ?? refund);
+  }
 
   const open = toPay(order);
   const pay: SheetMain | null = open > 0 ? { action: "take_payment", amount: open } : null;
-  if (order.status === "returned") return giveBack ?? pay ?? refund;
 
   // The bike due back first; then money; then the next hand-over.
   const out = live(order)
@@ -120,6 +140,7 @@ export type SheetMenuItem =
         | "restore" | "archive" | "unarchive" | "cancel_order";
     }
   | { action: "return" | "return_early"; rentalId: string }
+  | { action: "give_back"; amount: number }
   | { action: "revert"; step: "pickup" | "return" | "both" };
 
 export function sheetMenu(input: SheetInput): SheetMenuItem[] {
@@ -146,6 +167,10 @@ export function sheetMenu(input: SheetInput): SheetMenuItem[] {
     // Nothing is open, so the sum doesn't offer it: a deposit by hand, or a hold again.
     if (out && !takesPayment(order)) items.push({ action: "take_payment" });
   }
+  // Without keeping any of it first: the button says Keep or Take payment.
+  const back = toGiveBack(input);
+  if ((order.status === "returned" || order.status === "canceled") && back > 0 && main?.action !== "give_back")
+    items.push({ action: "give_back", amount: back });
   if (order.status === "returned" && may.archive && nothingLeft(input)) items.push({ action: "archive" });
   if (order.status === "archived" && may.archive) items.push({ action: "unarchive" });
   if (order.status === "canceled" && !isOnlineChannel(order.channel)) items.push({ action: "restore" });
@@ -251,7 +276,9 @@ export type SheetDeposit = {
 
 /** Money the team can take: open now or on a later day. */
 const takesPayment = (order: OrderView) =>
-  !closed(order) && !isOnlineHold(order) && (toPay(order) > 0 || order.payments.dueLater > 0);
+  (!closed(order) || order.status === "canceled") &&
+  !isOnlineHold(order) &&
+  (toPay(order) > 0 || order.payments.dueLater > 0);
 
 const leftOf = (c: ChargeView) => (c.status.kind === "due" ? (c.status.left ?? c.total) : 0);
 
@@ -316,7 +343,7 @@ export function sheetSum(input: SheetInput): SheetSum {
         ? { kind: "to_pay", amount: open }
         : tooMuch
           ? { kind: "too_much", amount: tooMuch.amount }
-          : ends && giveBack > 0
+          : ends && giveBack > 0 && p.dueLater === 0
             ? { kind: "to_give_back", amount: giveBack }
             : { kind: "to_pay", amount: 0 },
     takePayment: takesPayment(order),

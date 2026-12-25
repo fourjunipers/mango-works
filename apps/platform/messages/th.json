@@ -2590,6 +2590,7 @@
     "partPaid": "ชำระแล้ว {paid} · ค้าง {open}",
     "inAll": "รวมทั้งหมด {amount}",
     "next": "ครั้งถัดไป {date}",
+    "keepDeposit": "หัก {amount} จากเงินมัดจำ",
     "toGiveBack": "ต้องคืนลูกค้า",
     "sumPaid": "ชำระแล้ว {amount}"
   },

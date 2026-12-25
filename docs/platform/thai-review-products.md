@@ -4158,5 +4158,6 @@ The parts of the new order page; no page shows them yet. The rest of its words a
 | `OrderSheet.partPaid` | {paid} paid · {open} not yet | ชำระแล้ว {paid} · ค้าง {open} |
 | `OrderSheet.inAll` | In all {amount} | รวมทั้งหมด {amount} |
 | `OrderSheet.next` | next {date} | ครั้งถัดไป {date} |
+| `OrderSheet.keepDeposit` | Keep {amount} from the deposit | หัก {amount} จากเงินมัดจำ |
 | `OrderSheet.toGiveBack` | To give back | ต้องคืนลูกค้า |
 | `OrderSheet.sumPaid` | {amount} paid | ชำระแล้ว {amount} |

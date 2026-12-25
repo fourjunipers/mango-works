@@ -2590,6 +2590,7 @@
     "partPaid": "{paid} paid · {open} not yet",
     "inAll": "In all {amount}",
     "next": "next {date}",
+    "keepDeposit": "Keep {amount} from the deposit",
     "toGiveBack": "To give back",
     "sumPaid": "{amount} paid"
   },

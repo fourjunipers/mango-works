@@ -57,9 +57,25 @@ export function SheetSum({
   const totalLabel =
     total.kind === "to_pay" ? t("depositRule.toPay") : total.kind === "too_much" ? t("paidTooMuch.label") : tSheet("toGiveBack");
   const refund = tooMuch?.refund && main?.action !== "refund" && h.onRefund;
-  const giveBack = main?.action === "give_back" ? undefined : h.onGiveBack;
+  const giveBack = main?.action === "give_back" || main?.action === "keep_deposit" ? undefined : h.onGiveBack;
+  // The button keeps for the oldest charge, then the next one: no second way beside it.
+  const keepFor = main?.action === "keep_deposit" ? undefined : h.onKeepFromDeposit;
   const takePayment = sum.takePayment && main?.action !== "take_payment" ? h.onTakePayment : undefined;
   const rows = rental || sum.charges.length > 0 || deposit || later || (tooMuch && total.kind !== "too_much");
+  // Of the whole order, what staff typed included: so under the last charge.
+  const shown = (rental?.amount ?? 0) + sum.charges.reduce((all, c) => all + c.amount, 0);
+  const whole = [
+    // "In all" only where the rows show a part of it.
+    rental?.open && totals.total !== shown && tSheet("inAll", { amount: f.money(totals.total) }),
+    ...totals.vat
+      .filter((v) => v.amount !== 0)
+      .map(
+        (v) =>
+          `${t(totals.taxInclusive ? "totals.vatIncluded" : "totals.vatAdded", { rate: f.percent(v.rateBp) })} ${f.money(v.amount)}`,
+      ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const keep = tooMuch?.keep && h.onKeep;
   const tooMuchWords = tooMuch && (
     <span className="flex flex-wrap gap-x-5">
@@ -95,16 +111,8 @@ export function SheetSum({
             )}
             <Small>
               {[
-                // "In all" only where the row shows a part of it.
-                rental.open && totals.total !== rental.amount && tSheet("inAll", { amount: f.money(totals.total) }),
                 totals.priceChanges !== null && `${t("totals.priceChanges")} ${f.money(totals.priceChanges)}`,
                 totals.coupon !== null && `${t("totals.coupon")} ${f.money(-totals.coupon)}`,
-                ...totals.vat
-                  .filter((v) => v.amount !== 0)
-                  .map(
-                    (v) =>
-                      `${t(totals.taxInclusive ? "totals.vatIncluded" : "totals.vatAdded", { rate: f.percent(v.rateBp) })} ${f.money(v.amount)}`,
-                  ),
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -122,10 +130,10 @@ export function SheetSum({
             open={open}
           >
             {c.staff?.note && <Small>{c.staff.note}</Small>}
-            {((open && h.onKeepFromDeposit) || (h.onRemoveCharge && !c.staff?.hasMoney)) && (
+            {((open && keepFor) || (h.onRemoveCharge && !c.staff?.hasMoney)) && (
               <span className="flex flex-wrap gap-x-5">
-                {open && h.onKeepFromDeposit && (
-                  <Word onClick={() => h.onKeepFromDeposit?.(c)}>{tStaff("keepFromDeposit")}</Word>
+                {open && keepFor && (
+                  <Word onClick={() => keepFor(c)}>{tStaff("keepFromDeposit")}</Word>
                 )}
                 {h.onRemoveCharge && !c.staff?.hasMoney && (
                   <Word onClick={() => h.onRemoveCharge?.(c.id)}>{tStaff("remove")}</Word>
@@ -134,6 +142,14 @@ export function SheetSum({
             )}
           </SumRow>
         ))}
+        {(rental || sum.charges.length > 0) && whole && (
+          <div data-testid="sum-vat" className="pb-1.5">
+            <dt className="sr-only">{t("totals.title")}</dt>
+            <dd>
+              <Small>{whole}</Small>
+            </dd>
+          </div>
+        )}
         {deposit && (
           <DepositRow deposit={deposit} f={f} said={total.kind === "to_give_back"} onEdit={h.onEditDeposit} onGiveBack={giveBack} />
         )}

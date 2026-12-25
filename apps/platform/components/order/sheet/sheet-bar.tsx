@@ -120,6 +120,8 @@ export function useBarWords(f: OrderFormat, holdEnds: string) {
         return m.productName ? tPage("main.returnNamed", { name: m.productName }) : tPage("main.return");
       case "take_payment":
         return tPage("payments.take");
+      case "keep_deposit":
+        return t("keepDeposit", { amount: f.money(m.amount) });
       case "give_back":
         return tPage("depositRule.giveBack", { amount: f.money(m.amount) });
       case "refund":
@@ -138,6 +140,8 @@ export function useBarWords(f: OrderFormat, holdEnds: string) {
       case "return":
       case "return_early":
         return tPage(`rentalAction.${i.action}`);
+      case "give_back":
+        return tPage("depositRule.giveBack", { amount: f.money(i.amount) });
       case "revert":
         return i.step === "both" ? tPage("more.revert") : t(i.step === "pickup" ? "undoPickup" : "undoReturn");
       case "restore":

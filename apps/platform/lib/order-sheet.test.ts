@@ -21,8 +21,8 @@ import {
   returnedOrder,
 } from "./order-view-fixtures";
 
-const all: SheetMay = { refund: true, revert: true, archive: true, change_price: true, write_off_credit: true };
-const none: SheetMay = { refund: false, revert: false, archive: false, change_price: false, write_off_credit: false };
+const all: SheetMay = { refund: true, revert: true, archive: true, change_price: true, write_off_credit: true, keep_deposit: true };
+const none: SheetMay = { refund: false, revert: false, archive: false, change_price: false, write_off_credit: false, keep_deposit: false };
 
 const input = (order: OrderView, over: Partial<SheetInput> = {}): SheetInput => ({
   order,
@@ -184,6 +184,54 @@ describe("the button table (section 2), row by row", () => {
     const order = { ...backOrder, depositSum: deposit(0, 0, 200000, 0) };
     expect(sheetMain(input(order, { depositHeld: 200000 }))).toEqual({ action: "give_back", amount: 200000 });
     expect(menu(input(order, { depositHeld: 200000 }))).toEqual(["revert", "refund"]);
+  });
+  describe("money still open and a deposit in hand", () => {
+    const typed = (id: string, total: number, dueAt: string, left: number | null = null): ChargeView =>
+      openCharge({ ...reservedOrder.charges[0], id, kind: "staff_charge", name: { kind: "staff_charge" }, total, dueAt }, left);
+    const damage = typed("damage", 50000, "2026-11-26T02:00:00.000Z");
+    const fuel = typed("fuel", 20000, "2026-11-26T01:00:00.000Z");
+    const owing = (order: OrderView, inHand: number, ...charges: ChargeView[]) =>
+      money(
+        { ...order, charges: [...order.charges, ...charges], depositSum: deposit(0, 0, inHand, 0) },
+        { dueNow: charges.reduce((sum, c) => sum + (c.status.kind === "due" ? (c.status.left ?? c.total) : 0), 0) },
+      );
+    const noCredit = money(canceledOrder, { paid: 0, credit: 0 });
+    const mayNotKeep = { ...all, keep_deposit: false };
+
+    it.each([["returned", backOrder], ["canceled", noCredit]])("%s: Keep, never Give back; giving back is in the dots", (_, base) => {
+      const i = input(owing(base, 200000, damage), { depositHeld: 200000 });
+      expect(sheetMain(i)).toEqual({ action: "keep_deposit", amount: 50000, chargeId: "damage" });
+      expect(sheetMenu(i)).toContainEqual({ action: "give_back", amount: 200000 });
+      expect(sheetSum(i)).toMatchObject({ total: { kind: "to_pay", amount: 50000 }, takePayment: true });
+    });
+    it("several: the oldest first, and only what is left of it", () => {
+      const order = owing(backOrder, 200000, damage, typed("fuel", 20000, fuel.dueAt, 5000));
+      expect(sheetMain(input(order, { depositHeld: 200000 }))).toEqual({ action: "keep_deposit", amount: 5000, chargeId: "fuel" });
+    });
+    it("more open than in hand: what is in hand", () => {
+      expect(sheetMain(input(owing(backOrder, 30000, damage), { depositHeld: 30000 }))).toMatchObject({ amount: 30000 });
+    });
+    it("nothing open any more: Give back the rest, and not in the dots too", () => {
+      const i = input({ ...backOrder, depositSum: deposit(0, 0, 150000, 0, { kept: 50000 }) }, { depositHeld: 150000 });
+      expect(sheetMain(i)).toEqual({ action: "give_back", amount: 150000 });
+      expect(menu(i)).not.toContain("give_back");
+    });
+    it.each([["returned", backOrder], ["canceled", noCredit]])("%s, who may not keep a deposit: Take payment", (_, base) => {
+      const i = input(owing(base, 200000, damage), { depositHeld: 200000, may: mayNotKeep });
+      expect(sheetMain(i)).toEqual({ action: "take_payment", amount: 50000 });
+      expect(menu(i)).toContain("give_back");
+    });
+    it("a charge due on a later day is open too: the deposit isn't given back over it", () => {
+      const order = money(owing(backOrder, 200000, { ...damage, dueAt: "2026-12-20T02:00:00.000Z" }), { dueNow: 0, dueLater: 50000 });
+      expect(sheetMain(input(order, { depositHeld: 200000 }))).toMatchObject({ action: "keep_deposit", amount: 50000 });
+      expect(sheetMain(input(order, { depositHeld: 200000, may: mayNotKeep }))).toEqual({ action: "take_payment", amount: 50000 });
+      expect(sheetSum(input(order, { depositHeld: 200000 })).total).toEqual({ kind: "to_pay", amount: 0 });
+    });
+    it("nothing in hand: Take payment, and no Give back", () => {
+      const i = input(owing(backOrder, 0, damage));
+      expect(sheetMain(i)).toEqual({ action: "take_payment", amount: 50000 });
+      expect(menu(i)).not.toContain("give_back");
+    });
   });
   it("returned, a card hold open: no money to give back, and it can't be archived", () => {
     const order = { ...backOrder, depositSum: deposit(0, 0, 200000, 0, { hold: true }) };

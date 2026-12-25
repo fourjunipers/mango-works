@@ -71,7 +71,7 @@ describe("the button and the state, one of each on the page", () => {
     ["out_monthly", "Picked up", "Take payment"],
     ["out_dearer_bike", "Picked up", "Take payment"],
     ["mixed", "1 out, 1 reserved", "Take payment"],
-    ["returned_deposit", "Returned", "Give back ฿2,000"],
+    ["returned_deposit", "Returned", "Keep ฿500 from the deposit"],
     ["returned_done", "Returned", null],
     ["returned_paid_too_much", "Returned", "Refund ฿250"],
     ["canceled_paid", "Canceled", "Refund ฿750"],
@@ -94,7 +94,7 @@ describe("the button and the state, one of each on the page", () => {
   it("on a phone the bar says To pay beside the button, but no amount twice", () => {
     expect(said(sheet("out_monthly"), "sheet-bar")).toBe("To pay ฿6,000 Take payment");
     expect(said(sheet("reserved"), "sheet-bar")).toBe("Pick up, ฿2,750 not paid");
-    expect(said(sheet("returned_deposit"), "sheet-bar")).toBe("Give back ฿2,000");
+    expect(said(sheet("returned_deposit"), "sheet-bar")).toBe("Keep ฿500 from the deposit");
     expect(part(sheet("reserved"), "sheet-bar")).toContain("max-lg:fixed");
   });
   it("the bar stands above the tab bar, or at the edge when that is on top", () => {
@@ -126,7 +126,7 @@ describe("the words of the dots", () => {
     ["out_due_back", ["Undo pickup", "Take payment", "Refund"]],
     ["out_monthly", ["Return", "Return early", "Undo pickup", "Refund"]],
     ["mixed", ["Undo pickup", "Refund"]],
-    ["returned_deposit", ["Undo return", "Refund"]],
+    ["returned_deposit", ["Undo return", "Give back ฿2,000", "Refund"]],
     ["returned_done", ["Undo return", "Archive", "Refund"]],
     ["canceled_paid", ["Restore as draft"]],
     ["archived", ["Unarchive"]],
@@ -154,7 +154,8 @@ describe("the sum", () => {
   });
   it("monthly: the month, since when, the next one and the hold that was let go", () => {
     const html = sheet("out_monthly");
-    expect(said(html, "sum-rental")).toContain("Rental Month 3 ฿6,000 Due since Dec 12 In all ฿24,000");
+    expect(said(html, "sum-rental")).toContain("Rental Month 3 ฿6,000 Due since Dec 12");
+    expect(said(html, "sum-vat")).toContain("In all ฿24,000 · VAT 7%");
     expect(said(html, "sum-later")).toBe("Due later next Jan 12 ฿6,000");
     expect(said(html, "deposit-word")).toBe("Hold released");
     expect(said(html, "months-paid")).toBe("Months 1–2 · Paid ฿12,000");
@@ -169,7 +170,8 @@ describe("the sum", () => {
   it("what staff typed is a row with its two words", () => {
     const row = said(sheet("returned_deposit"), "charge-s1");
     expect(row).toContain("Damage ฿500 Left mirror");
-    expect(row).toContain("Keep it from the deposit");
+    // The big button says that already.
+    expect(row).not.toContain("Keep it from the deposit");
     expect(row).toContain("Remove this charge");
   });
   it("paid too much: Refund and Keep the money, or a manager", () => {
@@ -184,6 +186,15 @@ describe("the sum", () => {
   });
   it("nothing is asked any more: no line about it", () => {
     expect(sheet("returned_deposit")).not.toContain("deposit-asked");
+  });
+  it("VAT is the whole order's: once, under the last charge and above the deposit", () => {
+    const html = sheet("returned_deposit");
+    expect(html.match(/VAT 7%/g)).toHaveLength(1);
+    expect(said(html, "sum-rental")).toBe("Rental Paid ฿750");
+    expect(said(html, "sum-vat")).toBe("Totals VAT 7% (included) ฿81.78"); // "Totals": for a screen reader only
+    const place = (id: string) => html.indexOf(`data-testid="${id}"`);
+    expect(place("charge-s1")).toBeLessThan(place("sum-vat"));
+    expect(place("sum-vat")).toBeLessThan(place("deposit-sum"));
   });
   it("a word shows only when something is handed in for it", () => {
     const html = view(sheetSamples.returned_deposit, { handlers: {} });
@@ -201,6 +212,15 @@ describe("the lines", () => {
     expect(html).toContain('data-testid="line-remove-x1"');
     expect(said(html, "rental-r2")).toContain("Assign a bike");
     expect(said(html, "rental-r2")).toContain("Short");
+  });
+  it("the days stand at the dates; on the line only with several bikes or its own dates", () => {
+    expect(sheet("reserved").match(/3 days/g)).toHaveLength(1);
+    expect(said(sheet("reserved"), "rental-r1")).not.toContain("days");
+    expect(said(sheet("reserved_several"), "rental-r2")).toContain("3 days");
+    expect(said(sheet("mixed"), "rental-r2")).toContain("2 days");
+    const { order } = sheetSamples.reserved;
+    const own = { ...sheetSamples.reserved, order: { ...order, lastReturnAt: "2026-12-24T03:00:00.000Z" } };
+    expect(said(view(own), "rental-r1")).toContain("3 days");
   });
   it("no pencil on a saved order's line", () => {
     expect(sheet("reserved")).not.toContain(en.NewOrderForm.price.change);
