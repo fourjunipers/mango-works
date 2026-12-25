@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { exactlyOne } from "@mango/db/rows";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, type OwnVehicle } from "./own-fleet";
 import { ownerClient } from "./shop-settings";
@@ -44,11 +44,7 @@ export async function outFromNow(
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
   await page.getByTestId("main-action").click();
-  const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
   return { url, orderId: orderIdOf(url), vehicle };
 }
 

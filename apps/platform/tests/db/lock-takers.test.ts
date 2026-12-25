@@ -90,6 +90,8 @@ const REVIEWED: Record<string, string> = {
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_refund":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform.refund_order":
+    "A refund in one step (20270101003750): the order's row `for no key update`, first and once, with nothing in hand; then record_refund(), store_charges() and apply_order_credit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
   "platform_private.record_deposit":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_chargeback":

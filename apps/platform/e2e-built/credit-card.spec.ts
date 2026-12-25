@@ -7,6 +7,7 @@ import en from "../messages/en.json" with { type: "json" };
 import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, thb, type People } from "./cash-shop";
 import { SalesShop } from "./sales-shop";
+import { openMoney, takeMoney } from "../e2e/take-money";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -66,11 +67,11 @@ for (const width of [375, 1280])
 
     // Taken.
     await openOrder(page, order.id);
-    await more(page, en.OrderPage.more.take_payment);
-    await expect(dialog.getByLabel(words.amount, { exact: true })).toHaveValue(/^3,?600/);
+    const money = await openMoney(page);
+    await expect(money.rental).toHaveValue(/^3,?600/);
     await way(card).click();
     await look(page, `pay-${width}`);
-    await dialog.getByRole("button", { name: words.record, exact: true }).click();
+    await money.take.click();
     await expect.poll(() => rows(order.id)).toEqual([
       { kind: "payment", method: "terminal", amount: thb(3600), named: false },
     ]);
@@ -144,16 +145,12 @@ for (const width of [375, 1280])
     const { page, errors } = await shop.open(browser, "owner", width);
     const dialog = page.getByRole("dialog");
     const way = (name: string) => dialog.getByRole("radio", { name, exact: true });
-    const cash = en.OrderPage.payments.method.cash;
 
     // 3,000 in cash, then 600 by Credit card.
-    for (const [baht, name] of [[3000, cash], [600, card]] as const) {
+    for (const [baht, name] of [[3000, "Cash"], [600, "Credit card"]] as const) {
       const before = (await rows(order.id)).length;
       await openOrder(page, order.id);
-      await more(page, en.OrderPage.more.take_payment);
-      await dialog.getByLabel(words.amount, { exact: true }).fill(String(baht));
-      await way(name).check();
-      await dialog.getByRole("button", { name: words.record, exact: true }).click();
+      await takeMoney(page, [{ rental: baht, way: name }]);
       await expect.poll(async () => (await rows(order.id)).length).toBe(before + 1);
     }
     // The rental costs 500 less: a credit of the charge the cash paid.

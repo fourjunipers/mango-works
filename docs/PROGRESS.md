@@ -13,6 +13,19 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
+
+Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-4`, joined with the credit card (`20270101003740`); no PR yet. Migration `20270101003750`.
+
+- **`platform.refund_order(p_tenant_id, p_request)`**: a refund on a paid order in one call. The money is recorded as given back (by `record_refund()`, unchanged), the order costs less by one credit charge (kind `difference`, through `store_charges()`, unchanged), the paper is made as for any refund, and nothing is owed again. Staff only, on their own token; the server has no grant. One lock, the order's row. The request, the answers and the refusals: `mango-works-plans/refund-order.md`.
+- **Proven:** `store_charges()` takes a `difference` whose credit lines name no bike and no period (the plan's "Not proven", part R).
+- **An old screen (Mark, 25 Dec 2026):** the window sends what the order costs as it showed it (`total`, needed) and what is paid too much (`credit`, needed: giving back a part of it moves neither the lowering nor the total). Both are compared under the order's row, after the look for a request sent again; a difference stores nothing and answers `credit_changed` with `lowers`, `credit` and `total` as they are now. So the same refund pressed on two tablets is given once.
+- **Charge by charge:** `apply_order_credit()` sets a credit against the oldest open charge. `refund_order()` compares what stands open before and after, by charge and rate (`platform_private.order_open_parts()`), and where the trigger closed another charge than the one the refund opened it undoes that in `credit_applied` rows and sets the credit against the very charge. No existing function was created again.
+- **A kept deposit never lowers the order by itself**: without `payment_id` the lowering comes off the rental's payments, by named calls of `record_refund()`. What was paid too much goes back wherever it sits, a kept deposit included.
+- **By credit card (`terminal`)**: only with `payment_id` naming a payment that came by it, never more than it has left, never spread. Money paid too much that is not that payment's: `terminal_credit_elsewhere`, nothing stored.
+- **For the window:** where an older charge stood open, the order gets three `credit_applied` rows (placed, undone, placed). They move credit, not money, and the list of payments must not show them as money. New credit from a later change of dates goes to the oldest open charge again, as does a refund's credit when a charge it sits on is voided: the sum stays right, which charge is open can change.
+- **Decided for now (the smaller way):** `lowers` is needed in every request; a paper is not named in a first answer (papers are made at the end of the transaction), a repeat names it; a refund that cannot be stored with every charge open as before is refused (`open_changed`), not stored. No undo. No existing test's expectation changed; three lists got the new function (charge-writers, lock-takers, sales-one-place).
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
@@ -72,9 +85,21 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **The deposit** (`part: "deposit"`) asks what the deposit rule says is still to pay, `deposit_due` of `order_money_core()`: a hold that the bank let go after 7 days is not asked for again.
 - **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
 
+## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
+
+Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
+
+- **The window**: `apps/platform/components/order/take-money.tsx`; its rules, pure, in `lib/take-money.ts`; its calls in `app/[tenant]/orders/[id]/use-take-money.ts` and `takeOrderMoney()` / `readTakeSum()` in `actions.ts`. It reads the order each time it opens and sends the two numbers it showed (`rental_open` is the order's balance, never below 0).
+- **Pick up takes no money** and is never refused for it: one line says what is to pay, the button says what is not paid. The deposit's second call after a pickup is gone.
+- **Gone**: the old payment and deposit windows. `recordDeposit()` only gives back or keeps. `RefundDialog` and `RefundForm` in `order-page-client.tsx` are the refund as it was, in one piece, for the refund window's build.
+- **Decisions to look at**: a pickup within 60 minutes counts as due now; after Reserve, and after a hold's Confirm, the window opens by itself for such a pickup (New order hands it on as `?reserved=1`, taken off the address at once); before the first pickup a booking is due later in the window, though the database calls it due when the order is made; money due later is only named after a press.
+- **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
+- **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
+- **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
-Five finished parts on top of the second join (`8bbaaaa`, second-join-4): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5) and the bike list's screens (`0e6b16d`, bike-screen-2). The refund function comes later, as `20270101003750`.
+Seven finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) the refund in one step (`ea401b0`, refund-4, `20270101003750`) and the payment window (`3bdf263`, pay-window-3).
 
 - **Numbers** (was, is): signed agreements 3700, `20270101003720`; agreements to clean 3720, `...3730`; deposit rule 3745, `...3740`; payment books 3800, `...3760`.
 - **Built at the join: the X's window and Reserve follow the deposit rule.** Both added up the deposits on the price lines. So after the pencil, a bike change or a return they named another "Deposit asked", and the X another amount to give back, than the order has. `depositAsked()` (`lib/cancel-figures.ts`) now works as `deposits_required()` does; a change of one changes the other. `tests/db/remove-line-deposit.test.ts` compares the window with the order after the removal and with `depositAfter()`.
@@ -82,9 +107,10 @@ Five finished parts on top of the second join (`8bbaaaa`, second-join-4): the pa
 - **Deleting a customer**: `anonymise_customer()` is the second join's text with the agreements' lines added, and papers 1.3's trigger `customers_erase_papers` is in place. `customer-delete-together.test.ts` deletes one customer who has a signed agreement, a photo, a passport number and a buyer's name on a paper, and looks for each; it is red without either half.
 - **The X and an order from the booking page that is still held**: no X, and no "Cancel rental" in the row's menu (`online_hold`).
 - **Tests whose expectation changed**: `order-view-read.test.ts` (the held order above); `order-reads.test.ts` (a month voided by a swap is under Charges only: the X's "Old lines"); `expected-agreements.test.ts` (the hash of version 1's template files: the credit card added "terminal" to two of them; the 17 drawn samples are the same bytes). `passport-number.test.ts` looked for "987" in a random locked value too, which failed now and then; locked values are left out now.
-- **Who may call what**, before and after, on both stacks: no function that was there lost or gained a caller. Eight are made again (`anonymise_customer()` and the deposit rule's seven), 40 are new.
-- 576 functions, aggregate `f03b773880eaccfbaa251f745626926a` (counted as in the second join's section), line by line the same on a new stack and on a Supabase stack, both from nothing (159 migrations, and 7 more of the new stack alone).
-- **CI**: the browser tests' split counts 439 tests (`212:35:69:123`), cut at the files the second join's last run gave. The 15 new database files have a weight scaled from a computer's time, until a CI run is read.
+- **Who may call what**, before and after, on both stacks: no function that was there lost or gained a caller. Eight are made again (`anonymise_customer()` and the deposit rule's seven), 42 are new.
+- 578 functions, aggregate `cec639123c1587e610b553d9c78ca5b9` (counted as in the second join's section), line by line the same on a new stack and on a Supabase stack, both from nothing (160 migrations, and 7 more of the new stack alone).
+- **CI**: the new stack's database tests run in 17 parts (14 before) and the built apps' browser tests in 5 (4 before; `117:95:32:99:117`, 460 tests). On main's run 51803988401 part 12 of 14 took 14m12s: no file is to blame, that computer needed 1.6 times the usual time for nearly all of its files. The first browser part took 12m18s there. The weights are each file's middle time in four runs; the 19 new files have a computer's time, scaled, until a CI run is read.
+- **A test that looked for three digits**: `outbox-faults.test.ts` looked for "777" anywhere in an email to prove that it names no amount, and a random order id can hold it. It looks for the amount as it would be written now. The join's other new tests look for whole values.
 - **Known, older than this join: a deposit "per order" can be halved when a bike is taken off.** The charge doesn't say whether the amount was fixed or a percentage; `bookedDepositSetting()` (`packages/core/src/booked-price.ts`) takes it for a percentage when it is an exact one of the price (฿3,000 on ฿2,400 is 125%). Taking off one of the two bikes then asks ฿1,500. The window says it before it happens.
 
 ## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)

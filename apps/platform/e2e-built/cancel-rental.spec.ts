@@ -11,6 +11,7 @@ import { expect as baseExpect, test, type Page, type Route } from "@playwright/t
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { address, ownClientAddress } from "./steps";
+import { openMoney } from "../e2e/take-money";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
 
@@ -395,8 +396,7 @@ test("the answer is lost and the sheet closed: the page shows the rental cancele
   expect(await stored(orderId)).toMatchObject({ states: ["booked", "canceled"], total: thb(900) });
   await back(page);
   await expect(crosses(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
-  await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^800(\.00)?$/);
+  await expect((await openMoney(page)).rental).toHaveValue(/^800(\.00)?$/);
 });
 
 test("Change dates, the answer lost and the sheet closed: the page shows the new price", async ({ page }) => {
@@ -413,6 +413,5 @@ test("Change dates, the answer lost and the sheet closed: the page shows the new
   const { total } = await stored(orderId);
   expect(total).toBeGreaterThan(thb(1800));
   await back(page);
-  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
-  await expect(sheet(page).getByLabel("Amount")).toHaveValue(new RegExp(`^${total / 100}(\\.00)?$`));
+  await expect((await openMoney(page)).rental).toHaveValue(new RegExp(`^${total / 100}(\\.00)?$`));
 });

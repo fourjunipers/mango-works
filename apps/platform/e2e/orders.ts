@@ -1,3 +1,4 @@
+import { leavePayment } from "./take-money";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 import { serviceDb } from "./shop-settings";
@@ -189,6 +190,8 @@ export async function placeOrder(
     await save.click();
   }
   await expect(page).toHaveURL(ORDER_PAGE, { timeout: 15_000 });
+  // A pickup within the hour: the payment window opened by itself.
+  await leavePayment(page);
   made.push(orderIdOf(page.url()));
   return page.url();
 }

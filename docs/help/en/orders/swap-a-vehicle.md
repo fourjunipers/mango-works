@@ -38,7 +38,7 @@ When the new vehicle costs the same, the dialog says **"Same price: only the veh
 
 ### The deposit
 
-A swap never moves deposit money. If the new vehicle's deposit is higher or lower, the dialog says so: **"The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here."** or **"The new vehicle's deposit is {amount} lower. Nothing is moved."** The **Security deposit** box doesn't show a top-up line or a **Take top-up** button today: note the amount and ask an owner or manager how the shop collects it. See [Take, give back or keep a security deposit](security-deposit.md).
+A swap never moves deposit money. If the new vehicle's deposit is higher or lower, the dialog says so: **"The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here."** or **"The new vehicle's deposit is {amount} lower. Nothing is moved."** When more is to pay, the **Security deposit** box has a button for it, for example **"Take {amount} more"**: it opens the payment window. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## Change bike
 

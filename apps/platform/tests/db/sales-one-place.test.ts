@@ -172,6 +172,8 @@ const REVIEWED: Record<string, string> = {
   "platform.take_order_money":
     "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). It compares what the window showed with order_balance() and order_deposits() and adds up nothing itself. take-order-money-shown.test.ts.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
+  "platform.refund_order":
+    "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
   "platform_private.record_chargeback":
@@ -572,8 +574,10 @@ describe("every kind of ledger row is decided", () => {
         where regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~* 'insert into platform\\.payments\\M';`).split(
         " ",
       ),
-    ).toEqual(
-      [
+    ).toEqual([
+      // A refund in one step (20270101003750): credit_applied rows only.
+      "platform.refund_order",
+      ...[
         "apply_order_credit",
         "keep_written_off_credit",
         "record_chargeback",
@@ -583,7 +587,7 @@ describe("every kind of ledger row is decided", () => {
         "record_reversal",
         "write_off_credit",
       ].map((n) => `platform_private.${n}`),
-    );
+    ]);
   });
 
   it("every line a row can be given is in the table of signs, or is 'nothing'", () => {
