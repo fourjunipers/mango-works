@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { CustomerHit } from "@/app/[tenant]/new-order/actions";
 import { addOrderCustomer } from "@/app/[tenant]/orders/[id]/customer-actions";
@@ -9,6 +8,7 @@ import { FocusedAlert } from "@/components/focused-alert";
 import { Button } from "@/components/ui/button";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { oneAtATime } from "@/lib/one-at-a-time";
+import { useReadAgain } from "@/lib/use-read-again";
 import type { ActionResult } from "@/lib/order-calls";
 import { mayAddCustomer } from "@/lib/order-customer";
 import type { RefusalAnswer } from "@/lib/order-refusals";
@@ -27,7 +27,8 @@ const SAVE_WITHIN = 30_000;
  * "Add customer" on an order that has none: New order's search and new
  * customer, then one button that puts the picked one on the order, so a "Do
  * not rent" is seen before it is pressed. Every refusal stays in the sheet
- * with the customer still picked, and the page is read again after each.
+ * with the customer still picked, and the page is read again after each; with
+ * no answer only if there is a connection, or the sheet would be gone.
  */
 export function AddCustomerSheet({
   open,
@@ -42,6 +43,7 @@ export function AddCustomerSheet({
 }) {
   const t = useTranslations("AddCustomer");
   const [sending, setSending] = useState(false);
+  const readAgain = useReadAgain();
   // The button that opened it goes once the order has a customer: the card
   // then takes the focus, after the sheet has given it back.
   const toCard = useRef(false);
@@ -57,6 +59,7 @@ export function AddCustomerSheet({
   const close = () => {
     if (hasCustomer) toCard.current = true;
     onClose();
+    readAgain.ifOld();
   };
   return (
     <OrderSheet open={open !== null} onClose={close} title={t("open")} locked={sending}>
@@ -67,6 +70,7 @@ export function AddCustomerSheet({
           order={order}
           sending={sending}
           onSending={setSending}
+          readAgain={readAgain}
           onDone={() => {
             toCard.current = true;
             onClose();
@@ -81,13 +85,14 @@ export function AddCustomerSheet({
 /** Drawn only while the sheet is open: it starts fresh each time. */
 function AddCustomerBody({
   onSending,
+  readAgain,
   onDone,
   ...rest
 }: Pick<AddCustomerViewProps, "from" | "slug" | "order" | "sending" | "onClose"> & {
   onSending: (sending: boolean) => void;
+  readAgain: ReturnType<typeof useReadAgain>;
   onDone: () => void;
 }) {
-  const router = useRouter();
   const [picked, setPicked] = useState<CustomerHit | null>(null);
   const [refusal, setRefusal] = useState<RefusalAnswer | null>(null);
   const [lostId, setLostId] = useState<string | null>(null);
@@ -118,9 +123,13 @@ function AddCustomerBody({
           if (answer.ok) onDone();
           else {
             setRefusal(answer.refusal);
-            if (answer.refusal.reason === "no_answer") setLostId(id);
+            if (answer.refusal.reason === "no_answer") {
+              setLostId(id);
+              readAgain.later();
+              return readAgain.ifOld();
+            }
           }
-          router.refresh();
+          readAgain.now();
         });
       }}
     />

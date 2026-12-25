@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { moneyInputValue, parseMoney } from "@/lib/money";
+import { parseMoney } from "@/lib/money";
+import { useSuggestedAmount } from "./use-suggested-amount";
 import type { DepositSource } from "@/lib/order-page";
 import type { ChargeView } from "@/lib/order-view";
 import { AmountField, Footer, MethodField, type Money } from "./dialog-bits";
@@ -31,19 +32,25 @@ type Props = {
 export function SettleDepositDialog({
   open,
   sources,
+  lost,
   ...rest
-}: Props & { open: boolean; sources: DepositSource[] }) {
+}: Props & {
+  open: boolean;
+  sources: DepositSource[];
+  /** One sent and not surely answered: shown in place of the form. */
+  lost?: ReactNode;
+}) {
   const t = useTranslations("OrderActions.deposit");
   return (
     <OrderSheet open={open} onClose={rest.onClose} title={t("title")}>
-      {open && sources[0] && <SettleDepositForm source={sources[0]} {...rest} />}
+      {open && (lost ?? (sources[0] && <SettleDepositForm source={sources[0]} {...rest} />))}
     </OrderSheet>
   );
 }
 
-/** What is still open on a charge. */
+/** What is still open on a charge: nothing once it is paid. */
 const openOn = (c: ChargeView) =>
-  c.status.kind === "due" ? (c.status.left ?? c.total) : c.total;
+  c.status.kind === "due" ? (c.status.left ?? c.total) : 0;
 
 export function SettleDepositForm({
   source,
@@ -60,11 +67,9 @@ export function SettleDepositForm({
   const [kind, setKind] = useState<SettledDeposit["kind"]>(
     keep === null ? "deposit_out" : "deposit_capture",
   );
-  const [amount, setAmount] = useState(() =>
-    moneyInputValue(
-      keep === null ? source.left : Math.min(source.left, openOn(keep)),
-      currency,
-    ),
+  const [amount, setAmount] = useSuggestedAmount(
+    keep === null ? source.left : Math.min(source.left, openOn(keep)),
+    currency,
   );
   const [method, setMethod] = useState<Money["method"]>("cash");
   const [key] = useState(() => crypto.randomUUID());

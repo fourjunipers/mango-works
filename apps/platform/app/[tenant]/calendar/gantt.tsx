@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useReadAgain } from "@/lib/use-read-again";
 import { X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -146,7 +146,7 @@ export function Gantt(props: GanttProps) {
   const t = useTranslations("Calendar");
   const tr = useTranslations("OrderActions.refusal");
   const locale = useLocale();
-  const router = useRouter();
+  const readAgain = useReadAgain();
   const wide = useWide(props.initialWide ?? false);
   const editable = props.canEdit && wide;
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -612,12 +612,16 @@ export function Gantt(props: GanttProps) {
       {opened && (
         <ChangeDialogs
           open={opened.change}
-          onClose={() => setOpened(null)}
+          onClose={() => {
+            setOpened(null);
+            readAgain.ifOld();
+          }}
+          onRefused={readAgain.later}
           // An answer closes its own dialog, never one opened since.
           onSent={() => setLate((all) => all.filter((l) => l.change !== changeKey(opened)))}
           onDone={(sentFrom) => {
             setOpened((now) => (now?.change === sentFrom ? null : now));
-            router.refresh();
+            readAgain.now();
           }}
           onRefusedClosed={(refused) => {
             const id = ++lateCount.current;
@@ -625,7 +629,7 @@ export function Gantt(props: GanttProps) {
               ...all,
               { ...refused, id, change: changeKey(opened), order: opened.order },
             ]);
-            router.refresh();
+            readAgain.ifOld();
           }}
           slug={props.slug}
           order={opened.order}

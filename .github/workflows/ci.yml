@@ -319,7 +319,7 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
           # Tests per shard, one number for each: the files' order cut so that
           # handover.spec.ts and sales.spec.ts, the two longest, are apart.
-          PWTEST_SHARD_WEIGHTS: "71:74:39:92"
+          PWTEST_SHARD_WEIGHTS: "79:74:67:92"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json

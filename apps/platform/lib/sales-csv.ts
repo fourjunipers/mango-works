@@ -95,6 +95,8 @@ export type CsvWords = {
   /** The 16 headings, in the order below. */
   columns: string[];
   method: (method: SalesMethod) => string;
+  /** Somebody with no name recorded it. */
+  noName: string;
 } & Omit<LineWords, "amount">;
 
 /** The time of day at a row's own location: "14:05:09". */
@@ -128,6 +130,8 @@ export function salesCsv(
 ): string {
   const clock = clocks();
   const amount = (minor: number) => csvAmount(minor, currency);
+  const who = ({ recorded_by, recorded_by_name: name }: SalesRow) =>
+    name?.trim() ? name : recorded_by === null ? "" : words.noName;
   const lines = rows.map((row) =>
     [
       row.day,
@@ -144,7 +148,7 @@ export function salesCsv(
       amount(row.vat),
       amount(row.before_vat),
       currency,
-      csvText(row.recorded_by_name ?? ""),
+      csvText(who(row)),
       row.entered_day,
     ].join(","),
   );

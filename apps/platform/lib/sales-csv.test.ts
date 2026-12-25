@@ -148,6 +148,7 @@ const words: CsvWords = {
   method: (method) => `method:${method}`,
   extra: "extra",
   reason: (reason) => `reason:${reason}`,
+  noName: "No name yet",
 };
 
 describe("the file", () => {
@@ -202,6 +203,11 @@ describe("the file", () => {
   it("nobody recorded it, no method: empty cells", () => {
     const [, row] = read([listRow({ recorded_by: null, recorded_by_name: null, method: null })]);
     expect([row[6], row[14]]).toEqual(["", ""]);
+  });
+
+  it("somebody with no name recorded it: said, as on the screen", () => {
+    const [, none, blank] = read([listRow({ recorded_by_name: null }), listRow({ recorded_by_name: " " })]);
+    expect([none[14], blank[14]]).toEqual(["No name yet", "No name yet"]);
   });
 
   it.each(["=1+1", "+66 81", "-Nok", "@SUM(A1)", "\t=1", "\r=1", " =1", "\u00a0=1", "\uFF1D1", "\uFF0B1", "\uFF0D1", "\uFF201", "\n=1"])(

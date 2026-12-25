@@ -107,7 +107,9 @@ export function isLongSpan(span: QuoteLineInput["span"]): boolean {
   );
 }
 
-const isLong = (line: QuoteLineInput) => !flat(line) && isLongSpan(line.span);
+/** A line at its booked price is billed in the parts it was booked in. */
+const isLong = (line: QuoteLineInput) =>
+  !flat(line) && (line.booked ? line.booked.length > 1 : isLongSpan(line.span));
 
 /**
  * The month boundaries of a rental, date to date from its own pickup: at
@@ -116,6 +118,7 @@ const isLong = (line: QuoteLineInput) => !flat(line) && isLongSpan(line.span);
  */
 function months(line: QuoteLineInput): Date[] {
   const { start, end, timeZone } = line.span;
+  if (line.booked) return [start, ...line.booked.map((part) => part.end)];
   const real = toWallClock(start, timeZone);
   const wall =
     chargeRulesOf(line.span.rules).dayCounting === "calendar_days"

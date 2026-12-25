@@ -32,6 +32,20 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## Lost answers, cancel shown first, and the booked price (branch `platform/lost-answers`, 24 Dec 2026, in review)
+
+App code and `@mango/core` only: no migration, no change to a database function.
+
+- **Each day is charged once.** A rental handed over, extended or swapped keeps its own booked lines when another part of the order changes (`apps/platform/lib/booked-lines.ts`). Before, its added days were charged again.
+- **The booked price stays for what the customer didn't change** (Mark, 24 Dec): price, season, discount and VAT rate as booked, up or down; coupon and returning-customer discount worked out again on it; the deposit asked as booked. A draft keeps today's prices. A rental that only gets longer pays today's list for the added time alone (`packages/core/src/booked-price.ts`), as Extend does.
+- **Known, left as it is:** with money on the booking's charge, a percentage deposit stays as first asked after a cancel (`deposits_required()`). A shop that switched VAT between "in the price" and "on top" since the booking: a mixed order goes by today's prices.
+- **Papers agree with the order page** after a cancel, made at once or late (`apps/platform/tests/db/booked-price-papers.test.ts`). **Known, needs a migration in the papers part (no shop has papers on):** `platform_private.paper_charge()` takes a line's plate from the vehicles still assigned, and a canceled rental has none any more. So the credit note for a canceled bike prints the plate of the one that stays, and a tax invoice for both made after the cancel prints that one plate for both; made in time it leaves the plate out. With two models the credit note names both. The amounts and the VAT are right.
+- **A lost answer and the page.** Next's `router.refresh()` without a connection loads the whole page anew, and the key of money on its way went with it. The page is now read again only after the next answer or once the sheet is closed, and then only if the server answers first (`apps/platform/lib/use-read-again.ts`: the order page, the calendar, Add customer, Cash). A new sheet that keeps a key uses it too. A sheet opened before that read has come back takes the new sum over by itself, unless somebody typed in the field (`components/order/use-suggested-amount.ts`: payment, refund, deposit, pickup).
+- **Open points** (review of PR 388):
+  - A change of dates with the same total on a paid order stores no lines, so a later change prices that bike at today's list.
+  - The deposit asked per bike after a paid change whose payments were all voided: the change's own lines carry no deposit, so a later change may ask none for that bike (read in the code, not tried).
+  - Extend, Change dates and Swap send no key: after a lost answer nothing but the order's own state tells a second press from a first.
+
 ## 24 Dec 2026: Add customer on the order page (branch `platform/add-customer`, not merged)
 
 - An order held or saved as a draft without a customer could never be picked up: no screen could add one. The customer card now has **Add customer**, only when the order has none; Pick up opens it with the reason. A customer who is there is never changed (Mark).

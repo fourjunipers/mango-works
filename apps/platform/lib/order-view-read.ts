@@ -151,6 +151,9 @@ export type OrderViewRead = {
     quantity: number;
     list_price: number | null;
     amount: number;
+    discount_total?: number;
+    deposit?: number;
+    tax_rate_bp?: number | null;
     tax_inclusive: boolean | null;
     override_reason: string | null;
     /** A staff price change, with or without its reason (override_by set). */
@@ -172,6 +175,7 @@ export type OrderViewRead = {
     priced_at: string;
     created_at: string;
     total: number;
+    deposit?: number;
     rate_groups: { rate_bp?: number | null; vat?: number | string }[];
   }[];
   money: {

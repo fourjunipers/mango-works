@@ -55,7 +55,7 @@ test.beforeAll(async () => {
       [SHOP.id, BIKE],
     );
     productId = product.rows[0].id;
-    for (let n = 1; n <= 40; n++)
+    for (let n = 1; n <= 45; n++)
       await c.query(
         `insert into platform.units (tenant_id, product_id, location_id, plate)
          values ($1, $2, $3, $4)`,
@@ -693,8 +693,7 @@ test("the vehicle went out and the answer was lost: the second press is refused 
   await dialog.getByTestId("odometer").fill("2020");
   await pickUpButton(dialog).click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
-  // The page behind has been read again: out. What was typed is still there.
-  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  // The page behind may stay as it was until the next answer. What was typed is still there.
   await expect(dialog.getByTestId("odometer")).toHaveValue("2020");
   await expect(dialog.getByLabel("Amount")).toHaveValue(/^30/);
   await expect(dialog).not.toContainText("No deposit is asked for");
@@ -702,10 +701,104 @@ test("the vehicle went out and the answer was lost: the second press is refused 
   await pickUpButton(dialog).click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "nothing_to_pick_up");
   await expect(dialog).toContainText(NOT_RECORDED);
+  // An answer came: the page has been read again.
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
   await page.waitForTimeout(1_000);
   expect(await depositsTaken(orderId)).toEqual([]);
   expect(await inspections(orderId)).toHaveLength(1);
   await depositAsked(null);
+});
+
+test("the vehicle went out, the answer was lost and the sheet closed: the page says it is out", async ({
+  page,
+}) => {
+  await signIn(page);
+  await depositAsked(null);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  await onConfirms(page, answerLost);
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2020");
+  await pickUpButton(dialog).click();
+  await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  expect(await inspections(orderId)).toHaveLength(1);
+});
+
+test("a deposit given back in part, the answer lost and the sheet opened again before the page was read: what is still held comes in by itself", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await depositAsked(null);
+  await meanwhile("record_deposit", { order_id: orderId, kind: "deposit_in", amount: 3_000 });
+  await page.reload();
+  const dialog = page.getByRole("dialog");
+  const settle = page.getByRole("button", { name: "Give back or keep" });
+  const amount = dialog.getByLabel("Amount");
+  let lost = false;
+  let go = () => {};
+  let slow: Promise<void> | null = null;
+  await page.route("**/orders/**", async (route) => {
+    const request = route.request();
+    if (request.method() !== "POST") {
+      await slow;
+      return route.fallback();
+    }
+    if (lost || !request.postData()?.includes('"idempotencyKey"')) return route.fallback();
+    lost = true;
+    await answerLost(route);
+  });
+  await settle.click();
+  await amount.fill("10");
+  await dialog.getByRole("button", { name: "Give back", exact: true }).click();
+  await expect(dialog.getByTestId("lost-answer")).toBeVisible();
+  slow = new Promise<void>((done) => (go = done));
+  await dialog.getByRole("button", { name: "Back" }).click();
+  await settle.click();
+  await dialog.getByTestId("lost-new").click();
+  await expect(amount).toHaveValue("30.00");
+  go();
+  await expect(amount).toHaveValue("20.00");
+});
+
+test("picked up, and the deposit's answer lost: its own dialog opens with the same amount, and sent again it is there once", async ({
+  page,
+}) => {
+  await signIn(page);
+  await depositAsked(3_000);
+  const orderId = await reserve(page, 1, 0, 24 * 60);
+  await depositAsked(null);
+  const [{ unit_id: unit }] = await vehicles(orderId);
+  await readMeanwhile(unit, 2_000);
+  const sent: string[] = [];
+  await page.route("**/orders/**", async (route) => {
+    const body = route.request().postData() ?? "";
+    if (route.request().method() !== "POST" || !body.includes('"idempotencyKey"'))
+      return route.fallback();
+    sent.push(body);
+    await (sent.length === 1 ? answerLost(route) : route.continue());
+  });
+  const dialog = await openPickup(page);
+  await dialog.getByTestId("odometer").fill("2010");
+  await dialog.getByLabel("Amount").fill("25");
+  await pickUpButton(dialog).click();
+  await expect(dialog.getByTestId("lost-answer")).toContainText("Pressing again never saves it twice.");
+  await expect(dialog.getByRole("heading", { name: "Take deposit" })).toBeVisible();
+  await expect(dialog.locator("input, select, textarea")).toHaveCount(0);
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  expect(await depositsTaken(orderId)).toEqual([2_500]);
+  await fits(page);
+  await dialog.getByRole("button", { name: "Send it again" }).click();
+  await expect(dialog).toBeHidden();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toBe(sent[0]);
+  expect(await depositsTaken(orderId)).toEqual([2_500]);
 });
 
 test("closed while it was sending: a refusal and a lost answer show at the top of the page, for a pickup and for a return", async ({
@@ -791,10 +884,12 @@ test("Cancel rental waits while a pickup is on its way, and closes only when it 
   await close(page);
 
   await page.getByRole("button", { name: "Cancel rental", exact: true }).last().click();
-  const cancel = dialog.locator('button[type="submit"]');
+  const cancel = dialog.getByTestId("cancel-rental-confirm");
+  // Its figures are asked for once the pickup is answered.
+  await expect(dialog.getByRole("status")).toHaveText("Working out the new total…");
   await expect(cancel).toBeDisabled();
   // A press all the same: nothing is sent, and the dialog says so by staying.
-  await cancel.evaluate((b: HTMLButtonElement) => b.form!.requestSubmit());
+  await cancel.evaluate((b: HTMLButtonElement) => b.click());
   await expect(dialog).toBeVisible();
   slow.go();
   await expect(cancel).toBeEnabled();
@@ -1047,9 +1142,9 @@ test("a lost answer with no deposit ticked: the second press is refused at the t
   await pickUpButton(dialog).click();
   await expect(dialog.getByTestId("refusal")).toHaveAttribute("data-reason", "no_answer");
   await expect(dialog).not.toContainText(NOT_RECORDED);
-  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
   await pickUpButton(dialog).click();
   await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
   await expect(page.getByTestId("refusal")).toHaveAttribute("data-reason", "nothing_to_pick_up");
   await expect(page.getByText(NOT_RECORDED)).toHaveCount(0);
   expect(await depositsTaken(orderId)).toEqual([]);
@@ -1972,7 +2067,12 @@ test("a mechanic on the bike card: charges by the vehicle alone, sees only Saved
     // Escape (a phone's Back), a tap beside it, and a browser that closes it all the same.
     for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
     await page.mouse.click(180, 10);
-    await page.locator("dialog[open]").evaluate((d: HTMLDialogElement) => d.close());
+    // A tap that lands on the page before it is open again takes the focus
+    // away: closed for good, the sheet still gives it back to its button.
+    await page.locator("dialog[open]").evaluate((d: HTMLDialogElement) => {
+      d.close();
+      (document.activeElement as HTMLElement | null)?.blur();
+    });
     await page.waitForTimeout(300);
     await expect(sheet).toBeVisible();
     await expect(sheet.getByLabel("Amount (SGD)")).toHaveValue("80");

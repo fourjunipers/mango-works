@@ -3,27 +3,36 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
-import { CancelForm } from "./cancel-dialog";
+import { reservedOrder } from "@/lib/order-view-fixtures";
+import { CancelRentalView } from "./cancel-rental";
 
 const confirm = (pending: boolean) =>
   renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-      <CancelForm
-        target={{ kind: "rental", name: "Honda Click 125i" }}
-        channel="walk_in"
-        pickupAt="2026-12-23T03:00:00Z"
-        noShowWaitMinutes={60}
-        now={new Date("2026-12-23T02:00:00Z")}
-        currency="THB"
-        timeZone="Asia/Bangkok"
-        paidStaysAsCredit={0}
+      <CancelRentalView
+        order={reservedOrder}
+        shown={{
+          pricedAs: "booked",
+          before: 180000,
+          total: 90000,
+          balance: 90000,
+          changed: [],
+          couponOff: null,
+          taxChanged: false,
+          deposit: { before: 0, after: 0 },
+        }}
+        extras={[]}
+        refused={null}
+        said={null}
         releasesHold={false}
+        busy={false}
         pending={pending}
+        onPriceAgain={vi.fn()}
         onConfirm={vi.fn()}
         onBack={vi.fn()}
       />
     </NextIntlClientProvider>,
-  ).match(/<button[^>]*type="submit"[^>]*>/)![0];
+  ).match(/<button[^>]*data-testid="cancel-rental-confirm"[^>]*>/)![0];
 
 describe("the cancel dialog's button", () => {
   it("waits while another call is on its way", () => {
