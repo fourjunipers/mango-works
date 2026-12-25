@@ -221,6 +221,8 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/team.test.ts": 2,
   "tests/db/tenant-isolation.test.ts": 36,
   "tests/db/test-users.test.ts": 2,
+  // The bike list (20270101003770): twice its local time of 25 Dec 2026 (17 s), until a CI run is read.
+  "tests/db/unit-choices.test.ts": 34,
   "tests/db/unit-lock-rules.test.ts": 257,
   "tests/db/unused-day-prices.test.ts": 21,
   "tests/db/update-renewal.test.ts": 29,

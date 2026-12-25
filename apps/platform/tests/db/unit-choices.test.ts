@@ -87,7 +87,7 @@ function run(statements: string) {
 }
 
 const raw = (client: Db, request: unknown, tenantId = shop.id) =>
-  client.rpc("unit_choices" as never, { p_tenant_id: tenantId, p_request: request } as never) as unknown as Promise<{
+  client.rpc("unit_choices", { p_tenant_id: tenantId, p_request: request as never }) as unknown as Promise<{
     data: Choices | null;
     error: { code: string; message: string } | null;
   }>;
@@ -468,6 +468,35 @@ describe("one reason a bike: the first thing in the way", () => {
     const [row] = await units(line(bike.id, -2 * DAY, DAY));
     expect(row).toMatchObject({ free: false, kept_by: { what: "order", order_id: made.orderId } });
     expect(reserved(bike.id, bike.units, -2 * DAY, DAY)).toEqual({ [bike.units[0]]: "unit_taken" });
+  });
+});
+
+describe("a saved order is asked about as it was stored", () => {
+  it("its own bike put into maintenance: still current and free, for assigning it again is accepted; New order says workshop", async () => {
+    const bike = await vehicle(shop, 1);
+    const made = await order(shop, [{ product: bike.id, from: at(FROM), to: at(TO) }]);
+    run(`update platform.units set status = 'maintenance' where id = '${bike.units[0]}';`);
+    const [row] = await units({ rental_id: made.rentalIds[0] });
+    expect(row).toMatchObject({ current: true, free: true });
+    expect(assigned(made, bike.units)).toEqual({ [bike.units[0]]: "ok" });
+    expect((await units(line(bike.id)))[0]).toMatchObject({ free: false, kept_by: { what: "workshop" } });
+    expect(reserved(bike.id, bike.units)).toEqual({ [bike.units[0]]: "unit_taken" });
+  });
+
+  it("booked before with 24 hours after it: a bike that is taken in those hours is not free for it, and is for the same dates on New order", async () => {
+    const bike = await vehicle(shop, 2);
+    const made = await order(shop, [{ product: bike.id, from: at(FROM), to: at(TO) }]);
+    asBookedBefore(made.orderId, { after: DAY });
+    const second = bike.units.find((id) => id !== made.unitIds[0][0])!;
+    const next = await order(shop, [
+      { product: bike.id, from: at(TO + 2 * HOUR), to: at(TO + 2 * DAY), unit: second },
+    ]);
+    const find = (rows: Choice[]) => rows.find((r) => r.unit_id === second)!;
+    const row = find(await units({ rental_id: made.rentalIds[0] }));
+    expect(row).toMatchObject({ free: false, kept_by: { what: "order", order_id: next.orderId } });
+    expect(assigned(made, [second])).toEqual({ [second]: "unit_taken" });
+    expect(find(await units(line(bike.id))).free).toBe(true);
+    expect(reserved(bike.id, [second])).toEqual({ [second]: "ok" });
   });
 });
 

@@ -2357,6 +2357,9 @@ isOneToOne: false
 "unit_charge_target":
 { Args: { "p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
+"unit_choices":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "unreserve_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },

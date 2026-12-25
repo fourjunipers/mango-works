@@ -2320,3 +2320,25 @@ describe("sales reports 1: the roles, the rows and the summary (20270101003000),
     ]);
   });
 });
+
+describe("the bike list (20270101003770)", () => {
+  it("unit_choices() is signed-in members' only (it checks the role itself), never the server's, a visitor's or PUBLIC's; it is stable, runs as its owner and takes no setting but an empty search path", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname like 'unit_choices%'
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.unit_choices false true false false | true s search_path=""',
+    ]);
+  });
+});
