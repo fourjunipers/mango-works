@@ -13,7 +13,7 @@ vi.mock("@mango/db/price-writer", () => ({ createPriceWriter: state.writer }));
 const { orderCall } = await import("./order-calls");
 const db = { rpc: state.rpc } as unknown as Parameters<typeof orderCall>[0];
 /** One through the member's own client, one through the price writer. */
-const both = ["record_payment", "add_staff_charge"] as const;
+const both = ["take_order_money", "add_staff_charge"] as const;
 
 beforeEach(() => {
   state.rpc.mockReset();

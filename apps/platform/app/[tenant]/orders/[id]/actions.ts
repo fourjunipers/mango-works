@@ -16,15 +16,17 @@ import {
   readProductOrders,
 } from "@/lib/order-data";
 import type { OtherOrderView } from "@/lib/order-view";
+import { orderViewFrom } from "@/lib/order-view-read";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { keepTheMoney } from "@/lib/keep-the-money";
 import { requireMembership } from "@/lib/session";
 import { chargeRequest, STAFF_TEXT_MAX, type TypedCharge } from "@/lib/staff-charges";
+import { orderChanged, takeSumOf, type TakePress, type TakeSum } from "@/lib/take-money";
 
 /**
  * The order page's actions that need no new price (Phase 3 stage 9):
  * confirm, pick up, revert, archive, unarchive, back to draft, restore,
- * cancel the order, and the ledger (payment, refund, deposit, write-off).
+ * cancel the order, and the ledger (money taken, refund, deposit, write-off).
  * Reserve and Hold of a draft price it again (issue 119), so they are in
  * ./change-actions.ts (previewReserve(), reserveOrHold()). Each runs as the signed-in member through the order
  * functions, which check the role and the staff permissions themselves;
@@ -204,12 +206,75 @@ function moneyRequest(orderId: string, money: Money) {
   };
 }
 
-export async function takePayment(base: Base, money: Money) {
-  const request = moneyRequest(base.orderId, money);
-  if (!request) return refused({ ok: false, reason: "invalid_request" });
-  return run(base, "record_payment", {
-    p_payment: { ...request, kind: "payment" },
+/**
+ * The order's money for the payment window, read now. `handover`: opened
+ * from the Pick up form, so the rental is due. Null: not to be read, or no
+ * answer; it never throws, because it also follows money just stored.
+ */
+export async function readTakeSum(base: Base, handover: boolean): Promise<TakeSum | null> {
+  if (!UUID.test(base.orderId)) return null;
+  const { membership } = await requireMembership(base.slug);
+  try {
+    const read = await readOrderView(membership.tenant.id, base.orderId);
+    if (!read.ok) return null;
+    const now = new Date();
+    return takeSumOf(orderViewFrom(read, now), now, handover === true);
+  } catch {
+    console.error("the payment window's numbers could not be read");
+    return null;
+  }
+}
+
+/** One part as take_order_money() takes it; undefined: not one. */
+function takePart(part: TakePress["rental"]) {
+  if (part === null) return null;
+  if (!part || !Number.isSafeInteger(part.amount) || part.amount <= 0 || !UUID.test(part.key))
+    return undefined;
+  return { amount: part.amount, idempotency_key: part.key };
+}
+
+/**
+ * The payment window's press: rental, deposit or both, stored whole or not
+ * at all (platform.take_order_money(), 20270101003740). `shown` are the two
+ * numbers staff saw, passed on as they are and never read again here: that
+ * is how the database refuses a press from an old screen. `left` is the
+ * order's money after it, or after a change by somebody else.
+ */
+export async function takeOrderMoney(
+  base: Base,
+  press: TakePress,
+  handover: boolean,
+): Promise<ActionResult<{ left: TakeSum | null }> & { left?: TakeSum | null }> {
+  const rental = takePart(press.rental);
+  const deposit = takePart(press.deposit);
+  const { rentalOpen, depositDue } = press.shown ?? {};
+  const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
+  if (
+    rental === undefined ||
+    deposit === undefined ||
+    (!rental && !deposit) ||
+    !["cash", "transfer", "terminal", "other"].includes(press.way) ||
+    // The bank's terminal never holds a deposit.
+    (deposit && press.way === "terminal") ||
+    !whole(rentalOpen) ||
+    !whole(depositDue)
+  )
+    return refused({ ok: false, reason: "invalid_request" });
+  const note = press.note?.trim();
+  const answer = await run(base, "take_order_money", {
+    p_request: {
+      order_id: base.orderId,
+      method: press.way,
+      ...(note ? { note: note.slice(0, 2000) } : {}),
+      ...(rental ? { rental } : {}),
+      ...(deposit ? { deposit } : {}),
+      shown: { rental_open: rentalOpen, deposit_due: depositDue },
+    },
   });
+  if (answer.ok) return { ok: true, left: await readTakeSum(base, handover) };
+  return orderChanged(answer.refusal.reason)
+    ? { ...answer, left: await readTakeSum(base, handover) }
+    : answer;
 }
 
 /**
@@ -270,26 +335,26 @@ export async function writeOffCredit(base: Base, shown: number, note: string | n
 }
 
 /**
- * A deposit taken (deposit_in), given back (deposit_out) or kept
- * (deposit_capture, which becomes a payment on the order's open charges).
- * Staff take a deposit as money; a card hold is the provider's (Phase 7).
+ * A deposit given back (deposit_out) or kept (deposit_capture, which becomes
+ * a payment on the order's open charges). One is taken by takeOrderMoney();
+ * a card hold is the provider's (Phase 7).
  */
 export async function recordDeposit(
   base: Base,
   money: Money & {
-    kind: "deposit_in" | "deposit_out" | "deposit_capture";
+    kind: "deposit_out" | "deposit_capture";
     sourceId?: string | null;
   },
 ) {
   const request = moneyRequest(base.orderId, money);
   if (!request) return refused({ ok: false, reason: "invalid_request" });
   if (
-    !["deposit_in", "deposit_out", "deposit_capture"].includes(money.kind) ||
+    !["deposit_out", "deposit_capture"].includes(money.kind) ||
     // The bank's terminal never holds a deposit.
     money.method === "terminal"
   )
     return refused({ ok: false, reason: "invalid_request" });
-  if (money.kind !== "deposit_in" && !(money.sourceId && UUID.test(money.sourceId)))
+  if (!(money.sourceId && UUID.test(money.sourceId)))
     return refused({ ok: false, reason: "invalid_deposit" });
   const { method, ...rest } = request;
   return run(base, "record_deposit", {
@@ -298,7 +363,7 @@ export async function recordDeposit(
       // Kept money changes no hands: record_deposit() refuses a method on it.
       ...(money.kind !== "deposit_capture" ? { method } : {}),
       kind: money.kind,
-      ...(money.kind !== "deposit_in" ? { deposit_source_id: money.sourceId } : {}),
+      deposit_source_id: money.sourceId,
     },
   });
 }

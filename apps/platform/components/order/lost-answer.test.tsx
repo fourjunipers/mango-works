@@ -28,7 +28,7 @@ const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
 const money = { amount: 100_000, method: "cash" as const, note: "Front desk", idempotencyKey: "k1" };
-const payment: MoneySent = { kind: "payment", money };
+const refund: MoneySent = { kind: "refund", money };
 const at = "2026-12-21T03:05:00Z";
 const view = (
   sent: MoneySent,
@@ -54,7 +54,7 @@ describe("the dialog after a lost answer", () => {
     ["en", "No answer came back. It may have been saved already. Pressing again never saves it twice."],
     ["th", th.OrderActions.refusal.no_answer_money],
   ] as const)("%s: the answer didn't come, it may be saved, pressing again is safe", (locale, words) => {
-    const html = view(payment, {}, locale);
+    const html = view(refund, {}, locale);
     expect(text(html)).toContain(words);
     expect(html).toContain('data-reason="no_answer"');
     expect(html).toContain('role="alert"');
@@ -62,9 +62,8 @@ describe("the dialog after a lost answer", () => {
 
   it("everything that was sent is shown and nothing of it can be changed", () => {
     const sent: MoneySent[] = [
-      payment,
+      refund,
       { kind: "refund", money: { ...money, paymentId: "p1", owedAgain: 5_000 } },
-      { kind: "deposit_in", money },
       { kind: "deposit_settle", money: { ...money, kind: "deposit_out", sourceId: "d1" } },
       { kind: "deposit_settle", money: { ...money, kind: "deposit_capture", sourceId: "d1" } },
     ];
@@ -75,34 +74,33 @@ describe("the dialog after a lost answer", () => {
         expect(text(html), one.kind).toContain("THB 1,000.00");
         expect(text(html), one.kind).toContain("Front desk");
       }
-    expect(text(view(sent[0]))).toContain("Take payment");
+    expect(text(view(sent[0]))).toContain("Refund");
     expect(text(view(sent[0]))).toContain("Cash");
     expect(text(view(sent[1]))).toMatch(/Refund of THB 2,500\.00 · Dec 21/);
     expect(text(view(sent[1]))).toContain("This makes THB 50.00 owed again.");
-    expect(text(view(sent[2]))).toContain("Take deposit");
-    expect(text(view(sent[3]))).toContain("Give it back");
-    expect(text(view(sent[4]))).toContain("Keep it (in part or whole)");
+    expect(text(view(sent[2]))).toContain("Give it back");
+    expect(text(view(sent[3]))).toContain("Keep it (in part or whole)");
     // Kept money changes no hands: no way of paying is sent, none is shown.
-    expect(text(view(sent[4]))).not.toContain("Cash");
+    expect(text(view(sent[3]))).not.toContain("Cash");
   });
 
   it("a new one can be started only after the dialog was opened again, and never while sending", () => {
     const button = (html: string) => /<button[^>]*data-testid="lost-new"[^>]*>/.exec(html)?.[0];
-    expect(button(view(payment))).toBeUndefined();
-    const again = view(payment, { reopened: true });
+    expect(button(view(refund))).toBeUndefined();
+    const again = view(refund, { reopened: true });
     expect(button(again)).toBeDefined();
     expect(text(again)).toContain("Look at the order first");
-    expect(button(view(payment, { reopened: true, pending: true }))).toMatch(/\sdisabled(=|\s|>)/);
+    expect(button(view(refund, { reopened: true, pending: true }))).toMatch(/\sdisabled(=|\s|>)/);
   });
 
   it("opened again while it is still on its way: said, with nothing called lost", () => {
-    const t = text(view(payment, { lost: false, reopened: true, reason: undefined, pending: true }));
+    const t = text(view(refund, { lost: false, reopened: true, reason: undefined, pending: true }));
     expect(t).toContain("no answer has come yet");
     expect(t).not.toContain("No answer came back");
   });
 
   it("sent again and not allowed any more: that is said beside it", () => {
-    const t = text(view(payment, { reason: "not_allowed" }));
+    const t = text(view(refund, { reason: "not_allowed" }));
     expect(t).toContain("It may have been saved already");
     expect(t).toContain(en.OrderActions.refusal.not_allowed);
   });
@@ -110,11 +108,11 @@ describe("the dialog after a lost answer", () => {
 
 it.each(["en", "th"] as const)("%s: its dialog closed, the page names it and opens it again", (locale) => {
   const html = render(
-    <LostNotice sent={payment} currency="THB" timeZone="Asia/Bangkok" onOpen={() => {}} />,
+    <LostNotice sent={refund} currency="THB" timeZone="Asia/Bangkok" onOpen={() => {}} />,
     locale,
   );
   const m = locale === "en" ? en : th;
-  expect(text(html)).toContain(m.OrderActions.money.paymentTitle);
+  expect(text(html)).toContain(m.OrderActions.money.refundTitle);
   expect(text(html)).toContain("1,000.00");
   expect(text(html)).toContain(m.OrderActions.lost.open);
 });

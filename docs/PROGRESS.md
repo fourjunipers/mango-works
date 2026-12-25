@@ -45,6 +45,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
+
+Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
+
+- **The window**: `apps/platform/components/order/take-money.tsx`; its rules, pure, in `lib/take-money.ts`; its calls in `app/[tenant]/orders/[id]/use-take-money.ts` and `takeOrderMoney()` / `readTakeSum()` in `actions.ts`. It reads the order each time it opens and sends the two numbers it showed (`rental_open` is the order's balance, never below 0).
+- **Pick up takes no money** and is never refused for it: one line says what is to pay, the button says what is not paid. The deposit's second call after a pickup is gone.
+- **Gone**: the old payment and deposit windows. `recordDeposit()` only gives back or keeps. `RefundDialog` and `RefundForm` in `order-page-client.tsx` are the refund as it was, in one piece, for the refund window's build.
+- **Decisions to look at**: a pickup within 60 minutes counts as due now; after Reserve, and after a hold's Confirm, the window opens by itself for such a pickup (New order hands it on as `?reserved=1`, taken off the address at once); before the first pickup a booking is due later in the window, though the database calls it due when the order is made; money due later is only named after a press.
+- **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
+- **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
+- **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Six finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) and the refund in one step (`ea401b0`, refund-4, `20270101003750`).

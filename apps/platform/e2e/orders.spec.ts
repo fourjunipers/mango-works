@@ -12,9 +12,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid, typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
+import { takeMoney } from "./take-money";
 import {
   addProduct,
   bangkokNow,
@@ -135,13 +136,8 @@ test("Phase 3 accept: full new → returned lifecycle in Playwright: new → res
   await shot(page, "order-reserved-en", info.project.name);
 
   await page.getByTestId("main-action").click();
-  const sheet = page.getByRole("dialog");
   // A deposit asked at pickup is kept apart; this test takes none.
-  const deposit = sheet.getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(sheet);
-  await sheet.getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
 
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("late-preview")).toContainText(/On time/);
@@ -150,13 +146,7 @@ test("Phase 3 accept: full new → returned lifecycle in Playwright: new → res
   await expect(status(page)).toHaveText("Returned");
 
   // What is owed is paid, then the order can be archived.
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Take payment" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Record" })
-    .click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await takeMoney(page, [{ rental: "shown" }]);
   await page.getByTestId("main-action").click();
   await page
     .getByRole("dialog")
@@ -512,16 +502,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Pick up" })
-      .click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
     const moved = await db
       .from("rentals")
       .update({
@@ -629,13 +610,7 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
 
     // "Now" only, late, the charge shown; Return takes it as it is.
     await page.getByTestId("main-action").click();
@@ -694,13 +669,7 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
 
     await page.getByTestId("main-action").click();
     const sheet = page.getByTestId("change-return");
@@ -747,13 +716,7 @@ test("Change late charge: a returned late rental's late charge is halved, the re
     own.plates[0],
   );
   await page.getByTestId("main-action").click();
-  const deposit = page
-    .getByRole("dialog")
-    .getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
   await page.getByTestId("main-action").click();
   await typeReadings(page.getByTestId("change-return"));
   await page.getByTestId("change-return").getByTestId("return-confirm").click();

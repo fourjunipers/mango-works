@@ -174,6 +174,9 @@ export const refusalReasons = [
   "invalid_amount",
   "note_needed",
   "key_reused",
+  // The payment window: somebody else took or changed something since it was
+  // read (take_order_money(), 20270101003740)
+  "figures_changed",
   "has_payments",
   "not_rented",
   "ask_owner_or_manager",
@@ -280,7 +283,7 @@ export type RefusalContext = {
     | "unit_charge"
     // A payment, a refund or a deposit, in its own dialog (lib/lost-answer.ts)
     | "money"
-    // Take payment, Take deposit
+    // The payment window (lib/take-money.ts)
     | "take_money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
@@ -340,13 +343,14 @@ export function refusalMessageKey(
   )
     return "coupon_not_valid_dates";
   // Its key is in the ledger with another amount: nothing more was saved now.
-  if (reason === "key_reused" && (action === "money" || action === "take_money"))
-    return "key_reused_money";
+  if (reason === "key_reused" && action === "money") return "key_reused_money";
+  // The payment window has read the order again by then: that is what to look at.
+  if (reason === "key_reused" && action === "take_money") return "figures_changed";
   if (reason === "no_answer") {
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
     if (action === "unit_charge") return "no_answer_unit_charge";
-    if (action === "money") return "no_answer_money";
+    if (action === "money" || action === "take_money") return "no_answer_money";
     // Safe to press again as well: canceled already, and nothing is stored.
     // From the X, or its window closed meanwhile: the order is read again.
     if (action === "cancel_rental") return closed ? "no_answer_cancel_closed" : "no_answer_money";

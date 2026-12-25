@@ -10,9 +10,9 @@ import {
   type Unanswered,
 } from "./lost-answer";
 
-type Sent = { kind: "payment" | "refund" | "deposit_in"; money: { idempotencyKey: string; amount: number } };
+type Sent = { kind: "refund" | "refund" | "deposit_settle"; money: { idempotencyKey: string; amount: number } };
 type Dialog = { kind: Sent["kind"] };
-const pay = (key: string, amount = 100_000, kind: Sent["kind"] = "payment"): Sent => ({
+const pay = (key: string, amount = 100_000, kind: Sent["kind"] = "refund"): Sent => ({
   kind,
   money: { idempotencyKey: key, amount },
 });
@@ -33,7 +33,7 @@ function ledger() {
 describe("money whose answer is lost", () => {
   it("the next press sends the very same request, and the books have it once", () => {
     const books = ledger();
-    const dialog: Dialog = { kind: "payment" };
+    const dialog: Dialog = { kind: "refund" };
     let all = sending(none, pay("k1"), dialog);
     books.record(all[0].sent); // stored; the answer never comes
     all = refusedWith(all, "k1", "no_answer");
@@ -48,8 +48,8 @@ describe("money whose answer is lost", () => {
   });
 
   it("closed and opened again: the lost one first, marked as opened again, also while it is still on its way", () => {
-    const first: Dialog = { kind: "payment" };
-    const second: Dialog = { kind: "payment" };
+    const first: Dialog = { kind: "refund" };
+    const second: Dialog = { kind: "refund" };
     const all = sending(none, pay("k1"), first);
     expect(shownIn(all, first)).toMatchObject({ lost: false, reopened: false });
     expect(shownIn(all, second)).toMatchObject({ lost: false, reopened: true });
@@ -62,20 +62,20 @@ describe("money whose answer is lost", () => {
   });
 
   it("another kind of dialog, and an order with nothing lost, start as they always did", () => {
-    const all = refusedWith(sending(none, pay("k1"), { kind: "payment" }), "k1", "no_answer");
-    expect(shownIn(all, { kind: "refund" })).toBeNull();
+    const all = refusedWith(sending(none, pay("k1"), { kind: "refund" }), "k1", "no_answer");
+    expect(shownIn(all, { kind: "deposit_settle" })).toBeNull();
     expect(shownIn(all, null)).toBeNull();
-    expect(shownIn(none, { kind: "payment" })).toBeNull();
+    expect(shownIn(none, { kind: "refund" })).toBeNull();
   });
 
   it("two lost ones of a kind: neither takes the other's place", () => {
-    const one: Dialog = { kind: "deposit_in" };
-    const two: Dialog = { kind: "deposit_in" };
-    let all = refusedWith(sending(none, pay("k1", 300_000, "deposit_in"), one), "k1", "no_answer");
-    all = refusedWith(sending(all, pay("k2", 200_000, "deposit_in"), two), "k2", "no_answer");
+    const one: Dialog = { kind: "deposit_settle" };
+    const two: Dialog = { kind: "deposit_settle" };
+    let all = refusedWith(sending(none, pay("k1", 300_000, "deposit_settle"), one), "k1", "no_answer");
+    all = refusedWith(sending(all, pay("k2", 200_000, "deposit_settle"), two), "k2", "no_answer");
     expect(shownIn(all, two)?.sent.money.amount).toBe(200_000);
-    expect(shownIn(all, { kind: "deposit_in" })?.sent.money.amount).toBe(300_000);
-    expect(shownIn(settled(all, "k1"), { kind: "deposit_in" })?.sent.money.amount).toBe(200_000);
+    expect(shownIn(all, { kind: "deposit_settle" })?.sent.money.amount).toBe(300_000);
+    expect(shownIn(settled(all, "k1"), { kind: "deposit_settle" })?.sent.money.amount).toBe(200_000);
   });
 });
 
@@ -94,7 +94,7 @@ describe("what a refusal says of it", () => {
   });
 
   it("a sure refusal forgets it; one in doubt keeps it, with its reason", () => {
-    const all = sending(none, pay("k1"), { kind: "payment" });
+    const all = sending(none, pay("k1"), { kind: "refund" });
     expect(refusedWith(all, "k1", "overpayment")).toEqual([]);
     const lost = refusedWith(all, "k1", "no_answer");
     expect(isLost(lost, "k1")).toBe(true);

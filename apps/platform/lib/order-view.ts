@@ -322,6 +322,10 @@ export type PaymentsView = {
   dueNow: number;
   dueLater: number;
   credit: number;
+  /** What the order still owes in all; below 0 when too much was paid. */
+  balance: number;
+  /** Each charge's open part, and when it is due. */
+  dues: { at: string; open: number }[];
   entries: PaymentEntry[];
 };
 
