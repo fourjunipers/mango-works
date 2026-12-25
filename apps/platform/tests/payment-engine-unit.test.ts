@@ -267,7 +267,7 @@ describe("what changed, answered in stretches", () => {
   const start = () => Date.now() - 2 * 24 * 60 * MINUTE;
   const accounts = (since: number, stuck_since: string | null = null) => async () => ({
     total: 1,
-    due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(since).toISOString(), stuck_since }],
+    due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(since).toISOString(), stuck_since, gap_from: null }],
   });
 
   it("one run goes on from exactly each 'until', until now", async () => {
@@ -427,7 +427,7 @@ describe("an answer that can't be read", () => {
       const steps: unknown[] = [];
       engine.doors.accounts = async () => ({
         total: 1,
-        due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since }],
+        due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString(), stuck_since, gap_from: null }],
       });
       engine.doors.nextPage = async () => null;
       engine.doors.changesHeard = async (_id, _refs, then) => (steps.push(then), []);

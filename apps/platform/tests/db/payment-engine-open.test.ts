@@ -315,7 +315,7 @@ describe("close this order's open pages", () => {
 
 describe("the counter and the page both paid", () => {
   /** The page is open, `counter` is noted at the counter, then the customer pays online. */
-  async function both(total: number, wishFor: "all" | "share", counter: number, more: object = {}) {
+  async function both(total: number, wishFor: "all" | "share", counter: number, more: Record<string, unknown> = {}) {
     const orderId = await booked(shop, total);
     const page = await opened(engine, wishFor === "all" ? all(shop, orderId) : wish(shop, orderId));
     if (counter) await serverPays(shop, orderId, counter, more);
