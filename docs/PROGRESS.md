@@ -45,7 +45,7 @@ On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migr
 - **It leaves right after the booking:** the server starts one run of the sender once the answer has gone to the customer (`lib/outbox/soon.ts`, Next's `after()`), and the same when a payment books the order (`lookAtPage()`). A run that fails touches nothing; the timer, every 5 minutes again, sends what is left. Two runs never send one email twice. Sending off: nothing is started.
 - **The sums in "Booked":** the total; when something was paid, "Paid now" and "Rental still to pay"; with a deposit still to pay (`deposit_due` of `order_money_core()`, the deposit rule), the deposit and "Due at pickup". It asks for the passport and the driving licence.
 - **"The booking email could not be sent."**: one amber line on the order (`booking_mail_failed()`) when "Booked" was given up for good, while the pickup is ahead and sending is on.
-- **@@COUNT@@**
+- **608 functions, aggregate `34b34c3cb32d4ef29f345f005d92aee7`** (the standard check); 600, `45a538032022c582d22d3707b9502f5c` without this part. 8 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
 - **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing); the order says so. An online order can't be restored by staff.
 - **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
 ## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)

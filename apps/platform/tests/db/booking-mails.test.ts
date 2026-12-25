@@ -71,6 +71,30 @@ async function booked(ask: Partial<Ask> = {}) {
   ).split(" ");
   return { id: id!, customer: customer!, code: (done as { code: string }).code };
 }
+/** Two bikes and a delivery through the page's own code, with the prices it showed. */
+async function bookedOnPage() {
+  const times = { from: wall(20), to: wall(22) };
+  const deps = { secret: SECRET, doors: anonClient().schema("public") as unknown as PageDoors };
+  const time = timeOfWall(times, THAI.timezone);
+  const shown = choiceOf((await readPage(shop.slug, { time }, deps))!, time, { bike: bike.id, bikes: 2 }, new Date())!.sets.at(-1)!;
+  const done = await bookFromPage(
+    {
+      shop: shop.slug,
+      key: randomUUID(),
+      times,
+      bike: bike.id,
+      bikes: 2,
+      extras: [delivery],
+      seen: shown.total,
+      address: "10.1.2.3",
+      customer: { name: "Anna Marker", phone: newPhone(), email: "anna@example.test", hotel: "Hotel Marker", language: "th" },
+    },
+    deps,
+  );
+  const code = done.ok ? done.code : JSON.stringify(done);
+  const id = sqlValue(`select id from platform.orders where tenant_id = '${shop.id}' and code = '${code}';`);
+  return { id, code, shown };
+}
 const run = async (now = later(1_000), fake = new FakeTransport()) => {
   const report = await sendDueMessages({
     config: { enabled: true, from: "Mango Works <sender@example.test>", environment: "test", site: "https://site.test" },
@@ -116,26 +140,7 @@ describe("a booking on the page", () => {
   });
 
   it("sends each once: the customer's in the language booked in, the shop's with who, what and a link", async () => {
-    const times = { from: wall(20), to: wall(22) };
-    const deps = { secret: SECRET, doors: anonClient().schema("public") as unknown as PageDoors };
-    const time = timeOfWall(times, THAI.timezone);
-    const shown = choiceOf((await readPage(shop.slug, { time }, deps))!, time, { bike: bike.id, bikes: 2 }, new Date())!.sets.at(-1)!;
-    const done = await bookFromPage(
-      {
-        shop: shop.slug,
-        key: randomUUID(),
-        times,
-        bike: bike.id,
-        bikes: 2,
-        extras: [delivery],
-        seen: shown.total,
-        address: "10.1.2.3",
-        customer: { name: "Anna Marker", phone: newPhone(), email: "anna@example.test", hotel: "Hotel Marker", language: "th" },
-      },
-      deps,
-    );
-    const code = done.ok ? done.code : JSON.stringify(done);
-    const id = sqlValue(`select id from platform.orders where tenant_id = '${shop.id}' and code = '${code}';`);
+    const { id, code, shown } = await bookedOnPage();
     const money = (minor: string) => pageMoney(minor, "THB", "th");
     expect(Number(shown.deposit)).toBeGreaterThan(0);
     const { sent, report } = await run();
@@ -274,7 +279,7 @@ describe("the sums at pickup", () => {
   const now = () => new Date().toISOString();
 
   it("a part paid: what was paid, what is open, the deposit, and both together", async () => {
-    const { id } = await booked();
+    const { id } = await bookedOnPage();
     const before = facts(id);
     expect(before).toMatchObject({ paid: "0", rental_open: before.total });
     expect(Number(before.deposit)).toBeGreaterThan(0);
@@ -290,7 +295,7 @@ describe("the sums at pickup", () => {
   });
 
   it("the deposit is the deposit rule's: held on a card once, it is not due again", async () => {
-    const { id } = await booked();
+    const { id } = await bookedOnPage();
     const before = facts(id);
     const { payment_id } = await asServer.deposit(shop, id, "deposit_hold", Number(before.deposit), now(), { method: "card" });
     expect(facts(id)).toMatchObject({ deposit: "0", due: before.total });
@@ -341,13 +346,20 @@ describe("'Booked' that never reached the customer", () => {
   });
 
   it("changed or too old after a try in vain: said. Never tried, or sent: not", async () => {
-    const { id } = await booked();
-    row(id, "status = 'cancelled', last_error = 'facts_changed', held_reason = null");
-    expect(await failed(id)).toBe(false);
-    row(id, "first_tried_at = now()");
-    expect(await failed(id)).toBe(true);
-    row(id, "status = 'expired', last_error = null");
-    expect(await failed(id)).toBe(true);
+    const changed = await booked();
+    const fake = new FakeTransport();
+    fake.failures = 2;
+    await run(later(1_000), fake);
+    await asServer.pay(shop, changed.id, 100, new Date().toISOString());
+    await run(later(HOUR), fake);
+    expect(ends(outbox(shop, "booking_confirmed"))).toEqual(["booking_confirmed cancelled facts_changed"]);
+    expect(await failed(changed.id)).toBe(true);
+    row(changed.id, "status = 'expired', last_error = null");
+    expect(await failed(changed.id)).toBe(true);
+    const old = await booked();
+    await run(later(25 * HOUR));
+    expect(outbox(shop, "booking_confirmed").map((x) => x.status)).toEqual(["expired", "expired"]);
+    expect(await failed(old.id)).toBe(false);
     const sent = await booked();
     await run();
     expect(await failed(sent.id)).toBe(false);
