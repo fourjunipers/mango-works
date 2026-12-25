@@ -3131,7 +3131,6 @@
       "refundOf": "Refund of",
       "refundChooseCard": "Choose the card payment",
       "terminalFirst": "First on the terminal. This only notes it.",
-      "refundLeft": "{left} left of {amount}",
       "refundOtherPayment": "What was paid too much belongs to the payment of {payment}. Refund that one?",
       "refundOtherYes": "Refund that payment",
       "creditNow": "Paid too much: {amount}.",

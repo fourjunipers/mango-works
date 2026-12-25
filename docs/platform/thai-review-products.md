@@ -4195,6 +4195,6 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 | `OrderActions.refusal.terminal_credit_elsewhere` | Give back the {credit} paid too much first, in cash or by transfer. Then the card. | คืนเงินที่ชำระเกิน {credit} ก่อน เป็นเงินสดหรือโอนเงิน แล้วจึงคืนเข้าบัตร |
 | `OrderActions.refusal.open_changed` | Someone else was changing this order. Nothing was saved: try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้อยู่ ยังไม่มีการบันทึก โปรดลองอีกครั้ง |
 
-Gone with the old window: `OrderActions.money.refundConfirm`, `refundAny`, `cardNotForCredit`, `cardNotForPayment`, `refundOwedWarning`, `refundOwedConfirm`, and `OrderActions.paidBy`.
+Gone with the old window: `OrderActions.money.refundConfirm`, `refundAny`, `cardNotForCredit`, `cardNotForPayment`, `refundOwedWarning`, `refundOwedConfirm`, `refundLeft`, and `OrderActions.paidBy`.
 
 Help, `docs/help/th/orders/refund-or-write-off-credit.md`: the part "คืนเงิน" (new) and four lines under "ปัญหาที่พบบ่อย".

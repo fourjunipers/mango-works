@@ -352,7 +352,7 @@ test("a payment came in meanwhile: Keep the money keeps nothing, and says the ne
   await page.reload();
   await openCancel(page);
   await button(page, "Cancel order").click();
-  await button(sheet(page), "Back").click();
+  await button(sheet(page), "Close").click();
   await page.getByTestId("paid-too-much").getByRole("button", { name: "Keep the money" }).click();
   await rows(
     `insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)
