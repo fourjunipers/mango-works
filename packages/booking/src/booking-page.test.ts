@@ -76,6 +76,12 @@ describe("the days and times that can be tapped", () => {
     expect(day("2027-07-26")).toBeUndefined();
   });
 
+  it("the last pickup day is the database's own: six months after 31 August is the end of February", () => {
+    const always = { hours: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: "09:00:00", close: "18:00:00" })) };
+    const last = openDays(read(always), new Date("2026-08-31T15:00:00Z")).filter((d) => d.pickup).at(-1);
+    expect(last?.date).toBe("2027-02-28");
+  });
+
   it("no opening hours, or no bike online: nothing to tap", () => {
     expect(openDays(read({ hours: [] }), now)).toEqual([]);
     expect(openDays({ ...read(), inputs: null }, now)).toEqual([]);

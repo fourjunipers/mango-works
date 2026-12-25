@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sha256 } from "./files";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
-import { order } from "./order-status";
+import { answer, order, pickUp, returnRental } from "./order-status";
 import {
   book,
   booking,
@@ -141,6 +141,21 @@ describe("how long and how far ahead (cure 2)", () => {
   });
 });
 
+describe("the last day a pickup can be", () => {
+  it("is a whole day, whatever the time is now", async () => {
+    const at = (time: string, days = 0) =>
+      sqlValue(`select to_char(((((now() at time zone 'Asia/Bangkok') + interval '6 months')::date + ${days} + time '${time}')
+        at time zone 'Asia/Bangkok') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');`);
+    const ask = (start: string) => ({
+      starts_at: start,
+      ends_at: new Date(Date.parse(start) + 86_400_000).toISOString(),
+    });
+    expect(await show(shop.slug, ask(at("00:00")))).toMatchObject({ dates: null });
+    expect(await show(shop.slug, ask(at("23:59")))).toMatchObject({ dates: null });
+    expect(await show(shop.slug, ask(at("00:00", 1)))).toMatchObject({ dates: "too_far" });
+  });
+});
+
 describe("the same request again (cures 4 and 5)", () => {
   const again = { key: "", fingerprint: "" };
   beforeEach(() => Object.assign(again, { key: randomUUID(), fingerprint: sha256(randomUUID()) }));
@@ -184,15 +199,17 @@ describe("the same request again (cures 4 and 5)", () => {
     expect(await show(other.slug, { repeat: again })).toMatchObject({ repeat: null });
   });
 
-  it("after a day it is forgotten here, and still makes no second order", async () => {
+  it("after a day it is forgotten by the next booking, not by a look at a page; and still makes no second order", async () => {
     const bike = (await onlineBike(shop, 3)).id;
     await book(shop, { bike, from, to, ...again });
     sqlValue(`update platform_private.booking_page_requests set created_at = now() - interval '25 hours'
       where tenant_id = '${shop.id}';`);
+    const kept = () =>
+      sqlValue(`select count(*) from platform_private.booking_page_requests where tenant_id = '${shop.id}';`);
     await show(other.slug);
-    expect(
-      sqlValue(`select count(*) from platform_private.booking_page_requests where tenant_id = '${shop.id}';`),
-    ).toBe("0");
+    expect(kept()).toBe("1");
+    expect(await book(other, { bike: (await onlineBike(other, 1)).id, from, to })).toEqual(yes);
+    expect(kept()).toBe("0");
     await refused({ bike, from, to, ...again }, "other_contents");
   });
 });
@@ -330,6 +347,28 @@ describe("the limits of a page where nothing is paid", () => {
     } as never);
     expect(error).toBeNull();
     expect(await book(shop, ask)).toEqual(yes);
+  });
+
+  it("a rental picked up or brought back is not open: who was here twice books again", async () => {
+    const bike = (await onlineBike(shop, 9)).id;
+    // Soon, so that both can really be picked up.
+    const soon = new Date(Date.now() + 5_000);
+    const ask = { bike, from: soon, to: tenOClock(2), customer: { phone: newPhone() } };
+    const later = { ...ask, from, to };
+    const owner = shop.members.owner.db;
+    const ids: string[] = [];
+    for (let n = 0; n < 2; n++) {
+      const { code } = await book(shop, ask);
+      ids.push(sqlValue(`select id from platform.orders where tenant_id = '${shop.id}' and code = '${code}';`));
+    }
+    await refused(later, "limit");
+    await new Promise((done) => setTimeout(done, soon.getTime() - Date.now() + 500));
+    for (const id of ids) expect(await answer(pickUp(owner, shop, id))).toMatchObject({ ok: true });
+    expect(await book(shop, later)).toEqual(yes);
+    const rental = sqlValue(`select id from platform.rentals where order_id = '${ids[0]}' and product_id = '${bike}';`);
+    expect(await answer(returnRental(owner, shop, ids[0], rental))).toMatchObject({ ok: true });
+    expect(await book(shop, later)).toEqual(yes);
+    await refused(later, "limit");
   });
 
   it("five bookings a day from one internet address, ten a day for the shop; the day after there is room again", async () => {

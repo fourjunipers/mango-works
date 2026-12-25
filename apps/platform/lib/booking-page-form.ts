@@ -58,7 +58,7 @@ export function readRequest(sent: unknown): BookRequest | null {
   const { shop, key, times, bike, bikes, extras, seen, details } = sent as Partial<BookRequest>;
   if (!isShop(shop) || !isId(key) || !isId(bike)) return null;
   if (!times || !isWall(times.from) || !isWall(times.to)) return null;
-  if (typeof bikes !== "number" || !Array.isArray(extras) || extras.length > 8 || !extras.every(isId)) return null;
+  if (typeof bikes !== "number" || !Array.isArray(extras) || extras.length > 5 || !extras.every(isId)) return null;
   if (typeof seen !== "string" || !/^\d{1,15}$/.test(seen)) return null;
   if (!details || !(["name", "phone", "email", "hotel"] as const).every((box) => typeof details[box] === "string"))
     return null;

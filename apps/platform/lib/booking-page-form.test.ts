@@ -52,7 +52,7 @@ describe("what the browser sends", () => {
       { ...request, bikes: "1" },
       { ...request, extras: "all" },
       { ...request, extras: ["x"] },
-      { ...request, extras: Array(9).fill(request.bike) },
+      { ...request, extras: Array(6).fill(request.bike) },
       { ...request, seen: 130000 },
       { ...request, seen: "1".repeat(20) },
       { ...request, details: { ...typed, name: 5 } },
