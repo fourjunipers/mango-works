@@ -89,7 +89,7 @@ async function newOrder(customer: Person | null, how: "hold" | "draft" = "hold")
     await page.getByLabel(`${label}: Time`).first().selectOption(at.time);
   }
   await expect(page.getByTestId("new-total")).toContainText("600", { timeout: 20_000 });
-  await page.getByRole("button", { name: how === "hold" ? /^Hold for / : "Save as draft" }).click();
+  await page.getByRole("button", { name: how === "hold" ? /^Hold until / : "Save as draft" }).click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
   // The payment window opens by itself for a pickup that is now.
   await leavePayment(page);
@@ -319,6 +319,7 @@ test("a Thai device and English terms: every word is English; signed, thanked, a
   await page.goto(orderAddress(id));
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await leavePayment(page);
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("pickup-agreement")).toContainText("Signed by Anna Berg");
   await expect(page.getByTestId("pickup-agreement")).toContainText("Cover: Yes");
@@ -701,6 +702,8 @@ test("pictures of every screen, both languages", async () => {
     await page.getByTestId("main-action").click();
     await expect(page.getByTestId("main-action")).toBeEnabled();
     await page.waitForTimeout(1_500);
+    // The payment window opened by itself, in this language.
+    await page.keyboard.press("Escape");
     await page.getByTestId("main-action").click();
     await expect(page.getByTestId("pickup-agreement")).toBeVisible();
     await look("12-pickup-signed", false);
@@ -749,6 +752,8 @@ test("pictures of every screen, both languages", async () => {
     await inLanguage();
     await page.getByTestId("main-action").click();
     await page.waitForTimeout(1_500);
+    // The payment window opened by itself, in this language.
+    await page.keyboard.press("Escape");
     await page.getByTestId("main-action").click();
     await expect(page.getByTestId("pickup-agreement")).toBeVisible();
     await look("18-pickup-not-signed", false);
