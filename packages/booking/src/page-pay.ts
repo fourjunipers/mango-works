@@ -127,19 +127,21 @@ export type PageStanding =
   | ({ state: "booked"; code: string; bike: string; bikes: number; from: string; to: string } & PaySums);
 export type PaySums = {
   total: string;
-  /** Paid (or to be paid) now. */
-  now: string;
-  /** Of the rental, at pickup. */
-  rest: string;
+  /** Taken at pickup, given back at the return. */
   deposit: string;
-  /** Rest and deposit together: due at pickup. */
-  due: string;
+  /** Due at pickup: what is left of the total, and the deposit. */
+  bring: string;
+  /** Paid, or to be paid, when booking. Both are missing where nothing is. */
+  now?: string;
+  /** What is left of the total. */
+  rest?: string;
 };
 
 export function paySums(total: string, now: string, deposit: string): PaySums {
   const open = BigInt(total) - BigInt(now);
   const rest = open > 0n ? open : 0n;
-  return { total, now, rest: String(rest), deposit, due: String(rest + BigInt(deposit)) };
+  const sums = { total, deposit, bring: String(rest + BigInt(deposit)) };
+  return now === "0" ? sums : { ...sums, now, rest: String(rest) };
 }
 
 type Told =

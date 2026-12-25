@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { PageDeps, PageDoors } from "./page-doors";
-import { openPaying, payNow, standingOf, stopPaying, type PagePay } from "./page-pay";
+import { openPaying, payNow, paySums, standingOf, stopPaying, type PagePay } from "./page-pay";
 
 const KEY = "10000000-0000-4000-8000-000000000001";
 const PAGE = "20000000-0000-4000-8000-000000000002";
@@ -59,6 +59,17 @@ describe("how much is paid now", () => {
   });
 });
 
+describe("the sums", () => {
+  it("nothing paid when booking: the three there always were", () => {
+    expect(paySums("160000", "0", "200000")).toEqual({ total: "160000", deposit: "200000", bring: "360000" });
+  });
+  it("a share, everything, and more than everything", () => {
+    expect(paySums("160000", "16000", "200000")).toMatchObject({ now: "16000", rest: "144000", bring: "344000" });
+    expect(paySums("160000", "160000", "200000")).toMatchObject({ rest: "0", bring: "200000" });
+    expect(paySums("160000", "170000", "0")).toMatchObject({ rest: "0", bring: "0" });
+  });
+});
+
 describe("the payment page is opened", () => {
   const open = (pay: PagePay, stop: unknown[] = []) => {
     const d = doorsOf({ stop_booking_page_payment: stop });
@@ -107,7 +118,7 @@ describe("how it stands", () => {
     const { answer, pay } = ask([booked]);
     expect(await answer).toEqual({
       state: "booked", code: "K7M2QX", bike: "Click 125", bikes: 1, from: booked.from, to: booked.to,
-      total: "160000", now: "16000", rest: "144000", deposit: "200000", due: "344000",
+      total: "160000", now: "16000", rest: "144000", deposit: "200000", bring: "344000",
     });
     expect(pay.look).not.toHaveBeenCalled();
   });
