@@ -738,7 +738,7 @@ export function OrderPageClient({
         load={() => depositPencil(slug, order.id)}
         save={(chosen) => setOrderDeposit(slug, order.id, chosen)}
         onClose={() => setDialog(null)}
-        onSaved={() => router.refresh()}
+        onSaved={() => void readAgain.now()}
       />
       <SettleDepositDialog
         open={dialog?.kind === "deposit_settle"}
