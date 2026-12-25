@@ -20,11 +20,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   createTenant,
   deleteTenant,
-  serviceClient,
   sql,
   type TestTenant,
 } from "./helpers";
-import { asStaff, brokenInvariants, ledger, money, taken } from "./ledger";
+import { asStaff, brokenInvariants, money, taken } from "./ledger";
 import {
   addToOrder,
   cancelRental,
