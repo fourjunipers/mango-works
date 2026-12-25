@@ -60,7 +60,7 @@ Staff take the rental and the deposit in one window and one press, through `plat
 
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
-Seven finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) the refund in one step (`ea401b0`, refund-4, `20270101003750`) and the payment window (`3bdf263`, pay-window-3).
+Seven finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) the refund in one step (`ea401b0`, refund-4, `20270101003750`) and the payment window (`50123c8`, pay-window-4).
 
 - **Numbers** (was, is): signed agreements 3700, `20270101003720`; agreements to clean 3720, `...3730`; deposit rule 3745, `...3740`; payment books 3800, `...3760`.
 - **Built at the join: the X's window and Reserve follow the deposit rule.** Both added up the deposits on the price lines. So after the pencil, a bike change or a return they named another "Deposit asked", and the X another amount to give back, than the order has. `depositAsked()` (`lib/cancel-figures.ts`) now works as `deposits_required()` does; a change of one changes the other. `tests/db/remove-line-deposit.test.ts` compares the window with the order after the removal and with `depositAfter()`.
