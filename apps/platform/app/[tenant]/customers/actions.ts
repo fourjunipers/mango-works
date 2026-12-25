@@ -36,6 +36,7 @@ import {
   readCustomerOrders,
   readDuplicates,
 } from "@/lib/customers-data";
+import { customerPhotoList, type CustomerPhotos } from "@/lib/files/customer-photos";
 import { requireMembership } from "@/lib/session";
 
 /**
@@ -84,6 +85,13 @@ export async function moreCustomerOrders(
   // A merged customer's orders are on the one it became.
   if (page.ok && "merged_into" in page) return { ok: false, reason: "merged", mergedInto: String(page.merged_into) };
   return page;
+}
+
+/** The photo field of a customer just added on an order; null: nothing of it shows. */
+export async function customerPhotos(slug: string, id: string): Promise<CustomerPhotos | "failed" | null> {
+  const m = await member(slug);
+  if (!m || !isCustomerId(id)) return null;
+  return customerPhotoList(m.membership, id);
 }
 
 /** Customers who may be the one being added or edited: shown, never a block. */

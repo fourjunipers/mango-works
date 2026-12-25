@@ -26,6 +26,7 @@ import { answered } from "@/lib/no-answer";
 import { cn } from "@/lib/utils";
 import { FocusedAlert } from "@/components/focused-alert";
 import { DuplicateList, ExistingCustomers } from "./duplicates";
+import { PhotosNotArrived, sendWaiting, WaitingPhotos, type NotArrived, type PhotoField, type WaitingPhoto } from "@/components/files/waiting-photos";
 import { CustomerRefusalMessage } from "./refusal";
 import { useExisting } from "./use-existing";
 
@@ -50,6 +51,7 @@ export function CustomerForm({
   initial,
   countries,
   languages,
+  photos,
 }: {
   slug: string;
   /** The customer edited; none when adding one. */
@@ -57,8 +59,11 @@ export function CustomerForm({
   initial: CustomerValues;
   countries: Choice[];
   languages: Choice[];
+  /** Adding one: photos can be chosen before saving. None: nothing of it shows. */
+  photos?: PhotoField | null;
 }) {
   const t = useTranslations("Customers");
+  const tPhotos = useTranslations("Files.photos");
   const router = useRouter();
   const [opened] = useState(initial);
   const [edits, setEdits] = useState<Partial<CustomerValues>>({});
@@ -68,6 +73,10 @@ export function CustomerForm({
   const [reloaded, setReloaded] = useState(false);
   const [hits, setHits] = useState<{ asked: string; rows: CustomerDuplicate[] } | null>(null);
   const [pending, start] = useTransition();
+  const [waiting, setWaiting] = useState<WaitingPhoto[]>([]);
+  const [readying, setReadying] = useState(false);
+  const [sending, setSending] = useState<number | null>(null);
+  const [notArrived, setNotArrived] = useState<{ id: string; photos: NotArrived[] } | null>(null);
 
   const values = shownValues(initial, edits);
   const elsewhere = savedElsewhere(opened, initial, edits);
@@ -83,7 +92,7 @@ export function CustomerForm({
   // while typing once the name, phone or email differs from the saved copy.
   const { full_name, phone, email } = values;
   const existing = useExisting(slug, customer ? null : { full_name, phone, email });
-  const busy = pending || existing.checking;
+  const busy = pending || readying || existing.checking;
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -135,6 +144,15 @@ export function CustomerForm({
     return added.tags;
   };
 
+  /** Saved: the photos go after the customer, also when the page was left meanwhile. */
+  const saved = async (customerId: string) => {
+    const left = waiting.length > 0 ? await sendWaiting(slug, customerId, waiting, setSending) : [];
+    // Left by the menu meanwhile: the late answer opens nothing.
+    if (!here.current) return;
+    if (left.length > 0) setNotArrived({ id: customerId, photos: left });
+    else router.push(`/${slug}/customers/${customerId}`);
+  };
+
   const submit = async (asNew = false) => {
     setRefusal(null);
     setCheckFailed(null);
@@ -171,10 +189,8 @@ export function CustomerForm({
           }),
         { ok: false, reason: "no_answer" } as CustomerRefusal,
       );
-      // Left by the menu meanwhile: the late answer opens nothing.
-      if (!here.current) return;
-      if (answer.ok) router.push(`/${slug}/customers/${answer.id}`);
-      else setRefusal(answer);
+      if (answer.ok) await saved(answer.id);
+      else if (here.current) setRefusal(answer);
     });
   };
 
@@ -196,12 +212,15 @@ export function CustomerForm({
     }
     start(async () => {
       const answer = await answered(
-        () => addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
+        async () =>
+          // Only photos to add: nothing of the customer is saved.
+          Object.keys(details).length === 0
+            ? { ok: true as const }
+            : addCustomerDetails(slug, { id: row.id, expectedUpdatedAt: row.updatedAt, details }),
         { ok: false, reason: "no_answer" } as CustomerRefusal,
       );
-      if (!here.current) return;
-      if (answer.ok) router.push(`/${slug}/customers/${row.id}`);
-      else {
+      if (answer.ok) await saved(row.id);
+      else if (here.current) {
         setDetailsRefusal(answer);
         existing.again();
       }
@@ -281,6 +300,9 @@ export function CustomerForm({
       </select>,
     );
 
+  if (notArrived)
+    return <PhotosNotArrived href={`/${slug}/customers/${notArrived.id}`} photos={notArrived.photos} />;
+
   return (
     <form
       noValidate
@@ -309,6 +331,7 @@ export function CustomerForm({
             slug={slug}
             place="customers"
             typed={typedNow}
+            photos={waiting.length}
             display={(field, value) =>
               (field === "nationality" ? countries : field === "language" ? languages : []).find(
                 (choice) => choice.value === value,
@@ -379,6 +402,16 @@ export function CustomerForm({
         </>,
       )}
       {area("notes", 4)}
+      {photos && (
+        <WaitingPhotos
+          slug={slug}
+          field={photos}
+          photos={waiting}
+          disabled={pending}
+          onChange={setWaiting}
+          onBusy={setReadying}
+        />
+      )}
       {checkFailed && (
         <FocusedAlert
           answer={checkFailed}
@@ -401,6 +434,11 @@ export function CustomerForm({
       {reloaded && !refusal && !pending && (
         <p role="status" className="rounded-lg border bg-card px-3 py-2.5 text-sm">
           {t("form.reloaded")}
+        </p>
+      )}
+      {sending !== null && (
+        <p role="status" className="text-sm">
+          {tPhotos("sending", { number: sending, count: waiting.length })}
         </p>
       )}
       <div className="flex flex-wrap gap-3">

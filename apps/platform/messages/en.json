@@ -4143,6 +4143,7 @@
       "generic": "That didn't work. Refresh the page."
     },
     "photos": {
+      "title": "Documents",
       "kind": "Kind of document",
       "none": "No photo yet.",
       "row": "{type}, added on {date} by {name}",
@@ -4150,7 +4151,6 @@
       "open": "Open",
       "delete": "Delete",
       "deleteQuestion": "Delete this file from Google Drive for good? There is no way back.",
-      "add": "Add a photo",
       "adding": "Sending…",
       "checking": "{count, plural, one {# photo is} other {# photos are}} still being checked.",
       "failed": "This photo didn't arrive. Refresh the page and add it again.",
@@ -4168,7 +4168,19 @@
         "not_connected": "Google Drive is not connected.",
         "not_allowed": "You can't do that.",
         "not_found": "This customer is no longer there."
-      }
+      },
+      "take": "Take photo",
+      "choose": "Choose from phone",
+      "chooseFile": "Choose a file",
+      "count": "{count, plural, one {# photo} other {# photos}}",
+      "waiting": "They are sent when you save the customer.",
+      "remove": "Remove",
+      "removeOne": "Remove {type}",
+      "sending": "Customer saved. Sending photo {number} of {count}…",
+      "notArrived": "The customer is saved, but {count, plural, one {# photo} other {# photos}} didn't arrive. Add {count, plural, one {it} other {them}} again on their page.",
+      "notArrivedOne": "{type}: {why}",
+      "openCustomer": "Open the customer",
+      "listFailed": "The photos couldn't be read. Refresh the page."
     }
   },
   "Reports": {
