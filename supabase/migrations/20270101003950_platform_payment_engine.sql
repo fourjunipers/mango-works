@@ -25,7 +25,8 @@
 -- one page's row. payment_pages_to_look_at() takes page rows skip locked and
 -- never waits. payment_changes_heard() takes the account's page rows in id
 -- order, then the account's row; whoever holds a page's row waits for no other
--- page's. None of them takes an order's row after a page's.
+-- page's. payment_accounts_to_ask() takes account rows skip locked, with nothing
+-- else in hand, and never waits. None of them takes an order's row after a page's.
 --
 -- This migration's own locks: ACCESS EXCLUSIVE on the two tables for the new
 -- columns (no default, so nothing is rewritten), waited for at most 3 seconds.
@@ -55,6 +56,8 @@ comment on column platform_private.payment_pages.sent is
   'What was sent to the provider beside the row''s own amount and time: sent the same again under the same key. Holds no personal detail and no secret.';
 
 alter table platform_private.payment_accounts
+  -- When a timer last took the account up to ask what changed there.
+  add column changes_asked_at timestamptz,
   -- The provider's own time up to which its changes were heard.
   add column changes_until timestamptz;
 
@@ -360,6 +363,12 @@ create index payment_pages_ref_idx on platform_private.payment_pages (account_id
 -- only by asking "what changed since": from ten minutes before the last time,
 -- never further back than a provider remembers. An account that was ended is
 -- asked for half a year more.
+--
+-- Once an hour for each account, and by one timer of two: a provider counts
+-- what we read (Stripe allows a quiet account 10,000 reads in 30 days), and the
+-- pages somebody waits for are looked at every five minutes anyway. An account
+-- that didn't answer is asked again an hour later, from the same moment on.
+-- Answers { ok, total, accounts }: how many there are, and those due now.
 create function public.payment_accounts_to_ask(p_secret text)
 returns jsonb
 language plpgsql
@@ -368,21 +377,39 @@ security definer
 set search_path = ''
 set lock_timeout = '6s'
 as $function$
+declare
+  v_now timestamptz := clock_timestamp();
+  v_total bigint;
+  v_due jsonb;
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
   end if;
   perform platform_private.require_payments_secret(p_secret);
-  return jsonb_build_object('ok', true, 'accounts', coalesce((
-    select jsonb_agg(jsonb_build_object(
+  select count(*) into v_total from platform_private.payment_accounts a
+  where a.ended_at is null or a.ended_at > v_now - interval '180 days';
+  with due as (
+    select a.id from platform_private.payment_accounts a
+    where (a.ended_at is null or a.ended_at > v_now - interval '180 days')
+      -- Half a timer's step short of the hour, so that it is never 65 minutes.
+      and (a.changes_asked_at is null
+        or a.changes_asked_at < v_now - interval '57 minutes 30 seconds')
+    order by a.id
+    for no key update skip locked
+  ), taken as (
+    update platform_private.payment_accounts a set changes_asked_at = v_now
+    from due where a.id = due.id
+    returning a.*
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
       'id', a.id, 'provider', a.provider, 'account', a.account, 'live', a.live,
       'since', to_char(greatest(
         coalesce(a.changes_until, a.created_at) - interval '10 minutes',
-        clock_timestamp() - interval '29 days') at time zone 'UTC',
-        'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by a.changes_until nulls first, a.id)
-    from platform_private.payment_accounts a
-    where a.ended_at is null or a.ended_at > clock_timestamp() - interval '180 days'),
-    '[]'::jsonb));
+        v_now - interval '29 days') at time zone 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by a.changes_until nulls first, a.id),
+    '[]'::jsonb) into v_due
+  from taken a;
+  return jsonb_build_object('ok', true, 'total', v_total, 'accounts', v_due);
 end;
 $function$;
 

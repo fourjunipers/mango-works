@@ -137,7 +137,14 @@ export function doorsOf(db: PaymentsDb, secret: string) {
       const { pages } = await call<{ ok: true; pages: string[] }>("payment_pages_to_look_at", { p_limit: 1 });
       return pages[0] ?? null;
     },
-    accounts: async () => (await call<{ ok: true; accounts: AccountToAsk[] }>("payment_accounts_to_ask", {})).accounts,
+    /** How many accounts there are, and those to ask now what changed: each once an hour. */
+    accounts: async () => {
+      const { total, accounts } = await call<{ ok: true; total: number; accounts: AccountToAsk[] }>(
+        "payment_accounts_to_ask",
+        {},
+      );
+      return { total, due: accounts };
+    },
     /** Answers the numbers we have no page for. */
     changesHeard: async (accountId: string, refs: string[], until: string | null) =>
       (

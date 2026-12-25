@@ -116,7 +116,7 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **Open a page**: `openPaymentPage()` (`apps/platform/lib/payments/open.ts`). The database works out the amount (`open_payment_page()`): everything open, a share of the order, or the deposit as a hold. Asked again: the same page. Another amount or kind closes the old page first. A held order needs a hold of 42 minutes or more (`hold_too_short`).
 - **Look and level**: `lookAtPage()` (`look.ts`), for the return from the page, "Check now", a message and the timer.
 - **Messages**: `/api/payments/messages/<provider>/<account>`. Anything that isn't genuine gets the 404 of an address that doesn't exist.
-- **The timer**: `/api/payments/work`, every five minutes (`netlify/functions/payments-work.mts`; published site only, hence "Check now").
+- **The timer**: `/api/payments/work`, every five minutes for every page somebody waits for. What changed at the provider (a refund in the Dashboard, a lost message about any other page) is asked once an hour for each account, because Stripe counts reads (10,000 in 30 days for a quiet account) (`netlify/functions/payments-work.mts`; published site only, hence "Check now").
 - **On the order**: `<OrderPayments>` (`components/payments/order-payments.tsx`), one line in today's order page.
 - **Database** (`20270101003950`; the last number comes at the join): eight new functions, no old one created again. New columns on `payment_pages` keep what was sent (a page whose answer was lost is opened again with the same words and key) and when it was last looked at.
 - The lock rules are in the root `CLAUDE.md` ("The payment engine").

@@ -70,7 +70,7 @@ describe("the timer's address", () => {
   });
 
   it("no shop has a payment account: 404", async () => {
-    db.rpc.mockResolvedValue({ data: { ok: true, accounts: [], pages: [] }, error: null });
+    db.rpc.mockResolvedValue({ data: { ok: true, total: 0, accounts: [], pages: [] }, error: null });
     expect((await work(timerPassword({ dbSecret: SECRET }))).status).toBe(404);
   });
 
@@ -200,7 +200,7 @@ describe("the timer, when a page hangs", () => {
     const queue = [...refs.keys()];
     const levelled: string[] = [];
     const engine = engineWith(world, {
-      accounts: async () => [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString() }],
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date(Date.now() - 60_000).toISOString() }] }),
       changesHeard: async () => [],
       nextPage: async () => queue.shift() ?? null,
       look: async (id) => ({ ok: true, ...row(1, { page_id: id, provider_ref: refs.get(id)! }) }),
@@ -221,7 +221,7 @@ describe("the timer, when a page hangs", () => {
     world.faults.next("changedSince", "error_before");
     const heard = vi.fn(async () => []);
     const engine = engineWith(world, {
-      accounts: async () => [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString() }],
+      accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: false, since: new Date().toISOString() }] }),
       changesHeard: heard,
       nextPage: async () => null,
     });
@@ -233,7 +233,7 @@ describe("the timer, when a page hangs", () => {
     const paymentsFor = vi.fn();
     const engine = {
       ...engineWith(newPretendWorld(), {
-        accounts: async () => [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString() }],
+        accounts: async () => ({ total: 1, due: [{ ...ACCOUNT, id: "a", live: true, since: new Date().toISOString() }] }),
         nextPage: async () => null,
       }),
       paymentsFor,

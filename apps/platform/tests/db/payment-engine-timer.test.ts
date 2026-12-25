@@ -33,7 +33,7 @@ beforeEach(() => {
       set state = 'canceled', provider_ref = coalesce(provider_ref, id::text), asked_at = coalesce(asked_at, now()), moved_at = null,
         tried_at = now()
       where tenant_id = '${shop.id}';
-    update platform_private.payment_accounts set changes_until = now() where account = '${account}';`);
+    update platform_private.payment_accounts set changes_until = now(), changes_asked_at = null where account = '${account}';`);
   world = newWorld();
   engine = engineOn(world);
 });
@@ -41,6 +41,9 @@ beforeEach(() => {
 const set = (pageId: string, change: string) =>
   sqlValue(`update platform_private.payment_pages set ${change} where id = '${pageId}';`);
 const payRef = async (pageId: string) => (await standingOf(engine, account, refOf(pageId))).payments[0].ref;
+/** When this account was last asked what changed. */
+const askedAgo = (minutes: number) =>
+  sqlValue(`update platform_private.payment_accounts set changes_asked_at = now() - interval '${minutes} minutes' where account = '${account}';`);
 /** This page's turn has come. */
 const due = (pageId: string) => set(pageId, "tried_at = null");
 
@@ -130,7 +133,10 @@ describe("the run", () => {
           return id;
         },
         // What changed is the other way in; here the pages' own turn counts.
-        accounts: async () => (await engine.doors.accounts()).map((a) => ({ ...a, since: new Date().toISOString() })),
+        accounts: async () => {
+          const { total, due } = await engine.doors.accounts();
+          return { total, due: due.map((a) => ({ ...a, since: new Date().toISOString() })) };
+        },
       },
     });
     const reports = await Promise.all([runPaymentWork(counting), runPaymentWork(counting)]);
@@ -183,6 +189,7 @@ describe("the run", () => {
     await lookAtPage(engine, pageId);
     await runPaymentWork(engine);
     world.dashboard.refund(await payRef(pageId), 30_000);
+    askedAgo(61);
     await runPaymentWork(engine);
     expect(sumsOf(orderId)).toEqual([["payment", 130_000], ["refund", 30_000]]);
   });
@@ -201,14 +208,50 @@ describe("the run", () => {
 
   it("asked from ten minutes before the last time; not moved on while the provider is silent", async () => {
     const until = () => Date.parse(sqlValue(`select to_json(changes_until) #>> '{}' from platform_private.payment_accounts where account = '${account}';`));
-    const mine = async () => (await engine.doors.accounts()).find((a) => a.account === account)!;
     const before = until();
-    expect(before - Date.parse((await mine()).since)).toBe(10 * 60_000);
+    const mine = (await engine.doors.accounts()).due.find((a) => a.account === account)!;
+    expect(before - Date.parse(mine.since)).toBe(10 * 60_000);
+    askedAgo(61);
     world.faults.next("changedSince", "line_cut_before");
     expect((await runPaymentWork(engine)).silent).toBeGreaterThanOrEqual(1);
     expect(until()).toBe(before);
+    askedAgo(61);
     await runPaymentWork(engine);
     expect(until()).toBeGreaterThan(before);
+  });
+
+  it("what changed is asked once an hour, by one of two runs; a page that waits every time, Check now at once", async () => {
+    const { orderId } = await onlineHold(shop);
+    const { pageId } = await opened(engine, wish(shop, orderId));
+    const asked = { changes: 0, pages: 0 };
+    const counting = engineOn(world, {
+      paymentsFor: (a) => {
+        const payments = world.paymentsFor(a);
+        return {
+          ...payments,
+          changedSince: (since: string) => ((asked.changes += a.account === account ? 1 : 0), payments.changedSince(since)),
+          standing: (ref: string) => ((asked.pages += 1), payments.standing(ref)),
+        } as Payments;
+      },
+    });
+    await Promise.all([runPaymentWork(counting), runPaymentWork(counting)]);
+    expect(asked.changes).toBe(1);
+    // Twelve runs in an hour: eleven more ask only for the page that waits.
+    asked.pages = 0;
+    for (let run = 1; run <= 11; run += 1) {
+      askedAgo(run * 5);
+      due(pageId);
+      await runPaymentWork(counting);
+    }
+    expect(asked).toEqual({ changes: 1, pages: 11 });
+    world.messages.next("never");
+    world.customer.pays(refOf(pageId), { method: "card" });
+    expect(await lookAtPage(counting, pageId)).toMatchObject({ ok: true, state: "paid" });
+    expect(sumsOf(orderId)).toEqual([["payment", 105000]]);
+    expect(asked.changes).toBe(1);
+    askedAgo(60);
+    await runPaymentWork(counting);
+    expect(asked.changes).toBe(2);
   });
 
   it("other software's payments are left alone, and hold nothing up", async () => {

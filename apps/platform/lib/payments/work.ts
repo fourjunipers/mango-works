@@ -8,8 +8,10 @@ import { lookByRef } from "./message";
 /**
  * THE TIMER'S WORK: every page something can still happen on, and whatever a
  * provider says has changed since the last time (a refund in the Dashboard, a
- * message that got lost). Losing every message costs five minutes, never
- * money.
+ * message that got lost). Pages are looked at every five minutes, changes are
+ * asked for once an hour for each account, because a provider counts what we
+ * read. Losing every message costs five minutes on a page somebody waits for,
+ * an hour on any other, never money.
  *
  * The database hands out one page at a time and rests it, so two runs at once
  * never take the same one. Several are looked at side by side: one that hangs
@@ -104,10 +106,10 @@ export async function runPaymentWork(
   };
 
   const work = guarded(async () => {
-    const accounts = await engine.doors.accounts();
-    report.accounts = accounts.length;
-    if (accounts.length === 0) return;
-    await Promise.all([lookAround(), ...accounts.map((account) => guarded(() => changes(account)))]);
+    const { total, due } = await engine.doors.accounts();
+    report.accounts = total;
+    if (total === 0) return;
+    await Promise.all([lookAround(), ...due.map((account) => guarded(() => changes(account)))]);
     // What the changes called for.
     await lookAround();
   });
