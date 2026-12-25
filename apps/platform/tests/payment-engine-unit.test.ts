@@ -5,6 +5,8 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as messagePost } from "@/app/api/payments/messages/[provider]/[account]/route";
+import { POST as workPost } from "@/app/api/payments/work/route";
 import { newPretendWorld } from "@mango/payments/pretend";
 import { paymentsConfig, timerPassword } from "@/lib/payments/config";
 import { DoorError, doorsOf, type PageRow, type PaymentsDb } from "@/lib/payments/doors";
@@ -43,18 +45,16 @@ describe("the settings", () => {
   });
 });
 
-const work = async (password?: string) => {
-  const { POST } = await import("@/app/api/payments/work/route");
-  return POST(
+const work = (password?: string) => {
+  return workPost(
     new Request("http://localhost:3200/api/payments/work", {
       method: "POST",
       headers: password ? { authorization: `Bearer ${password}` } : {},
     }),
   );
 };
-const message = async (provider: string, account: string, body: BodyInit, headers: HeadersInit = {}) => {
-  const { POST } = await import("@/app/api/payments/messages/[provider]/[account]/route");
-  return POST(new Request("http://localhost:3200/x", { method: "POST", body, headers }), {
+const message = (provider: string, account: string, body: BodyInit, headers: HeadersInit = {}) => {
+  return messagePost(new Request("http://localhost:3200/x", { method: "POST", body, headers }), {
     params: Promise.resolve({ provider, account }),
   });
 };
@@ -75,7 +75,7 @@ describe("the timer's address", () => {
   });
 
   it("the scheduled function sends exactly this password, and nothing while it is off", async () => {
-    const sent = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}"));
+    const sent = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response("{}"));
     vi.stubGlobal("fetch", sent);
     vi.stubEnv("URL", "https://shop.example");
     vi.spyOn(console, "log").mockImplementation(() => {});
