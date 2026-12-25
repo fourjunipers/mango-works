@@ -3721,7 +3721,6 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
 | `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
 | `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
-| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
 | `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
 | `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
 | `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
@@ -4151,3 +4150,17 @@ Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewri
 | `OrderChanges.swap.typedPrice.newPricePlain` | The {name} takes its list price. | {name} คิดตามราคาปกติ |
 
 Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed price and another model).
+
+**A typed price may be higher than the list (one-order-page plan, 14.5; 25 Dec 2026).** `NewOrderForm.price.higher` is gone: a higher price is taken now.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.price.tooMuch` | That is more than eleven times the price. At most {price}. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ ใส่ได้ไม่เกิน {price} |
+| `OrderActions.refusal.price_over_limit` | That is more than eleven times the price. Check the number. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ โปรดตรวจสอบตัวเลข |
+| `OrderChanges.special.introOver` | This rental has a price above the list ({amount} for {days} days, {percent} over). | รายการเช่านี้มีราคาสูงกว่าราคาปกติ ({amount} สำหรับ {days} วัน สูงกว่า {percent}) |
+| `OrderChanges.special.keepOver` | Keep this price (the same % over) for the days used | คงราคานี้ (สูงกว่าราคาปกติเท่าเดิม) สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.keepOverNote` | The days used keep the same percentage over the list. | วันที่ใช้จริงคิดสูงกว่าราคาปกติในสัดส่วนเท่าเดิม |
+| `OrderChanges.special.recalculateOverNote` | The days used are charged at the standard price, which is lower. | วันที่ใช้จริงคิดตามราคาปกติ ซึ่งต่ำกว่า |
+| `OrderActions.history.priceChangeKeptOver` | Price change kept ({percent} over the list) | คงการเปลี่ยนราคาไว้ (สูงกว่าราคาปกติ {percent}) |
+
+Help, `docs/help/th/`: a sentence or a paragraph in `orders/create-an-order.md`, `orders/return-early.md`, `orders/change-rental-dates.md` and `orders/extend-a-rental.md`.

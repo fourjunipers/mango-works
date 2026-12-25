@@ -18,7 +18,7 @@ Who can do this: owners, managers and staff.
 1. Open the order and find the rental that is out.
 2. Press **Extend rental** on its line. It is offered while the rental is **Out**, also when it is **Overdue**.
 3. Under **New return**, pick the **Date** and the **Time**. The dialog starts one day after the current return. Times follow the shop's time step (see [Order settings](../shop-settings/order-settings.md)).
-4. Read the price. **Extension** is what the added time costs. When the added time reaches into more than one month of a long rental, each month is listed with its dates. The price is worked out from the shop's prices and the order's own charge rules (the line under **Totals**). If staff had changed the price of this rental, the added time gets the same percentage off.
+4. Read the price. **Extension** is what the added time costs. When the added time reaches into more than one month of a long rental, each month is listed with its dates. The price is worked out from the shop's prices and the order's own charge rules (the line under **Totals**). If staff had changed the price of this rental, the added time gets the same percentage off, or the same percentage on top when the price was above the list.
    The app may say "Next pickup of this bike: Tuesday 09:00.": the vehicle goes out again soon after the new return. It is only for you to know: you can go on.
 5. Press **Extend**. Press **Back** to leave without changing anything.
 
