@@ -14,6 +14,7 @@ import {
 import type { ChargeView, DepositSumView, LineView, OrderView, RentalView } from "./order-view";
 import {
   canceledOrder,
+  duesFrom,
   FIXTURE_NOW,
   longRentalOrder,
   motoMangosOrder,
@@ -62,15 +63,24 @@ const money = (order: OrderView, over: Partial<OrderView["payments"]>): OrderVie
   ...order,
   payments: { ...order.payments, ...over },
 });
+/** With what is open on its charges, as the read gives it. */
+const owed = (order: OrderView, over: Partial<OrderView["payments"]> = {}): OrderView => {
+  const dues = duesFrom(order);
+  return money(order, { dues, balance: dues.reduce((sum, d) => sum + d.open, 0), ...over });
+};
+/** With this much open that waits for no pickup. */
+const debt = (order: OrderView, open: number) =>
+  money(order, { balance: open, dues: [{ chargeId: "x", at: "2026-11-20T03:00:00.000Z", open, total: open, pickupAt: null }] });
 const openCharge = (c: ChargeView, left: number | null = null): ChargeView => ({
   ...c,
   status: { kind: "due", dueAt: c.dueAt, when: "past", left },
 });
-/** #1050 with nothing paid: ฿1,300 of rental open. */
+/** #1050 with nothing paid: ฿1,300 of rental open, due at the pickup on 28 November at 09:00. */
 const unpaid: OrderView = {
-  ...money(reservedOrder, { paid: 0, dueNow: 130000, entries: [] }),
-  charges: reservedOrder.charges.map((c) => openCharge(c)),
+  ...owed({ ...reservedOrder, charges: reservedOrder.charges.map((c) => openCharge(c)) }, { paid: 0, entries: [] }),
 };
+/** The day of that pickup, 20 minutes before it. */
+const AT_PICKUP = new Date("2026-11-28T01:40:00.000Z");
 const bike = (over: Partial<RentalView>): RentalView => ({ ...reservedOrder.rentals[0], ...over });
 const out = (over: Partial<RentalView> = {}): RentalView =>
   bike({
@@ -153,6 +163,10 @@ describe("the button table (section 2), row by row", () => {
     expect(sheetMain(input(order))).toMatchObject({ action: "pick_up", notPaid: 330000 });
     expect(menu(input(order))).toEqual(["unreserve", "cancel_order"]);
   });
+  it.each(["marketplace", "api"] as const)("held by %s: no Reserve and no Add a discount, as on today's page", (channel) => {
+    expect(sheetMain(input({ ...held, channel }))).toBeNull();
+    expect(menu(input({ ...held, channel }))).toEqual(["cancel_order"]);
+  });
   it("reserved from an online channel: never back to draft", () => {
     expect(menu(input(motoMangosOrder))).toEqual(["cancel_order"]);
   });
@@ -162,16 +176,16 @@ describe("the button table (section 2), row by row", () => {
     expect(menu(input(today))).toEqual(["revert", "take_payment", "refund"]);
   });
   it("out, return past, money open: still Return", () => {
-    const late = money({ ...outOrder, rentals: [out({ returnAt: "2026-11-25T02:00:00.000Z", overdue: true })] }, { dueNow: 50000 });
+    const late = debt({ ...outOrder, rentals: [out({ returnAt: "2026-11-25T02:00:00.000Z", overdue: true })] }, 50000);
     expect(sheetMain(input(late))).toMatchObject({ action: "return" });
   });
   it("the shop's day decides, not UTC's", () => {
     // 27 Nov 01:00 in Bangkok is still the 26th in UTC.
     const order = { ...outOrder, rentals: [out({ returnAt: "2026-11-26T18:00:00.000Z" })] };
-    expect(sheetMain(input(money(order, { dueNow: 100 })))).toMatchObject({ action: "take_payment" });
+    expect(sheetMain(input(debt(order, 100)))).toMatchObject({ action: "take_payment" });
   });
   it("out, return later, money due: Take payment; Return, Return early, Undo pickup", () => {
-    expect(sheetMain(input(longRentalOrder))).toEqual({ action: "take_payment", amount: 380000 });
+    expect(sheetMain(input(owed(longRentalOrder)))).toEqual({ action: "take_payment", amount: 380000 });
     const order = { ...longRentalOrder, rentals: [{ ...longRentalOrder.rentals[0], actions: out().actions }] };
     expect(menu(input(order))).toEqual(["return", "return_early", "revert", "refund"]);
     expect(sheetMenu(input(order)).find((m) => m.action === "revert")).toEqual({ action: "revert", step: "pickup" });
@@ -191,17 +205,15 @@ describe("the button table (section 2), row by row", () => {
     const damage = typed("damage", 50000, "2026-11-26T02:00:00.000Z");
     const fuel = typed("fuel", 20000, "2026-11-26T01:00:00.000Z");
     const owing = (order: OrderView, inHand: number, ...charges: ChargeView[]) =>
-      money(
-        { ...order, charges: [...order.charges, ...charges], depositSum: deposit(0, 0, inHand, 0) },
-        { dueNow: charges.reduce((sum, c) => sum + (c.status.kind === "due" ? (c.status.left ?? c.total) : 0), 0) },
-      );
+      owed({ ...order, charges: [...order.charges, ...charges], depositSum: deposit(0, 0, inHand, 0) });
     const noCredit = money(canceledOrder, { paid: 0, credit: 0 });
     const mayNotKeep = { ...all, keep_deposit: false };
 
-    it.each([["returned", backOrder], ["canceled", noCredit]])("%s: Keep, never Give back; giving back is in the dots", (_, base) => {
+    it.each([["returned", backOrder], ["canceled", noCredit]])("%s: Keep; Give back nowhere, in the dots neither", (_, base) => {
       const i = input(owing(base, 200000, damage), { depositHeld: 200000 });
       expect(sheetMain(i)).toEqual({ action: "keep_deposit", amount: 50000, chargeId: "damage" });
-      expect(sheetMenu(i)).toContainEqual({ action: "give_back", amount: 200000 });
+      expect(menu(i)).not.toContain("give_back");
+      expect(sheetSum(i).deposit?.giveBack).toBe(0);
       expect(sheetSum(i)).toMatchObject({ total: { kind: "to_pay", amount: 50000 }, takePayment: true });
     });
     it("several: the oldest first, and only what is left of it", () => {
@@ -219,13 +231,21 @@ describe("the button table (section 2), row by row", () => {
     it.each([["returned", backOrder], ["canceled", noCredit]])("%s, who may not keep a deposit: Take payment", (_, base) => {
       const i = input(owing(base, 200000, damage), { depositHeld: 200000, may: mayNotKeep });
       expect(sheetMain(i)).toEqual({ action: "take_payment", amount: 50000 });
-      expect(menu(i)).toContain("give_back");
+      expect(menu(i)).not.toContain("give_back");
+      expect(sheetSum(i).deposit?.giveBack).toBe(0);
     });
     it("a charge due on a later day is open too: the deposit isn't given back over it", () => {
-      const order = money(owing(backOrder, 200000, { ...damage, dueAt: "2026-12-20T02:00:00.000Z" }), { dueNow: 0, dueLater: 50000 });
+      const order = owing(backOrder, 200000, { ...damage, dueAt: "2026-12-20T02:00:00.000Z" });
+      expect(menu(input(order, { depositHeld: 200000 }))).not.toContain("give_back");
       expect(sheetMain(input(order, { depositHeld: 200000 }))).toMatchObject({ action: "keep_deposit", amount: 50000 });
       expect(sheetMain(input(order, { depositHeld: 200000, may: mayNotKeep }))).toEqual({ action: "take_payment", amount: 50000 });
       expect(sheetSum(input(order, { depositHeld: 200000 })).total).toEqual({ kind: "to_pay", amount: 0 });
+    });
+    it("canceled, nothing open, paid too much: Refund first, Give back in the dots", () => {
+      const order = { ...canceledOrder, depositSum: deposit(0, 0, 150000, 0) };
+      const i = input(order, { depositHeld: 150000 });
+      expect(sheetMain(i)).toMatchObject({ action: "refund" });
+      expect(sheetMenu(i)).toContainEqual({ action: "give_back", amount: 150000 });
     });
     it("nothing in hand: Take payment, and no Give back", () => {
       const i = input(owing(backOrder, 0, damage));
@@ -239,8 +259,8 @@ describe("the button table (section 2), row by row", () => {
     expect(menu(input(order))).not.toContain("archive");
   });
   it("returned, money open: Take payment", () => {
-    expect(sheetMain(input(money(backOrder, { dueNow: 50000 })))).toEqual({ action: "take_payment", amount: 50000 });
-    expect(menu(input(money(backOrder, { dueNow: 50000 })))).not.toContain("archive");
+    expect(sheetMain(input(debt(backOrder, 50000)))).toEqual({ action: "take_payment", amount: 50000 });
+    expect(menu(input(debt(backOrder, 50000)))).not.toContain("archive");
   });
   it("returned, paid too much: Refund", () => {
     expect(sheetMain(input(money(backOrder, { credit: 75000 })))).toEqual({ action: "refund", amount: 75000 });
@@ -264,6 +284,10 @@ describe("the button table (section 2), row by row", () => {
     expect(sheetMain(input(order))).toBeNull();
     expect(menu(input(order))).toEqual(["restore"]);
     expect(menu(input({ ...order, channel: "marketplace" }))).toEqual([]);
+  });
+  it("canceled because its hold ran out: no Restore as draft, which the database refuses", () => {
+    const cancel = { ...canceledOrder.cancel!, reason: "expired" as const, by: "system" as const };
+    expect(menu(input(money({ ...canceledOrder, cancel }, { paid: 0, credit: 0 })))).toEqual([]);
   });
   it("archived: no button; Unarchive alone, and no refund", () => {
     const order = { ...backOrder, status: "archived" as const };
@@ -309,7 +333,7 @@ describe("several bikes", () => {
   });
   it("one is due back: Return, named, before everything else", () => {
     const order = two({ returnAt: "2026-11-26T04:00:00.000Z" }, {});
-    expect(sheetMain(input(money(order, { dueNow: 100 })))).toEqual({
+    expect(sheetMain(input(debt(order, 100)))).toEqual({
       action: "return", rentalId: "ren-1050-1", productName: "Honda Click 125i",
     });
   });
@@ -335,16 +359,16 @@ describe("several bikes", () => {
 // ------------------------------------------------------------ the sum
 
 describe("the sum", () => {
-  it("nothing paid: rental and deposit add up to To pay", () => {
-    const s = sheetSum(input({ ...unpaid, depositSum: deposit(200000, 0, 0, 200000) }));
+  it("nothing paid, at the pickup: rental and deposit add up to To pay", () => {
+    const s = sheetSum(input({ ...unpaid, depositSum: deposit(200000, 0, 0, 200000) }, { now: AT_PICKUP }));
     expect(s.rental).toMatchObject({ amount: 130000, open: true, paid: null });
     expect(s.deposit).toMatchObject({ amount: 200000, open: true });
     expect(s.total).toEqual({ kind: "to_pay", amount: 330000 });
     expect(s.takePayment).toBe(true);
   });
   it("part paid: the row says what is open and what was paid", () => {
-    const order = money({ ...unpaid, charges: unpaid.charges.map((c) => openCharge(c, 55000)) }, { paid: 75000, dueNow: 55000 });
-    expect(sheetSum(input(order)).rental).toMatchObject({ amount: 55000, open: true, paid: 75000 });
+    const order = owed({ ...unpaid, charges: unpaid.charges.map((c) => openCharge(c, 55000)) }, { paid: 75000 });
+    expect(sheetSum(input(order, { now: AT_PICKUP })).rental).toMatchObject({ amount: 55000, open: true, paid: 75000 });
   });
   it("all paid: the rental's total, grey, and To pay is 0", () => {
     const s = sheetSum(input(outOrder));
@@ -353,7 +377,7 @@ describe("the sum", () => {
     expect(s.takePayment).toBe(false);
   });
   it("monthly (pictures 7 and 12): the open month by its name, the next one apart", () => {
-    const order = { ...longRentalOrder, depositSum: deposit(500000, 500000, 0, 0, { hold: true }) };
+    const order = { ...owed(longRentalOrder), depositSum: deposit(500000, 500000, 0, 0, { hold: true }) };
     const s = sheetSum(input(order));
     expect(s.rental).toMatchObject({ amount: 380000, open: true, name: { kind: "month", n: 2 } });
     expect(s.later).toEqual({ amount: 380000, at: "2026-12-26T03:00:00.000Z" });
@@ -361,11 +385,9 @@ describe("the sum", () => {
     expect(s.total).toEqual({ kind: "to_pay", amount: 380000 });
   });
   it("a month past its day says since when", () => {
-    const order = {
-      ...longRentalOrder,
-      charges: longRentalOrder.charges.map((c) => (c.id === "chg-1031-2" ? openCharge(c) : c)),
-    };
-    expect(sheetSum(input(order)).rental?.since).toBe("2026-11-26T03:00:00.000Z");
+    const order = owed(longRentalOrder);
+    expect(sheetSum(input(order)).rental?.since).toBeNull();
+    expect(sheetSum(input(order, { now: new Date("2026-11-28T03:00:00Z") })).rental?.since).toBe("2026-11-26T03:00:00.000Z");
     expect(sheetSum(input(unpaid)).rental?.since).toBeNull();
   });
   it("what staff typed is a row of its own, not in Rental twice; a removed one is gone", () => {
@@ -375,9 +397,8 @@ describe("the sum", () => {
       staff: { reason: "damage", note: "Mirror", plate: null, by: "Ploy", at: "2026-11-25T03:00:00.000Z", hasMoney: true, removed: null },
       ...over,
     });
-    const order = money(
+    const order = owed(
       { ...outOrder, charges: [...outOrder.charges, staff("s1", {}), staff("s2", { status: { kind: "void" } })], totals: { ...outOrder.totals, total: 180000 } },
-      { dueNow: 20000 },
     );
     const s = sheetSum(input(order));
     expect(s.charges.map((c) => [c.charge.id, c.amount, c.open])).toEqual([["s1", 20000, true]]);
@@ -411,13 +432,100 @@ describe("the sum", () => {
     expect(sheetSum(input(outOrder, { may: none })).deposit?.edit).toBe(false);
     expect(sheetSum(input({ ...outOrder, status: "archived" })).deposit?.edit).toBe(false);
   });
+  it("an online booking that isn't paid yet keeps the pencil: set_order_deposit() takes it, as today's page", () => {
+    expect(sheetSum(input({ ...held, channel: "booking_page", depositSum: deposit(200000, 0, 0, 200000) })).deposit?.edit).toBe(true);
+  });
   it("a database from before the deposit rule: no deposit line, and nothing made up", () => {
     const s = sheetSum(input(unpaid));
     expect(s.deposit).toBeNull();
-    expect(s.total.amount).toBe(130000);
+    expect(s.total.amount).toBe(0);
+    expect(sheetSum(input(unpaid, { now: AT_PICKUP })).total.amount).toBe(130000);
   });
   it("an online hold takes no money from staff", () => {
     expect(sheetSum(input({ ...held, channel: "booking_page" })).takePayment).toBe(false);
+  });
+});
+
+describe("a rental is due at its own bike's pickup", () => {
+  const order = { ...unpaid, depositSum: deposit(200000, 0, 0, 200000) };
+  const pickup = Date.parse("2026-11-28T02:00:00.000Z");
+  const before = (minutes: number) => new Date(pickup - minutes * 60_000);
+
+  it("days before, nothing paid: due on that day, never Paid; the deposit as its rule says", () => {
+    const s = sheetSum(input(order));
+    expect(s.rental).toMatchObject({
+      amount: 130000, open: false, paid: null, later: { amount: 130000, at: "2026-11-28T02:00:00.000Z", more: false },
+    });
+    expect(s.later).toBeNull();
+    expect(s.total).toEqual({ kind: "to_pay", amount: 200000 });
+    expect(s.takePayment).toBe(true);
+  });
+  it.each([1440, 120, 61, 60, 20, -30])("%i minutes before the pickup: the button counts it, with a deposit asked or not", (minutes) => {
+    const now = before(minutes);
+    expect(sheetMain(input(order, { now }))).toMatchObject({ action: "pick_up", notPaid: 330000 });
+    expect(sheetMain(input(unpaid, { now }))).toMatchObject({ action: "pick_up", notPaid: 130000 });
+    expect(sheetSum(input(order, { now })).total.amount).toBe(minutes <= 60 ? 330000 : 200000);
+  });
+  it("paid in part: what was paid, what is open and when", () => {
+    const part = owed({ ...unpaid, charges: unpaid.charges.map((c) => openCharge(c, 55000)) }, { paid: 75000 });
+    expect(sheetSum(input(part)).rental).toMatchObject({ amount: 55000, open: false, paid: 75000, later: { amount: 55000 } });
+    expect(sheetMain(input(part))).toMatchObject({ notPaid: 55000 });
+  });
+  it("paid: what really came in, not what a credit covered", () => {
+    const part = owed({ ...unpaid, charges: unpaid.charges.map((c) => openCharge(c, 55000)) }, { paid: 0 });
+    expect(sheetSum(input(part)).rental?.paid).toBeNull();
+  });
+  it("months ahead: the next one's own sum and day, and that more follow", () => {
+    const [first, second, third] = longRentalOrder.charges;
+    const paidUp = owed({
+      ...longRentalOrder,
+      charges: [first, { ...second, status: first.status }, third, { ...third, id: "m4", dueAt: "2027-01-26T03:00:00.000Z" }],
+    }, { paid: 760000 });
+    expect(sheetSum(input(paidUp)).rental).toMatchObject({
+      amount: 760000, open: false, paid: 760000, later: { amount: 380000, at: "2026-12-26T03:00:00.000Z", more: true },
+    });
+  });
+
+  const charge = unpaid.charges[0];
+  const next = bike({
+    id: "ren-2", productName: "Honda CB500X", pickupAt: "2026-12-05T02:00:00.000Z",
+    lines: [{ ...reservedOrder.rentals[0].lines[0], id: "l2", chargeId: "c2" }],
+  });
+  const two = owed({
+    ...unpaid, rentals: [next, ...unpaid.rentals], charges: [charge, { ...charge, id: "c2", total: 330000 }],
+    depositSum: deposit(0, 0, 0, 0),
+  });
+  it("one bike today, one next week: only today's in To pay and on the button, which names it", () => {
+    const i = input(two, { now: AT_PICKUP });
+    expect(sheetSum(i)).toMatchObject({
+      rental: { amount: 130000, open: true, later: null },
+      later: { amount: 330000, at: "2026-12-05T02:00:00.000Z" },
+      total: { kind: "to_pay", amount: 130000 },
+    });
+    expect(sheetMain(i)).toEqual({ action: "pick_up", rentalId: "ren-1050-1", productName: "Honda Click 125i", notPaid: 130000 });
+  });
+  it("one out and paid, one next week: Pick up says what is due at that pickup", () => {
+    const order = owed({
+      ...outOrder, status: "mixed", rentals: [out(), next],
+      charges: [reservedOrder.charges[0], { ...charge, id: "c2", total: 330000 }],
+    });
+    expect(sheetMain(input(order))).toMatchObject({ action: "pick_up", rentalId: "ren-2", notPaid: 330000 });
+  });
+  it("what staff typed before the pickup waits with the bike: a row with its day, never Paid", () => {
+    const fuel: ChargeView = { ...charge, id: "s1", kind: "staff_charge", name: { kind: "staff_charge" }, total: 20000 };
+    const s = sheetSum(input(owed({ ...unpaid, charges: [charge, fuel] })));
+    expect(s.charges).toMatchObject([{ amount: 20000, open: false, dueAt: "2026-11-28T02:00:00.000Z" }]);
+    expect(s.rental).toMatchObject({ amount: 130000, later: { amount: 130000 } });
+  });
+  it("Archive waits until nothing is open, also money due later", () => {
+    const later = { ...charge, dueAt: "2026-12-20T02:00:00.000Z" };
+    const order = owed({ ...backOrder, charges: [later] });
+    expect(menu(input(order))).not.toContain("archive");
+    expect(sheetMain(input(order))).toEqual({ action: "take_payment", amount: 130000 });
+  });
+  it("a month before its day is Due later on the line; so is the first, before the pickup", () => {
+    const rows = sheetLines(input(owed(longRentalOrder))).bikes[0].rows;
+    expect(rows.at(-1)).toMatchObject({ kind: "months", state: "later", months: [3] });
   });
 });
 
@@ -508,7 +616,7 @@ describe("the lines", () => {
     expect(sheetLines(input(order)).bikes.map((b) => b.rental.id)).toEqual(["ren-1050-1"]);
   });
   it("paid months are one line, later ones another; the month now stays open", () => {
-    const rows = sheetLines(input(longRentalOrder)).bikes[0].rows;
+    const rows = sheetLines(input(owed(longRentalOrder))).bikes[0].rows;
     expect(rows.map((r) => (r.kind === "months" ? [r.state, r.months, r.amount] : r.line.id))).toEqual([
       ["paid", [1], 380000],
       "lin-1031-m2",

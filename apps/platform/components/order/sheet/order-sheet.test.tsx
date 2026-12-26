@@ -64,11 +64,14 @@ describe("the button and the state, one of each on the page", () => {
     ["draft", "Draft", "Reserve"],
     ["held", "Held", "Reserve"],
     ["reserved", "Reserved", "Pick up, ฿2,750 not paid"],
+    ["reserved_later", "Reserved", "Pick up, ฿4,750 not paid"],
+    ["reserved_soon", "Reserved", "Pick up, ฿4,750 not paid"],
     ["reserved_several", "Reserved", "Pick up Honda Click 125i, ฿11,150 not paid"],
     ["reserved_paid", "Reserved", "Pick up"],
     ["out", "Picked up", "Return"],
     ["out_due_back", "Picked up", "Return"],
     ["out_monthly", "Picked up", "Take payment"],
+    ["out_months_paid", "Picked up", "Return"],
     ["out_dearer_bike", "Picked up", "Take payment"],
     ["mixed", "1 out, 1 reserved", "Take payment"],
     ["returned_deposit", "Returned", "Keep ฿500 from the deposit"],
@@ -126,7 +129,7 @@ describe("the words of the dots", () => {
     ["out_due_back", ["Undo pickup", "Take payment", "Refund"]],
     ["out_monthly", ["Return", "Return early", "Undo pickup", "Refund"]],
     ["mixed", ["Undo pickup", "Refund"]],
-    ["returned_deposit", ["Undo return", "Give back ฿2,000", "Refund"]],
+    ["returned_deposit", ["Undo return", "Refund"]],
     ["returned_done", ["Undo return", "Archive", "Refund"]],
     ["canceled_paid", ["Restore as draft"]],
     ["archived", ["Unarchive"]],
@@ -154,12 +157,34 @@ describe("the sum", () => {
   });
   it("monthly: the month, since when, the next one and the hold that was let go", () => {
     const html = sheet("out_monthly");
-    expect(said(html, "sum-rental")).toContain("Rental Month 3 ฿6,000 Due since Dec 12");
+    expect(said(html, "sum-rental")).toContain("Rental Month 3 ฿6,000 ฿12,000 paid · ฿6,000 not yet Due since Dec 12");
     expect(said(html, "sum-vat")).toContain("In all ฿24,000 · VAT 7%");
     expect(said(html, "sum-later")).toBe("Due later next Jan 12 ฿6,000");
     expect(said(html, "deposit-word")).toBe("Hold released");
     expect(said(html, "months-paid")).toBe("Months 1–2 · Paid ฿12,000");
     expect(said(html, "months-later")).toBe("Month 4 · Due later ฿6,000");
+  });
+  it("for a later day, nothing paid: due at the pickup, never Paid", () => {
+    const html = sheet("reserved_later");
+    expect(said(html, "sum-rental")).toBe("Rental Due Dec 27 ฿2,750");
+    expect(part(html, "sum-rental")).toContain('data-open="false"');
+    expect(said(html, "sheet-total")).toBe("฿2,000");
+    expect(html).not.toContain("sum-later");
+    expect(said(html, "sheet-take-payment")).toBe("Take payment");
+  });
+  it("an hour before: all of it is to pay", () => {
+    expect(said(sheet("reserved_soon"), "sum-rental")).toBe("Rental ฿2,750");
+    expect(said(sheet("reserved_soon"), "sheet-total")).toBe("฿4,750");
+  });
+  it("months paid, one ahead: what was paid, and the next with its day", () => {
+    const html = sheet("out_months_paid");
+    expect(said(html, "sum-rental")).toBe("Rental ฿6,000 ฿24,000 paid · ฿6,000 on Jan 15");
+    expect(said(html, "sheet-total")).toBe("฿0");
+  });
+  it("a bike for tomorrow is due later, today's is paid", () => {
+    const html = sheet("mixed");
+    expect(said(html, "sum-rental")).toBe("Rental ฿3,300 ฿750 paid · ฿3,300 on Dec 21");
+    expect(said(html, "sheet-total")).toBe("฿5,000");
   });
   it("a dearer bike: how much more, what was asked and taken, what was paid", () => {
     const html = sheet("out_dearer_bike");

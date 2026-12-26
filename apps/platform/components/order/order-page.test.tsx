@@ -173,7 +173,7 @@ describe("paid and due, once", () => {
       payments: {
         ...reservedOrder.payments,
         balance: 4242,
-        dues: [{ at: "2026-11-20T03:00:00Z", open: 4242, total: 4242, pickupAt: null }],
+        dues: [{ chargeId: "c1", at: "2026-11-20T03:00:00Z", open: 4242, total: 4242, pickupAt: null }],
       },
     };
     const t = text(render(<OrderPageView order={odd} now={FIXTURE_NOW} />));
@@ -193,7 +193,7 @@ describe("paid and due, once", () => {
           payments: {
             ...reservedOrder.payments,
             balance: 90000,
-            dues: [{ at: "2026-11-20T03:00:00Z", open: 90000, total: 90000, pickupAt }],
+            dues: [{ chargeId: "c1", at: "2026-11-20T03:00:00Z", open: 90000, total: 90000, pickupAt }],
           },
         }}
         now={FIXTURE_NOW}

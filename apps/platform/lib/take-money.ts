@@ -32,8 +32,10 @@ export type TakeSum = {
   deposit: { kind: "taken" | "held"; amount: number } | null;
 };
 
+type Due = Omit<OrderView["payments"]["dues"][number], "chargeId">;
+
 type Order = {
-  payments: Pick<OrderView["payments"], "balance" | "dues" | "credit" | "paid">;
+  payments: Pick<OrderView["payments"], "balance" | "credit" | "paid"> & { dues: readonly Due[] };
   depositSum: { due: number; inHand: number; word: { key: string } } | null;
   rentals: readonly { stage: string; pickupAt: string }[];
 };
@@ -55,20 +57,32 @@ export function pickupSoon(order: Pick<Order, "rentals">, now: Date): boolean {
 }
 
 /**
+ * Each charge with its day (`at`) and whether that is now. The two sums of it
+ * are takeSumOf()'s; the order page asks here which charge it is, and when.
+ *
  * A rental is due at its own pickup (`pickupAt` of its charge): the database
  * calls a charge due when it is made, but a bike that waits for a later day
  * has not to be paid today. A customer who comes a little early, or whose
  * vehicle is being handed over (`handover`: the next one), pays it now. The
  * page's Payments card says the same two numbers.
  */
-export function takeSumOf(order: Order, now: Date, handover = false): TakeSum {
+export function duesOf<D extends Due>(
+  order: { payments: { dues: readonly D[] }; rentals: Order["rentals"] },
+  now: Date,
+  handover = false,
+): (Omit<D, "at"> & { at: number; isNow: boolean })[] {
   const handed = (handover && nextPickup(order)) || 0;
-  const dues = order.payments.dues.map((d) => {
+  return order.payments.dues.map((d) => {
     const pickup = d.pickupAt === null ? null : Date.parse(d.pickupAt);
     const at = Math.max(Date.parse(d.at), pickup ?? 0);
     const here = pickup !== null && pickup <= Math.max(now.getTime() + SOON_MS, handed);
     return { ...d, at, isNow: at <= (here ? Math.max(now.getTime(), pickup) : now.getTime()) };
   });
+}
+
+/** The order's money, due now and later (duesOf()). */
+export function takeSumOf(order: Order, now: Date, handover = false): TakeSum {
+  const dues = duesOf(order, now, handover);
   const open = Math.max(order.payments.balance, 0);
   const isDue = dues.filter((d) => d.isNow).reduce((sum, d) => sum + d.open, 0);
   const rentalNow = Math.min(isDue, open);

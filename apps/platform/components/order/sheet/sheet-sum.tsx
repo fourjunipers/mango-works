@@ -66,7 +66,7 @@ export function SheetSum({
   const shown = (rental?.amount ?? 0) + sum.charges.reduce((all, c) => all + c.amount, 0);
   const whole = [
     // "In all" only where the rows show a part of it.
-    rental?.open && totals.total !== shown && tSheet("inAll", { amount: f.money(totals.total) }),
+    rental && (rental.open || rental.later) && totals.total !== shown && tSheet("inAll", { amount: f.money(totals.total) }),
     ...totals.vat
       .filter((v) => v.amount !== 0)
       .map(
@@ -76,6 +76,16 @@ export function SheetSum({
   ]
     .filter(Boolean)
     .join(" · ");
+  // Due later, and more to say than its day: what was paid, and the next sum of several.
+  const ahead =
+    rental?.later && (rental.paid !== null || rental.later.more)
+      ? [
+          rental.paid !== null && tSheet("sumPaid", { amount: f.money(rental.paid) }),
+          tSheet(rental.later.more ? "nextOn" : "onDay", { amount: f.money(rental.later.amount), date: f.date(rental.later.at) }),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   const keep = tooMuch?.keep && h.onKeep;
   const tooMuchWords = tooMuch && (
     <span className="flex flex-wrap gap-x-5">
@@ -100,10 +110,15 @@ export function SheetSum({
             state={
               rental.open
                 ? rental.name && words.name({ name: rental.name } as ChargeView)
-                : t("payments.paid")
+                : !rental.later
+                  ? t("payments.paid")
+                  : ahead
+                    ? null
+                    : t("chargeStatus.dueOn", { date: f.date(rental.later.at) })
             }
           >
-            {rental.paid !== null && (
+            {ahead && <Small>{ahead}</Small>}
+            {rental.open && rental.paid !== null && (
               <Small>{tSheet("partPaid", { paid: f.money(rental.paid), open: f.money(rental.amount) })}</Small>
             )}
             {rental.since && (
@@ -119,20 +134,20 @@ export function SheetSum({
             </Small>
           </SumRow>
         )}
-        {sum.charges.map(({ charge: c, amount, open }) => (
+        {sum.charges.map(({ charge: c, amount, open, dueAt }) => (
           <SumRow
             key={c.id}
             id={`charge-${c.id}`}
             testId={`charge-${c.id}`}
             label={words.name(c)}
-            state={open ? null : t("payments.paid")}
+            state={open ? null : dueAt ? t("chargeStatus.dueOn", { date: f.date(dueAt) }) : t("payments.paid")}
             amount={f.money(amount)}
             open={open}
           >
             {c.staff?.note && <Small>{c.staff.note}</Small>}
-            {((open && keepFor) || (h.onRemoveCharge && !c.staff?.hasMoney)) && (
+            {(((open || dueAt) && keepFor) || (h.onRemoveCharge && !c.staff?.hasMoney)) && (
               <span className="flex flex-wrap gap-x-5">
-                {open && keepFor && (
+                {(open || dueAt) && keepFor && (
                   <Word onClick={() => keepFor(c)}>{tStaff("keepFromDeposit")}</Word>
                 )}
                 {h.onRemoveCharge && !c.staff?.hasMoney && (
@@ -162,7 +177,7 @@ export function SheetSum({
           <SumRow
             testId="sum-later"
             label={t("payments.dueLater")}
-            state={later.at && tSheet("next", { date: f.date(later.at) })}
+            state={tSheet("next", { date: f.date(later.at) })}
             amount={f.money(later.amount)}
             open={false}
           />

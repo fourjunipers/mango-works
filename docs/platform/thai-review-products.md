@@ -4159,6 +4159,8 @@ The parts of the new order page; no page shows them yet. The rest of its words a
 | `OrderSheet.inAll` | In all {amount} | รวมทั้งหมด {amount} |
 | `OrderSheet.next` | next {date} | ครั้งถัดไป {date} |
 | `OrderSheet.keepDeposit` | Keep {amount} from the deposit | หัก {amount} จากเงินมัดจำ |
+| `OrderSheet.onDay` | {amount} on {date} | {amount} วันที่ {date} |
+| `OrderSheet.nextOn` | next {amount} on {date} | ครั้งถัดไป {amount} วันที่ {date} |
 | `OrderSheet.toGiveBack` | To give back | ต้องคืนลูกค้า |
 | `OrderSheet.sumPaid` | {amount} paid | ชำระแล้ว {amount} |
 

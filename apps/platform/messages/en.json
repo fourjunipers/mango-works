@@ -2591,6 +2591,8 @@
     "inAll": "In all {amount}",
     "next": "next {date}",
     "keepDeposit": "Keep {amount} from the deposit",
+    "onDay": "{amount} on {date}",
+    "nextOn": "next {amount} on {date}",
     "toGiveBack": "To give back",
     "sumPaid": "{amount} paid"
   },
