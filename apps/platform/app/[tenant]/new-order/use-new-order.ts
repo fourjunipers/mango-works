@@ -137,7 +137,7 @@ export function useNewOrder({
     answer: CountAnswer | null;
   } | null>(null);
   const [countRound, setCountRound] = useState(0);
-  const next: OrderDates = 
+  const next: OrderDates =
     datesOf === "order"
       ? datesShown({ touched, held, clock, lines: lines.length })
       : (lines[0] ?? clock);

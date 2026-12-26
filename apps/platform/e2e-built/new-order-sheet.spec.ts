@@ -211,6 +211,12 @@ test("on a phone: a plate, a second bike with its own dates, then Hold; and a dr
   await dates(page, 20, 23);
   await expect(page.getByTestId("new-line-0-amount")).toHaveText("฿2,250");
   await expect(page.getByTestId("new-line-1-amount")).toHaveText("฿3,000");
+  // Also when the order's were the same for a while; one word takes it back.
+  await dates(page, 20, 24);
+  await dates(page, 20, 23);
+  await expect(page.getByTestId("new-line-1-amount")).toHaveText("฿3,000");
+  await page.getByTestId("new-line-1-order-dates").click();
+  await expect(page.getByTestId("new-line-1-amount")).toHaveText("฿2,250");
   await expect(page.getByTestId("main-why")).toHaveText("A customer is needed to reserve.");
   await expect(button(page, "hold")).toBeEnabled();
   await fits(page);
@@ -226,6 +232,62 @@ test("on a phone: a plate, a second bike with its own dates, then Hold; and a dr
   await saved(page);
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
 });
+
+test("a booking for a later day: only the deposit is to pay, before saving and after, and no payment window opens", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await open(page);
+  await dates(page, 50, 53);
+  await add(page);
+  await page.getByLabel("Find a customer").fill("Carla");
+  await page.getByRole("button", { name: /Carla Example/ }).click();
+  await expect(page.getByTestId("new-total")).toHaveText("฿2,250");
+  await expect(page.getByTestId("sheet-total")).toHaveText("฿2,000");
+  await expect(button(page, "reserve")).toBeEnabled();
+  await button(page, "reserve").click();
+  const order = await saved(page);
+  await expect(page.getByTestId("order-status")).toBeVisible();
+  await expect(moneyWindow(page).dialog).toBeHidden();
+  const [{ due }] = await rows<{ due: string }>(
+    "select platform_private.order_deposits($1, $2) ->> 'due' as due",
+    [SHOP.id, order],
+  );
+  expect(due).toBe("200000");
+});
+
+for (const [name, path, day0] of [
+  ["the sheet", "orders/new/sheet", 60],
+  ["today's form", "new-order", 70],
+] as const)
+  test(`${name}: the hold's answer is lost, then Save as draft: the one order, held`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await signIn(page);
+    await page.goto(`/${SHOP.slug}/${path}`);
+    await expect(button(page, "reserve")).toBeDisabled();
+    await add(page);
+    await dates(page, day0, day0 + 1);
+    await expect(button(page, "hold")).toBeEnabled();
+    const orders = async () =>
+      (await rows<{ n: number }>("select count(*)::int n from platform.orders where tenant_id = $1", [SHOP.id]))[0].n;
+    const before = await orders();
+    let cut = true;
+    await page.route(`**/${path}`, async (route) => {
+      const request = route.request();
+      if (!cut || request.method() !== "POST" || !request.postData()?.includes('"hold"')) return route.fallback();
+      cut = false;
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    await button(page, "hold").click();
+    await expect(page.getByTestId("refusal")).toContainText("No answer came back");
+    await expect(button(page, "draft")).toBeEnabled();
+    await button(page, "draft").click();
+    await saved(page);
+    await expect(page.getByTestId("order-status")).toHaveText("Held");
+    expect(await orders()).toBe(before + 1);
+  });
 
 test("too few free: Reserve and Hold are grey and say so, a draft is possible; a driver doesn't get the page", async ({
   page,
