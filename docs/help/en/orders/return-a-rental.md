@@ -4,7 +4,7 @@ summary: Record that the customer has brought a vehicle back, with the late char
 roles: [owner, manager, staff]
 keywords: [return, return vehicle, vehicle back, check in, late return, late charge, waive late charge, back-dated return, คืนรถ, รับรถคืน, ค่าปรับคืนช้า, ค่าคืนรถช้า, ยกเว้นค่าปรับ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Return a rental
@@ -62,6 +62,8 @@ A refusal shows inside the dialog. If you closed the dialog while it was working
 - **"This rental isn't out."** It was returned already, or never picked up.
 - **"A late charge of 0 takes the charge away: type a reason."**
 - **"A price can only be lowered here: type no more than the line comes to now."**
+- **"The return is late by now, so there may be a late charge. Press Price again, then confirm."** The dialog was open for more than 10 minutes and the return became late meanwhile. Press **Price again** and check the late charge.
+- **"This vehicle was on order {number} by then. Type the time it really came back."** The next customer had the vehicle at the time you chose. Choose an earlier one.
 - **"This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm."**
 - **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."** Check the new figures and press **Return** again.
 - **"The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings."**
