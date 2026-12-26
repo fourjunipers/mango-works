@@ -4,7 +4,7 @@ summary: Record money the customer paid, in cash, by transfer, by credit card on
 roles: [owner, manager, staff]
 keywords: [take payment, record payment, paid, cash, transfer, credit card, card terminal, due now, due later, balance, รับชำระเงิน, บันทึกการชำระ, เงินสด, โอนเงิน, บัตรเครดิต, เครื่องรูดบัตร, ยอดค้างชำระ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Take a payment on an order
@@ -42,7 +42,7 @@ You can't record more than the order owes. Give the change in cash and record wh
 - **"The hold ran out, so this money was not recorded. Hold or reserve the order again, then record it."**
 - **"The hold ran out, so this money was not recorded. This online order can't be held again: make a new order, then record the money there."**
 - **"Someone else was changing this order. Nothing was saved: try again."**
-- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you closed the window, the order page still shows the payment with **Open it again**. Press **Start a new one** only for other money.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you closed the window, the order page still shows the payment with **Open it again**. If you left or reloaded the page, look at the payments before you record it again. Press **Start a new one** only for other money.
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.
 
 See also [Refund what was paid too much, or keep it](refund-or-write-off-credit.md).

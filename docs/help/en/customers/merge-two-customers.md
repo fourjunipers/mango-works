@@ -4,7 +4,7 @@ summary: When one person is in the list twice, make the two one customer. Choose
 roles: [owner, manager]
 keywords: [merge customers, merge two customers, duplicate customer, same person, double customer, combine customers, possible duplicates, รวมลูกค้า, ลูกค้าซ้ำ, คนเดียวกัน]
 screens: [/[tenant]/customers/[id]/merge/[other], /[tenant]/customers/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Merge two customers
@@ -70,7 +70,7 @@ The two may be merged already. **Look at the customer first.** Press **Open {nam
 ## Common problems
 
 - **"Choose which passport number stays."** The two have different numbers. Look in the passport, then choose.
-- **"{name}'s passport number was changed. Check it."** Someone changed it after you opened the page. Read the two numbers again.
+- **"{name}'s passport number was changed. Check it."** The merge didn't go through, but the kept customer now has the number you chose. Open the customer, check it against the passport, then merge again.
 - **"Tick this first: these details can't be brought back."** Tick the box, then press **Merge**.
 - **"Someone changed one of these two after this page was opened. Nothing was merged. Reload to see them as they are now; which one stays is kept."** Press **Reload** and read the screen again.
 - **"More would be lost than this page showed. Nothing was merged. Both customers were read again: check the list and tick it again."**

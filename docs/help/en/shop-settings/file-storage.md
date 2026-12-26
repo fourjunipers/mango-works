@@ -4,14 +4,14 @@ summary: Connect the shop's own Google Drive so staff can add photos of passport
 roles: [owner, manager]
 keywords: [google drive, connect google drive, file storage, disconnect, photos, documents, still to delete, ที่เก็บไฟล์, เชื่อมต่อ google drive, รูปเอกสาร]
 screens: [/[tenant]/settings/files]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Connect Google Drive for document photos
 
 Photos of passports and licences are kept in your shop's own Google Drive, not on our servers. Until it is connected, nobody can add photos.
 
-If you don't see **File storage** in Settings, it isn't switched on for your shop yet.
+If you don't see **File storage** in Settings, it isn't switched on yet.
 
 ## Who can do this
 
@@ -31,7 +31,7 @@ The files are yours. If you delete them in Google Drive, we can't bring them bac
 
 ## Check now
 
-**Check now** finishes photos that are still being checked, deletes what is waiting, and checks the connection. It also happens by itself every hour.
+**Check now** finishes photos that are still being checked, deletes what is waiting, and checks the connection. Photos and deletions are also done every hour; the connection is checked once a day.
 
 ## Still to delete
 
@@ -44,7 +44,7 @@ If the line says we can't see the file any more, look for it in Google Drive, al
 1. Press **Disconnect Google Drive**.
 2. Read the question and confirm.
 
-Nothing in your Google Drive is deleted. Nobody can add, open or delete photos until you connect again. While files exist, only the same Google account can be connected again.
+Nothing in your Google Drive is deleted. Nobody can add or open photos until you connect again. A photo you delete meanwhile waits under **Still to delete**. While files exist, only the same Google account can be connected again.
 
 ## Common problems
 
@@ -56,6 +56,7 @@ Nothing in your Google Drive is deleted. Nobody can add, open or delete photos u
 - **"Google Drive was not connected. Your sign-in has ended. Sign in again."**
 - **"This Google Drive is full. New photos can't be saved until there is room."** Make room, or buy more from Google.
 - The page says Google removed the access, or an administrator blocked the app: the owner presses **Connect Google Drive again**. A block must be lifted first by the person who manages the Google account.
+- **"This file was sent less than 5 minutes ago. Wait a few minutes, then refresh the page."** Shown after **I deleted it in Drive myself**.
 - **"Only the owner can connect or disconnect Google Drive."**
 - **"The connection couldn't be read. Refresh the page."**
 - **"The list couldn't be read. Refresh the page."**

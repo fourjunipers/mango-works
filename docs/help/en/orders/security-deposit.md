@@ -4,7 +4,7 @@ summary: Read the Security deposit box on an order, take the deposit, and give i
 roles: [owner, manager, staff]
 keywords: [security deposit, deposit, take deposit, give back deposit, keep deposit, hand back, hold, bond, deposit not taken, เงินมัดจำ, มัดจำ, รับเงินมัดจำ, คืนเงินมัดจำ, หักเงินมัดจำ, คืนหรือหักมัดจำ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Take, give back or keep a security deposit
@@ -53,6 +53,6 @@ Swapping to a vehicle with a different deposit never moves deposit money (see [S
 - **"That deposit isn't one of this order's."** Reload the order.
 - **"The order is archived: unarchive it first."**
 - **"A deposit is still held: return or keep it first."** Seen when archiving: settle the deposit first.
-- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**. If you left or reloaded the page, look at the deposit box before you record it again.
 - **"Someone else was changing this order. Nothing was saved: try again."**
 - **"Your role or the shop's staff permissions don't allow this."** Ask an owner or manager.

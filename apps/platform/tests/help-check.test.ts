@@ -139,6 +139,33 @@ describe("what main has and staff must be able to look up", () => {
   });
 });
 
+describe("what an article says of its own screen", () => {
+  /** [article, what it says, what it must not say] */
+  const says: [string, string[], string[]][] = [
+    ["en/orders/take-a-payment.md", ["If you left or reloaded the page, look at the payments before you record it again."], []],
+    ["th/orders/take-a-payment.md", ["ถ้าออกจากหน้าหรือโหลดหน้าใหม่แล้ว ให้ดูรายการชำระเงินก่อนบันทึกอีกครั้ง"], []],
+    ["en/orders/security-deposit.md", ["If you left or reloaded the page, look at the deposit box before you record it again."], []],
+    ["th/orders/security-deposit.md", ["ถ้าออกจากหน้าหรือโหลดหน้าใหม่แล้ว ให้ดูกล่องเงินมัดจำก่อนบันทึกอีกครั้ง"], []],
+    ["en/shop-settings/shop-details.md", ["saving the order settings (Settings › Orders)"], []],
+    ["en/customers/merge-two-customers.md", ["the kept customer now has the number you chose"], ["Someone changed it after you opened the page"]],
+    ["th/customers/merge-two-customers.md", ["ลูกค้าที่เก็บไว้มีเลขที่คุณเลือกแล้ว"], ["มีคนเปลี่ยนเลขหลังจากคุณเปิดหน้านี้"]],
+    ["en/shop-settings/file-storage.md", [en.Files.problem.just_sent, "waits under **Still to delete**", "the connection is checked once a day", "isn't switched on yet"], ["add, open or delete photos until", "for your shop yet"]],
+    ["th/shop-settings/file-storage.md", [th.Files.problem.just_sent, "จะรออยู่ใน **ยังต้องลบ**", "ตรวจการเชื่อมต่อวันละครั้ง", "ยังไม่เปิดใช้งาน"], ["เพิ่ม เปิด หรือลบรูปได้จนกว่า", "ยังไม่เปิดให้ร้านของคุณ"]],
+    ["en/customers/passport-and-documents.md", ["under a customer you have just added", "The customer may have been deleted or merged.", `**${en.Files.photos.remove}** takes off`, "isn't switched on yet"], [en.Files.problem.just_sent, "Remove {type}", "They were deleted or merged", "for your shop yet"]],
+    ["th/customers/passport-and-documents.md", ["จะแสดงใต้ลูกค้าที่เพิ่งเพิ่ม", "ลูกค้าอาจถูกลบหรือถูกรวมแล้ว", `**${th.Files.photos.remove}** เพื่อเอารูป`, "ยังไม่เปิดใช้งาน"], [th.Files.problem.just_sent, "นำ{type}ออก", "ยังไม่เปิดให้ร้านของคุณ"]],
+    ["th/account/sign-in.md", [th.Login.errorSignout], []],
+    ["en/orders/create-an-order.md", [`**${en.OrderPage.totals.deposit}** (not in the total or in what is due)`], []],
+    ["th/orders/create-an-order.md", [`**${th.OrderPage.totals.deposit}** (ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ)`], []],
+    ["en/team/what-each-role-can-do.md", ["| Take payments; take, give back or keep deposits | Yes | Yes | Yes | No | No |", "| Undo a pickup or a return, refund money, keep money paid too much | Yes | Yes | If switched on | No | No |", "| Record road tax, insurance or an inspection (cost: when the shop tracks costs) |", "| Correct a tax or insurance record (cost: when the shop tracks costs) |"], ["Undo a step"]],
+    ["th/team/what-each-role-can-do.md", ["| รับชำระเงิน และรับ คืน หรือหักเงินมัดจำ | ได้ | ได้ | ได้ | ไม่ได้ | ไม่ได้ |", "| ย้อนการรับรถหรือการคืนรถ คืนเงิน และเก็บเงินที่ชำระเกินไว้ | ได้ | ได้ | เมื่อร้านเปิดให้ | ไม่ได้ | ไม่ได้ |", "| บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ (ค่าใช้จ่าย: เมื่อร้านเก็บค่าใช้จ่าย) |", "| แก้ไขบันทึกภาษีหรือประกัน (ค่าใช้จ่าย: เมื่อร้านเก็บค่าใช้จ่าย) |"], ["ย้อนขั้นตอน"]],
+  ];
+  it.each(says)("%s", (path, there, gone) => {
+    const text = read(path);
+    for (const words of there) expect(text).toContain(words);
+    for (const words of gone) expect(text).not.toContain(words);
+  });
+});
+
 describe("who sees what, as lib/roles.ts has it", () => {
   /** The row whose first cell begins with these bold words: its five answers. */
   function row(lang: Lang, words: string): string[] {

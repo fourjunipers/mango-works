@@ -4,7 +4,7 @@ summary: Set the shop name, country, currency, number and date format, and wheth
 roles: [owner, manager]
 keywords: [shop settings, shop name, country, currency, locale, date format, number format, km, miles, distance unit, ตั้งค่าร้าน, ชื่อร้าน, สกุลเงิน, หน่วยระยะทาง, กิโลเมตร, ไมล์]
 screens: [/[tenant]/settings]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Change your shop's name, country, currency and formats
@@ -30,7 +30,7 @@ Time zone, address, opening hours and closures are set per location (the page li
 
 ## The currency locks
 
-Once money has been saved in the shop's currency, the currency can't change, and the field says "Locked: prices have been saved in this currency." The currency is fixed by the first of any of these: saving **Pricing and tax**, a product's prices or a price list; saving a vehicle's purchase and sale details; a tax or insurance record with a cost; a maintenance job with a cost; a coupon with a fixed amount off or a minimum spend; the first order; or anything recorded in the cash drawer.
+Once money has been saved in the shop's currency, the currency can't change, and the field says "Locked: prices have been saved in this currency." The currency is fixed by the first of any of these: saving **Pricing and tax**, a product's prices or a price list; saving the order settings (Settings › Orders); saving a vehicle's purchase and sale details; a tax or insurance record with a cost; a maintenance job with a cost; a coupon with a fixed amount off or a minimum spend; the first order; or anything recorded in the cash drawer.
 
 ## Common problems
 

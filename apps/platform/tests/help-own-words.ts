@@ -101,7 +101,6 @@ export const NOT_ON_A_SCREEN: Record<string, readonly string[]> = {
   ],
   "en/orders/create-an-order.md": [
     "When too few are free",
-    "Security deposit, not in the total or what is due",
     "3 days × 250",
   ],
   "en/orders/find-an-order.md": [
@@ -190,7 +189,6 @@ export const NOT_ON_A_SCREEN: Record<string, readonly string[]> = {
   ],
   "th/orders/create-an-order.md": [
     "เมื่อมีว่างไม่พอ",
-    "เงินมัดจำ ไม่รวมในยอดรวมหรือยอดที่ต้องชำระ",
     "3 วัน × 250",
   ],
   "th/orders/find-an-order.md": [

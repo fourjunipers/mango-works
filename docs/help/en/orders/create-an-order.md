@@ -4,7 +4,7 @@ summary: Make an order at the counter or on the phone with New order: add the cu
 roles: [owner, manager, staff]
 keywords: [new order, create order, make a booking, walk-in, counter order, reserve, hold, save as draft, add customer, apply dates to all, price again, สร้างออเดอร์, ออเดอร์ใหม่, จอง, กันรถไว้, บันทึกเป็นแบบร่าง, เพิ่มลูกค้า, ลูกค้าหน้าร้าน]
 screens: [/[tenant]/new-order]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Create an order
@@ -29,7 +29,7 @@ Who can do this: owners, managers and staff. Mechanics and drivers use the [pric
 
 ## The price
 
-The price is worked out for you, and again each time something changes. Each line shows what it comes to. **Totals** shows **Total**, **Net**, the VAT, and the **Security deposit, not in the total or what is due**. For a returning customer it says **"Includes the returning-customer discount"**. When the order has more than one charge to pay, such as the later months of a long rental, **What is due when** lists **At booking** and each later month with its due date.
+The price is worked out for you, and again each time something changes. Each line shows what it comes to. **Totals** shows **Total**, **Net**, the VAT, and the **Security deposit** (not in the total or in what is due). For a returning customer it says **"Includes the returning-customer discount"**. When the order has more than one charge to pay, such as the later months of a long rental, **What is due when** lists **At booking** and each later month with its due date.
 
 New order doesn't use the shop's booking rules (opening hours, notice or minimum days), so any dates can be booked.
 

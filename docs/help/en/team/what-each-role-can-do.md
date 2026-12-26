@@ -4,7 +4,7 @@ summary: A plain list of what owners, managers, staff, mechanics and drivers can
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # What each role can do
@@ -45,9 +45,9 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | | Owner | Manager | Staff | Mechanic | Driver |
 | --- | --- | --- | --- | --- | --- |
 | Make, change and cancel orders, hand over vehicles and take them back | Yes | Yes | Yes | No | No |
-| Take payments and deposits | Yes | Yes | Yes | No | No |
+| Take payments; take, give back or keep deposits | Yes | Yes | Yes | No | No |
 | Lower a price, waive a late charge, edit a return time | Yes | Yes | Yes, unless switched off | No | No |
-| Undo a step, refund money, keep money paid too much | Yes | Yes | If switched on | No | No |
+| Undo a pickup or a return, refund money, keep money paid too much | Yes | Yes | If switched on | No | No |
 | Correct an odometer reading on an order (**Correct reading**) | Yes | Yes | No | No | No |
 | Archive an order and bring it back | Yes | Yes | No | No | No |
 
@@ -79,8 +79,8 @@ What staff may do is set under **Staff permissions** in Settings: see [Set up ho
 | Switch between Active and Maintenance | Yes | Yes | Yes | Yes | No |
 | Add an extra charge from the bike card | Yes | Yes | Yes | Yes | No |
 | Add or end downtime | Yes | Yes | Yes | Yes | No |
-| Record road tax, insurance or an inspection | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
-| Correct a tax or insurance record | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
+| Record road tax, insurance or an inspection (cost: when the shop tracks costs) | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
+| Correct a tax or insurance record (cost: when the shop tracks costs) | Yes, with the cost | Yes, with the cost | Yes, no cost | Yes, no cost | No |
 | Delete a tax or insurance record | Yes | Yes | No | No | No |
 | See what service a vehicle needs, and the Services due list | Yes | Yes | Yes | Yes | No |
 | Log, start, edit and finish a maintenance job | Yes | Yes | Yes | Yes | No |
