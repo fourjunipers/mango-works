@@ -46,8 +46,8 @@ const sum = (more: {
       payments: {
         balance: (more.now ?? 0) + (more.later ?? 0) - (more.credit ?? 0),
         dues: [
-          { at: at(-5), open: more.now ?? 0 },
-          { at: at(43_200), open: more.later ?? 0 },
+          { at: at(-5), open: more.now ?? 0, total: more.now ?? 0, pickupAt: null },
+          { at: at(43_200), open: more.later ?? 0, total: more.later ?? 0, pickupAt: null },
         ],
         credit: more.credit ?? 0,
         paid: more.paid ?? 0,
@@ -81,7 +81,7 @@ function form(
     locale?: "en" | "th";
   } = {},
 ) {
-  const fill = fillOf(s, byHand);
+  const fill = fillOf(s, byHand && s.rentalNow === 0 ? s.rentalLater : 0);
   const major = (n: number) => (n ? String(n / 100) : "");
   const html = render(
     <TakeFields
@@ -175,6 +175,11 @@ describe("the window as it opens", () => {
   });
   it("row 6: held on a card", () => {
     expect(form(sum({ now: 75_000, inHand: 500_000, held: true })).text).toContain("Deposit ฿5,000.00 held on card");
+  });
+  it("row 7: a second bike added, a part of the deposit taken: what is still to pay of both", () => {
+    const f = form(sum({ now: 330_000, due: 500_000, inHand: 200_000 }), { way: "cash" });
+    expect(f.fields).toEqual(["rental 3300", "deposit 5000"]);
+    expect(f.button).toBe("Take ฿8,300.00");
   });
   it("row 9: no word of a deposit that is never due again", () => {
     const f = form(sum({ now: 600_000 }));

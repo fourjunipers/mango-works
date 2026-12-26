@@ -10,6 +10,7 @@ import type {
   PaymentsView,
   StaffChargeView,
 } from "@/lib/order-view";
+import type { TakeSum } from "@/lib/take-money";
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate } from "./bits";
 import { useChargeWords } from "./charge-words";
@@ -30,7 +31,7 @@ const outgoing: PaymentKind[] = ["refund", "chargeback", "credit_write_off"];
  */
 export function PaymentsCard({
   payments,
-  depositDue = 0,
+  sum,
   currency,
   timeZone,
   onTakePayment,
@@ -41,8 +42,8 @@ export function PaymentsCard({
   archived = false,
 }: {
   payments: PaymentsView;
-  /** What is to pay for the deposit: "Take payment" takes it too. */
-  depositDue?: number;
+  /** The payment window's own numbers (lib/take-money.ts): the two never say different things. */
+  sum: TakeSum;
   currency: string;
   timeZone: string;
   onTakePayment?: () => void;
@@ -58,7 +59,7 @@ export function PaymentsCard({
 }) {
   const t = useTranslations("OrderPage.payments");
   const f = useOrderFormat(currency, timeZone);
-  const open = payments.dueNow + payments.dueLater + depositDue > 0;
+  const open = sum.rentalNow + sum.rentalLater + sum.shown.depositDue > 0;
   return (
     <OrderCard title={t("title")}>
       <dl
@@ -67,13 +68,13 @@ export function PaymentsCard({
       >
         <dt>{t("dueNow")}</dt>
         <dd className="text-right text-xl font-bold" data-testid="due-now">
-          {f.money(payments.dueNow)}
+          {f.money(sum.rentalNow)}
         </dd>
-        {payments.dueLater > 0 && (
+        {sum.rentalLater > 0 && (
           <>
             <dt className="text-muted-foreground">{t("dueLater")}</dt>
             <dd className="text-right text-muted-foreground">
-              {f.money(payments.dueLater)}
+              {f.money(sum.rentalLater)}
             </dd>
           </>
         )}

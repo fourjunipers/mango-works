@@ -13,6 +13,7 @@ import {
   reservedOrder,
   returnedOrder,
 } from "@/lib/order-view-fixtures";
+import { takeSumOf } from "@/lib/take-money";
 import { PriceNow } from "./change-dialogs";
 import { orderFormat } from "./format";
 import { OrderPageView } from "./order-page-view";
@@ -109,6 +110,7 @@ describe("a payment's row", () => {
     const f = orderFormat("en", returnedOrder.currency, returnedOrder.timeZone);
     const card = text(
       <PaymentsCard
+        sum={takeSumOf(returnedOrder, FIXTURE_NOW)}
         payments={{
           ...returnedOrder.payments,
           entries: [

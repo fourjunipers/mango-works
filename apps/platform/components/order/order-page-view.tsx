@@ -14,6 +14,7 @@ import type {
   RentalActionKey,
 } from "@/lib/order-view";
 import { isOnlineHold } from "@/lib/order-refusals";
+import { takeSumOf } from "@/lib/take-money";
 import { OrderCard } from "./bits";
 import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
@@ -275,7 +276,7 @@ export function OrderPageView({
         <aside className="flex flex-col gap-3 @4xl:col-start-3 @4xl:row-span-3 @4xl:row-start-1 @4xl:gap-4">
           <PaymentsCard
             payments={order.payments}
-            depositDue={order.depositSum?.due ?? 0}
+            sum={takeSumOf(order, now)}
             currency={order.currency}
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}

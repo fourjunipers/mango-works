@@ -1,7 +1,7 @@
 // CI shards the database suite, so the split must hand every file to exactly
 // one shard, or a file's tests silently never run. Checked here without a
 // database, on the sequencer vitest.db.config.mts names, for the two shard
-// counts in .github/workflows/ci.yml (3 on Supabase, 4 on the new stack).
+// counts in .github/workflows/ci.yml (10 on Supabase, 17 on the new stack).
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -59,7 +59,7 @@ describe("the database suite's shards", () => {
     expect(configured).not.toBe(BaseSequencer);
   });
 
-  it.each([3, 4])(
+  it.each([10, 17])(
     "%i shards hold every test file exactly once, none empty",
     async (count) => {
       const shards = await split(FILES, count);
@@ -69,7 +69,7 @@ describe("the database suite's shards", () => {
     },
   );
 
-  it.each([3, 4])(
+  it.each([10, 17])(
     "%i shards are the same when the files come in another order",
     async (count) => {
       expect(sorted(await split(reordered(FILES), count))).toEqual(
@@ -78,7 +78,7 @@ describe("the database suite's shards", () => {
     },
   );
 
-  it.each([3, 4])(
+  it.each([10, 17])(
     "a new file no table lists lands in exactly one of %i shards",
     async (count) => {
       const added = "tests/db/zz-brand-new.test.ts";

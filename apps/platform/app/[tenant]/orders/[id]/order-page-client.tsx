@@ -619,7 +619,7 @@ export function OrderPageClient({
           onMainAction: (main) => {
             switch (main.action) {
               case "confirm":
-                return void send(() => confirmOrder(base));
+                return void send(() => confirmOrder(base), payAtCounter);
               case "reserve":
                 return reserve();
               case "pick_up":
@@ -730,7 +730,7 @@ export function OrderPageClient({
         }
         loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
         onTakePayment={mayTake ? () => take.open(true) : undefined}
-        onClose={() => setDialog(null)}
+        onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
         onConfirm={(rentalIds, checks, kept) =>
           send(() => pickUp(base, rentalIds, checks), undefined, undefined, kept)
         }
@@ -769,7 +769,8 @@ export function OrderPageClient({
         pending={pending}
         onClose={() => {
           setRefundOffer(null);
-          setDialog(null);
+          // The browser says "closed" a moment later: the deposit's window may be open by then.
+          setDialog((now) => (now?.kind === "refund" ? null : now));
         }}
         onConfirm={(money) => sendMoney({ kind: "refund", money })}
       />
@@ -876,6 +877,7 @@ export function OrderPageClient({
         onSent={(sentFrom) => clearFor(sends(sentFrom))}
         onDone={(sentFrom) => {
           setChange((now) => (now === sentFrom ? null : now));
+          if (sentFrom.kind === "reserve") payAtCounter();
           readAgain.now();
         }}
         onRefused={readAgain.later}

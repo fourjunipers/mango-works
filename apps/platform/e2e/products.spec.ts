@@ -238,7 +238,7 @@ test("Duplicate copies a product's settings into the create form, name ready to 
   ).toBeVisible();
   const copy = `Honda PCX 160 ${stamp()}`;
   await name.fill(copy);
-  await page.getByLabel("Buffer after return (hours)").fill("2");
+  await page.getByLabel("Time between online bookings (hours)").fill("2");
   await page.getByRole("button", { name: "Save product" }).click();
   await expect(
     page.getByRole("heading", { name: copy, level: 1 }),
@@ -257,7 +257,7 @@ test("Duplicate copies a product's settings into the create form, name ready to 
   await page.goto(copyUrl);
   // A copy of the copy carries the buffer over.
   await page.getByRole("link", { name: "Duplicate" }).click();
-  await expect(page.getByLabel("Buffer after return (hours)")).toHaveValue("2");
+  await expect(page.getByLabel("Time between online bookings (hours)")).toHaveValue("2");
   await page.goto(copyUrl);
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: "Delete product" }).click();
