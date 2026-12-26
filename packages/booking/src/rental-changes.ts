@@ -508,17 +508,84 @@ export function lateDifferenceOf(
 }
 
 /**
+ * One line that "No charge" drops, whole or in part, as the database works it
+ * out (platform.early_return_drops()): amounts as text, 0 or more; "gross" is
+ * what it takes off the charge it is on.
+ */
+export type EarlyDrop = CreditSource & {
+  amount: string;
+  tax_rate_bp: number | null;
+  tax_inclusive: boolean;
+  tax_amount: string;
+  gross: string;
+};
+
+/** The charge that takes `drops` back: their own VAT, line by line, never worked out again. */
+function dropCharge(
+  pricedAt: string,
+  drops: readonly EarlyDrop[],
+  change: RentalChange,
+  chargeRules: StoredChargeRules,
+): RentalChargeRequest {
+  const minus = (n: bigint) => (-n).toString();
+  const sum = (of: readonly EarlyDrop[], key: "amount" | "tax_amount" | "gross") =>
+    of.reduce((s, d) => s + BigInt(d[key]), BigInt(0));
+  const rates = [...new Set(drops.map((d) => d.tax_rate_bp))];
+  const taxed = rates.filter((r): r is number => r !== null);
+  const [total, vat] = [minus(sum(drops, "gross")), minus(sum(drops, "tax_amount"))];
+  return {
+    kind: "early_return",
+    priced_at: pricedAt,
+    total,
+    tax_total: vat,
+    deposit: "0",
+    rate_groups: taxed.map((rate): Group => {
+      const of = drops.filter((d) => d.tax_rate_bp === rate);
+      return {
+        rate_bp: rate,
+        base: minus(sum(of, "amount")),
+        net: minus(sum(of, "gross") - sum(of, "tax_amount")),
+        vat: minus(sum(of, "tax_amount")),
+        gross: minus(sum(of, "gross")),
+      };
+    }) as unknown as Json,
+    snapshot: {
+      non_taxable: minus(sum(drops.filter((d) => d.tax_rate_bp === null), "gross")),
+      totals: { total, vat },
+      rental_change: change,
+      charge_rules: chargeRules,
+    },
+    lines: drops.map((d) => ({
+      rental: d.rental,
+      kind: "credit" as const,
+      product_id: d.product_id,
+      product_type: d.product_type,
+      period_start: d.period_start,
+      period_end: d.period_end,
+      amount: minus(BigInt(d.amount)),
+      tax_rate_bp: d.tax_rate_bp,
+      tax_inclusive: d.tax_inclusive,
+      tax_amount: minus(BigInt(d.tax_amount)),
+    })),
+  };
+}
+
+/**
  * The early-return charge: each unused part (earlyReturn(), in the line's
  * own terms: gross where prices include VAT, net where it is added) as a
  * credit line, VAT worked out once per rate group, so the charge is the
  * negative of what the customer was charged for the time not used. Under
- * "no charge" the shop keeps it: a charge of 0 with no lines.
+ * "no charge" the shop keeps what is paid; only `drops`, the months not begun
+ * that nobody paid, are credited, and with none it is a charge of 0 with no
+ * lines.
  */
 export function earlyReturnChargeOf(input: {
   pricedAt: string;
   taxInclusive: boolean;
   leftover: NonNullable<RentalChange["leftover"]>;
   credits: Array<CreditSource & { amount: bigint; taxRateBp: number | null }>;
+  /** For "no charge": early_return_drops()'s lines, as the database gave them. */
+  drops?: readonly EarlyDrop[];
   inputs?: Json;
   /** The order's charge rules (orders.charge_rules), never the shop's of today. */
   chargeRules: StoredChargeRules;
@@ -527,6 +594,8 @@ export function earlyReturnChargeOf(input: {
     leftover: input.leftover,
     inputs: input.inputs ?? null,
   };
+  if (input.leftover === "no_charge" && input.drops && input.drops.length > 0)
+    return dropCharge(input.pricedAt, input.drops, change, input.chargeRules);
   if (input.leftover === "no_charge") {
     return {
       kind: "early_return",

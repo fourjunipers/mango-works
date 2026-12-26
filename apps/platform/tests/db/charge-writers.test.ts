@@ -384,6 +384,9 @@ describe("the writers of platform.order_charges (static)", () => {
       // it writes credit_applied rows, which set its own credit charge
       // against the very charges the refund opened.
       "platform.refund_order",
+      // Return early with "No charge" (20270101003860): credit_applied rows,
+      // which set its own charge against the very months it drops.
+      "platform.return_early",
       "platform_private.apply_order_credit",
       "platform_private.keep_written_off_credit",
       "platform_private.record_chargeback",

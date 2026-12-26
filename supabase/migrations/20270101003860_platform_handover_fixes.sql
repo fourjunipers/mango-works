@@ -23,6 +23,12 @@
 --   customer is not free, also when its booked time is over.
 -- restore_order(), back as a draft: an order whose customer was deleted
 --   answers customer_anonymised, as an online booking does.
+-- return_early() with "No charge": months not begun that nobody paid are no
+--   longer owed. Its charge then holds credit lines, exactly those that
+--   early_drops() works out under the order's row (else charges_changed), and
+--   return_early() sets each amount against the charge it came from. The
+--   trigger order_charges_apply_credit() leaves that one charge alone
+--   (platform.early_drop, transaction-local); nothing else sets it.
 --
 -- Bodies alone, each behind a guard, and the same order of locks. One lock is
 -- new: restore_order() takes the customer's row for key share, in its place
@@ -54,7 +60,9 @@ begin
     ('platform.set_stock_quantity(uuid,uuid,integer)',
       '49c4c9b6f9e318588a5299d3cf991c93'),
     ('platform.restore_order(uuid,uuid)',
-      '08f309023a34d415330b05db1f5d8ba9')) f(name, body)
+      '08f309023a34d415330b05db1f5d8ba9'),
+    ('platform_private.order_charges_apply_credit()',
+      '9805c1da91acadba97e37b761c4e95b8')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -76,7 +84,8 @@ where p.oid = any (array[
   to_regprocedure('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)'),
   to_regprocedure('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)'),
   to_regprocedure('platform.set_stock_quantity(uuid,uuid,integer)'),
-  to_regprocedure('platform.restore_order(uuid,uuid)')]);
+  to_regprocedure('platform.restore_order(uuid,uuid)'),
+  to_regprocedure('platform_private.order_charges_apply_credit()')]);
 
 -- When each of these units was really with a customer -------------------------------------------
 -- One row for each hand-over: from the rental's pickup or the start of that
@@ -113,6 +122,177 @@ as $function$
     and r.state in ('out', 'returned');
 $function$;
 revoke all on function platform_private.unit_uses(uuid, uuid[]) from public, anon, authenticated, service_role;
+
+-- What "No charge" drops --------------------------------------------------------------------------
+-- An early return with "No charge" (Mark, 25 Dec 2026): what is paid stays with
+-- the shop, and months not begun that are not paid are no longer owed. This is
+-- the one place that says what those are; return_early() asks it under the
+-- order's row, and the window through early_return_drops().
+--
+-- From each open charge that is no difference, that no live difference names
+-- (its price was changed after a payment), and of which nothing has begun at the
+-- return: the lines of the rentals returned, with the VAT stored on them, at
+-- most what is open on that charge at that VAT rate. A month has begun once
+-- it started longer ago than the order's grace; a returned rental's first
+-- month always has.
+--
+-- "lines": one for each line dropped, whole or in part ("rental" its place in
+-- p_rentals, "charge_id", "gross" what it takes off). "months": the periods of
+-- those rentals not begun, dropped or not. "changed": one of them stays owed
+-- or paid because a difference names its charge. Amounts are text. A read, no
+-- lock.
+create function platform_private.early_drops(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_rentals uuid[],
+  p_at timestamptz
+)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  with grace as (
+    select make_interval(mins => (o.charge_rules ->> 'grace_minutes')::integer) as after
+    from platform.orders o
+    where o.id = p_order_id and o.tenant_id = p_tenant_id
+  ),
+  charges as (
+    select c.id, c.kind, exists (
+        select 1 from platform.order_charges d
+        where d.tenant_id = p_tenant_id and d.order_id = p_order_id
+          and d.kind = 'difference' and d.status <> 'void' and d.total <> 0
+          and d.snapshot -> 'difference_of' ? c.id::text
+      ) as named
+    from platform.order_charges c
+    where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status <> 'void'
+  ),
+  ahead as (
+    select l.id, l.charge_id, l.position, array_position(p_rentals, l.rental_id) - 1 as rental,
+      l.product_id, l.product_type, l.period_start, l.period_end, l.amount, l.tax_rate_bp,
+      coalesce(l.tax_inclusive, true) as inclusive, l.tax_amount,
+      l.amount + case when l.tax_inclusive is false then l.tax_amount else 0 end as gross
+    from platform.order_lines l
+    join charges c on c.id = l.charge_id
+    join platform.rentals n on n.id = l.rental_id
+    cross join grace g
+    where l.rental_id = any (p_rentals) and l.kind in ('period', 'extra') and l.closed_at is null
+      and l.amount > 0 and l.period_end > p_at and p_at <= l.period_start + g.after
+      and l.period_start > n.starts_at
+  ),
+  open as (
+    select m.charge_id, row_number() over (
+        order by m.due, m.created_at, m.kind_rank, m.charge_id) as pos
+    from platform_private.order_charge_money(p_tenant_id, p_order_id) m
+    join charges c on c.id = m.charge_id
+    where m.total > 0 and m.open > 0 and c.kind <> 'difference' and not c.named
+      and m.charge_id in (select a.charge_id from ahead a)
+      -- Nothing on it has begun, of any rental.
+      and not exists (
+        select 1 from platform.order_lines l
+        left join platform.rentals n on n.id = l.rental_id and n.id = any (p_rentals)
+        cross join grace g
+        where l.charge_id = m.charge_id
+          and (l.kind not in ('period', 'extra') or l.period_start is null
+            or p_at > l.period_start + g.after or l.period_start <= n.starts_at)
+      )
+      and not exists (
+        select 1 from platform_private.charge_parts(m.charge_id) x where x.gross < x.placed)
+  ),
+  filled as (
+    select a.*, o.pos,
+      least(a.gross, greatest(0, x.gross - x.placed - coalesce(sum(a.gross) over (
+        partition by a.charge_id, a.tax_rate_bp order by a.rental, a.position, a.id
+        rows between unbounded preceding and 1 preceding), 0)))::bigint as take
+    from ahead a
+    join open o on o.charge_id = a.charge_id
+    join lateral platform_private.charge_parts(a.charge_id) x
+      on x.rate_bp is not distinct from a.tax_rate_bp
+  ),
+  -- A line dropped whole takes its stored VAT with it; of a part, the VAT is
+  -- its share, rounded half up.
+  dropped as (
+    select f.*, case when f.take = f.gross then f.tax_amount
+        else div(2 * f.tax_amount::numeric * f.take + f.gross, 2 * f.gross)::bigint end as tax
+    from filled f
+    where f.take > 0
+  )
+  select jsonb_build_object(
+    'lines', coalesce((
+      select jsonb_agg(jsonb_build_object(
+          'rental', d.rental, 'charge_id', d.charge_id, 'product_id', d.product_id,
+          'product_type', d.product_type,
+          'period_start', platform_private.json_time_text(greatest(d.period_start, p_at)),
+          'period_end', platform_private.json_time_text(d.period_end),
+          'amount', (d.take - case when d.inclusive then 0 else d.tax end)::text,
+          'tax_rate_bp', d.tax_rate_bp, 'tax_inclusive', d.inclusive,
+          'tax_amount', d.tax::text, 'gross', d.take::text)
+        order by d.pos, d.rental, d.position, d.id)
+      from dropped d), '[]'::jsonb),
+    'months', coalesce((
+      select jsonb_agg(distinct jsonb_build_array(
+        a.rental, extract(epoch from greatest(a.period_start, p_at)),
+        extract(epoch from a.period_end)))
+      from ahead a), '[]'::jsonb),
+    'changed', exists (
+      select 1 from ahead a join charges c on c.id = a.charge_id
+      where c.named or c.kind = 'difference'));
+$function$;
+revoke all on function platform_private.early_drops(uuid, uuid, uuid[], timestamptz) from public, anon, authenticated, service_role;
+
+-- The same for the window: what "No charge" would drop for this rental and its
+-- extras that are out, what is paid on the order's charges, and what is open on
+-- them now. A read, no lock.
+create function platform.early_return_drops(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_rental_id uuid,
+  p_at timestamptz
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_caller text := platform_private.status_caller(p_tenant_id, p_order_id, 'work');
+  v_rentals uuid[];
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  if p_rental_id is null or p_at is null then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  -- As return_early() lists them: the rental first, then its extras.
+  select coalesce(array_agg(n.id order by (n.id <> p_rental_id), n.position, n.id), '{}')
+  into v_rentals
+  from platform.rentals n
+  where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'booked'
+    and (n.id = p_rental_id or n.parent_rental_id = p_rental_id)
+    and exists (select 1 from platform.reservations r where r.rental_id = n.id and r.state = 'out');
+  if p_rental_id <> all (v_rentals) then
+    return jsonb_build_object('ok', false, 'reason', 'not_out');
+  end if;
+  return jsonb_build_object('ok', true, 'rental_ids', to_jsonb(v_rentals))
+    || (platform_private.early_drops(p_tenant_id, p_order_id, v_rentals, p_at) - 'months')
+    || (select jsonb_build_object(
+        'open', coalesce(sum(greatest(m.open, 0)) filter (where m.total > 0), 0)::text,
+        'paid', coalesce((
+          -- Money only: what an earlier return dropped is a credit, not paid.
+          select sum(a.amount)
+          from platform.payment_allocations a
+          join platform.payments p on p.id = a.payment_id and p.kind <> 'credit_applied'
+          join platform.order_charges c on c.id = a.charge_id and c.status <> 'void' and c.total > 0
+          where c.tenant_id = p_tenant_id and c.order_id = p_order_id), 0)::text)
+      from platform_private.order_charge_money(p_tenant_id, p_order_id) m
+      where m.status <> 'void');
+end;
+$function$;
+revoke all on function platform.early_return_drops(uuid, uuid, uuid, timestamptz) from public, anon;
+grant execute on function platform.early_return_drops(uuid, uuid, uuid, timestamptz) to authenticated, service_role;
 
 -- pick_up(): a booking whose time is over ---------------------------------------------------------
 create or replace function platform.pick_up(
@@ -1293,6 +1473,10 @@ declare
   v_unit uuid;
   v_current numeric;
   v_written jsonb;
+  -- "No charge": the months it drops.
+  v_drops jsonb;
+  v_drop record;
+  v_payment uuid;
 begin
   if v_caller <> 'ok' then
     return jsonb_build_object('ok', false, 'reason', v_caller);
@@ -1371,9 +1555,6 @@ begin
   if v_leftover is null
     or v_leftover not in ('credit', 'refund', 'no_charge')
     or platform_private.json_int(v_charge, 'total', 'invalid_charge') > 0
-    -- "No charge": the shop keeps the unused part, so the charge is 0
-    -- (review of PR 102).
-    or (v_leftover = 'no_charge' and platform_private.json_int(v_charge, 'total', 'invalid_charge') <> 0)
     or exists (
       select 1 from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e
       where e.value ->> 'kind' <> 'credit')
@@ -1507,6 +1688,50 @@ begin
       raise exception 'invalid_charge' using errcode = '22023';
     end if;
   end loop;
+  -- "No charge": the shop keeps what is paid, and months not begun that nobody
+  -- paid are dropped: these lines and no others (20270101003860). A line for
+  -- any other time is no "No charge"; the right months at other amounts mean
+  -- that somebody paid, or a price changed, since they were shown.
+  if v_leftover = 'no_charge' then
+    v_drops := platform_private.early_drops(p_tenant_id, p_order_id, v_rentals, v_at);
+    if exists (
+      select 1 from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e
+      where not v_drops -> 'months' @> jsonb_build_array(jsonb_build_array(
+        platform_private.json_whole(e.value, 'rental', 'invalid_charge'),
+        extract(epoch from platform_private.json_time(e.value, 'period_start', 'invalid_charge')),
+        extract(epoch from platform_private.json_time(e.value, 'period_end', 'invalid_charge'))))
+    ) then
+      raise exception 'invalid_charge' using errcode = '22023';
+    end if;
+    if (
+      select jsonb_agg(x.line order by x.line)
+      from (
+        select jsonb_build_array(
+          platform_private.json_whole(e.value, 'rental', 'invalid_charge'),
+          e.value ->> 'product_id',
+          extract(epoch from platform_private.json_time(e.value, 'period_start', 'invalid_charge')),
+          extract(epoch from platform_private.json_time(e.value, 'period_end', 'invalid_charge')),
+          -platform_private.json_int(e.value, 'amount', 'invalid_charge'),
+          -coalesce(platform_private.json_int(e.value, 'tax_amount', 'invalid_charge'), 0),
+          platform_private.json_whole(e.value, 'tax_rate_bp', 'invalid_charge'),
+          coalesce((e.value ->> 'tax_inclusive')::boolean, true)) as line
+        from jsonb_array_elements(coalesce(v_charge -> 'lines', '[]'::jsonb)) e
+      ) x
+    ) is distinct from (
+      select jsonb_agg(x.line order by x.line)
+      from (
+        select jsonb_build_array(
+          (e.value ->> 'rental')::bigint, e.value ->> 'product_id',
+          extract(epoch from (e.value ->> 'period_start')::timestamptz),
+          extract(epoch from (e.value ->> 'period_end')::timestamptz),
+          (e.value ->> 'amount')::bigint, (e.value ->> 'tax_amount')::bigint,
+          (e.value ->> 'tax_rate_bp')::bigint, (e.value ->> 'tax_inclusive')::boolean) as line
+        from jsonb_array_elements(v_drops -> 'lines') e
+      ) x
+    ) then
+      return jsonb_build_object('ok', false, 'reason', 'charges_changed');
+    end if;
+  end if;
 
   -- The check-in of the rental named (check-out PR 3), as return_rental()
   -- takes it.
@@ -1584,12 +1809,49 @@ begin
 
     select coalesce(array_agg(c.id), '{}') into v_before
     from platform.order_charges c where c.tenant_id = p_tenant_id and c.order_id = p_order_id;
+    -- What "No charge" drops goes onto the very months it came from, below:
+    -- the credit trigger, which fills the oldest charge first, leaves it alone.
+    if jsonb_array_length(v_drops -> 'lines') > 0 then
+      perform set_config('platform.early_drop', p_order_id::text, true);
+    end if;
     perform platform_private.store_charges(
       p_tenant_id, p_order_id, v_currency, jsonb_build_array(v_charge), v_rentals,
       cardinality(v_rentals), true, array['early_return']);
     select c.id into v_charge_id
     from platform.order_charges c
     where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.id <> all (v_before);
+    perform set_config('platform.early_drop', '', true);
+    for v_drop in
+      select g.charge_id, sum(g.gross)::bigint as amount,
+        jsonb_agg(jsonb_build_object('rate_bp', g.rate_bp, 'gross', g.gross::text)
+          order by g.rate_bp nulls last) as groups
+      from (
+        select (e.value ->> 'charge_id')::uuid as charge_id,
+          (e.value ->> 'tax_rate_bp')::integer as rate_bp,
+          sum((e.value ->> 'gross')::bigint)::bigint as gross, min(e.ord) as ord
+        from jsonb_array_elements(v_drops -> 'lines') with ordinality e(value, ord)
+        group by 1, 2
+      ) g
+      group by g.charge_id
+      order by min(g.ord)
+    loop
+      insert into platform.payments (
+        tenant_id, order_id, kind, amount, currency, source, received_at
+      )
+      values (
+        p_tenant_id, p_order_id, 'credit_applied', v_drop.amount, v_currency, 'system',
+        clock_timestamp()
+      )
+      returning id into v_payment;
+      insert into platform.payment_allocations (
+        tenant_id, order_id, payment_id, charge_id, amount, reason, rate_groups
+      )
+      values
+        (p_tenant_id, p_order_id, v_payment, v_charge_id, -v_drop.amount, 'transfer',
+          platform_private.negate_groups(v_drop.groups)),
+        (p_tenant_id, p_order_id, v_payment, v_drop.charge_id, v_drop.amount, 'transfer',
+          v_drop.groups);
+    end loop;
     -- The choice for the days used: the difference charge (recalculate or
     -- new), each line checked against the rental's rule by store_charges();
     -- "keep" is said in History here, as a kept change is elsewhere.
@@ -2630,6 +2892,39 @@ exception
 end;
 $function$;
 
+-- order_charges_apply_credit(): what "No charge" drops is placed by return_early() ----------------
+create or replace function platform_private.order_charges_apply_credit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_order record;
+begin
+  if tg_op = 'INSERT' then
+    for v_order in
+      select distinct n.tenant_id, n.order_id from new_rows n order by n.order_id
+    loop
+      -- return_early() sets this one against the months it drops itself.
+      continue when current_setting('platform.early_drop', true) = v_order.order_id::text;
+      perform platform_private.apply_order_credit(v_order.tenant_id, v_order.order_id);
+    end loop;
+  else
+    for v_order in
+      select distinct n.tenant_id, n.order_id
+      from new_rows n
+      join old_rows o on o.id = n.id
+      where o.status is distinct from n.status
+      order by n.order_id
+    loop
+      perform platform_private.apply_order_credit(v_order.tenant_id, v_order.order_id);
+    end loop;
+  end if;
+  return null;
+end;
+$function$;
+
 -- The end check -----------------------------------------------------------------------------------
 do $check$
 declare
@@ -2643,7 +2938,7 @@ begin
     ('platform.return_rental(uuid,uuid,uuid,jsonb)',
       '9584f291c2dcfa8f752bc7cb565aafac'),
     ('platform.return_early(uuid,uuid,uuid,jsonb)',
-      '54f02992ebabe21731968a62c651e809'),
+      '259f3ee7cd31d6fcc3aaf50d70ef3fb8'),
     ('platform.revert_return(uuid,uuid,uuid)',
       '6554b45cfeae589f292e0879b2ff7342'),
     ('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)',
@@ -2654,8 +2949,14 @@ begin
       'e52318f884ed20800d2ba184ad9b7362'),
     ('platform.restore_order(uuid,uuid)',
       'bb9fcab5c8aaf53bd3ae6766abbb2c53'),
+    ('platform_private.order_charges_apply_credit()',
+      '5362443ace04862a9867df7fdbdd9a70'),
     ('platform_private.unit_uses(uuid,uuid[])',
-      '38a15b2e8ddcb71945f1b3acdc5619e9')) f(name, body)
+      '38a15b2e8ddcb71945f1b3acdc5619e9'),
+    ('platform_private.early_drops(uuid,uuid,uuid[],timestamptz)',
+      '49c825b27d6edb8b4b0cf45047ee0351'),
+    ('platform.early_return_drops(uuid,uuid,uuid,timestamptz)',
+      'a56dfd89582c409ff60fa314f2efc76c')) f(name, body)
   loop
     if not exists (
       select 1 from pg_proc p
@@ -2665,7 +2966,7 @@ begin
     end if;
   end loop;
   -- The same owner, rights and settings as before, for every role.
-  if (select count(*) from handover_before) <> 9 or exists (
+  if (select count(*) from handover_before) <> 10 or exists (
     select 1 from handover_before b
     left join pg_proc p on p.oid = b.oid
     where (p.prosecdef, p.provolatile, p.proowner, p.proacl::text, p.proconfig)

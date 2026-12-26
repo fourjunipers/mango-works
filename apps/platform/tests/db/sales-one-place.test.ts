@@ -178,6 +178,8 @@ const REVIEWED: Record<string, string> = {
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform.refund_order":
     "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
+  "platform.early_return_drops":
+    "What \"No charge\" would drop, what is open and what is paid of one rental's charges, for the window. No money moved, in no report. early-no-charge.test.ts.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
   "platform_private.record_chargeback":
@@ -209,7 +211,8 @@ const REVIEWED: Record<string, string> = {
 
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
-  "platform.return_early": "One order's figures, answered.",
+  "platform.return_early":
+    "One order's figures, answered; with \"No charge\" it writes credit_applied rows alone, 'nothing' in sales_moves(). early-no-charge.test.ts.",
   "platform.revert_return":
     "One order: what was paid on the charges it takes back.",
   "platform_private.edit_return":
@@ -573,6 +576,9 @@ describe("every kind of ledger row is decided", () => {
     ).toEqual([
       // A refund in one step (20270101003750): credit_applied rows only.
       "platform.refund_order",
+      // "No charge" (20270101003860): credit_applied rows only, for the months
+      // it drops. early-no-charge.test.ts holds the reports to the same rows.
+      "platform.return_early",
       ...[
         "apply_order_credit",
         "keep_written_off_credit",
