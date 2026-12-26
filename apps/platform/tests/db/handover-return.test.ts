@@ -153,3 +153,157 @@ describe("Return early: the same", () => {
     expect(await early(await out(-5, 0), 9)).toMatchObject({ ok: true });
   });
 });
+
+// ============================================================ the undo
+
+/** Customer A had the bike, two hours booked with half an hour left, and brought it back. */
+async function aBack() {
+  const bike = await vehicle(shop, 2);
+  const a = await order(shop, [
+    { product: bike.id, unit: bike.units[0], from: minutes(-120), to: minutes(30) },
+  ]);
+  await must(pickUp(staff(), shop, a.orderId));
+  await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+  return { a, bike };
+}
+const undo = (o: Booked) => answer(revertReturn(owner(), shop, o.orderId, o.rentalIds[0]));
+async function refused(a: Booked, by: Booked) {
+  const before = written(a.orderId);
+  expect(await undo(a)).toEqual({
+    ok: false,
+    reason: "bike_out_since",
+    order_id: by.orderId,
+    order_number: numberOf(by.orderId),
+  });
+  expect(written(a.orderId)).toBe(before);
+}
+
+describe("undo of a return, when the bike has gone out again", () => {
+  it("B has it, handed over before B's booked start: refused with B's number; B back again: refused too", async () => {
+    const { a, bike } = await aBack();
+    const b = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: minutes(30), to: minutes(600) },
+    ]);
+    await must(pickUp(staff(), shop, b.orderId));
+    await refused(a, b);
+    await must(returnRental(staff(), shop, b.orderId, b.rentalIds[0]));
+    await refused(a, b);
+  });
+
+  it("B's time touches A's booked end and nothing overlaps: refused all the same", async () => {
+    const bike = await vehicle(shop);
+    const first = between(-120, -1);
+    setGrace(shop, 60);
+    const a = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: first.start, to: first.end },
+    ]);
+    setGrace(shop, 0);
+    const b = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: first.end, to: minutes(600) },
+    ]);
+    await must(pickUpEnded(staff(), shop, a.orderId));
+    await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+    await must(pickUp(staff(), shop, b.orderId));
+    await refused(a, b);
+  });
+
+  it("C got it by a swap, on a rental picked up before A's return: refused, while it is out and once it is back", async () => {
+    const bike = await vehicle(shop, 2);
+    const c = await order(
+      shop,
+      [{ product: bike.id, unit: bike.units[1], from: minutes(-180), to: minutes(600) }],
+      { charge: 1000 },
+    );
+    const a = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: minutes(-120), to: minutes(30) },
+    ]);
+    await must(pickUp(staff(), shop, c.orderId));
+    await must(pickUp(staff(), shop, a.orderId));
+    await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+    await must(
+      swapUnit(staff(), shop, c.orderId, c.rentalIds[0], {
+        unit_id: bike.units[0],
+        was_unit_id: bike.units[1],
+        same_price: true,
+      }),
+    );
+    await refused(a, c);
+    await must(returnRental(staff(), shop, c.orderId, c.rentalIds[0]));
+    await refused(a, c);
+  });
+
+  it("the helmet of the rental went out again on another bike: refused", async () => {
+    const [mine, other, helmet] = [await vehicle(shop), await vehicle(shop), await gear(shop, 1)];
+    const with1 = (product: string, from: number, to: number) => {
+      const at = between(from, to);
+      return order(shop, [
+        { product, from: at.start, to: at.end },
+        { product: helmet, from: at.start, to: at.end, parent: 0, type: "gear" },
+      ]);
+    };
+    const a = await with1(mine.id, -120, 30);
+    await must(pickUp(staff(), shop, a.orderId));
+    await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+    const b = await with1(other.id, 30, 600);
+    await must(pickUp(staff(), shop, b.orderId));
+    await refused(a, b);
+  });
+});
+
+describe("undo of a return, when it hasn't", () => {
+  it("the bike is only booked for tomorrow: undone, and A has it again", async () => {
+    const { a, bike } = await aBack();
+    const next = between(1440, 2880);
+    await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: next.start, to: next.end },
+    ]);
+    expect(await undo(a)).toMatchObject({ ok: true, state: "picked_up" });
+    expect(reservationStates(a.orderId)).toBe("out");
+  });
+
+  it("another customer had it before A: undone", async () => {
+    const bike = await vehicle(shop);
+    const one = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: minutes(-300), to: minutes(-180) },
+    ]);
+    setGrace(shop, 600);
+    await must(pickUpEnded(staff(), shop, one.orderId));
+    setGrace(shop, 0);
+    // Back at its booked end, as it happened.
+    const done = sql(`
+      begin; set local session_replication_role = replica;
+      update platform.rentals set picked_up_at = starts_at, returned_at = ends_at, return_id = gen_random_uuid() where order_id = '${one.orderId}';
+      update platform.reservations set state = 'returned' where booking_id = '${one.orderId}';
+      commit;`);
+    if (done.failed) throw new Error(done.failed);
+    const a = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: minutes(-120), to: minutes(30) },
+    ]);
+    await must(pickUp(staff(), shop, a.orderId));
+    await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+    expect(await undo(a)).toMatchObject({ ok: true });
+  });
+
+  it("the bike A was swapped away from is with B: not looked at, A's last bike comes back to A", async () => {
+    const bike = await vehicle(shop, 2);
+    const a = await order(
+      shop,
+      [{ product: bike.id, unit: bike.units[0], from: minutes(-120), to: minutes(30) }],
+      { charge: 1000 },
+    );
+    await must(pickUp(staff(), shop, a.orderId));
+    await must(
+      swapUnit(staff(), shop, a.orderId, a.rentalIds[0], {
+        unit_id: bike.units[1],
+        was_unit_id: bike.units[0],
+        same_price: true,
+      }),
+    );
+    const b = await order(shop, [
+      { product: bike.id, unit: bike.units[0], from: minutes(1), to: minutes(600) },
+    ]);
+    await must(pickUp(staff(), shop, b.orderId));
+    await must(returnRental(staff(), shop, a.orderId, a.rentalIds[0]));
+    expect(await undo(a)).toMatchObject({ ok: true });
+  });
+});
