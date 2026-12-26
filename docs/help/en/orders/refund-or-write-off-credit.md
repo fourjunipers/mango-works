@@ -25,7 +25,7 @@ You can give money back whenever something was paid, not only what was paid too 
 2. Beside **Paid too much**, press **Refund**. Or press **Refund** under **More actions**: it is there as soon as something was paid.
 3. Type the **Amount**. What was paid too much is filled in. The lines below say what happens, for example **"The order then costs {then} (now {now})."** and **"{amount} was paid too much and goes first."**
 4. Choose how you give it back: **Cash**, **Transfer** or **Other**. **Credit card** is there when a payment was taken by credit card. Then give it back on the bank's terminal first: **"First on the terminal. This only notes it."**
-5. **Refund of** shows only when there is something to choose: a card payment, or a deposit the shop kept (**"From the deposit {amount} · {date}"**). Leave it on **Automatically** and the rental's payments are used. A kept deposit is used only when you choose it.
+5. **Refund of** shows only when there is something to choose: with **Credit card** the card payment, otherwise a deposit the shop kept (**"From the deposit {amount} · {date}"**). Leave it on **Automatically** and the rental's payments are used. A kept deposit is used only when you choose it.
 6. If you want, type a **Reason (if you want)**.
 7. Press **Refund {amount}**.
 
@@ -47,7 +47,7 @@ The payments list and the History show **Money kept**.
 
 - **"At most {amount}."** More than that can't be given back. For money of a kept deposit, choose it under **Refund of**.
 - **"Refund what was paid too much first."** The chosen payment has nothing paid too much on it while another does. Choose **Automatically**.
-- **"The order changed. Look again."** Someone took a payment, changed the order or refunded meanwhile. Nothing was refunded. The window shows the new numbers: check them, then press again.
+- **"Nothing was refunded. The order now costs {now}, not {was}. Check the payments before you press again."** Someone took a payment, changed the order or refunded meanwhile. The amount is empty again: look at the payments, and type it only if money still has to go back.
 - **"Give back the {credit} paid too much first, in cash or by transfer. Then the card."** What was paid too much was not paid by this card. Make two refunds.
 - **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**.
 - **"Nothing is paid too much on this order."**

@@ -8,6 +8,7 @@ import {
   refundPressOf,
   refundStays,
   refundSumOf,
+  whatChanged,
   type RefundSum,
   type RefundTyped,
 } from "./refund-limit";
@@ -194,6 +195,24 @@ describe("one press (rows 9, 9a and 10)", () => {
       expect(refundStays(reason)).toBe(true);
     for (const reason of ["not_allowed", "order_archived", "not_found", "key_reused", "no_answer", "server_error"])
       expect(refundStays(reason)).toBe(false);
+  });
+});
+
+describe("what changed, after credit_changed", () => {
+  const was = { total: 75_000, credit: 10_000 };
+  const answer = (more: object) => ({ ok: false as const, reason: "credit_changed", ...more });
+  it("the order costs something else: that, also when the credit changed too", () => {
+    const cost = { key: "changedCost", was: 75_000, now: 55_000 };
+    expect(whatChanged(was, answer({ total: 55_000, credit: 10_000 }))).toEqual(cost);
+    expect(whatChanged(was, answer({ total: 55_000, credit: 0 }))).toEqual(cost);
+  });
+  it("only what is paid too much changed: that number, 0 too", () => {
+    expect(whatChanged(was, answer({ total: 75_000, credit: 0 }))).toEqual({ key: "changedCredit", was: 10_000, now: 0 });
+  });
+  it("no numbers, the same numbers or another refusal: nothing to name", () => {
+    expect(whatChanged(was, answer({}))).toBeNull();
+    expect(whatChanged(was, answer(was))).toBeNull();
+    expect(whatChanged(was, { ok: false, reason: "try_again", total: 1, credit: 1 })).toBeNull();
   });
 });
 

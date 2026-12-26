@@ -19,6 +19,7 @@ import { useOrderFormat } from "./format";
  */
 export function RefusalMessage({
   refusal,
+  says,
   overlap,
   currency,
   timeZone,
@@ -31,6 +32,8 @@ export function RefusalMessage({
   unread,
 }: {
   refusal: RefusalAnswer;
+  /** The sheet's own sentence for it, where it knows more than the answer. */
+  says?: string;
   overlap?: Overlap | null;
   currency: string;
   timeZone: string;
@@ -81,7 +84,7 @@ export function RefusalMessage({
         "rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
       }
     >
-      {text}
+      {says ?? text}
     </p>
   );
 }

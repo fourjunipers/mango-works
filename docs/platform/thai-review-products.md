@@ -4190,7 +4190,9 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 | `OrderActions.money.toPayStays` | To pay stays {amount}. | ยอดที่ต้องชำระยังเป็น {amount} |
 | `OrderActions.money.refundSplit` | {deposit} from the deposit, {rental} from the rental's payments. | {deposit} จากเงินมัดจำ และ {rental} จากเงินที่ชำระค่าเช่า |
 | `OrderActions.money.refundAtMost` | At most {amount}. | ไม่เกิน {amount} |
-| `OrderActions.refusal.credit_changed` | The order changed. Look again. | ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง |
+| `OrderActions.refusal.credit_changed` | Nothing was refunded. The order changed. Check the payments before you press again. | ยังไม่มีการคืนเงิน ออเดอร์มีการเปลี่ยนแปลง โปรดตรวจสอบการชำระเงินก่อนกดอีกครั้ง |
+| `OrderActions.money.changedCost` | Nothing was refunded. The order now costs {now}, not {was}. Check the payments before you press again. | ยังไม่มีการคืนเงิน ตอนนี้ออเดอร์มีราคา {now} ไม่ใช่ {was} โปรดตรวจสอบการชำระเงินก่อนกดอีกครั้ง |
+| `OrderActions.money.changedCredit` | Nothing was refunded. {now} is paid too much now, not {was}. Check the payments before you press again. | ยังไม่มีการคืนเงิน ตอนนี้ชำระเกิน {now} ไม่ใช่ {was} โปรดตรวจสอบการชำระเงินก่อนกดอีกครั้ง |
 | `OrderActions.refusal.refund_other_payment` | What was paid too much belongs to another payment. Nothing was refunded: choose "Automatically". | เงินที่ชำระเกินเป็นของการชำระเงินรายการอื่น ยังไม่มีการคืนเงิน โปรดเลือก "อัตโนมัติ" |
 | `OrderActions.refusal.terminal_credit_elsewhere` | Give back the {credit} paid too much first, in cash or by transfer. Then the card. | คืนเงินที่ชำระเกิน {credit} ก่อน เป็นเงินสดหรือโอนเงิน แล้วจึงคืนเข้าบัตร |
 | `OrderActions.refusal.open_changed` | Someone else was changing this order. Nothing was saved: try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้อยู่ ยังไม่มีการบันทึก โปรดลองอีกครั้ง |

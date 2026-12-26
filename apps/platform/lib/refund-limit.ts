@@ -147,7 +147,27 @@ export function refundPressOf(
   return last && same ? last : { ...press, idempotencyKey: newKey() };
 }
 
-/** Nothing was stored, and another press can help: the form stays, with what was typed. */
+/** What the order's numbers are now, and what the window had shown. */
+export type RefundChanged = { key: "changedCost" | "changedCredit"; was: number; now: number };
+
+/**
+ * After credit_changed: what is no longer as it was shown. What the order
+ * costs first; else what is paid too much. Null: the answer names no other
+ * number.
+ */
+export function whatChanged(
+  shown: { total: number; credit: number },
+  { reason, total, credit }: { reason: string } & Record<string, unknown>,
+): RefundChanged | null {
+  if (reason !== "credit_changed") return null;
+  if (typeof total === "number" && total !== shown.total)
+    return { key: "changedCost", was: shown.total, now: total };
+  if (typeof credit === "number" && credit !== shown.credit)
+    return { key: "changedCredit", was: shown.credit, now: credit };
+  return null;
+}
+
+/** Nothing was stored, and another press can help: the form stays. Only after credit_changed the amount is typed again. */
 export const refundStays = (reason: string) =>
   [
     "credit_changed",

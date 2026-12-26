@@ -295,7 +295,9 @@ for (const width of [375, 1280])
       const card = await order(750, [750, "terminal"]);
       const w = await open(page, card.id);
       await w.amount.fill("200");
-      await expect(w.of.locator("option")).toHaveText(["Automatically", /^Credit card THB\s750\.00/]);
+      // In cash, or by transfer, no card payment is there to choose.
+      await expect(w.way("Cash")).toBeChecked();
+      await expect(w.of).toHaveCount(0);
       await w.way("Credit card").check();
       await expect(w.of.locator("option")).toHaveText([/^Credit card THB\s750\.00/]);
       await expect(w.lines).toContainText("First on the terminal. This only notes it.");
@@ -353,19 +355,31 @@ for (const width of [375, 1280])
       expect(await refunds(id)).toEqual(["200 cash of cash"]);
 
       await w.press.click();
-      await expect(w.says).toHaveText("The order changed. Look again.");
-      await expect(w.lines).toHaveText(`The order then costs ${M(350)} (now ${M(550)}).`);
-      await expect(w.amount).toHaveValue("200");
-      await expect(w.press).toBeEnabled();
+      await expect(w.says).toHaveText(
+        `Nothing was refunded. The order now costs ${M(550)}, not ${M(750)}. Check the payments before you press again.`,
+      );
+      // The amount is typed again: one more press alone gives nothing back.
+      await expect(w.amount).toHaveValue("");
+      await expect(w.press).toBeDisabled();
       await look(page, "row-09a");
+      await w.amount.press("Enter");
       await page.waitForTimeout(1_000);
       expect(sent).toHaveLength(1);
       expect(await refunds(id)).toEqual(["200 cash of cash"]);
+      await w.amount.fill("200");
+      await expect(w.lines).toHaveText(`The order then costs ${M(350)} (now ${M(550)}).`);
+      await expect(w.says).toContainText("Nothing was refunded.");
+      await expect(w.press).toBeEnabled();
 
-      // Row 9: a payment comes in; what it shows then is what it sends.
+      // Row 9: a payment comes in: only what is paid too much changed. What
+      // it shows then is what it sends.
       await pay(shop, id, 100);
       await w.press.click();
-      await expect(w.says).toHaveText("The order changed. Look again.");
+      await expect(w.says).toHaveText(
+        `Nothing was refunded. ${M(100)} is paid too much now, not ${M(0)}. Check the payments before you press again.`,
+      );
+      await expect(w.amount).toHaveValue("");
+      await w.amount.fill("200");
       await expect(w.lines.locator("p")).toHaveText([
         `${M(100)} was paid too much and goes first.`,
         `The order then costs ${M(450)} (now ${M(550)}).`,
@@ -376,6 +390,56 @@ for (const width of [375, 1280])
       expect(new Set(sent.map(keyOf)).size).toBe(3);
       expect(await sums(id)).toEqual({ total: 450, credit: 0, balance: 0 });
       await other.page.context().close();
+    });
+
+    test("row 9 with the order not to be read again: the numbers of the answer, and what is to pay stays", async ({
+      browser,
+    }) => {
+      const { id } = await order(750, [500, "cash"]);
+      const { page } = await as(browser);
+      const w = await open(page, id);
+      await w.amount.fill("200");
+      await expect(w.lines).toContainText(`To pay stays ${M(250)}.`);
+      // Another tablet's refund is stored; this one's next read is lost.
+      const other = await as(browser);
+      const o = await open(other.page, id);
+      await o.amount.fill("100");
+      await o.press.click();
+      await expect(o.dialog).toBeHidden();
+      await other.page.context().close();
+      await page.route("**/orders/**", (route) =>
+        route.request().method() === "POST" && !(route.request().postData() ?? "").includes('"idempotencyKey"')
+          ? route.abort("failed")
+          : route.fallback(),
+      );
+      await w.press.click();
+      await expect(w.says).toContainText(`The order now costs ${M(650)}, not ${M(750)}.`);
+      await w.amount.fill("200");
+      await expect(w.lines.locator("p")).toHaveText([
+        `The order then costs ${M(450)} (now ${M(650)}).`,
+        `To pay stays ${M(250)}.`,
+      ]);
+      await look(page, "row-09-not-read");
+      expect(await refunds(id)).toEqual(["100 cash of cash"]);
+    });
+
+    test("money that was kept can't be given back: the list and At most leave it out from the start", async ({
+      browser,
+    }) => {
+      const { id } = await order(750, [850, "terminal"]);
+      const { page, errors } = await as(browser);
+      await openOrder(page, id);
+      await page.getByTestId("paid-too-much").getByRole("button", { name: "Keep the money" }).click();
+      await page.getByRole("button", { name: /^Keep .*100\.00$/ }).click();
+      await expect(page.getByTestId("paid-too-much")).toHaveCount(0);
+      const w = await open(page, id);
+      await w.way("Credit card").check();
+      await expect(w.of.locator("option")).toHaveText([/^Credit card THB\s750\.00/]);
+      await w.amount.fill("800");
+      await expect(w.form).toContainText(`At most ${M(750)}.`);
+      await expect(w.press).toBeDisabled();
+      await look(page, "kept");
+      expect(errors).toEqual([]);
     });
 
     test("row 10: the answer is lost: the same request again, one refund, the order lowered once", async ({

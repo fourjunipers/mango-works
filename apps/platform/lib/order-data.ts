@@ -233,12 +233,15 @@ export async function readOrderLedger(
     const page = supabase
       .from("payments")
       .select(
-        "id, kind, method, amount, deposit_source_id, refunds_payment_id, received_at",
+        "id, kind, method, amount, deposit_source_id, refunds_payment_id, reverses_payment_id, received_at",
         { count: "exact" },
       )
       .eq("tenant_id", tenantId)
       .eq("order_id", orderId)
-      .in("kind", ["payment", "refund", "deposit_in", "deposit_out", "deposit_capture"])
+      .in("kind", [
+        "payment", "refund", "credit_write_off", "chargeback", "reversal",
+        "deposit_in", "deposit_out", "deposit_capture",
+      ])
       .order("id")
       .limit(size);
     return after === null ? page : page.gt("id", after);

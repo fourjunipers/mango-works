@@ -87,13 +87,13 @@ for (const width of [375, 1280])
     await expect(dialog.getByTestId("refund-terminal-first")).toHaveText(words.terminalFirst);
     await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toContainText(card);
     await look(page, `refund-${width}`);
-    // By card only its own payments can be chosen; by cash, Automatically.
+    // Its payments stand in the list only by card; in cash there is nothing to choose.
     const confirm = dialog.getByRole("button", { name: /^Refund .*500\.00$/ });
     const listed = dialog.getByLabel(words.refundOf).locator("option");
     await expect(listed).toHaveCount(1);
     await way(en.OrderPage.payments.method.cash).click();
     await expect(dialog.getByTestId("refund-terminal-first")).toHaveCount(0);
-    await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toHaveText(words.refundAuto);
+    await expect(dialog.getByLabel(words.refundOf)).toHaveCount(0);
     await expect(confirm).toBeEnabled();
     await way(card).click();
     await expect(dialog.getByLabel(words.refundOf).locator("option:checked")).toContainText(card);

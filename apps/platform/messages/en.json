@@ -3066,7 +3066,7 @@
       "chargeback_exceeds_payment": "That is more than the payment.",
       "write_off_not_kept": "That money can't be kept now.",
       "credit_refunded": "What was paid too much was refunded already.",
-      "credit_changed": "The order changed. Look again.",
+      "credit_changed": "Nothing was refunded. The order changed. Check the payments before you press again.",
       "refund_other_payment": "What was paid too much belongs to another payment. Nothing was refunded: choose \"Automatically\".",
       "dates_invalid": "Each return must be after its pickup.",
       "invalid_request": "The request wasn't complete. Reload and try again.",
@@ -3140,6 +3140,8 @@
       "fromDeposit": "From the deposit {amount} · {date}",
       "creditFirst": "{amount} was paid too much and goes first.",
       "thenCosts": "The order then costs {then} (now {now}).",
+      "changedCost": "Nothing was refunded. The order now costs {now}, not {was}. Check the payments before you press again.",
+      "changedCredit": "Nothing was refunded. {now} is paid too much now, not {was}. Check the payments before you press again.",
       "toPayStays": "To pay stays {amount}.",
       "refundSplit": "{deposit} from the deposit, {rental} from the rental's payments.",
       "refundAtMost": "At most {amount}."

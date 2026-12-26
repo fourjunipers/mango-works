@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import type { RefusalAnswer } from "@/lib/order-refusals";
-import type { RefundSum, RefundTyped } from "@/lib/refund-limit";
+import type { RefundChanged, RefundSum, RefundTyped } from "@/lib/refund-limit";
 import type { RefundablePayment } from "@/lib/refund-way";
 import { HistoryCard } from "./history-card";
 import { PaidTooMuch } from "./paid-too-much";
@@ -50,7 +50,7 @@ const paid: RefundSum = { total: 75_000, credit: 0, open: 0, payments: [cash] };
 const form = (
   typed: Partial<RefundTyped>,
   sum: Partial<RefundSum> = {},
-  more: { refusal?: RefusalAnswer; reading?: boolean; pending?: boolean } = {},
+  more: { refusal?: RefusalAnswer; changed?: RefundChanged; reading?: boolean; pending?: boolean } = {},
   locale: "en" | "th" = "en",
 ) =>
   html(
@@ -58,6 +58,7 @@ const form = (
       sum={{ ...paid, ...sum }}
       typed={{ amount: "", paymentId: "", method: "cash", note: "", ...typed }}
       refusal={more.refusal ?? null}
+      changed={more.changed ?? null}
       reading={more.reading ?? false}
       pending={more.pending ?? false}
       onType={vi.fn()}
@@ -138,10 +139,19 @@ describe("the refund window", () => {
 
   it("rows 9 and 9a: the order changed: said, with the new numbers; it waits while they are read", () => {
     const refusal = { ok: false as const, reason: "credit_changed", lowers: 20_000, credit: 0, total: 55_000 };
-    const page = form({ amount: "200" }, { total: 55_000 }, { refusal });
-    expect(text(page)).toContain("The order changed. Look again.");
-    expect(text(page)).toContain("The order then costs THB 350.00 (now THB 550.00).");
-    expect(sendable(page)).toBe(true);
+    const changed = { key: "changedCost" as const, was: 75_000, now: 55_000 };
+    const page = form({ amount: "" }, { total: 55_000 }, { refusal, changed });
+    expect(text(page)).toContain(
+      "Nothing was refunded. The order now costs THB 550.00, not THB 750.00. Check the payments before you press again.",
+    );
+    expect(sendable(page)).toBe(false);
+    expect(sendable(form({ amount: "200" }, { total: 55_000 }, { refusal, changed }))).toBe(true);
+    expect(text(form({}, {}, { refusal, changed: { key: "changedCredit", was: 10_000, now: 0 } }))).toContain(
+      "Nothing was refunded. THB 0.00 is paid too much now, not THB 100.00. Check the payments before you press again.",
+    );
+    expect(text(form({}, {}, { refusal }))).toContain(
+      "Nothing was refunded. The order changed. Check the payments before you press again.",
+    );
     expect(sendable(form({ amount: "200" }, {}, { refusal, reading: true }))).toBe(false);
     expect(sendable(form({ amount: "200" }, {}, { pending: true }))).toBe(false);
   });
@@ -153,11 +163,29 @@ describe("the refund window", () => {
     expect(text(page)).toContain("Refund that payment");
   });
 
+  it("row 11 with a card payment named while the money goes back in cash: no card in the list, only Automatically is said", () => {
+    const refusal = { ok: false as const, reason: "refund_other_payment", payment_id: "card" };
+    const page = form(
+      { amount: "200", paymentId: "dep" },
+      { payments: [pay("card", "terminal", 750), pay("dep", "deposit", 1500)] },
+      { refusal },
+    );
+    expect(text(page)).toContain('choose "Automatically"');
+    expect(text(page)).not.toContain("Refund that payment");
+    expect(page).not.toContain('<option value="card"');
+  });
+
+  it("a card payment is in the list only by card; Credit card stays while it is the way", () => {
+    const payments = [cash, pay("card", "terminal", 750)];
+    expect(form({ amount: "200" }, { payments })).not.toContain("refund-payment");
+    expect(ways(form({ method: "terminal", paymentId: "card" }, { payments: [{ ...payments[1], left: 0 }] }))).toContain("terminal");
+  });
+
   it("in Thai too, with no English left", () => {
     const page = form(
       { amount: "1700", paymentId: "dep" },
       { credit: 10_000, open: 100, total: 225_000, payments: [cash, pay("dep", "deposit", 1500), pay("card", "terminal", 5)] },
-      { refusal: { ok: false, reason: "credit_changed" } },
+      { refusal: { ok: false, reason: "credit_changed" }, changed: { key: "changedCredit", was: 1, now: 2 } },
       "th",
     );
     expect(text(page).replace(/THB/g, "")).not.toMatch(/[A-Za-z]{2}/);

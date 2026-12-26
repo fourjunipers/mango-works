@@ -89,10 +89,10 @@ describe("refusals in words", () => {
       refusalWords({ ok: false, reason: "credit_changed", credit: 10000 }, fmt),
     ).toEqual({ key: "credit_changed", values: { credit: "M(10000)" } });
     expect((en.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "The order changed. Look again.",
+      "Nothing was refunded. The order changed. Check the payments before you press again.",
     );
     expect((th.OrderActions.refusal as Record<string, string>).credit_changed).toBe(
-      "ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง",
+      "ยังไม่มีการคืนเงิน ออเดอร์มีการเปลี่ยนแปลง โปรดตรวจสอบการชำระเงินก่อนกดอีกครั้ง",
     );
   });
 
@@ -480,12 +480,12 @@ const rentalView = (id: string, stage: RentalView["stage"]): RentalView => ({
 describe("the order page's dialogs", () => {
   it("draws a deposit return or keep on what is left of each deposit taken", () => {
     const rows = [
-      { id: "in1", kind: "deposit_in", amount: 5000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
-      { id: "out1", kind: "deposit_out", amount: 2000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "cap1", kind: "deposit_capture", amount: 1000, method: null, refunds_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
-      { id: "in2", kind: "deposit_in", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
-      { id: "out2", kind: "deposit_out", amount: 3000, method: null, refunds_payment_id: null, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
-      { id: "pay", kind: "payment", amount: 9999, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "in1", kind: "deposit_in", amount: 5000, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
+      { id: "out1", kind: "deposit_out", amount: 2000, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "cap1", kind: "deposit_capture", amount: 1000, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: "in1", received_at: "2026-12-02T00:00:00Z" },
+      { id: "in2", kind: "deposit_in", amount: 3000, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: null, received_at: "2026-12-03T00:00:00Z" },
+      { id: "out2", kind: "deposit_out", amount: 3000, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: "in2", received_at: "2026-12-04T00:00:00Z" },
+      { id: "pay", kind: "payment", amount: 9999, method: null, refunds_payment_id: null, reverses_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" },
     ];
     expect(depositSourcesOf(rows)).toEqual([
       { id: "in1", amount: 5000, left: 2000, at: "2026-12-01T00:00:00Z" },

@@ -16,6 +16,8 @@ export type LedgerRow = {
   amount: number;
   deposit_source_id: string | null;
   refunds_payment_id: string | null;
+  /** What a chargeback or a reversal takes back. */
+  reverses_payment_id: string | null;
   received_at: string;
 };
 

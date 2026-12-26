@@ -15,7 +15,7 @@ export type RefundablePayment = {
   method: PaymentMethod | null;
   /** Minor units, as paid. */
   amount: number;
-  /** What its refunds have left of it. */
+  /** What is left of it to give back. */
   left: number;
   receivedAt: string;
 };
@@ -26,19 +26,31 @@ export type RefundChoice = {
   method: RefundWay;
 };
 
-/** The order's payments, each with what its refunds have left. */
+/**
+ * The order's payments, each with what is left of it: less what was refunded
+ * and kept of it and charged back on it, unless that was reversed. The same
+ * sum as the database's platform_private.payment_money().
+ */
 export function refundablePayments(rows: readonly LedgerRow[]): RefundablePayment[] {
+  const reversed = new Set(
+    rows.filter((r) => r.kind === "reversal").map((r) => r.reverses_payment_id),
+  );
+  const outOf = (id: string) =>
+    rows
+      .filter(
+        (x) =>
+          ((["refund", "credit_write_off"].includes(x.kind) && x.refunds_payment_id === id) ||
+            (x.kind === "chargeback" && x.reverses_payment_id === id)) &&
+          !reversed.has(x.id),
+      )
+      .reduce((sum, x) => sum + x.amount, 0);
   return rows
     .filter((r) => r.kind === "payment")
     .map((r) => ({
       id: r.id,
       method: r.method,
       amount: r.amount,
-      left:
-        r.amount -
-        rows
-          .filter((x) => x.kind === "refund" && x.refunds_payment_id === r.id)
-          .reduce((sum, x) => sum + x.amount, 0),
+      left: r.amount - outOf(r.id),
       receivedAt: r.received_at,
     }));
 }
@@ -68,20 +80,6 @@ export function refundStart(
 }
 
 /**
- * A payment is chosen: a card payment suggests the card. Any other leaves
- * the way as staff set it, Credit card too: money given back on the terminal
- * must never turn into cash by itself.
- */
-export function choosePayment(
-  paymentId: string,
-  method: RefundWay,
-  payments: readonly RefundablePayment[],
-): RefundChoice {
-  const chosen = payments.find((p) => p.id === paymentId);
-  return { paymentId, method: chosen?.method === "terminal" ? "terminal" : method };
-}
-
-/**
  * A way is chosen: the card names the one card payment; of several, staff do.
  * The card left again, its payment is no longer named.
  */
@@ -99,18 +97,12 @@ export function chooseWay(
   return { paymentId: cards.length === 1 ? cards[0].id : "", method };
 }
 
-/** By card without a card payment named: the database would refuse it. */
-export const refundNeedsPayment = (
-  method: RefundWay,
-  paymentId: string,
-  payments: readonly RefundablePayment[],
-) => method === "terminal" && !byCard(payments).some((p) => p.id === paymentId);
-
 /**
- * The rows of "Refund of": "Automatically", each card payment and each kept
- * deposit with money left. Between ordinary payments there is no choice; one
- * is a row only while it is chosen, after the database named it. By card,
- * only what the terminal took. Null: nothing to choose, no list.
+ * The rows of "Refund of". By card: what the terminal took, and nothing
+ * else. Any other way: "Automatically" and each kept deposit with money left,
+ * never a card payment, so naming a payment can't change the way staff chose.
+ * Between ordinary payments there is no choice; one is a row only while it is
+ * chosen, after the database named it. Null: nothing to choose, no list.
  */
 export function refundRows(
   payments: readonly RefundablePayment[],
@@ -119,7 +111,7 @@ export function refundRows(
   if (method === "terminal") return { automatically: false, payments: byCard(payments) };
   const rows = payments.filter(
     (p) =>
-      p.id === paymentId || ((p.method === "terminal" || p.method === "deposit") && p.left > 0),
+      p.method !== "terminal" && (p.id === paymentId || (p.method === "deposit" && p.left > 0)),
   );
   return rows.length ? { automatically: true, payments: rows } : null;
 }

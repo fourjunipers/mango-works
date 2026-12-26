@@ -13,13 +13,14 @@ import {
   refundPressOf,
   refundStays,
   refundSumOf,
+  whatChanged,
+  type RefundChanged,
   type RefundLine,
   type RefundPress,
   type RefundSum,
   type RefundTyped,
 } from "@/lib/refund-limit";
 import {
-  choosePayment,
   chooseWay,
   mayRefundByCard,
   refundRows,
@@ -88,6 +89,7 @@ function RefundForm({ order, payments, read, pending, onSend }: Props) {
   const [reading, setReading] = useState(true);
   const [typed, setTyped] = useState<RefundTyped | null>(null);
   const [refusal, setRefusal] = useState<RefusalAnswer | null>(null);
+  const [changed, setChanged] = useState<RefundChanged | null>(null);
   // The database's own "at most", for the payment and the way it was said of.
   const [cap, setCap] = useState<{ paymentId: string; method: string; left: number } | null>(null);
   const last = useRef<RefundPress | null>(null);
@@ -141,9 +143,12 @@ function RefundForm({ order, payments, read, pending, onSend }: Props) {
     if (answer.reason === "credit_changed") {
       const now =
         typeof total === "number" && typeof credit === "number"
-          ? { ...sum, total, credit, open: 0 }
+          ? { ...sum, total, credit }
           : sum;
+      setChanged(whatChanged(sum, answer));
       setSum(now);
+      // Typed again, so that a second press alone gives nothing back.
+      setTyped((was) => was && { ...was, amount: "" });
       setCap(null);
       setReading(true);
       void readAgain(now);
@@ -156,12 +161,14 @@ function RefundForm({ order, payments, read, pending, onSend }: Props) {
       typed={typed}
       cap={limit}
       refusal={refusal}
+      changed={changed}
       reading={reading}
       pending={pending}
       currency={order.currency}
       timeZone={order.timeZone}
       onType={(more) => {
-        setRefusal(null);
+        // That the order changed is said until the next press.
+        setRefusal((was) => (was?.reason === "credit_changed" ? was : null));
         setTyped({ ...typed, ...more });
       }}
       onSend={() => {
@@ -185,6 +192,7 @@ export function RefundFields({
   typed,
   cap,
   refusal,
+  changed,
   reading,
   pending,
   currency,
@@ -196,6 +204,8 @@ export function RefundFields({
   typed: RefundTyped;
   cap?: number | null;
   refusal: RefusalAnswer | null;
+  /** After credit_changed: which number, when the answer names one. */
+  changed?: RefundChanged | null;
   /** The numbers are being read again: nothing is sent until they are there. */
   reading: boolean;
   pending: boolean;
@@ -217,7 +227,15 @@ export function RefundFields({
     : c.tooMuch
       ? t("refundAtMost", { amount: f.money(c.atMost) })
       : null;
-  const offered = refusal && payments.find((p) => p.id === offeredPayment(refusal, payments));
+  // A card payment is named only by card: then the refusal's own words say
+  // "Automatically".
+  const offered =
+    refusal &&
+    payments.find((p) => p.id === offeredPayment(refusal, payments) && p.method !== "terminal");
+  const says =
+    refusal?.reason === "credit_changed" && changed
+      ? t(changed.key, { was: f.money(changed.was), now: f.money(changed.now) })
+      : undefined;
   const ready = c.ready && !reading && !pending;
   const line = (l: RefundLine) => {
     switch (l.key) {
@@ -262,7 +280,7 @@ export function RefundFields({
         </div>
       ) : (
         refusal && (
-          <RefusalMessage refusal={refusal} action="money" currency={currency} timeZone={timeZone} />
+          <RefusalMessage refusal={refusal} says={says} action="money" currency={currency} timeZone={timeZone} />
         )
       )}
       <div>
@@ -295,7 +313,7 @@ export function RefundFields({
         <legend className="sr-only">{t("method")}</legend>
         <div className="flex flex-wrap gap-x-5">
           {(["cash", "transfer", "terminal", "other"] as const)
-            .filter((way) => way !== "terminal" || mayRefundByCard(payments))
+            .filter((way) => way !== "terminal" || way === method || mayRefundByCard(payments))
             .map((way) => (
               <label key={way} className="flex min-h-11 items-center gap-2">
                 <input
@@ -320,7 +338,7 @@ export function RefundFields({
             id="refund-payment"
             className={cn(field, "min-w-0 sm:max-w-72")}
             value={chosen}
-            onChange={(e) => onType(choosePayment(e.target.value, method, payments))}
+            onChange={(e) => onType({ paymentId: e.target.value })}
           >
             {rows.automatically ? (
               <option value="">{t("refundAuto")}</option>
