@@ -487,10 +487,10 @@ describe("Canceled, on Send", () => {
   });
 
   it("counts among the shop's 50 a day by hand, and is refused after them; 'Booked' is not", async () => {
-    const { id } = await booked();
+    const { id, customer } = await booked();
     await cancelIt(id);
-    sqlValue(`insert into platform.notification_outbox (tenant_id, kind, recipient, dedupe_key, payload)
-      select '${shop.id}', 'paper', 'customer', 'paper:filler-' || n, '{}' from generate_series(1, 50) n;
+    sqlValue(`insert into platform.notification_outbox (tenant_id, customer_id, kind, recipient, dedupe_key, payload)
+      select '${shop.id}', '${customer}', 'paper', 'customer', 'paper:filler-' || n, '{}' from generate_series(1, 50) n;
       update platform.notification_outbox set status = 'sent', sent_at = now(), held_reason = null
       where tenant_id = '${shop.id}' and kind = 'paper';`);
     expect(await press(id)).toEqual({ ok: false, reason: "too_many_today" });

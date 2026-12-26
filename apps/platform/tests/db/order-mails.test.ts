@@ -318,7 +318,8 @@ describe("the signed agreement", () => {
     expect(Object.keys(forMail.agreement).sort()).toEqual(
       ["answer", "content", "details", "drawing", "erased_at", "language", "signed_at", "strokes", "texts", "way"]);
     expect(forMail.agreement.content).toEqual(inApp.content);
-    const { passport_number: _, ...details } = inApp.details as Record<string, unknown>;
+    const details = { ...(inApp.details as Record<string, unknown>) };
+    delete details.passport_number;
     expect(forMail.agreement.details).toEqual(details);
   });
 });
@@ -450,11 +451,15 @@ describe("the shop's own address", () => {
 describe("a day's limits for what is sent by hand", () => {
   /** Emails sent by hand for another order of the shop, `count` of them. */
   const earlier = (count: number, kind = "paper", more = "") =>
-    owner(`insert into platform.notification_outbox (tenant_id, kind, recipient, dedupe_key, payload)
-      select '${shop.id}', '${kind}', 'customer', '${kind}:filler-' || gen_random_uuid(), '{}' from generate_series(1, ${count});
+    owner(`insert into platform.notification_outbox (tenant_id, customer_id, kind, recipient, dedupe_key, payload)
+      select '${shop.id}', '${filler}', '${kind}', 'customer', '${kind}:filler-' || gen_random_uuid(), '{}' from generate_series(1, ${count});
       update platform.notification_outbox set status = 'sent', sent_at = now(), held_reason = null
       where tenant_id = '${shop.id}' and dedupe_key like '%:filler-%'; ${more}`);
   const refused = { ok: false, reason: "too_many_today" };
+  let filler: string;
+  beforeAll(async () => {
+    filler = await person(shop, { email: address() });
+  });
 
   it("one paper 5 times in 24 hours; another paper still goes, and this one tomorrow", async () => {
     const o = await paid();
@@ -538,8 +543,12 @@ describe("Delete customer and the fingerprints of an address", () => {
     await run();
     await cameBack(rowsOf(o.order)[0]!.id, [email]);
     expect(prints(o.order)).toBe("1 1");
+    // Nothing open on it: an order that runs keeps its customer from being deleted.
+    owner(`update platform.orders set status = 'archived', archived_at = now() where id = '${o.order}';`);
     return o;
   };
+  const erased = async (customer: string) =>
+    expect(await deleteCustomer(shop, customer, { acknowledge_money: true })).toMatchObject({ ok: true });
   beforeEach(() => {
     owner(`delete from platform_private.returned_addresses where tenant_id = '${shop.id}';`);
   });
@@ -548,7 +557,7 @@ describe("Delete customer and the fingerprints of an address", () => {
     expect(listed()).toBe("2");
     expect(await mergeInto(shop, o.customer, m.customer)).toMatchObject({ ok: true });
     owner(`update platform.customers set email = '${address()}' where id = '${o.customer}';`);
-    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    await erased(o.customer);
     expect([prints(o.order), prints(m.order), listed()]).toEqual(["0 0", "0 0", "0"]);
     // A report that comes late brings none back.
     await cameBack(rowsOf(o.order)[0]!.id, [o.email]);
@@ -557,17 +566,18 @@ describe("Delete customer and the fingerprints of an address", () => {
   it("another customer of the shop still has the address: they stay, until that one is deleted too", async () => {
     const o = await blocked();
     const twin = await person(shop, { email: o.email });
-    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    await erased(o.customer);
     expect([prints(o.order), listed()]).toEqual(["1 1", "1"]);
-    await deleteCustomer(shop, twin);
+    await erased(twin);
     expect(listed()).toBe("0");
   });
   it("another customer's stay, and another shop's", async () => {
     const [o, b] = [await blocked(), await blocked()];
     owner(`insert into platform_private.returned_addresses (tenant_id, address, why, reported_at)
       values ('${other.id}', platform_private.address_print('${other.id}', '${o.email}'), 'returned', now());`);
-    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    await erased(o.customer);
     expect([prints(b.order), listed(), listed(other)]).toEqual(["1 1", "1", "1"]);
+    owner(`delete from platform_private.returned_addresses where tenant_id = '${other.id}';`);
   });
 });
 
@@ -604,6 +614,7 @@ describe("an email that came back", () => {
     expect((await run()).sent.map((e) => e.to)).toEqual([[o.email]]);
   });
   it("a passing one (a full mailbox) marks that email alone; a lasting one after it blocks the address", async () => {
+    owner(`delete from platform_private.returned_addresses where tenant_id = '${shop.id}';`);
     const o = await sentOne();
     await cameBack(o.id, [o.email], "returned", serviceClient(), false);
     expect(await mailsOf(o.order)).toMatchObject({ returned: null, messages: [{ state: "returned", returned_why: "returned" }] });
