@@ -29,6 +29,10 @@
 --   place_early_drops() sets each amount against the charge it came from. The
 --   trigger order_charges_apply_credit() leaves that one charge alone
 --   (platform.early_drop, transaction-local); nothing else sets it.
+-- Limits of size on what an order, a product and a unit store, and on one
+--   call: import_fleet() takes 1,000 models and 1,000 vehicles
+--   (invalid_request), save_price_rule() a list of 5,000 products
+--   (invalid_season).
 --
 -- Bodies alone, each behind a guard, and the same order of locks. One lock is
 -- new: restore_order() takes the customer's row for key share, in its place
@@ -62,7 +66,11 @@ begin
     ('platform.restore_order(uuid,uuid)',
       '08f309023a34d415330b05db1f5d8ba9'),
     ('platform_private.order_charges_apply_credit()',
-      '9805c1da91acadba97e37b761c4e95b8')) f(name, body)
+      '9805c1da91acadba97e37b761c4e95b8'),
+    ('platform.import_fleet(uuid,jsonb,jsonb)',
+      'ec892f46e5a350757892266ca53d0cdf'),
+    ('platform.save_price_rule(uuid,jsonb)',
+      '9f6969873cd329018548425984dab673')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -85,7 +93,9 @@ where p.oid = any (array[
   to_regprocedure('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)'),
   to_regprocedure('platform.set_stock_quantity(uuid,uuid,integer)'),
   to_regprocedure('platform.restore_order(uuid,uuid)'),
-  to_regprocedure('platform_private.order_charges_apply_credit()')]);
+  to_regprocedure('platform_private.order_charges_apply_credit()'),
+  to_regprocedure('platform.import_fleet(uuid,jsonb,jsonb)'),
+  to_regprocedure('platform.save_price_rule(uuid,jsonb)')]);
 
 -- When each of these units was really with a customer -------------------------------------------
 -- One row for each hand-over: from the rental's pickup or the start of that
@@ -350,6 +360,41 @@ end;
 $function$;
 revoke all on function platform.early_return_drops(uuid, uuid, uuid, timestamptz) from public, anon;
 grant execute on function platform.early_return_drops(uuid, uuid, uuid, timestamptz) to authenticated, service_role;
+
+-- Limits of size ------------------------------------------------------------------------------
+-- Far over what any screen sends. Counted here first: a row over one of them
+-- stops this migration with the column's name, and nothing of it is kept.
+do $sizes$
+declare
+  v record;
+begin
+  for v in
+    select 'order_lines.note' as col, count(*) as n from platform.order_lines where length(note) > 2000
+    union all select 'order_lines.snapshot', count(*) from platform.order_lines where length(snapshot::text) > 65536
+    union all select 'order_charges.snapshot', count(*) from platform.order_charges where length(snapshot::text) > 1000000
+    union all select 'order_charges.rate_groups', count(*) from platform.order_charges where length(rate_groups::text) > 16384
+    union all select 'products.photos', count(*) from platform.products where length(array_to_string(photos, '')) > 3600
+    union all select 'units.qr_token', count(*) from platform.units where length(qr_token) > 64
+  loop
+    if v.n > 0 then
+      raise exception 'handover: % rows over the limit of platform.%', v.n, v.col;
+    end if;
+  end loop;
+end;
+$sizes$;
+
+alter table platform.order_lines
+  add constraint order_lines_note_size check (length(note) <= 2000),
+  add constraint order_lines_snapshot_size check (length(snapshot::text) <= 65536);
+-- One charge holds the prices of every bike on it: 200 bikes, the most an
+-- order takes, stay far under this.
+alter table platform.order_charges
+  add constraint order_charges_snapshot_size check (length(snapshot::text) <= 1000000),
+  add constraint order_charges_rate_groups_size check (length(rate_groups::text) <= 16384);
+alter table platform.products
+  add constraint products_photos_size check (length(array_to_string(photos, '')) <= 3600);
+alter table platform.units
+  add constraint units_qr_token_size check (length(qr_token) <= 64);
 
 -- pick_up(): a booking whose time is over ---------------------------------------------------------
 create or replace function platform.pick_up(
@@ -2953,6 +2998,206 @@ begin
 end;
 $function$;
 
+-- import_fleet(): 1,000 models and 1,000 vehicles in one call -------------------------------------
+create or replace function platform.import_fleet(p_tenant_id uuid, p_models jsonb, p_units jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_currency text;
+  v_models int;
+  v_units int;
+begin
+  if not platform_private.has_role(p_tenant_id, '{owner,manager}') then
+    raise exception 'only_owner_or_manager' using errcode = '42501';
+  end if;
+  if (case when jsonb_typeof(p_models) = 'array' then jsonb_array_length(p_models) > 1000 end)
+    or (case when jsonb_typeof(p_units) = 'array' then jsonb_array_length(p_units) > 1000 end)
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  select currency into v_currency from platform.tenants where id = p_tenant_id;
+
+  insert into platform.products (id, tenant_id, catalog_id, name, make, model, vehicle_type, cc, transmission, categories)
+  select m.id, p_tenant_id, m.catalog_id, m.name, m.make, m.model, m.vehicle_type, m.cc, m.transmission,
+    coalesce(m.categories, '{}')
+  from jsonb_to_recordset(coalesce(p_models, '[]')) as m (
+    id uuid, catalog_id uuid, name text, make text, model text, vehicle_type text,
+    cc int, transmission public.transmission, categories text[]
+  );
+  get diagnostics v_models = row_count;
+
+  with incoming as (
+    select gen_random_uuid() as id, u.*
+    from jsonb_to_recordset(coalesce(p_units, '[]')) as u (
+      product_id uuid, location_id uuid, plate text, plate_pending boolean,
+      frame_number text, engine_number text, colour text, model_year smallint,
+      current_odometer_km numeric, purchase_date date, purchase_price bigint,
+      purchased_from text
+    )
+  ),
+  added as (
+    insert into platform.units (
+      id, tenant_id, product_id, location_id, plate, plate_pending, frame_number,
+      engine_number, colour, model_year, current_odometer_km
+    )
+    select id, p_tenant_id, product_id, location_id, plate, coalesce(plate_pending, plate is null),
+      frame_number, engine_number, colour, model_year, coalesce(current_odometer_km, 0)
+    from incoming
+    returning id
+  ),
+  money as (
+    insert into platform.unit_financials (
+      tenant_id, unit_id, currency, purchase_date, purchase_price, purchased_from
+    )
+    select p_tenant_id, i.id, v_currency, i.purchase_date, i.purchase_price, i.purchased_from
+    from incoming i
+    where i.purchase_date is not null or i.purchase_price is not null or i.purchased_from is not null
+    returning 1
+  )
+  select count(*) into v_units from added;
+
+  perform platform_private.audit(p_tenant_id, 'fleet', p_tenant_id::text, 'import',
+    null, jsonb_build_object('products', v_models, 'units', v_units));
+  return jsonb_build_object('products', v_models, 'units', v_units);
+end;
+$function$
+;
+
+-- save_price_rule(): a list of 5,000 products -----------------------------------------------------
+create or replace function platform.save_price_rule(p_tenant_id uuid, p_rule jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_row platform.price_rules;
+  v_id uuid;
+  v_key text;
+  v_before jsonb;
+  v_after jsonb;
+begin
+  if p_rule is null or jsonb_typeof(p_rule) <> 'object' then
+    raise exception 'invalid_season' using errcode = '22023';
+  end if;
+  if not platform_private.has_role(p_tenant_id, platform_private.pricing_roles('write')) then
+    raise exception 'only_owner_or_manager' using errcode = '42501';
+  end if;
+  for v_key in select jsonb_object_keys(p_rule) loop
+    if v_key not in (
+      'id', 'name', 'starts_on', 'ends_on', 'repeats_yearly', 'adjust_bp', 'all_products',
+      'active', 'product_ids', 'delete'
+    ) then
+      raise exception 'invalid_season' using errcode = '22023';
+    end if;
+  end loop;
+  if p_rule ? 'name' and jsonb_typeof(p_rule -> 'name') <> 'string'
+    or p_rule ? 'starts_on' and jsonb_typeof(p_rule -> 'starts_on') <> 'null' and (case
+      when jsonb_typeof(p_rule -> 'starts_on') = 'string'
+        and (p_rule ->> 'starts_on') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      then not pg_catalog.pg_input_is_valid(p_rule ->> 'starts_on', 'date')
+      else true
+    end)
+    or p_rule ? 'ends_on' and jsonb_typeof(p_rule -> 'ends_on') <> 'null' and (case
+      when jsonb_typeof(p_rule -> 'ends_on') = 'string'
+        and (p_rule ->> 'ends_on') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      then not pg_catalog.pg_input_is_valid(p_rule ->> 'ends_on', 'date')
+      else true
+    end)
+    or p_rule ? 'repeats_yearly' and jsonb_typeof(p_rule -> 'repeats_yearly') <> 'boolean'
+    or p_rule ? 'all_products' and jsonb_typeof(p_rule -> 'all_products') <> 'boolean'
+    or p_rule ? 'active' and jsonb_typeof(p_rule -> 'active') <> 'boolean'
+    or p_rule ? 'delete' and jsonb_typeof(p_rule -> 'delete') <> 'boolean'
+    or p_rule ? 'adjust_bp' and (
+      jsonb_typeof(p_rule -> 'adjust_bp') <> 'number'
+      or (p_rule ->> 'adjust_bp') !~ '^-?[0-9]{1,6}$'
+    )
+    or p_rule ? 'product_ids' and (
+      jsonb_typeof(p_rule -> 'product_ids') <> 'array'
+      or (case when jsonb_typeof(p_rule -> 'product_ids') = 'array'
+        then jsonb_array_length(p_rule -> 'product_ids') > 5000 end)
+      or exists (
+        select 1 from jsonb_array_elements(p_rule -> 'product_ids') e
+        where jsonb_typeof(e) <> 'string'
+          or (e #>> '{}') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      )
+    )
+  then
+    raise exception 'invalid_season' using errcode = '22023';
+  end if;
+  v_id := platform_private.json_uuid(p_rule, 'id', 'invalid_season');
+
+  if v_id is null then
+    if not (p_rule ? 'name' and p_rule ? 'starts_on' and p_rule ? 'ends_on' and p_rule ? 'adjust_bp')
+      or p_rule ->> 'starts_on' is null or p_rule ->> 'ends_on' is null
+      or coalesce((p_rule ->> 'delete')::boolean, false)
+    then
+      raise exception 'invalid_season' using errcode = '22023';
+    end if;
+    insert into platform.price_rules (
+      tenant_id, name, starts_on, ends_on, repeats_yearly, adjust_bp, all_products, active
+    )
+    values (
+      p_tenant_id, btrim(p_rule ->> 'name'), (p_rule ->> 'starts_on')::date,
+      (p_rule ->> 'ends_on')::date, coalesce((p_rule ->> 'repeats_yearly')::boolean, false),
+      (p_rule ->> 'adjust_bp')::int, coalesce((p_rule ->> 'all_products')::boolean, false),
+      coalesce((p_rule ->> 'active')::boolean, true)
+    )
+    returning * into v_row;
+    v_id := v_row.id;
+  else
+    select * into v_row from platform.price_rules
+    where id = v_id and tenant_id = p_tenant_id
+    for update;
+    if not found then
+      raise exception 'invalid_season' using errcode = '22023';
+    end if;
+    if coalesce((p_rule ->> 'delete')::boolean, false) then
+      delete from platform.price_rules where id = v_id;
+      return v_id;
+    end if;
+    update platform.price_rules
+    set name = case when p_rule ? 'name' then btrim(p_rule ->> 'name') else name end,
+        starts_on = coalesce((p_rule ->> 'starts_on')::date, starts_on),
+        ends_on = coalesce((p_rule ->> 'ends_on')::date, ends_on),
+        repeats_yearly = coalesce((p_rule ->> 'repeats_yearly')::boolean, repeats_yearly),
+        adjust_bp = coalesce((p_rule ->> 'adjust_bp')::int, adjust_bp),
+        all_products = coalesce((p_rule ->> 'all_products')::boolean, all_products),
+        active = coalesce((p_rule ->> 'active')::boolean, active)
+    where id = v_id
+    returning * into v_row;
+  end if;
+
+  -- The products it names: the whole list replaced, in product-id order. A
+  -- season for every product names none.
+  if p_rule ? 'product_ids' or v_row.all_products then
+    select coalesce(jsonb_agg(l.product_id order by l.product_id), '[]'::jsonb) into v_before
+    from platform.price_rule_products l
+    where l.rule_id = v_id;
+    delete from platform.price_rule_products where rule_id = v_id;
+    if not v_row.all_products then
+      insert into platform.price_rule_products (rule_id, product_id, tenant_id)
+      select distinct v_id, (e #>> '{}')::uuid, p_tenant_id
+      from jsonb_array_elements(coalesce(p_rule -> 'product_ids', '[]'::jsonb)) e
+      order by 2;
+    end if;
+    select coalesce(jsonb_agg(l.product_id order by l.product_id), '[]'::jsonb) into v_after
+    from platform.price_rule_products l
+    where l.rule_id = v_id;
+    if v_after is distinct from v_before then
+      perform platform_private.audit(
+        p_tenant_id, 'price_rules', v_id::text, 'price_rule_change',
+        jsonb_build_object('products', v_before),
+        jsonb_build_object('products', v_after)
+      );
+    end if;
+  end if;
+  return v_id;
+end;
+$function$;
+
 -- The end check -----------------------------------------------------------------------------------
 do $check$
 declare
@@ -2979,6 +3224,10 @@ begin
       'bb9fcab5c8aaf53bd3ae6766abbb2c53'),
     ('platform_private.order_charges_apply_credit()',
       '5362443ace04862a9867df7fdbdd9a70'),
+    ('platform.import_fleet(uuid,jsonb,jsonb)',
+      '1874533d4ce0e183267f7f93b0768bf5'),
+    ('platform.save_price_rule(uuid,jsonb)',
+      '9557127c5183a2a04a399f79d5ebe6d5'),
     ('platform_private.unit_uses(uuid,uuid[])',
       '38a15b2e8ddcb71945f1b3acdc5619e9'),
     ('platform_private.early_drops(uuid,uuid,uuid[],timestamptz)',
@@ -2996,7 +3245,7 @@ begin
     end if;
   end loop;
   -- The same owner, rights and settings as before, for every role.
-  if (select count(*) from handover_before) <> 10 or exists (
+  if (select count(*) from handover_before) <> 12 or exists (
     select 1 from handover_before b
     left join pg_proc p on p.oid = b.oid
     where (p.prosecdef, p.provolatile, p.proowner, p.proacl::text, p.proconfig)
