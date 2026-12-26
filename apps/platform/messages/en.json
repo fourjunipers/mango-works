@@ -3010,6 +3010,8 @@
       "stock_below_zero": "An item for sale has run out of stock.",
       "not_out": "This rental isn't out.",
       "not_returned": "This rental hasn't been returned.",
+      "bike_out_since": "This vehicle has gone out again since, on order {number}, so the return can't be undone.",
+      "bike_out_since_return": "This vehicle was on order {number} by then. Type the time it really came back.",
       "check_voided": "This reading was undone or corrected meanwhile. Nothing was saved: look at the order again.",
       "in_the_future": "That time is in the future.",
       "before_pickup": "That time is before the pickup.",
