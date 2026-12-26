@@ -12,7 +12,7 @@ import type {
   OrderView,
 } from "@/lib/order-view";
 import { holdRanOut } from "@/lib/order-page";
-import { isOnlineChannel } from "@/lib/order-refusals";
+import { isOnlineChannel, reservedAgain } from "@/lib/order-refusals";
 import { withoutHiddenMore } from "@/lib/pilot-hide";
 import { Chip, When, type Tone } from "./bits";
 import { useOrderFormat } from "./format";
@@ -80,7 +80,7 @@ export function OrderHeader({
     ? (main.action === "pick_up" || main.action === "return") &&
       main.productName
       ? t(`main.${main.action}Named`, { name: main.productName })
-      : t(`main.${main.action}`)
+      : t(`main.${main.action === "restore" && reservedAgain(order) ? "restoreOnline" : main.action}`)
     : null;
 
   return (

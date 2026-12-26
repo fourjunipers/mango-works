@@ -162,6 +162,20 @@ describe("pickUp()", () => {
     expect(request()).toEqual({ rental_ids: [RENTAL] });
   });
 
+  it("before the start: the yes goes along, and only then", async () => {
+    await pickUp(base, [RENTAL], [reading], true);
+    expect(request()).toEqual({
+      rental_ids: [RENTAL],
+      early: true,
+      checks: [{ rental_id: RENTAL, ...IN_KM }],
+    });
+    await pickUp(base, null, null, true);
+    expect(request()).toEqual({ early: true });
+    // Only a true yes: whatever else a caller sends is none.
+    await pickUp(base, [RENTAL], null, "yes" as never);
+    expect(request()).toEqual({ rental_ids: [RENTAL] });
+  });
+
   it("a wrong shape is refused and nothing is sent", async () => {
     for (const bad of [[], [{ ...reading, fuel: 9 }], "x"])
       expect(await pickUp(base, null, bad as never)).toMatchObject({

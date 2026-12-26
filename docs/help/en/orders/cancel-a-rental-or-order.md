@@ -59,7 +59,7 @@ To cancel the whole order:
 
 ## After the cancel
 
-A cancelled order shows a line under its header with when and by whom, and the reason if one was given; the History shows it too. **Restore as draft** brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md). The reason is gone then.
+A cancelled order shows a line under its header with when and by whom, and the reason if one was given; the History shows it too. **Restore** (a booking from your booking page) or **Restore as draft** (any other) brings it back: see [Back to draft, undo, restore and archive](undo-archive-and-restore.md). The reason is gone then.
 
 ## Common problems
 

@@ -774,8 +774,45 @@ describe("orderViewFrom", () => {
       note: null,
       recordedBy: "Nok",
       credit: 20000,
+      kept: 0,
     });
     expect(view.main?.action).toBe("restore");
+  });
+
+  it("what a restore counts as paid again: staff's own keeps since the cancel, not taken back", () => {
+    const row = (id: string, more: object) => ({
+      id,
+      kind: "credit_write_off" as const,
+      method: null,
+      amount: 100000,
+      received_at: "2026-11-26T02:05:00Z",
+      source: "staff" as const,
+      recorded_by_name: "Nok",
+      reversed: false,
+      vat: null,
+      ...more,
+    });
+    const kept = (...payments: ReturnType<typeof row>[]) =>
+      orderViewFrom(
+        read({
+          order: {
+            ...read().order,
+            status: "canceled",
+            state: "canceled",
+            canceled_at: "2026-11-26T02:00:00.123456+00:00",
+            cancelled_by: "shop",
+            cancel_reason: "other",
+          },
+          payments,
+        }),
+        NOW,
+      ).cancel?.kept;
+    expect(kept(row("a", {}), row("b", { amount: 500 }))).toBe(100500);
+    expect(kept(row("a", { reversed: true }))).toBe(0);
+    expect(kept(row("a", { received_at: "2026-11-25T02:00:00Z" }))).toBe(0);
+    // The cancel's own row, for what was kept before it.
+    expect(kept(row("a", { source: "system" }))).toBe(0);
+    expect(kept(row("a", { kind: "refund" }))).toBe(0);
   });
 });
 
@@ -791,6 +828,22 @@ describe("the people an order names", () => {
     expect(order({ ...none, created_by: null }).createdBy).toBeNull();
     expect(
       order({ ...none, created_by: "u-1", channel: "marketplace" }).createdBy,
+    ).toBeNull();
+  });
+
+  it("Restore is offered on what a person canceled, not on a hold that ran out", () => {
+    const canceled = {
+      status: "canceled",
+      state: "canceled",
+      channel: "booking_page" as const,
+      canceled_at: "2026-11-26T02:00:00Z",
+      cancel_recorded_by_name: null,
+    };
+    expect(
+      order({ ...canceled, cancelled_by: "shop", cancel_reason: "other" }).main,
+    ).toMatchObject({ action: "restore" });
+    expect(
+      order({ ...canceled, cancelled_by: "system", cancel_reason: "expired" }).main,
     ).toBeNull();
   });
 
