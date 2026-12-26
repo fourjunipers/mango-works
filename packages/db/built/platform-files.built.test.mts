@@ -20,6 +20,10 @@
  *   page. A customer's document sent, opened in a new tab and deleted from a
  *   page of ours in that browser. MW_FILES_SCREENS=<folder> keeps a picture of
  *   each screen there.
+ * - A signed agreement (part C3 of the customer page): signed through the
+ *   built route, its PDF lies in the pretend Drive a moment later; with Drive
+ *   silent the signature is taken all the same, and the order says that the
+ *   copy isn't there yet.
  * - Nothing secret is in the server's output, and the pretend Drive is in no
  *   file of the build.
  *
@@ -515,6 +519,7 @@ describe("with all five settings, against the pretend Drive", () => {
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({
       checks: { tried: expect.any(Number), ok: expect.any(Number), disconnected: 0, noAnswer: 0, unreadable: 0, skipped: 0, failed: false },
+      copies: { tried: 0, copied: 0, notYet: 0, stopped: false },
       files: {
         tried: expect.any(Number),
         finished: expect.any(Number),
@@ -868,6 +873,98 @@ describe("with all five settings, against the pretend Drive", () => {
       expect([...browsersUsed].every((b) => b.startsWith("installed Chrome")), [...browsersUsed].join()).toBe(true);
     });
   });
+
+  it("a signed agreement: its PDF goes into the Drive by itself; with Drive silent it is signed all the same, and the order says so", async () => {
+    const asOwner = <T,>(call: string, values: unknown[]): Promise<T> =>
+      withStackDb(async (c) => {
+        await c.query("begin");
+        await c.query(
+          `select set_config('request.jwt.claims', jsonb_build_object('sub', id, 'role', 'authenticated')::text, true)
+           from better_auth."user" where email = $1`,
+          [EMAIL],
+        );
+        const { rows } = await c.query<{ a: T }>(`select ${call} a`, values);
+        await c.query("commit");
+        return rows[0].a;
+      });
+    const text = { terms: "# Article 1\n\nBring it back clean.", ticks: ["I have a licence."], question: null, notice: "We keep your name for this rental." };
+    expect(await asOwner("platform.save_agreement_terms($1, 0, $2)", [A.id, JSON.stringify({ en: text })])).toMatchObject({ ok: true });
+
+    /** An order with nothing on it, signed through the app's own route. */
+    const sign = async (number: number) => {
+      const orderId = randomUUID();
+      await withStackDb((c) =>
+        c.query(
+          `insert into platform.orders (id, tenant_id, number, code, status, channel, mode, currency, customer_id)
+           values ($1, $2, $3, $4, 'booked', 'walk_in', 'staff', 'EUR', $5)`,
+          [orderId, A.id, number, `DRV${String(number).replace(/[01]/g, "Z")}`, CUSTOMER],
+        ),
+      );
+      const offer = await asOwner<{ order_hash: string; terms: { version: number } }>("platform.agreement_offer($1, $2)", [A.id, orderId]);
+      const body = JSON.stringify({
+        shop: A.slug, order_id: orderId, key: randomUUID(), version: offer.terms.version, language: "en", order_hash: offer.order_hash,
+        cover: null, ticks: [true],
+        details: { name: "Invented Person", nationality: "SE", phone: "+66812345678", email: "", address: "" },
+        strokes: [[10, 60, 40, 12, 90, 70, 130, 20], [150, 55, 210, 50]],
+      });
+      const answer = await fetch(`${app.origin}/api/agreement/sign`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/json", origin: app.origin, cookie: jar.header() },
+        body,
+      });
+      expect(answer.status, await answer.clone().text()).toBe(200);
+      expect(await answer.json()).toMatchObject({ ok: true });
+      return orderId;
+    };
+    const copies = () => Object.values(drive().files).filter((f) => f.name.includes(" agreement "));
+    const silence = (on: boolean) => {
+      const state = drive() as unknown as { faults: { silent: boolean } };
+      state.faults.silent = on;
+      writeFileSync(driveFile, JSON.stringify(state));
+    };
+    const tried = async (orderId: string) =>
+      (
+        await withStackDb((c) =>
+          c.query<{ state: string }>(
+            `select f.state from platform.agreements a
+             join platform_private.agreement_copies k on k.agreement_id = a.id
+             join platform.files f on f.id = k.file_id where a.order_id = $1`,
+            [orderId],
+          ),
+        )
+      ).rows[0]?.state;
+
+    const orderId = await sign(901);
+    await expect.poll(() => tried(orderId), { timeout: 20_000 }).toBe("ready");
+    expect(copies()).toHaveLength(1);
+    expect(copies()[0]).toMatchObject({ mimeType: "application/pdf", name: expect.stringMatching(/^\d{4}-\d\d-\d\d agreement 901\.pdf$/) });
+    expect(Buffer.from(copies()[0].bytes!, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+    const card = (id: string) =>
+      withPage(SIZES["375"], "en", async (page) => {
+        await page.goto(`${app.origin}/${A.slug}/orders/${id}`, { waitUntil: "networkidle" });
+        const at = page.getByTestId("agreement-card");
+        await at.waitFor({ timeout: 30_000 });
+        if (SCREENS) {
+          mkdirSync(SCREENS, { recursive: true });
+          await page.screenshot({ path: join(SCREENS, `agreement-card-${id === orderId ? "there" : "not-yet"}.png`), fullPage: true });
+        }
+        return at.innerText();
+      });
+    expect(await card(orderId)).not.toContain("Google Drive");
+
+    silence(true);
+    try {
+      const second = await sign(902);
+      await expect.poll(() => tried(second), { timeout: 20_000 }).toBe("uploading");
+      expect(copies()).toHaveLength(1);
+      expect(await card(second)).toContain("Not in your Google Drive yet");
+    } finally {
+      // The app has had its answer by now; nothing writes this file any more.
+      await new Promise((done) => setTimeout(done, 500));
+      silence(false);
+    }
+  }, 120_000);
 
   it("Disconnect sends nothing to Google and deletes the token", async () => {
     const before = drive().calls.length;
