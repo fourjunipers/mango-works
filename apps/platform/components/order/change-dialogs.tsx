@@ -87,6 +87,7 @@ import {
 } from "@/lib/order-refusals";
 import { parseMoney } from "@/lib/money";
 import { searchKeys } from "@/lib/list-keys";
+import { pressAfter, pressOf, type AddPress } from "@/lib/add-press";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import type { RemovalPreview } from "@/lib/remove-line";
 import { cn } from "@/lib/utils";
@@ -179,6 +180,9 @@ type Inner = ChangeDialogsProps & {
   /** Runs an action: done → onDone; refused → shown. */
   submit: (run: () => Promise<ActionResult<object>>, after?: (r: Record<string, unknown>) => void) => void;
   busy: boolean;
+  /** Add products: a press with no sure answer yet, kept while the window is closed. */
+  addPress: AddPress<Chosen> | null;
+  setAddPress: (press: AddPress<Chosen> | null) => void;
 };
 
 const titleKey: Record<ChangeKind, string> = {
@@ -205,6 +209,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   const f = useOrderFormat(props.order.currency, props.order.timeZone);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [busy, start] = useTransition();
+  const [addPress, setAddPress] = useState<AddPress<Chosen> | null>(null);
   // Two quick taps on a Confirm send it once.
   const [gate] = useState(oneAtATime);
   const kind = props.open?.kind;
@@ -231,7 +236,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
   const action: RefusalContext["action"] =
     kind === "coupon"
       ? "swap_coupon"
-      : kind === "change_dates" || kind === "cancel_rental"
+      : kind === "change_dates" || kind === "cancel_rental" || kind === "add_products"
         ? kind
         : undefined;
 
@@ -253,7 +258,7 @@ export function ChangeDialogs(props: ChangeDialogsProps) {
       }
     });
   };
-  const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy };
+  const inner: Inner = { ...props, rental, f, refusal, setRefusal, submit, busy, addPress, setAddPress };
   const title = t(titleKey[kind] as "return.title", {
     name: rental?.productName ?? props.open.initial?.line?.name ?? "",
   });
@@ -2100,12 +2105,19 @@ function AddBody(p: Inner) {
   const ids = useId();
   const addKeys = searchKeys(`${ids}-results`);
   const first = p.order.rentals.find((r) => r.stage !== "canceled") ?? p.order.rentals[0];
-  const [startsAt, setStart] = useState(first?.pickupAt ?? p.now.toISOString());
+  // A press that may have been saved: opened again, the window shows it as it
+  // was sent, and it can only be sent again or left for a new one.
+  const press = p.addPress?.orderId === p.order.id ? p.addPress : null;
+  const locked = press?.locked === true;
+  const [startsAt, setStart] = useState(
+    (locked ? press.startsAt : first?.pickupAt) ?? p.now.toISOString(),
+  );
   const [endsAt, setEnd] = useState(
-    first?.returnAt ?? new Date(p.now.getTime() + 86_400_000).toISOString(),
+    (locked ? press.endsAt : first?.returnAt) ??
+      new Date(p.now.getTime() + 86_400_000).toISOString(),
   );
   const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const [chosen, setChosen] = useState<Chosen[]>(locked ? press.chosen : []);
   const valid = Date.parse(endsAt) > Date.parse(startsAt);
   const options = usePreview<{ products: AddOption[] }>(
     valid ? () => addOptions(p.slug, p.order.id, startsAt, endsAt) : null,
@@ -2127,7 +2139,7 @@ function AddBody(p: Inner) {
     asked.length > 0 && valid ? () => previewAdd(p.slug, p.order.id, asked) : null,
     [JSON.stringify(asked), round],
   );
-  const added = preview.value;
+  const added = preview.value ?? (locked ? press.figures : null);
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (options.value?.products ?? []).filter(
@@ -2142,6 +2154,25 @@ function AddBody(p: Inner) {
     );
   return (
     <>
+      {locked && (
+        <div data-testid="add-locked" className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+          <p>{t("add.locked")}</p>
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 self-start sm:h-8"
+            disabled={p.busy}
+            onClick={() => {
+              p.setAddPress(null);
+              p.setRefusal(null);
+              setChosen([]);
+            }}
+          >
+            {t("add.startNew")}
+          </Button>
+        </div>
+      )}
+      <fieldset disabled={locked} className="contents">
       <div className="flex flex-wrap gap-3">
         <DateTimePicker
           id={`${ids}-start`}
@@ -2233,6 +2264,7 @@ function AddBody(p: Inner) {
           ))}
         </ul>
       )}
+      </fieldset>
       {preview.value && (
         <div data-testid="add-preview" className="flex flex-col gap-1 rounded-lg border p-3">
           <Row label={t("add.total")} value={p.f.money(preview.value.total)} strong />
@@ -2251,26 +2283,50 @@ function AddBody(p: Inner) {
           )}
         </div>
       )}
-      <PreviewRefusal p={preview} order={p.order} />
+      {/* Of a press that may have been saved, a new look at the stock says nothing. */}
+      {!locked && <PreviewRefusal p={preview} order={p.order} />}
       <PreviewRefusal p={options} order={p.order} />
       <Footer
         label={t("add.confirm")}
         busy={p.busy}
-        disabled={!preview.value || !valid}
+        disabled={!added || !valid}
         testId="add-confirm"
         onBack={p.onClose}
         onConfirm={() =>
           added &&
-          p.submit(() =>
-            confirmOnce(
+          p.submit(async () => {
+            const sent = pressOf(
+              press,
+              {
+                orderId: p.order.id,
+                asked,
+                chosen,
+                startsAt,
+                endsAt,
+                figures: { total: added.total, deposit: added.deposit },
+              },
+              () => crypto.randomUUID(),
+            );
+            p.setAddPress(sent);
+            // An answer that is lost is an answer here: the press must know.
+            const result = await answered(
               () =>
-                addProducts(p.slug, p.order.id, asked, {
-                  total: added.total,
-                  deposit: added.deposit,
-                }),
-              () => setRound((n) => n + 1),
-            ),
-          )
+                confirmOnce(
+                  () =>
+                    addProducts(
+                      p.slug,
+                      p.order.id,
+                      sent.asked,
+                      { total: added.total, deposit: added.deposit },
+                      sent.key,
+                    ),
+                  () => setRound((n) => n + 1),
+                ),
+              NO_ANSWER as unknown as ActionResult,
+            );
+            p.setAddPress(pressAfter(sent, result));
+            return result;
+          })
         }
       />
     </>

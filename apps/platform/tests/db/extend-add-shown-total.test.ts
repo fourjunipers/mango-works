@@ -302,7 +302,7 @@ async function previewAdd(o: Made, added: NewLine[]): Promise<ShownAdd> {
   return { total: built.total, deposit: built.deposit };
 }
 const confirmShownAdd = async (o: Made, added: NewLine[], shown: ShownAdd) =>
-  confirmAdd(await ctxOf(o.orderId), shop.locationId, added, shown, send());
+  confirmAdd(await ctxOf(o.orderId), shop.locationId, added, shown, randomUUID(), send());
 
 describe("Add products: Confirm commits only the figures it showed", () => {
   const STATUSES = ["booked", "draft"] as const;

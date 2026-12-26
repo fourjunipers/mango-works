@@ -634,6 +634,8 @@ async function addFixtures(tenant: TestTenant): Promise<Fixture> {
     values ('${tenant.id}', 'TI', 2027, 2);
     insert into platform.order_buyers (tenant_id, order_id, customer_id, name)
     values ('${tenant.id}', '${order.id}', '${customer.id}', 'Isolation Buyer');
+    insert into platform.order_add_keys (tenant_id, key, order_id, lines_md5)
+    values ('${tenant.id}', '${randomUUID()}', '${order.id}', repeat('0', 32));
     insert into platform.documents (
       tenant_id, order_id, customer_id, payment_id, kind, year, number, code, doc_date,
       issued_at, currency, currency_exponent, total, content, template_version)
@@ -1059,6 +1061,14 @@ const payloads: Record<string, (t: Fixture, userId: string) => Row> = {
     order_id: t.checkedOut.orderId,
     name: "Forged Buyer",
   }),
+  // Add products, once (20270101003870): written by its function alone.
+  order_add_keys: (t, userId) => ({
+    tenant_id: t.id,
+    key: randomUUID(),
+    order_id: t.checkedOut.orderId,
+    created_by: userId,
+    lines_md5: "0".repeat(32),
+  }),
   team_invitations: (t, userId) => ({
     tenant_id: t.id,
     role: "manager",
@@ -1159,6 +1169,7 @@ const changes: Record<string, Row> = {
   document_counters: { next_number: 999 },
   documents: { total: 1 },
   order_buyers: { name: "Hijacked" },
+  order_add_keys: { lines_md5: "f".repeat(32) },
   team_invitations: { role: "manager" },
   // File storage, part 1.
   files: { state: "deleted" },
@@ -1249,6 +1260,7 @@ describe("every tenant table", () => {
       "memberships",
       "notification_outbox",
       "odometer_readings",
+      "order_add_keys",
       "order_buyers",
       "order_charges",
       "order_counters",

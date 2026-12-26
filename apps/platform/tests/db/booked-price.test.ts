@@ -216,7 +216,7 @@ async function added(o: Order, line: Line) {
   if (!built.ok) throw new Error(JSON.stringify(built));
   const shown = { total: built.total, deposit: built.deposit };
   expect(
-    await confirmAdd(await ctxOf(o.id), shop.locationId, lines, shown as never, send as never),
+    await confirmAdd(await ctxOf(o.id), shop.locationId, lines, shown as never, randomUUID(), send as never),
   ).toMatchObject({ answer: { ok: true } });
   o.rentals.push(
     sqlValue(`select id from platform.rentals where order_id = '${o.id}' order by position desc limit 1;`),

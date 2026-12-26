@@ -518,3 +518,50 @@ test("a helmet that is free with the Click has its X, and goes at once", async (
   await expect(bike(page, CLICK)).not.toContainText(FREE);
   expect(await stored(order)).toEqual({ states: [`${CLICK}: booked`, `${FREE}: canceled`], total: 750, holding: [CLICK] });
 });
+
+for (const width of WIDTHS)
+  test(`${width} px: Add products, the answer lost: the window keeps what was sent, the next press adds nothing twice`, async ({
+    page,
+  }) => {
+    const order = await make(page, [CLICK]);
+    await at(page, width);
+    // The press itself: a figure and one key at the end, not a preview.
+    const PRESS = /"deposit":\d+\},"([0-9a-f-]{36})"\]$/;
+    const keys: string[] = [];
+    await page.route("**/orders/**", async (route: Route) => {
+      const key = PRESS.exec(route.request().postData() ?? "")?.[1];
+      if (route.request().method() !== "POST" || !key) return route.fallback();
+      keys.push(key);
+      if (keys.length > 1) return route.continue();
+      // The shop's system does it, and the answer is lost on the way.
+      await route.fetch();
+      await route.abort("failed");
+    });
+    const open = async () => {
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitem", { name: "Add products" }).click();
+    };
+    await open();
+    const add = page.getByTestId("change-add_products");
+    await add.getByLabel("Search to add products").fill(HELMET);
+    await add.getByRole("list", { name: "Products" }).getByRole("button", { name: new RegExp(HELMET) }).click();
+    await expect(add.getByTestId("add-preview")).toBeVisible();
+    await add.getByTestId("add-confirm").click();
+    await expect(add).toContainText("Pressing again never adds them twice.");
+    await expect(add.getByTestId("add-locked")).toBeVisible();
+    await expect(add.getByLabel("Search to add products")).toBeDisabled();
+    await look(page, "add-lost");
+    // Closed and opened again, it is still that press.
+    await add.getByRole("button", { name: "Back", exact: true }).click();
+    await open();
+    await expect(add.getByTestId("add-locked")).toBeVisible();
+    await add.getByTestId("add-confirm").click();
+    await expect(add).toBeHidden();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect((await stored(order)).states).toEqual([`${CLICK}: booked`, `${HELMET}: booked`]);
+    // The next press is a new one.
+    await open();
+    await expect(add.getByTestId("add-locked")).toHaveCount(0);
+    await expect(add.getByLabel("Search to add products")).toBeEnabled();
+  });
