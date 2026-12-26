@@ -350,7 +350,7 @@ test("a bike is out, handed over after the page was opened: erasing is asked a s
   await withLocalStackDb(async (c) => {
     await c.query("begin");
     await c.query("set local session_replication_role = replica");
-    await c.query("update platform.rentals set status = 'picked_up', picked_up_at = now() where order_id = $1", [id]);
+    await c.query("update platform.rentals set picked_up_at = now() where order_id = $1", [id]);
     await c.query("commit");
   });
   const asks = card().locator("[data-asks]");
