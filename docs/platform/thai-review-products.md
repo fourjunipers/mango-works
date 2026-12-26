@@ -4196,3 +4196,28 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `befo
 | `OrderPage.payments.keptBack`, `OrderActions.history.keptBack` | Kept money counts again | เงินที่เก็บไว้นับเป็นชำระแล้วอีกครั้ง |
 
 Help, `docs/help/th/orders/`: parts of `undo-archive-and-restore.md` and `pick-up-a-rental.md`, and a sentence in `cancel-a-rental-or-order.md`.
+
+## Hand-over and changes (26 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn. Two rows say ย้อน (not ยกเลิก) for "undo", as the undo button does.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderActions.refusal.stale_price_late` | The return is late by now, so there may be a late charge. Press Price again, then confirm. | ตอนนี้ถือว่าคืนรถช้าแล้ว อาจมีค่าปรับคืนช้า โปรดกด "คำนวณราคาอีกครั้ง" แล้วยืนยัน |
+| `OrderActions.refusal.bike_out_since` | This vehicle has gone out again since, on order {number}, so the return can't be undone. | รถคันนี้ถูกส่งมอบอีกครั้งแล้วในคำสั่งซื้อ {number} จึงย้อนการคืนรถไม่ได้ |
+| `OrderActions.refusal.bike_out_since_return` | This vehicle was on order {number} by then. Type the time it really came back. | ตอนนั้นรถคันนี้อยู่ในคำสั่งซื้อ {number} แล้ว โปรดใส่เวลาที่คืนรถจริง |
+| `OrderActions.refusal.rental_over` | This booking's time is over. Change the dates first, then hand the vehicle over. | เวลาเช่าของการจองนี้ผ่านไปแล้ว โปรดเปลี่ยนวันที่ก่อน แล้วค่อยส่งมอบรถ |
+| `OrderActions.refusal.bike_elsewhere` | The records show this vehicle on order {number} during this booking. Change the dates instead. | ตามบันทึก รถคันนี้อยู่ในคำสั่งซื้อ {number} ในช่วงเวลาของการจองนี้ โปรดเปลี่ยนวันที่แทน |
+| `OrderActions.refusal.sold_items_out` | Undo the pickup first, then cancel. | โปรดย้อนการรับรถก่อน แล้วค่อยยกเลิกคำสั่งซื้อ |
+| `OrderActions.pickUp.alreadyOut` | The customer already has the vehicle | ลูกค้ารับรถไปแล้ว |
+| `OrderActions.history.pickedUpBefore` | Picked up: the customer already had the vehicle (recorded later) | รับรถแล้ว: ลูกค้ารับรถไปก่อนหน้านี้ (บันทึกภายหลัง) |
+| `OrderChanges.early.noCharge` | No charge: what is paid stays with the shop, months not begun are dropped | ไม่คิดเพิ่ม: เงินที่จ่ายแล้วเป็นของร้าน เดือนที่ยังไม่เริ่มไม่ต้องจ่าย |
+| `OrderChanges.early.dropped` | {amount} not yet paid is no longer owed. {paid} already paid stays with the shop. | ยอดที่ยังไม่จ่าย {amount} ไม่ต้องจ่ายแล้ว ส่วนที่จ่ายแล้ว {paid} เป็นของร้าน |
+| `OrderChanges.early.stays` | {amount} stays owed: this order's price was changed after a payment. | ยอด {amount} ยังต้องชำระ เพราะราคาของคำสั่งซื้อนี้ถูกเปลี่ยนหลังจากชำระเงินแล้ว |
+| `OrderActions.refusal.key_reused_add` | Your first press was saved, with the products chosen then: look at the order. | การกดครั้งแรกบันทึกแล้ว ตามสินค้าที่เลือกไว้ตอนนั้น โปรดดูที่คำสั่งซื้อ |
+| `OrderActions.refusal.no_answer_add` | No answer came back. The products may have been added. Pressing again never adds them twice. | ไม่ได้รับคำตอบกลับ สินค้าอาจถูกเพิ่มแล้ว การกดอีกครั้งจะไม่เพิ่มซ้ำ |
+| `OrderActions.refusal.no_answer_add_closed` | No answer came back. The products may have been added: look at the order, or open Add products and press again. It never adds them twice. | ไม่ได้รับคำตอบกลับ สินค้าอาจถูกเพิ่มแล้ว โปรดดูในคำสั่งซื้อ หรือเปิดเพิ่มสินค้าแล้วกดอีกครั้ง ระบบจะไม่เพิ่มซ้ำ |
+| `OrderChanges.add.locked` | It isn't sure yet whether these were added. Press the button below again: they are never added twice. | ยังไม่แน่ใจว่าสินค้าเหล่านี้ถูกเพิ่มแล้วหรือไม่ กดปุ่มด้านล่างอีกครั้ง ระบบจะไม่เพิ่มซ้ำ |
+| `OrderChanges.add.startNew` | Start a new one | เริ่มรายการใหม่ |
+
+Help, `docs/help/th/orders/`: a new part in `pick-up-a-rental.md`, and answers under "ปัญหาที่พบบ่อย" in `return-a-rental.md`, `return-early.md`, `undo-archive-and-restore.md` and `cancel-a-rental-or-order.md`.
