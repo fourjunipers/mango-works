@@ -249,7 +249,9 @@ test("Settings: grey without a payment account; then a percentage, and the page 
   await rows("select platform_private.set_payment_account($1, 'pretend', $2, false)", [SHOP.id, ACCOUNT]);
   await page.reload();
   await expect(page.getByLabel("Percent (1 to 99)")).toHaveCount(0);
+  await expect(page.getByText("A booking is confirmed at once when a bike is free. You confirm nothing.")).toBeVisible();
   await choice("A percentage").check();
+  await expect(page.getByText("A booking is confirmed once it is paid. You confirm nothing.")).toBeVisible();
   const percent = page.getByLabel("Percent (1 to 99)");
   await expect(percent).toHaveValue("10");
   await percent.fill("0");

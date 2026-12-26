@@ -4217,6 +4217,7 @@ Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/
 | `Settings.onlineBooking.page.title` | Your booking page | หน้าจองของร้าน |
 | `Settings.onlineBooking.page.on` | Take bookings online | รับจองออนไลน์ |
 | `Settings.onlineBooking.page.onHelp` | A booking is confirmed at once when a bike is free. You confirm nothing. | ถ้ามีรถว่าง การจองจะยืนยันทันที ร้านไม่ต้องกดยืนยัน |
+| `Settings.onlineBooking.page.onHelpPaid` | A booking is confirmed once it is paid. You confirm nothing. | การจองจะยืนยันเมื่อลูกค้าจ่ายเงินแล้ว ร้านไม่ต้องกดยืนยัน |
 | `Settings.onlineBooking.page.notOpen` | Booking pages aren't open here yet. You can already fill in the rest. | หน้าจองยังไม่เปิดให้ใช้ที่นี่ แต่กรอกส่วนที่เหลือไว้ก่อนได้ |
 | `Settings.onlineBooking.page.address` | Address of the page | ลิงก์ของหน้าจอง |
 | `Settings.onlineBooking.page.copy` | Copy | คัดลอก |

@@ -29,6 +29,7 @@ export function OnlineBookingForm({
   const t = useTranslations("Settings.onlineBooking");
   const between = filledIn.timeBetween(settings.time_between_minutes);
   const many = settings.locations.length > 1;
+  const [payNow, setPayNow] = useState<string>(payChoice(settings.pay).choice);
   const help = (text: string, suggested: boolean) => (suggested ? `${t("filledIn")} ${text}` : text);
   return (
     <ActionForm action={saveOnlineBookingAction} hidden={{ slug }} className="max-w-3xl">
@@ -38,7 +39,7 @@ export function OnlineBookingForm({
             <CheckboxInput
               name="enabled"
               label={t("page.on")}
-              help={t("page.onHelp")}
+              help={t(payNow === "nothing" ? "page.onHelp" : "page.onHelpPaid")}
               defaultChecked={settings.enabled}
             />
           ) : (
@@ -47,7 +48,7 @@ export function OnlineBookingForm({
             </p>
           )}
           <Address address={address} />
-          <PayWhenBooking pay={settings.pay} />
+          <PayWhenBooking pay={settings.pay} choice={payNow} onChoice={setPayNow} />
         </div>
       </Panel>
       <Panel title={t("when.title")} intro={t("when.intro")}>
@@ -94,15 +95,22 @@ export function OnlineBookingForm({
   );
 }
 
-function PayWhenBooking({ pay }: { pay: OnlineBookingRead["pay"] }) {
+function PayWhenBooking({
+  pay,
+  choice,
+  onChoice,
+}: {
+  pay: OnlineBookingRead["pay"];
+  choice: string;
+  onChoice: (choice: string) => void;
+}) {
   const t = useTranslations("Settings.onlineBooking.page");
   const start = payChoice(pay);
-  const [choice, setChoice] = useState<string>(start.choice);
   const help = (text: string) => (pay.can_pay ? text : t("payNotSetUp"));
   return (
     <div
       onChange={({ target }) => {
-        if (target instanceof HTMLInputElement && target.name === "pay_now") setChoice(target.value);
+        if (target instanceof HTMLInputElement && target.name === "pay_now") onChoice(target.value);
       }}
     >
       <p className="mb-2 text-sm font-medium">{t("payNow")}</p>

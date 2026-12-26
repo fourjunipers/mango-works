@@ -702,6 +702,7 @@
         "title": "Your booking page",
         "on": "Take bookings online",
         "onHelp": "A booking is confirmed at once when a bike is free. You confirm nothing.",
+        "onHelpPaid": "A booking is confirmed once it is paid. You confirm nothing.",
         "notOpen": "Booking pages aren't open here yet. You can already fill in the rest.",
         "address": "Address of the page",
         "copy": "Copy",
