@@ -61,9 +61,13 @@ if (apps.length === 0) {
 // (MW_BUILT_APP_BOOKING_SECRET, made up per run; its SHA-256 goes into the
 // stack by the test itself).
 const booking = process.env.MW_BUILT_APP_BOOKING_SECRET;
-const more: Record<string, string> = booking
-  ? { BOOKING_ENVIRONMENT: "test", BOOKING_DB_SECRET: booking }
-  : {};
+// The payment engine is on, with the pretend provider, in the same way
+// (MW_BUILT_APP_PAYMENTS_SECRET).
+const payments = process.env.MW_BUILT_APP_PAYMENTS_SECRET;
+const more: Record<string, string> = {
+  ...(booking ? { BOOKING_ENVIRONMENT: "test", BOOKING_DB_SECRET: booking } : {}),
+  ...(payments ? { PAYMENTS_ENVIRONMENT: "test", PAYMENTS_DB_SECRET: payments } : {}),
+};
 
 const proxy = await startPassThroughProxy();
 const running: RunningApp[] = [];

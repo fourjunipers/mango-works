@@ -74,10 +74,11 @@ export const FAKE_PROVIDER_ENV = {
  * that is set, cannot bring a real key, a hosted address or a provider pair
  * into a built app under test.
  */
-const BLANKED = [
+export const BLANKED = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "RESEND_API_KEY",
   "EMAIL_SENDING",
+  "EMAIL_SENDING_SINCE",
   "EMAIL_FROM",
   "OUTBOX_SEND_SECRET",
   "MW_GOOGLE_CLIENT_ID",
@@ -96,6 +97,10 @@ const BLANKED = [
   "STRIPE_SECRET_KEY",
   "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "STRIPE_RESTRICTED_KEY",
+  "STRIPE_ACCOUNT_ID",
+  "STRIPE_MESSAGE_SECRET",
+  "STRIPE_MESSAGE_SECRET_NEW",
   "WHATSAPP_TOKEN",
   "WHATSAPP_PHONE_NUMBER_ID",
   "GOOGLE_PLACES_SERVER_KEY",
@@ -116,6 +121,9 @@ const BLANKED = [
   // The booking pages: closed unless a test opens them at `next start`.
   "BOOKING_ENVIRONMENT",
   "BOOKING_DB_SECRET",
+  // The payment engine: off unless a test switches it on at `next start`.
+  "PAYMENTS_DB_SECRET",
+  "PAYMENTS_ENVIRONMENT",
 ] as const;
 
 /**

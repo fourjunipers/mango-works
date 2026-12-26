@@ -58,8 +58,7 @@ export default defineConfig({
     stderr: "pipe",
     env: {
       MW_BUILT_APP_MAIL_DIR: process.env.MW_BUILT_APP_MAIL_DIR,
-      PAYMENTS_DB_SECRET: process.env.E2E_BUILT_PAYMENTS_SECRET,
-      PAYMENTS_ENVIRONMENT: "test",
+      MW_BUILT_APP_PAYMENTS_SECRET: process.env.E2E_BUILT_PAYMENTS_SECRET,
       MW_BUILT_APP_BOOKING_SECRET: process.env.MW_BUILT_APP_BOOKING_SECRET,
     },
   },

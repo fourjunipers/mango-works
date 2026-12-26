@@ -56,7 +56,7 @@ On `18e852f` (third-join-2). Backup refs `refs/backup/2026-12-25/fourth-join-1` 
 - **"Refundable deposit"** / "เงินมัดจำ (ได้คืน)" on the booking page, as in the emails.
 - **Expectations and set-ups changed:** `payment-lines.test.tsx` (engine-5 hides the amount of a hold that is not known); `booking-page-pay.test.ts` and `e2e-built/booking-page-pay.spec.ts` close the shop's open pages before they end its account, because `payment_account_in_use()` (engine-5) refuses it otherwise; the delivery in `booking-mails.test.ts` and in `booking-page-pay.spec.ts` has the tick "Ask where to bring it", because only such an extra keeps the hotel (booking-photo-4); `sales-one-place.test.ts` lists `booking_page_standing()`, which adds up what one booking's customer paid, for that customer alone.
 - **CI:** the built-app tests are 488; `PWTEST_SHARD_WEIGHTS` is `135:95:32:117:109`.
-- **Seen, not changed:** `BLANKED` in `packages/db/testing/built-app.mts` lacks `STRIPE_RESTRICTED_KEY`, `STRIPE_ACCOUNT_ID` and `STRIPE_MESSAGE_SECRET` (and `_NEW`): a developer's own keys could reach a built app under test.
+- **A built app under test gets no settings of a developer's own:** `BLANKED` in `packages/db/testing/built-app.mts` has every `STRIPE_`, `PAYMENTS_`, `BOOKING_` and `EMAIL_SENDING` name of the platform's `.env.example`, held by `built-app-blanked.test.mts`. A test switches payments on with a made-up secret, `MW_BUILT_APP_PAYMENTS_SECRET`, as it does the booking pages.
 
 ## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
 
