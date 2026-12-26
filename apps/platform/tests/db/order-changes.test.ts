@@ -43,7 +43,16 @@ import {
   sqlBackground,
   type TestTenant,
 } from "./helpers";
-import { between, customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
+import {
+  answer,
+  between,
+  customer,
+  minutes,
+  name,
+  pickUpEnded,
+  vehicle,
+  withoutPriceCopy,
+} from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -199,7 +208,8 @@ async function pay(orderId: string, amount: number) {
 
 /** Picked up, as if at the booked start (a return or a swap is dated after it). */
 async function pickUp(orderId: string) {
-  const picked = await call("pick_up", { p_order_id: orderId });
+  // Through pickUpEnded(): its booked time may be over.
+  const picked = await answer(pickUpEnded(staff(), shop, orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({
     ok: true,
   });

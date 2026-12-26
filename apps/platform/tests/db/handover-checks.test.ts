@@ -24,7 +24,7 @@ import {
 import { BANGKOK, bikes, briefs, reserved } from "./checkout";
 import { createTenant, type Db, deleteTenant, sql, type TestTenant } from "./helpers";
 import { keysIn } from "./order-reads";
-import { type Answer, answer, order } from "./order-status";
+import { type Answer, answer, order, pickUpEnded } from "./order-status";
 import { swapCharge, swapUnit } from "./rental-changes";
 
 const state = vi.hoisted(() => ({ client: null as unknown }));
@@ -360,12 +360,19 @@ describe("two rentals on one vehicle (point 4)", () => {
     ]);
     const [low, high] = [...o.rentalIds].sort();
     const readings = [entry(low, 12_300), entry(high, 12_200)];
-    const asked = await pick(o.orderId, readings);
+    // The first one's booked time is over.
+    const pickBoth = (checks: SentCheck[]) =>
+      answer(
+        pickUpEnded(shop.members.owner.db, shop, o.orderId, {
+          checks: checks.map((c) => checkRequest(c, true)),
+        }),
+      );
+    const asked = await pickBoth(readings);
     expect(asked).toMatchObject({ ok: false, reason: "lower_reading" });
     expect(asked).not.toHaveProperty("rental_id");
     expect(briefs(o.orderId)).toEqual([]);
     expect(
-      await pick(o.orderId, readings.map((r) => ({ ...r, confirmLower: true }))),
+      await pickBoth(readings.map((r) => ({ ...r, confirmLower: true }))),
     ).toMatchObject({ ok: true });
     expect(briefs(o.orderId)).toHaveLength(2);
   });

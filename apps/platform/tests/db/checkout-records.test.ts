@@ -72,6 +72,7 @@ import {
   lateCharge,
   order,
   pickUp,
+  pickUpEnded,
   reservationStates,
   returnRental,
   revertPickup,
@@ -95,7 +96,8 @@ const picked = async (
   orderId: string,
   request: Record<string, unknown> | null = null,
 ) => {
-  const done = await answer(pickUp(staff(), shop, orderId, request));
+  // Through pickUpEnded(): its booked time may be over.
+  const done = await answer(pickUpEnded(staff(), shop, orderId, request));
   expect(done, JSON.stringify(done)).toMatchObject({ ok: true });
   return done;
 };
@@ -1866,8 +1868,8 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
   ).toEqual([
     "check_request fe55aa9d21382b05f0b67085914a19eb",
     "inspections_guard ecdb3bac907dca3abf4e2a2bbef8582e",
-    "pick_up 8acc1e4eddfffbdf3c8c00e172c22da6",
-    "return_rental 7f3ceabf7f3d89645055c7648e063f32",
+    "pick_up 3bbbc598fe7f0a38c28efc1a377835c1",
+    "return_rental 9584f291c2dcfa8f752bc7cb565aafac",
     "revert_pickup aad3b3dc9978a83bba22e1fe55a09f11",
     "revert_return 6554b45cfeae589f292e0879b2ff7342",
     "write_checks eb15feb52226fac982b7eb32fd89260c",
