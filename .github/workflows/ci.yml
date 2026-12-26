@@ -256,6 +256,7 @@ jobs:
   # is in this matrix and in the summary's SHARDS_PLAYWRIGHT.
   # 4 since 25 Dec 2026, weighted: one of 3 took 13m01s on PR 383 (our line is 12), and handover.spec.ts alone is 5 min of it.
   # 5 since the third join: the first of 4 took 12m18s on main's run 51803988401, and new files come into it, so it is cut in two.
+  # 6 with the new order page (26 Dec 2026): order-sheet.spec.ts takes about as long as handover.spec.ts, so it starts a shard; and the refund window's 18 tests are counted.
   built-apps-e2e-shards:
     name: "Playwright: sign-in on both built apps (new stack) [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
@@ -264,8 +265,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
-        of: [5]
+        shard: [1, 2, 3, 4, 5, 6]
+        of: [6]
     env:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
@@ -322,7 +323,7 @@ jobs:
           # Tests per shard, one number for each: the files' order cut by
           # the times of run 51803988401: handover.spec.ts, the longest at 5
           # minutes, has a shard of its own.
-          PWTEST_SHARD_WEIGHTS: "117:95:32:99:117"
+          PWTEST_SHARD_WEIGHTS: "117:95:32:75:44:135"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
@@ -376,7 +377,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:5
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:6
         run: node .github/scripts/ci-shards.mjs summary
 
   # The apps' database tests on the new stack (Neon move, PR 2e): the same

@@ -45,6 +45,18 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: the new order page, working (branch `platform/order-page-build`, not merged)
+
+Piece J5 of `one-order-page.md`. No migration, no new word. On top of `third-join-6`, order-sheet-4 and refund-window-2. Backups `refs/backup/2026-12-26/order-page-build-1` to `-3`.
+
+- **Its own address, `/<shop>/orders/<id>/sheet`, and nothing links to it.** Today's page and its tests are as they were. J6 puts it in today's place.
+- **One behaviour for both pages**: `app/[tenant]/orders/[id]/use-order-page.tsx` (one press at a time, the order read again, lost answers, `figures_changed`, the notes after a hold, all the windows), cut out of `order-page-client.tsx` without a change; `lib/order-page-data.ts` is the one read. `order-page-client.tsx` and `sheet/order-sheet-client.tsx` only lay out. Which press opens what on the new page: `sheet/sheet-handlers.ts`, tested for every sample state.
+- **The deposit stays until the last bike is back** (Mark, 26 Dec 2026): the new page offers "Keep from the deposit" only then. Today's page offers it earlier, and still does. The deposit's window on the new page does only what was pressed (give back, or keep), with that amount in it.
+- **The search** picks a product and opens Add products with it in; the free counts are for the order's own dates, read when the field is entered.
+- **Has no place on the new page yet, for J6 to decide:** the other orders of a product over the dates; the line with the charge rules; an online order's booking code; the deposit's steps per bike; an extra charge's "added by", its plate and the removed ones (the history has them); the list of all charges with their states; the reason why a step can't be done now (the word isn't there instead); "Hold instead" of the plan's table for a reserved order (today's page has none either).
+- **For J6:** `revalidatePath()` in the order's actions names today's address; the new page reads itself again, so nothing is stale. A search result can lie under the bar on a phone whose browser shrinks the page for the keyboard; the field itself never does.
+- **Browser test** `e2e-built/order-sheet.spec.ts` (`SHEET_SHOTS=<folder>` keeps pictures): 20 tests, about 5 minutes, so it starts a shard of its own.
+
 ## 25 Dec 2026: the new order page's parts (branch `platform/order-sheet`, not merged)
 
 On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees changes: no page uses the parts yet, only tests.
