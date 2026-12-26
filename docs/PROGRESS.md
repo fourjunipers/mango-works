@@ -96,6 +96,7 @@ On `dcbdb82` (fourth-join-16), with `main` (`f1a3e23`, the same tree) tied in. B
 - **Today's order page shows no pencil on the deposit of an online booking that isn't paid yet** (`mayEditDeposit()`). `set_order_deposit()` itself doesn't refuse it. Open: whether it should.
 - **Tested together:** the pencil on a paid line while a link's page is open (down: the page is closed; up: it stays); a payment that came by a link can't be undone; canceled with an open link and the money kept, then restored (the money counts, the link stays ended, no email); a month's own price through a cancel and Restore.
 - **Expectations and set-ups changed:** `charge-writers.test.ts` (17 reviewed writers; two came), `order-display-333.test.ts` G1 (4020 and 4090 define `order_history()`), `swap-follow-ups.test.ts` 288k (the typed price's months, read with `dueOf()`), `order-calls.test.ts` (`take_order_money` in place of `record_payment`), `undo-payment.test.tsx` (the payment window's sum in the set-up), `e2e/fleet.spec.ts` ("94000" exactly).
+- **Built at the join: `app/agreement/layout.tsx`.** The root layout sends the browser no words since the fourth join, so the agreement link's page has a layout that sends its own. `tests/words-for-the-browser.test.ts` asks it of every part of the app outside a shop.
 - **CI:** see `PWTEST_SHARD_WEIGHTS` and `shard-weights.ts`, both counted again.
 
 ## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
