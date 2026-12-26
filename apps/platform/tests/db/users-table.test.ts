@@ -313,6 +313,8 @@ const USER_KEYS = [
   "platform.maintenance_jobs.voided_by no action",
   "platform.memberships.user_id cascade",
   "platform.odometer_readings.recorded_by no action",
+  // Add products, once (20270101003870): who pressed.
+  "platform.order_add_keys.created_by no action",
   "platform.order_lines.override_by no action",
   "platform.orders.created_by no action",
   "platform.payments.recorded_by no action",

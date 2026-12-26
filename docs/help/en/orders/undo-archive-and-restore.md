@@ -54,6 +54,8 @@ Settled orders also archive themselves after the number of days in **Archive set
 3. Under **To add**, set the quantity (1 to 200) or press **Remove**.
 4. The box shows **Added** (what it costs) and, for vehicles, **Security deposit, not in the total**. Press **Add to order**.
 
+If no answer comes back, press **Add to order** again: the same press never adds twice. Until it is sure, what you chose can't be changed. **Start a new one** leaves it and begins with an empty list: look at the order first.
+
 On a booked order the products are reserved at once, with their own charge named **Added**. A vehicle you add becomes a rental of its own. The History shows **Added to the order**.
 
 ## The History box
