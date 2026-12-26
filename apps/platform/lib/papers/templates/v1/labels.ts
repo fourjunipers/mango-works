@@ -97,10 +97,21 @@ export const words = {
   reason: ["เหตุผล", "Reason"],
   replaces: ["ออกแทนเลขที่", "Replaces no."],
   notASale: ["ไม่ใช่การขาย ไม่มีภาษีมูลค่าเพิ่ม", "Not a sale, no VAT"],
-  notAReceipt: [
-    "ไม่ใช่ใบเสร็จรับเงิน ไม่ใช่ใบกำกับภาษี",
-    "Not a receipt, not a tax invoice",
+  // What a bill is, without the names of the papers it is not: nothing on
+  // it reads tax invoice or receipt, in either language (part 2.4).
+  aBill: [
+    "ใบแจ้งยอดที่ยังค้างชำระ ไม่ใช่การยืนยันว่าได้รับเงินแล้ว",
+    "A bill. It confirms no payment.",
   ],
+  anOverview: [
+    "ภาพรวมของออเดอร์ ไม่ใช่การยืนยันว่าได้รับเงินแล้ว",
+    "An overview of the order. It confirms no payment.",
+  ],
+  depositApart: [
+    "เงินประกันความเสียหาย: ไม่ใช่การขาย ไม่รวมในยอดข้างต้น",
+    "Deposit: not a sale, not in the amount above",
+  ],
+  depositToPay: ["เงินประกันที่ยังต้องชำระ", "Deposit still to pay"],
   depositSlip: ["ใบรับเงินประกันเลขที่", "Deposit slip no."],
   stillHeld: ["เงินประกันที่ร้านยังถือไว้", "Deposit still held"],
   depositTaken: ["เงินประกันที่รับไว้", "Deposit taken"],

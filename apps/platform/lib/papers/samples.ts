@@ -479,7 +479,7 @@ export const samples: readonly Sample[] = [
   {
     name: "13-invoice",
     about:
-      "A bill for what is still owed, by when and how to pay: not a receipt, not a tax invoice (case E)",
+      "A bill for what is still owed, by when and how to pay, and the deposit apart: no word and no VAT figure of a tax paper (case E)",
     copy: false,
     paper: paper({
       kind: "invoice",
@@ -502,6 +502,7 @@ export const samples: readonly Sample[] = [
           papers: [
             { number: "TI-2026-00046", date: "2026-12-24", total: 50000 },
           ],
+          deposit: { held: 0, due: 300000 },
         },
       }),
     }),
@@ -541,6 +542,7 @@ export const samples: readonly Sample[] = [
             { number: "TI-2026-00001", date: "2026-12-20", total: 1100 },
             { number: "TI-2026-00002", date: "2026-12-24", total: 2200 },
           ],
+          deposit: null,
         },
       }),
     }),

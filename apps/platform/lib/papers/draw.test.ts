@@ -788,6 +788,7 @@ describe("what each paper says", () => {
             credit,
             due_on: null,
             papers: [],
+            deposit: null,
           };
         }),
       );
@@ -822,10 +823,14 @@ describe("what each paper says", () => {
     ])
       has(text, part);
   });
-  it("an invoice: what is owed, the papers issued, not a receipt", async () => {
+  it("an invoice: what is owed, the papers issued, and that it confirms no payment", async () => {
     const pages = await readSample("13-invoice");
     const text = paperText(pages);
-    for (const part of ["ใบแจ้งหนี้", "TI-2026-00046", "Not a receipt"])
+    for (const part of [
+      "ใบแจ้งหนี้",
+      "TI-2026-00046",
+      "It confirms no payment",
+    ])
       has(text, part);
     hasFigure(pages, "1,000.00", "500.00");
   });
@@ -882,7 +887,9 @@ describe("what each paper says", () => {
     const pages = await readSample("14-order-summary-yen");
     const text = paperText(pages);
     has(text, "JPY");
-    hasFigure(pages, "3,300", "3,000", "300");
+    hasFigure(pages, "3,300");
+    // An overview works out no VAT.
+    for (const vat of ["3,000", "300"]) expect(figure(pages, vat)).toBe(false);
     // The helper itself: 300 is not found inside 3,300.
     expect(figure(await readSample("01-tax-invoice-company"), "500.00")).toBe(
       false,

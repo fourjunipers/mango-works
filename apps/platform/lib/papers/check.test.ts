@@ -150,6 +150,7 @@ describe("the VAT is the rate's", () => {
         credit: 0,
         due_on: null,
         papers: [],
+        deposit: null,
       };
       p.total = gross;
     });
@@ -593,6 +594,7 @@ describe("an order with a credit line, and an overpaid one", () => {
         credit: 0,
         due_on: null,
         papers: [],
+        deposit: null,
       };
       p.total = p.kind === "invoice" ? 60000 : 100000;
     });

@@ -224,8 +224,11 @@ function lineDetails(paper: Paper, line: PaperLine) {
 }
 
 /** The lines, with the columns' names again on each page they go on to. */
-export function table({ sheet, paper }: Job, { rates }: { rates: boolean }) {
-  const amount = rates ? words.amountWithVat : words.amount;
+export function table(
+  { sheet, paper }: Job,
+  { rates, withVat = rates }: { rates: boolean; withVat?: boolean },
+) {
+  const amount = withVat ? words.amountWithVat : words.amount;
   const vatWidth = rates ? 75 : 0;
   const amountWidth = 120;
   const titleX = MARGIN + 24;

@@ -82,18 +82,21 @@ describe("version 1 stays as it is", () => {
       .sort()
       .map((name) => `${name} ${sha(text(at(path + name)))}`)
       .join("\n");
-  // Changed once since: the credit card at the counter (20270101003700) added
-  // the method "terminal" to check.ts and labels.ts, one line each.
+  // Changed twice since. The credit card at the counter (20270101003700) added
+  // the method "terminal" to check.ts and labels.ts, one line each. The
+  // invoice (20270101003820) changed what only a bill and an order summary
+  // draw, before the first of either could be made: samples 13 and 14 changed
+  // with it, and the other 15 did not.
   it("its templates, letter for letter", () => {
     expect(sha(all("../../lib/papers/templates/v1/"))).toBe(
-      "bfb3273226d25b65a7f3c728a95952962866d16411a36743ce0ce287f3264be0",
+      "a72349adfcfed62d6ea52eba7b341ff74451a76cb94113b300a4888d43fa5316",
     );
   });
   // expected.test.ts draws every sample and compares it with these files.
   it("the contents of its 17 samples, letter for letter", () => {
     expect(readdirSync(at("./expected/"))).toHaveLength(17);
     expect(sha(all("./expected/"))).toBe(
-      "48d39aef0c72cd188d743700f6064dfd81d5240bb5c2e35c767d117ca46745ee",
+      "3f7073422824be571d89bccb000ff9cf58846dae657a24ae4fb523a2323a94b3",
     );
   });
 });

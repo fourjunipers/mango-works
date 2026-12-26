@@ -169,22 +169,26 @@ function depositSlip(job: Job) {
   );
 }
 
+/**
+ * A bill or an order summary: no tax paper, and it must not look like one.
+ * So it never says "tax invoice" or "receipt", not even that it is none, and
+ * works out no VAT: no rate at a line, no sum before VAT, no VAT figure.
+ * Only the amounts' heading says that the VAT is in them.
+ */
 function invoice(job: Job) {
   const { paper, sheet } = job;
   const { content } = paper;
   head(job);
-  notice(job, words.notAReceipt);
+  notice(job, paper.kind === "invoice" ? words.aBill : words.anOverview);
   buyer(job);
-  table(job, { rates: showsRates(paper) });
   const bill = content.bill!;
-  const taxed = showsRates(paper);
+  table(job, { rates: false, withVat: showsRates(paper) });
   const howToPay = howToPayLines(sheet, content.seller.how_to_pay ?? "");
   if (howToPay.length > FEW_LINES)
     throw new PaperContentError([
       "content.seller.how_to_pay: more than three lines",
     ]);
   const amounts = [
-    ...(taxed ? vatFigures(paper) : []),
     {
       label: say(paper, words.orderTotal),
       amount: money(paper, bill.order_total),
@@ -217,6 +221,20 @@ function invoice(job: Job) {
     if (howToPay.length > 0)
       detail(job, say(paper, words.howToPay), howToPay.join("\n"));
     if (bill.due_on || howToPay.length > 0) sheet.gap(8);
+    const { deposit } = bill;
+    if (!deposit) return;
+    sheet.text(say(paper, words.depositApart), { size: 9.5, bold: true });
+    for (const [label, amount] of [
+      [words.depositToPay, deposit.due],
+      [words.stillHeld, deposit.held],
+    ] as const)
+      if (amount > 0)
+        detail(
+          job,
+          say(paper, label),
+          `${money(paper, amount)} ${paper.currency}`,
+        );
+    sheet.gap(8);
   });
   if (bill.papers.length === 0) return;
   const rows = bill.papers.map(

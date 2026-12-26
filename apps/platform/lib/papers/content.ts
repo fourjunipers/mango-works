@@ -298,7 +298,13 @@ export type RateGroup = {
 export type PaymentDetails = {
   /** "card": confirmed by a provider. "terminal": the bank's terminal on the counter. */
   method:
-    "cash" | "transfer" | "card" | "promptpay" | "terminal" | "deposit" | "other";
+    | "cash"
+    | "transfer"
+    | "card"
+    | "promptpay"
+    | "terminal"
+    | "deposit"
+    | "other";
   /** When it was received or given back. */
   at: LocalTime;
 };
@@ -373,8 +379,16 @@ export type Bill = {
    * own rules. null prints nothing. Always null on an order summary.
    */
   due_on: LocalDate | null;
-  /** Papers already issued for the order, in the order they were made. */
-  papers: { number: string; date: LocalDate; total: Minor }[];
+  /**
+   * The payments' papers of the order that still count, in the order they
+   * were made. Below 0: money given back. No deposit slip: see `deposit`.
+   */
+  papers: { number: string; date: LocalDate; total: SignedMinor }[];
+  /**
+   * The deposit, which is no sale and in none of the sums above: what the
+   * shop still holds, and what is still to pay. null: neither.
+   */
+  deposit: { held: Minor; due: Minor } | null;
 };
 
 export type Agreement = {

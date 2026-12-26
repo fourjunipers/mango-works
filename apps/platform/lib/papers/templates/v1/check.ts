@@ -186,9 +186,10 @@ const paperShape = z.strictObject({
         credit: minor,
         due_on: date.nullable(),
         papers: list(
-          z.strictObject({ number, date, total: minor }),
+          z.strictObject({ number, date, total: signed }),
           limits.papers,
         ),
+        deposit: z.strictObject({ held: minor, due: minor }).nullable(),
       })
       .nullable(),
     agreement: z
@@ -408,6 +409,11 @@ export function readPaper(value: unknown): Paper {
       "content.bill: total less paid is not due less credit",
     );
     must(due === 0 || credit === 0, "content.bill: due and credit at once");
+    const { deposit } = content.bill;
+    must(
+      deposit === null || deposit.held > 0 || deposit.due > 0,
+      "content.bill.deposit: nothing in it",
+    );
     must(
       kind !== "invoice" || due > 0,
       "content.bill.due: an invoice asks for money",
