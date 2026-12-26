@@ -7,6 +7,7 @@ import { sameSeen, seenAfter, type ReserveSeen } from "./reserve-seen";
 import { cancelFor } from "./cancel-rental";
 import { lateReturnRequest, priceTimeRefusal } from "./order-change-rules";
 import {
+  addedBefore,
   additionFor,
   changeLateFor,
   earlyReturnFor,
@@ -351,17 +352,29 @@ export async function confirmAdd(
   place: string,
   added: readonly NewLine[],
   shown: ShownAdd,
+  /** One for each press, the same when it is sent again (20270101003870). */
+  key: string,
   send: ConfirmSend,
 ): Promise<Confirmed & { lines?: Record<string, unknown>[] }> {
+  const fn = ctx.read.order.status === "booked" ? "add_to_order" : "save_order";
+  // Saved before: the database compares the lines and says so.
+  const before = await addedBefore(ctx, place, added, key);
+  if (before) {
+    const answer = await send(fn, {
+      p_tenant_id: ctx.tenantId,
+      p_order_id: ctx.orderId,
+      p_request: { lines: before, key },
+    });
+    return { sent: true, answer, lines: before };
+  }
   const built = await additionFor(ctx, place, added);
   if (!built.ok) return { sent: false, answer: built };
   if (built.total !== shown.total || built.deposit !== shown.deposit)
     return notSent("total_changed");
-  const booked = ctx.read.order.status === "booked";
-  const answer = await send(booked ? "add_to_order" : "save_order", {
+  const answer = await send(fn, {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
-    p_request: { lines: built.lines, charges: [built.charge] },
+    p_request: { lines: built.lines, charges: [built.charge], key },
   });
   return { sent: true, answer, lines: built.lines };
 }

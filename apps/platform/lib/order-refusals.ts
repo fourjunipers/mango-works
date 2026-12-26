@@ -297,6 +297,7 @@ export type RefusalContext = {
     | "restore"
     | "swap_coupon"
     | "change_dates"
+    | "add_products"
     // Extra charges: on the order page, taken off there, and by the vehicle alone
     | "add_charge"
     | "void_charge"
@@ -375,6 +376,9 @@ export function refusalMessageKey(
   )
     return "coupon_not_valid_dates";
   // Its key is in the ledger with another amount: nothing more was saved now.
+  if (reason === "key_reused" && action === "add_products") return "key_reused_add";
+  if (reason === "no_answer" && action === "add_products")
+    return closed ? "no_answer_add_closed" : "no_answer_add";
   if (reason === "key_reused" && action === "money") return "key_reused_money";
   // The payment window has read the order again by then: that is what to look at.
   if (reason === "key_reused" && action === "take_money") return "figures_changed";
