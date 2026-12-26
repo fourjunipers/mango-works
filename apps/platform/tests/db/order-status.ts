@@ -282,6 +282,41 @@ export const pickUp = (
     p_request: request,
   });
 
+/**
+ * A pickup of an order whose booked time is over, for tests about late
+ * returns: pick_up() hands no such rental over. As the database's owner, the
+ * rentals' ends go an hour ahead for the length of the call and come back to
+ * the microsecond; everything the call wrote stays as it wrote it.
+ */
+export async function pickUpEnded(
+  client: Db,
+  tenant: TestTenant,
+  orderId: string,
+  request: Record<string, unknown> | null = null,
+) {
+  const owner = (statement: string) => {
+    const done = sql(`begin; set local session_replication_role = replica; ${statement} commit;`);
+    if (done.failed) throw new Error(`pickUpEnded: ${done.failed}`);
+  };
+  const ends = JSON.parse(
+    sql(
+      `select coalesce(json_agg(json_build_object('id', id, 'at', to_char(ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))), '[]') from platform.rentals where order_id = '${orderId}' and ends_at <= now() + interval '1 minute';`,
+    ).out,
+  ) as { id: string; at: string }[];
+  if (ends.length > 0)
+    owner(
+      `update platform.rentals set ends_at = now() + interval '1 hour' where id in (${ends.map((e) => `'${e.id}'`).join(", ")});`,
+    );
+  try {
+    return await pickUp(client, tenant, orderId, request);
+  } finally {
+    if (ends.length > 0)
+      owner(
+        ends.map((e) => `update platform.rentals set ends_at = '${e.at}' where id = '${e.id}';`).join(" "),
+      );
+  }
+}
+
 export const revertPickup = (
   client: Db,
   tenant: TestTenant,
@@ -415,6 +450,14 @@ export const setGrace = (tenant: TestTenant, minutes: number) => {
   );
   if (done.failed) throw new Error(done.failed);
 };
+
+/** The charge rules of a shop with this grace, as a quote carries them: a charge of its order needs them. */
+export const graceRules = (minutes: number) => ({
+  version: 1,
+  day_counting: "periods_24h",
+  grace_minutes: minutes,
+  late_hourly: false,
+});
 
 export const setStaff = (
   tenant: TestTenant,

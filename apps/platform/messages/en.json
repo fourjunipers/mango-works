@@ -3053,6 +3053,7 @@
       "status_changed_cancel": "The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again.",
       "total_changed": "The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again.",
       "stale_price": "This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm.",
+      "stale_price_late": "The return is late by now, so there may be a late charge. Press Price again, then confirm.",
       "later_periods_needed": "The later months must be priced again. Reload and try again.",
       "no_later_periods": "There are no later months to price again.",
       "difference_needed": "Money was paid on the old charge: a difference is needed. Reload and try again.",
