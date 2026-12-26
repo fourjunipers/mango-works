@@ -4500,6 +4500,10 @@ Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pi
 | `CardHold.keep.takenNotInBooks` | {amount} taken, but not in the books yet: tell the manager. | หัก {amount} แล้ว แต่ยังไม่ได้บันทึกในบัญชี กรุณาแจ้งผู้จัดการ |
 | `CardHold.problem.page_open` | Close the payment page first. | กรุณาปิดหน้าชำระเงินก่อน |
 | `CardHold.problem.given_up` | It wasn't done: the whole hold still stands. You can ask again. | รายการนั้นไม่สำเร็จ วงเงินทั้งหมดยังกันอยู่ ส่งใหม่ได้ |
+| `CardHold.problem.link_page_open` | The customer has a payment page open. Withdraw the payment link first. | ลูกค้ากำลังเปิดหน้าชำระเงินอยู่ กรุณายกเลิกลิงก์ชำระเงินก่อน |
+| `CardHold.withdrawLink` | Withdraw the payment link | ยกเลิกลิงก์ชำระเงิน |
+| `CardHold.keep.linkWithdrawn` | The payment link is withdrawn. Now you can keep the money. | ยกเลิกลิงก์ชำระเงินแล้ว ตอนนี้คุณเก็บเงินได้ |
+| `CardHold.keep.linkNotWithdrawn` | The payment link couldn't be withdrawn. Try again. | ยกเลิกลิงก์ชำระเงินไม่สำเร็จ กรุณาลองใหม่ |
 | `OnlinePayments.stillHeld` | {amount} still held on a card | ยังกันวงเงิน {amount} ไว้บนบัตร |
 | `OnlinePayments.letGo` | Let go | ปล่อยวงเงิน |
 
@@ -4769,3 +4773,63 @@ Help, `docs/help/th/orders/sign-the-rental-agreement.md`: the part "บนมื
 | `Settings.orders.alerts.customerDaysHelp` | Optional, in the same way. Blank: no reminders to email. | ไม่บังคับ ใส่แบบเดียวกัน เว้นว่าง: ไม่เตือนให้ส่งอีเมล |
 | `Settings.orders.alerts.endOfRental` | Remind staff to send an email when a rental ends and the vehicle is not back | เตือนพนักงานให้ส่งอีเมลเมื่อหมดเวลาเช่าแต่ยังไม่คืนรถ |
 | `Settings.orders.alerts.endOfRentalHelp` | It goes only when someone presses Send, on the order or on the Dashboard under Late. | อีเมลจะส่งเมื่อมีคนกดส่งเท่านั้น ที่ออเดอร์หรือที่แดชบอร์ดในแท็บล่าช้า |
+
+## Payment link (part 6b of card payments)
+
+The window on the order page (`PaymentLink`) and the customer's own page (`PayLink`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `PaymentLink.title` | Payment link | ลิงก์ชำระเงิน |
+| `PaymentLink.opening` | Opening… | กำลังเปิด… |
+| `PaymentLink.howMuch` | How much? | จำนวนเท่าไร |
+| `PaymentLink.part.open` | Everything that is open | ยอดค้างชำระทั้งหมด |
+| `PaymentLink.part.share` | A percentage | เป็นเปอร์เซ็นต์ |
+| `PaymentLink.part.amount` | Another amount | จำนวนอื่น |
+| `PaymentLink.percent` | Percent of the order | เปอร์เซ็นต์ของออเดอร์ |
+| `PaymentLink.amount` | Amount ({currency}) | จำนวนเงิน ({currency}) |
+| `PaymentLink.comesTo` | {amount}, what is paid already taken off | {amount} หักยอดที่ชำระแล้ว |
+| `PaymentLink.tooMuch` | Between 0 and {amount} | ระหว่าง 0 ถึง {amount} |
+| `PaymentLink.endsOld` | The link you sent before stops working. | ลิงก์ที่ส่งไปก่อนหน้านี้จะใช้ไม่ได้อีก |
+| `PaymentLink.make` | Make the link | สร้างลิงก์ |
+| `PaymentLink.making` | Making… | กำลังสร้าง… |
+| `PaymentLink.qr` | QR code of the payment link | คิวอาร์โค้ดของลิงก์ชำระเงิน |
+| `PaymentLink.until` | Until {date}, or until it is paid | ใช้ได้ถึง {date} หรือจนกว่าจะชำระ |
+| `PaymentLink.checking` | The bank is checking a payment. Please don't take it again. | ธนาคารกำลังตรวจสอบการชำระเงิน กรุณาอย่ารับเงินซ้ำ |
+| `PaymentLink.nothing` | Nothing to pay right now. | ตอนนี้ไม่มียอดที่ต้องชำระ |
+| `PaymentLink.copy` | Copy link | คัดลอกลิงก์ |
+| `PaymentLink.copied` | Copied | คัดลอกแล้ว |
+| `PaymentLink.send` | Send | ส่ง |
+| `PaymentLink.other` | Another amount | จำนวนอื่น |
+| `PaymentLink.withdraw` | Withdraw | ยกเลิกลิงก์ |
+| `PaymentLink.sure` | The customer can't pay with this link any more. | ลูกค้าจะชำระด้วยลิงก์นี้ไม่ได้อีก |
+| `PaymentLink.keep` | Keep it | เก็บไว้ |
+| `PaymentLink.withdrawing` | Withdrawing… | กำลังยกเลิก… |
+| `PaymentLink.paid` | Paid | ชำระแล้ว |
+| `PaymentLink.over` | This link has ended. | ลิงก์นี้ใช้ไม่ได้แล้ว |
+| `PaymentLink.newLink` | New link | ลิงก์ใหม่ |
+| `PaymentLink.done` | Done | เสร็จสิ้น |
+| `PaymentLink.again` | Try again | ลองอีกครั้ง |
+| `PaymentLink.refused.not_allowed` | You can't make a payment link. | คุณไม่มีสิทธิ์สร้างลิงก์ชำระเงิน |
+| `PaymentLink.refused.nothing_to_pay` | Nothing is open on this order. | ออเดอร์นี้ไม่มียอดค้างชำระ |
+| `PaymentLink.refused.overpayment` | That is more than is open now. Close this window and look again. | มากกว่ายอดค้างชำระตอนนี้ กรุณาปิดหน้าต่างนี้แล้วดูใหม่ |
+| `PaymentLink.refused.reserve_first` | Reserve the order first. | กรุณาจองออเดอร์ก่อน |
+| `PaymentLink.refused.order_closed` | This order is closed. | ออเดอร์นี้ปิดแล้ว |
+| `PaymentLink.refused.no_account` | The shop can't take online payments. | ร้านยังรับชำระเงินออนไลน์ไม่ได้ |
+| `PaymentLink.refused.no_answer` | No answer came back. Try again: it won't make a second link. | ไม่ได้รับคำตอบ กรุณาลองอีกครั้ง จะไม่มีลิงก์ซ้ำ |
+| `PaymentLink.refused.try_again` | Someone else was working on this order. Try again. | มีคนอื่นกำลังทำงานกับออเดอร์นี้ กรุณาลองอีกครั้ง |
+| `PaymentLink.refused.failed` | This didn't work. Try again later. | ทำรายการไม่สำเร็จ กรุณาลองใหม่ภายหลัง |
+| `PayLink.title` | Payment | ชำระเงิน |
+| `PayLink.pay` | Pay | ชำระเงิน |
+| `PayLink.opening` | Opening… | กำลังเปิด… |
+| `PayLink.paid` | Paid. Thank you. | ชำระแล้ว ขอบคุณ |
+| `PayLink.checking` | We are checking your payment. Please don't pay again. | กำลังตรวจสอบการชำระเงินของคุณ กรุณาอย่าชำระซ้ำ |
+| `PayLink.nothing` | Nothing to pay. | ไม่มียอดที่ต้องชำระ |
+| `PayLink.over` | This link has ended. Ask the shop for a new link. | ลิงก์นี้ใช้ไม่ได้แล้ว กรุณาขอลิงก์ใหม่จากร้าน |
+| `PayLink.unread` | This can't be shown right now. | ตอนนี้แสดงข้อมูลไม่ได้ |
+| `PayLink.notOpened` | The payment page didn't open. Try again. | เปิดหน้าชำระเงินไม่สำเร็จ กรุณาลองอีกครั้ง |
+| `PayLink.lookAgain` | Look again | ดูอีกครั้ง |
+| `PayLink.back` | Thank you. If you paid, the shop sees it. To look again, open the link you were sent. | ขอบคุณ หากคุณชำระแล้ว ร้านจะเห็นการชำระเงิน หากต้องการดูอีกครั้ง ให้เปิดลิงก์ที่ได้รับ |
+| `PayLink.partPaid` | Your payment has arrived. This is still open: | ได้รับการชำระเงินของคุณแล้ว ยอดที่ยังค้างชำระ: |
+| `PayLink.wait` | Try again in a minute. | กรุณาลองใหม่ในอีกหนึ่งนาที |
+| `PayLink.later` | Try again in a few minutes. | กรุณาลองใหม่ในอีกสองสามนาที |

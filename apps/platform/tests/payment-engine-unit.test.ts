@@ -144,7 +144,7 @@ function engineWith(world: ReturnType<typeof newPretendWorld>, doors: Partial<En
     report: ({ what, detail }) => void troubles.push([what, detail].filter(Boolean).join(":")),
     doors: {
       open: none, look: none, level: none, looked: none, nextPage: none, accounts: none, changesHeard: none,
-      notUnderstood: none,
+      notUnderstood: none, staleLinkPages: async () => [],
       ...doors,
     } as Engine["doors"],
     troubles,

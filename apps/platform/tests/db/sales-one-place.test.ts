@@ -223,6 +223,13 @@ const REVIEWED: Record<string, string> = {
   // Paying when booking (20270101003970).
   "public.booking_page_standing":
     "What one booking's customer has paid: its payments added up, or order_money_core()'s paid and deposit_due, for that customer's own screen. No report.",
+  // The payment link (20270101003980): what a link asks for.
+  "platform_private.payment_link_amount":
+    "One order's open amount and paid money, from order_money_core(): what its link asks for now. In no figure.",
+  "platform.payment_link":
+    "One order's open amount, total and paid money, for the window that makes a link.",
+  "platform.make_payment_link":
+    "One order's open amount and paid money, to say how much a new link may ask for. It writes no ledger row.",
 
   // The card hold (20270101003960): a wish and its key, never money.
   "platform.ask_hold_step":

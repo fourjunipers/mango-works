@@ -11,10 +11,11 @@ import en from "../../messages/en.json";
 import th from "../../messages/th.json";
 import type { HoldPage, HoldRead, StepAsked } from "@/lib/payments/hold-shown";
 import { CardHoldFace, faceOf, type HoldFace } from "./card-hold-window";
-import { afterLook, afterStep, firstFace, KeepFace, LetGoFace, type StepFace } from "./keep-from-hold";
+import { afterLook, afterStep, afterWithdraw, firstFace, KeepFace, LetGoFace, type StepFace } from "./keep-from-hold";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/app/[tenant]/payments/actions", () => ({}));
+vi.mock("@/app/[tenant]/payments/link-actions", () => ({}));
 
 const nothing = () => {};
 function html(what: ReactElement, locale: "en" | "th" = "en") {
@@ -103,7 +104,7 @@ const charges = [
 const ask: StepFace = { face: "ask", refused: null };
 const keep = (more: Partial<Parameters<typeof KeepFace>[0]> = {}, locale: "en" | "th" = "en") =>
   html(
-    <KeepFace face={ask} pending={false} {...shop} held={500_000} openTotal={290_000} charges={charges} onKeep={nothing} onLook={nothing} onClose={nothing} {...more} />,
+    <KeepFace face={ask} pending={false} {...shop} held={500_000} openTotal={290_000} charges={charges} onKeep={nothing} onLook={nothing} onWithdraw={nothing} onClose={nothing} {...more} />,
     locale,
   );
 const step = { what: "keep" as const, amount: 290_000 };
@@ -175,6 +176,21 @@ describe("keep a part", () => {
     expect(not).toContain("taken, but not in the books yet: tell the manager.");
     expect(not).not.toContain("kept");
     expect(words(keep({ face: afterStep(ask, step, no("page_open")) }))).toContain("Close the payment page first.");
+  });
+
+  it("the open page is the payment link's: said, with the button that withdraws it; then Keep again", () => {
+    const refused = afterStep(ask, step, no("link_page_open", { linkId: "l" }));
+    const shown = words(keep({ face: refused }));
+    expect(shown).toContain("The customer has a payment page open. Withdraw the payment link first. Withdraw the payment link");
+    expect(words(keep({ face: afterStep(ask, step, no("page_open")) }))).not.toContain("Withdraw");
+    const done = keep({ face: afterWithdraw(refused, true) });
+    expect(words(done)).toContain("The payment link is withdrawn. Now you can keep the money.");
+    expect(done).toContain('id="keep-amount"');
+    expect(words(keep({ face: afterWithdraw(refused, false) }))).toContain("The payment link couldn't be withdrawn. Try again.");
+    // An unanswered step stays one: only the same step can be sent again.
+    const unknown = afterStep({ face: "unknown", step }, step, no("link_page_open", { linkId: "l" }));
+    expect(words(keep({ face: unknown }))).toContain("Withdraw the payment link");
+    expect(afterWithdraw(unknown, true)).toMatchObject({ face: "unknown", step });
   });
 
   it("the hold had ended, or the order changed: said, with the numbers", () => {

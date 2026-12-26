@@ -94,6 +94,12 @@ const REVIEWED: Record<string, string> = {
   "platform.set_order_deposit":
     "The order's row `for no key update` first, with nothing in hand; then the order's own update and its rentals (3.7). No advisory lock: no block and no money moves.",
 
+  // ---- The payment link (20270101003980).
+  "platform.make_payment_link":
+    "The order's row `for no key update` first, with nothing in hand; then the link's rows (the old one's update, the new one's insert). No advisory lock and no page's row. payment-link-races.test.ts.",
+  "platform.withdraw_payment_link":
+    "The order's row `for no key update` first, with nothing in hand; then the one link's update. payment-link-races.test.ts.",
+
   // ---- The ledger: the order's row only (stage 3).
   "platform_private.record_payment":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
@@ -380,7 +386,7 @@ const REVIEWED_PUBLIC: Record<string, string> = {
 
   // ---- The payment engine (20270101003950). No provider is asked under a lock.
   "public.open_payment_page":
-    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
+    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update; for a payment link last the line that says which link it was opened from (20270101003980). No advisory lock and no other row. payment-engine-open.test.ts.",
   "public.payment_pages_to_look_at":
     "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
   "public.payment_accounts_to_ask":

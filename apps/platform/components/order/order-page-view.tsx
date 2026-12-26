@@ -143,6 +143,7 @@ export function OrderPageView({
   rentalBelow,
   paperUnder,
   depositPapers,
+  paymentLink,
   mailNotice,
   removal,
   linePrice,
@@ -174,6 +175,8 @@ export function OrderPageView({
   /** The papers (components/papers): under each payment, and the deposit slips. */
   paperUnder?: (paymentId: string) => ReactNode;
   depositPapers?: ReactNode;
+  /** <OrderPaymentLink>, under "Take payment". */
+  paymentLink?: ReactNode;
   /** Of an online booking: how its mail to the customer stands. */
   mailNotice?: ReactNode;
   /** The X at the end of the lines; none without it. */
@@ -289,6 +292,7 @@ export function OrderPageView({
             currency={order.currency}
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}
+            paymentLink={paymentLink}
             onRefund={handlers.onRefund}
             paperUnder={paperUnder}
             onKeep={handlers.onKeep}

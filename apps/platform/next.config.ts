@@ -71,6 +71,8 @@ const nextConfig: NextConfig = {
       { source: "/auth/confirm", headers: EMAIL_LINK_HEADERS },
       // The agreement by link: no search engine, no store, no referrer to another site.
       { source: "/agreement/:path*", headers: EMAIL_LINK_HEADERS },
+      // A payment link: its address is what opens it.
+      { source: "/pay/link/:path*", headers: EMAIL_LINK_HEADERS },
     ];
   },
   turbopack: {

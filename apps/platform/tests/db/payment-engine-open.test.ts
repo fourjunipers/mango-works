@@ -4,7 +4,7 @@
  * and a line that is cut before and after the provider acted.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { lookAtPage } from "@/lib/payments/look";
 import { openPaymentPage } from "@/lib/payments/open";
 import { createTenant, deleteTenant, sql, sqlBackground, sqlValue, type TestTenant } from "./helpers";
@@ -330,9 +330,18 @@ describe("the shop's account while something is open there", () => {
       const name = openAccount(lone);
       const orderId = await booked(lone, 130_000);
       const ending = sqlBackground(
-        `begin; update platform_private.payment_accounts set ended_at = now() where account = '${name}'; select pg_sleep(1.5); commit;`,
+        `begin; update platform_private.payment_accounts set ended_at = now() where account = '${name}'; select pg_sleep(4.0395); commit;`,
       );
-      await new Promise((go) => setTimeout(go, 600));
+      // Until it holds the account's row, however long the start takes on a busy computer.
+      await vi.waitFor(
+        () =>
+          expect(
+            sqlValue(
+              `select 'holding' from pg_stat_activity where query like '%pg_sleep(4.0395)%' and wait_event = 'PgSleep' and pid <> pg_backend_pid();`,
+            ),
+          ).toBe("holding"),
+        { timeout: 20_000, interval: 100 },
+      );
       expect(await open(all(lone, orderId))).toEqual({ ok: false, reason: "no_account" });
       await ending;
       expect(pagesOf(orderId)).toEqual([]);

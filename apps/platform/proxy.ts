@@ -40,11 +40,11 @@ const publicPaths =
 
 /**
  * Where a card page sends the customer, who has no account here: two fixed
- * sentences (app/pay/back). Exactly that address, nothing else under /pay. So
- * no shop's address can be "pay".
+ * sentences (app/pay/back). A payment link, and its own way back (app/pay/link).
+ * Exactly those three, nothing else under /pay. So no shop's address can be "pay".
  */
-const payBackPath = /^\/pay\/back\/?$/;
-const isPublic = (path: string) => publicPaths.test(path) || payBackPath.test(path);
+const payPaths = /^\/pay\/(back|link\/(back|[0-9a-f]{64}))\/?$/;
+const isPublic = (path: string) => publicPaths.test(path) || payPaths.test(path);
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

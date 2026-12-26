@@ -1226,6 +1226,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // Stage 8 (20261205000100, Mark, 2 Dec 2026): when an order left
       // `archived`, so the archive job counts its days from then.
       "orders orders_unarchived_at platform_private.orders_unarchived_at",
+      // The payment link (20270101003980): it ends with its order.
+      "orders payment_links_order_closed platform_private.end_links_of_closed_order",
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
       "rentals rentals_canceled_at platform_private.rentals_canceled_at",
