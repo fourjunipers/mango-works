@@ -2998,7 +2998,7 @@
     "noEmail": "The customer has no email address. Add it to the customer first.",
     "noReply": "Your shop has no email address for the customer's answer, so nothing can be sent.",
     "toLocations": "Add it in Locations",
-    "passport": "The customer's passport number is in the agreement. Check the address well.",
+    "checkAddress": "Check the address well.",
     "state": {
       "waiting": "Email waiting to be sent.",
       "sent": "Emailed {time}.",

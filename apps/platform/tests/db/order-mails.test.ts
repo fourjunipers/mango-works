@@ -294,6 +294,30 @@ describe("the signed agreement", () => {
     expect(sent.map((e) => [e.to, e.attachment!.name])).toEqual([[[email], expect.stringMatching(/^agreement-\d+\.pdf$/)]]);
     expect(Buffer.from(sent[0]!.attachment!.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
   });
+
+  it("the passport number never reaches an email: neither the record's, nor one that the agreement in the app may show one day", async () => {
+    const o = await booked(shop);
+    const { id } = await signNow(shop, o.orderId);
+    const of = (door: string) => `${door}('${shop.id}', '${id}')`;
+    // The app's agreement gets the number, in this transaction alone.
+    const [inApp, forMail] = JSON.parse(sqlValue(`begin;
+      alter function platform_private.agreement_view_core(uuid, uuid) rename to agreement_view_core_was;
+      create function platform_private.agreement_view_core(p_tenant_id uuid, p_agreement_id uuid) returns jsonb
+      language sql stable security definer set search_path = '' as $f$
+        select jsonb_set(a.a, '{details,passport_number}', '"X1234567"') || '{"passport_number": "X1234567"}'
+        from (select platform_private.agreement_view_core_was(p_tenant_id, p_agreement_id) as a) a $f$;
+      select jsonb_build_array(${of("platform_private.agreement_view_core")}, ${of("platform.agreement_for_mail")});
+      rollback;`).split("\n").find((line) => line.startsWith("["))!) as [Record<string, unknown>, { ok: boolean; agreement: Record<string, unknown> }];
+    expect(JSON.stringify(inApp)).toContain("X1234567");
+    expect(forMail.ok).toBe(true);
+    expect(JSON.stringify(forMail)).not.toMatch(/X1234567|passport/i);
+    // Nothing else is missing from what is drawn.
+    expect(Object.keys(forMail.agreement).sort()).toEqual(
+      ["answer", "content", "details", "drawing", "erased_at", "language", "signed_at", "strokes", "texts", "way"]);
+    expect(forMail.agreement.content).toEqual(inApp.content);
+    const { passport_number: _, ...details } = inApp.details as Record<string, unknown>;
+    expect(forMail.agreement.details).toEqual(details);
+  });
 });
 
 describe("late rentals: on Send, never by themselves", () => {

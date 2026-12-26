@@ -67,11 +67,16 @@ describe("before the press", () => {
     expect(form({}, { state: "sent", at })).toContain("10:05");
     expect(form({ returned: "returned" })).toContain("came back");
   });
-  it("the agreement: that the passport number is in it", () => {
-    expect(form({}, {}, "agreement")).toContain("passport number");
-    expect(form()).not.toContain("passport");
+  it("the agreement: check the address, and no word of a passport, which isn't in the email", () => {
+    expect(form({}, {}, "agreement")).toContain("Check the address well.");
+    expect(form({}, {}, "agreement")).not.toMatch(/passport/i);
+    expect(form()).not.toContain("Check the address well.");
   });
-  it("in Thai", () => expect(form({}, { state: "unclear", at }, "agreement", "th")).toMatch(/หนังสือเดินทาง/));
+  it("in Thai", () => {
+    const thai = form({}, { state: "unclear", at }, "agreement", "th");
+    expect(thai).toContain("กรุณาตรวจอีเมลให้ดี");
+    expect(thai).not.toContain("หนังสือเดินทาง");
+  });
 });
 
 const message = (over: Partial<OrderMessage> = {}): OrderMessage => ({

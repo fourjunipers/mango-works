@@ -4386,7 +4386,7 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `OrderMail.noEmail` | The customer has no email address. Add it to the customer first. | ลูกค้าไม่มีอีเมล กรุณาเพิ่มอีเมลให้ลูกค้าก่อน |
 | `OrderMail.noReply` | Your shop has no email address for the customer's answer, so nothing can be sent. | ร้านของคุณยังไม่มีอีเมลสำหรับรับคำตอบจากลูกค้า จึงยังส่งไม่ได้ |
 | `OrderMail.toLocations` | Add it in Locations | เพิ่มได้ที่ สาขา |
-| `OrderMail.passport` | The customer's passport number is in the agreement. Check the address well. | ในสัญญามีเลขหนังสือเดินทางของลูกค้า กรุณาตรวจอีเมลให้ดี |
+| `OrderMail.checkAddress` | Check the address well. | กรุณาตรวจอีเมลให้ดี |
 | `OrderMail.state.waiting` | Email waiting to be sent. | อีเมลกำลังรอส่ง |
 | `OrderMail.state.sent` | Emailed {time}. | ส่งอีเมลแล้ว {time} |
 | `OrderMail.state.returned` | The email came back. | อีเมลถูกตีกลับ |

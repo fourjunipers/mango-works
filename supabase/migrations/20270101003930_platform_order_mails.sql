@@ -941,7 +941,9 @@ begin
 end;
 $function$;
 
--- A signed agreement for the sender alone, which draws it: as agreement_view().
+-- A signed agreement for the sender alone, which draws it. Only what is drawn,
+-- by name: never a passport number (Mark, 26 Dec 2026), also when the app's
+-- agreement_view() shows one some day.
 create function platform.agreement_for_mail(p_tenant_id uuid, p_agreement_id uuid)
 returns jsonb
 language sql
@@ -952,7 +954,18 @@ set lock_timeout = '6s'
 as $function$
   select case when a.agreement is null
     then jsonb_build_object('ok', false, 'reason', 'not_found')
-    else jsonb_build_object('ok', true, 'agreement', a.agreement) end
+    else jsonb_build_object('ok', true, 'agreement', jsonb_build_object(
+      'way', a.agreement -> 'way', 'drawing', a.agreement -> 'drawing',
+      'language', a.agreement -> 'language', 'signed_at', a.agreement -> 'signed_at',
+      'content', a.agreement -> 'content', 'answer', a.agreement -> 'answer',
+      'texts', a.agreement -> 'texts', 'strokes', a.agreement -> 'strokes',
+      'erased_at', a.agreement -> 'erased_at',
+      'details', jsonb_build_object(
+        'name', a.agreement #> '{details,name}',
+        'nationality', a.agreement #> '{details,nationality}',
+        'phone', a.agreement #> '{details,phone}',
+        'email', a.agreement #> '{details,email}',
+        'address', a.agreement #> '{details,address}'))) end
   from (select platform_private.agreement_view_core(p_tenant_id, p_agreement_id) as agreement) a;
 $function$;
 

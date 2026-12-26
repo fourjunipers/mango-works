@@ -130,7 +130,7 @@ export function SendForm({
           {t(offer.state === "unclear" ? "ask.unclear" : "ask.sent", { time: offer.at ? f.when(offer.at) : "" })}
         </p>
       )}
-      {offer.kind === "agreement" && <p className="mt-3 text-sm">{t("passport")}</p>}
+      {offer.kind === "agreement" && <p className="mt-3 text-sm">{t("checkAddress")}</p>}
       {refusal && (
         <p role="alert" className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
           {t(`refusal.${isSaid(refusal) ? refusal : "other"}`)}
