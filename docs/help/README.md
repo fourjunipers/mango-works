@@ -75,6 +75,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 ### Shop settings (`en/shop-settings`)
 
 - [Change your shop's name, country, currency and formats](en/shop-settings/shop-details.md)
+- [Let customers pay when they book online](en/shop-settings/pay-when-booking.md): nothing, a percentage or everything; the 45 minutes
 - [Set up your shop's papers](en/shop-settings/papers.md) (the owner): the switch that can't be undone
 - [Set tax and insurance reminders](en/shop-settings/tax-and-insurance-reminders.md)
 - [Set the service tasks and when a warning starts (Settings › Fleet care)](en/shop-settings/set-up-fleet-care.md)
@@ -128,6 +129,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 
 - [Create a vehicle product (what you rent out)](en/products/create-a-vehicle-product.md): kinds and categories
 - [Add rental gear, a service or an item for sale](en/products/create-gear-or-service.md)
+- [Show a photo and ask where to deliver on your booking page](en/products/booking-page-photo-and-delivery.md)
 - [Delete or restore a product](en/products/delete-or-restore-a-product.md)
 - [Set prices by rental length](en/products/price-by-rental-length.md): quick entry, the 30-day table
 - [Set a long-stay daily rate (rentals over a month)](en/products/long-stay-rate.md)
@@ -199,6 +201,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [คืนเงินที่ชำระเกิน หรือเก็บเงินไว้](th/orders/refund-or-write-off-credit.md)
 - [จำกัดจำนวนครั้งที่ลูกค้าหนึ่งคนใช้คูปองได้](th/coupons/uses-per-customer.md)
 - [ตั้งค่าส่วนลดลูกค้าเก่า](th/pricing-settings/returning-customer-discount.md)
+- [แสดงรูปและถามที่ส่งรถบนหน้าจองของร้าน](th/products/booking-page-photo-and-delivery.md)
 - [ปลดระวางบริการที่อยู่ในออเดอร์](th/products/retire-a-service.md)
 - [ดูกระดานวันนี้: การรับรถ คืนรถ และรถที่เกินกำหนด](th/dashboard/today-board.md)
 - [ตั้งค่าการทำงานของออเดอร์ (ตั้งค่า › ออเดอร์)](th/shop-settings/order-settings.md)
@@ -238,6 +241,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [ดูการปิดยอดที่ผ่านมา](th/cash/past-closes.md)
 - [ตั้งรายการเช็กระยะและเวลาที่เริ่มเตือน](th/shop-settings/set-up-fleet-care.md)
 - [ตั้งค่าเอกสารของร้าน](th/shop-settings/papers.md)
+- [ให้ลูกค้าจ่ายเงินตอนจองออนไลน์](th/shop-settings/pay-when-booking.md)
 - [ตั้งรอบเช็กระยะของสินค้า](th/products/set-a-service-schedule.md)
 - [ดูว่ารถต้องเช็กระยะอะไร](th/fleet/see-what-service-is-due.md)
 - [บันทึกภาษีรถ ประกัน หรือการตรวจสภาพ](th/fleet/record-tax-and-insurance.md)

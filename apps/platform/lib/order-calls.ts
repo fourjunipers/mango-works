@@ -34,6 +34,7 @@ export type OrderFunction =
   | "reserve_order"
   | "confirm_order"
   | "cancel_order"
+  | "send_booking_canceled"
   | "assign_order_units"
   | "pick_up"
   | "revert_pickup"

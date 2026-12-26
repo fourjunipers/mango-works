@@ -158,6 +158,7 @@
     "overdue": "Overdue",
     "unpaid": "Unpaid",
     "newOrder": "New order",
+    "bookingPageFull": "The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}}",
     "count": "{count, plural, =0 {No orders} one {# order} other {# orders}}",
     "countFor": "{count, plural, =0 {No orders} one {# order} other {# orders}} for “{query}”",
     "noMatch": "No orders match. Try fewer filters, or search by order number, name, phone or plate.",
@@ -376,6 +377,7 @@
       "extras": "Extras",
       "coupons": "Coupons",
       "bookingRules": "Booking rules",
+      "onlineBooking": "Online booking",
       "orders": "Orders",
       "fleetCare": "Fleet care",
       "files": "File storage",
@@ -664,23 +666,19 @@
     },
     "bookingRules": {
       "title": "Booking rules",
-      "intro": "How far ahead bookings must be made, how short a rental can be, the time between online bookings, and how long a booking is held while someone pays.",
+      "intro": "How short a rental can be, how long a booking is held while someone pays, and same-day bookings on Moto Mangos.",
       "shop": {
         "title": "The whole shop",
         "intro": "These apply at every location.",
         "overbooking": "Allow overbooking",
         "overbookingHelp": "On: when every vehicle is taken, staff can still save a booking. It is saved as a shortage, waiting for a vehicle to be assigned, and you must find one before pickup. Bookings made online are never overbooked.",
         "hold": "Hold length (minutes)",
-        "holdHelp": "How long a booking keeps its vehicle while the customer pays: 5 to 60 minutes.",
-        "timeBetween": "Time between online bookings (hours)",
-        "timeBetweenHelp": "A customer can book a vehicle online only this long after its return, and must bring it back this long before its next pickup. 0 is none; up to 168 hours. Your team is not bound by it. A vehicle product can have its own."
+        "holdHelp": "How long a booking keeps its vehicle while the customer pays: 5 to 60 minutes."
       },
       "location": {
         "title": "Your location",
         "titleNamed": "Location: {name}",
-        "intro": "Blank is no rule. Bookings staff make in the app need no notice.",
-        "notice": "Minimum notice (hours)",
-        "noticeHelp": "How long before pickup an online booking must be made: 0 to 720 hours. 0 is none.",
+        "intro": "Blank is no rule.",
         "cutoff": "Cut-off before closing (minutes)",
         "cutoffHelp": "For “Ride today” on Moto Mangos: no new same-day booking this long before you close. 0 to 1,440 minutes.",
         "minDaysAdvance": "Minimum days, booked ahead",
@@ -694,8 +692,47 @@
         "none": "No vehicle products yet.",
         "advance": "Booked ahead (days)",
         "walkin": "Walk-in (days)"
+      }
+    },
+    "onlineBooking": {
+      "title": "Online booking",
+      "intro": "Your own page, where customers book a bike by themselves.",
+      "filledIn": "Filled in for you. It counts once you press Save.",
+      "page": {
+        "title": "Your booking page",
+        "on": "Take bookings online",
+        "onHelp": "A booking is confirmed at once when a bike is free. You confirm nothing.",
+        "onHelpPaid": "A booking is confirmed once it is paid. You confirm nothing.",
+        "notOpen": "Booking pages aren't open here yet. You can already fill in the rest.",
+        "address": "Address of the page",
+        "copy": "Copy",
+        "copied": "Copied.",
+        "copyFailed": "Couldn't copy. The address is selected: copy it yourself.",
+        "payNow": "When booking, the customer pays",
+        "payNothing": "Nothing",
+        "payNothingHelp": "The customer pays at pickup.",
+        "payShare": "A percentage",
+        "payShareHelp": "Of everything on the order, without the deposit. The rest at pickup.",
+        "payAll": "Everything",
+        "payAllHelp": "Everything on the order, without the deposit.",
+        "payPercent": "Percent (1 to 99)",
+        "payNotSetUp": "Card payments are not set up.",
+        "payEnded": "Nobody can book on your page now: it asks for a payment, but card payments are not set up any more. Save \"Nothing\" to take bookings again."
       },
-      "filledIn": "Filled in for you. It counts once you press Save."
+      "when": {
+        "title": "Time",
+        "intro": "For online bookings only. Your team can always book.",
+        "timeBetween": "Time between online bookings (hours)",
+        "timeBetweenHelp": "Between one rental and the next on the same bike. 0 is none; up to 168. A model can have its own.",
+        "notice": "Minimum notice (hours)",
+        "noticeAt": "Minimum notice, {name} (hours)",
+        "noticeHelp": "How long before pickup a customer must book. 0 is none; up to 720."
+      },
+      "cancel": {
+        "title": "Canceling",
+        "text": "What your page says about canceling",
+        "help": "Customers can't cancel by themselves: they write to you, and you cancel the order. Leave it blank to say nothing."
+      }
     },
     "orders": {
       "title": "Orders",
@@ -959,6 +996,7 @@
   "FormErrors": {
     "required": "Required.",
     "tooLong": "Too long.",
+    "whereOrCover": "Damage cover isn't brought anywhere. Tick only one of the two.",
     "invalidDate": "Enter a real date.",
     "invalidNumber": "Enter a whole number in range.",
     "invalidMoney": "Enter an amount such as 200 or 1,234.50. Use a dot for decimals; a comma only between thousands (1,000). No spaces, and no more decimal places than the currency has.",
@@ -1103,7 +1141,12 @@
     "bookingRulesOwnerOrManager": "Only an owner or a manager can change the booking rules.",
     "bookingRulesInvalid": "These rules couldn't be saved as they were sent. Reload the page and try again.",
     "bookingRulesVehicleGone": "One of these vehicles no longer exists. Reload the page.",
-    "bookingRulesTryAgain": "Someone is saving a booking right now, so nothing was saved. Please save again."
+    "bookingRulesTryAgain": "Someone is saving a booking right now, so nothing was saved. Please save again.",
+    "onlineBookingNotOpen": "Booking pages aren't open here yet.",
+    "onlineBookingTextLong": "Keep it under 1,000 characters.",
+    "onlineBookingBothNeeded": "Fill in the time between and the notice first. 0 is allowed.",
+    "onlineBookingPercent": "Type a whole number from 1 to 99.",
+    "onlineBookingNoPayments": "Card payments are not set up."
   },
   "Fleet": {
     "title": "Fleet",
@@ -1199,7 +1242,7 @@
       "units": "Vehicles of this product",
       "delete": "Delete product",
       "deleteConfirm": "Delete this product? This can't be undone.",
-      "photosLater": "Photos are added with the online booking page.",
+      "photoAfterSave": "You can add a photo once the product is saved.",
       "newIntro": "Something you rent out, like a Honda Click 160. Add the vehicles themselves afterwards, on the product's Units tab.",
       "saveNew": "Save product",
       "saveThenInventory": "Save and add a vehicle",
@@ -1889,6 +1932,9 @@
         "clamp_booking_counts": "Booking counts were lowered on {what} because a vehicle left the fleet",
         "other": "{who}: {action} on {what}",
         "stock_adjust": "{who} changed the quantity of {what}",
+        "photo_add": "{who} added a photo to {what}",
+        "photo_change": "{who} changed the photo of {what}",
+        "photo_remove": "{who} took away the photo of {what}",
         "units_damaged": "{who} marked {count} in repair on {what}",
         "units_repaired": "{who} marked {count} back in use on {what}",
         "units_lost": "{who} marked {count} lost on {what}",
@@ -1931,6 +1977,7 @@
         "deposit": "Deposit (minor units)",
         "bookable_online": "Can be booked online",
         "damage_cover": "Damage cover",
+        "asks_where_to": "Ask where to bring it",
         "marketplace_listed": "Listed on Moto Mangos",
         "instant_units": "Instant units",
         "request_units": "Request units",
@@ -2078,6 +2125,26 @@
       "general": "General",
       "generalHelp": "Rental gear, items for sale, services and extras."
     },
+    "photo": {
+      "title": "Photo",
+      "intro": "Customers see it on your booking page, while the product can be booked online. One photo for each product.",
+      "none": "No photo yet.",
+      "alt": "Photo of {name}",
+      "add": "Add a photo",
+      "change": "Change the photo",
+      "remove": "Take the photo away",
+      "removeQuestion": "Take this photo away? Customers won't see it any more.",
+      "busy": "Saving…",
+      "saved": "Photo saved.",
+      "removed": "Photo taken away.",
+      "refused": {
+        "not_a_photo": "That is not a photo. Choose a JPEG, PNG or WebP picture.",
+        "too_big": "This photo can't be made small enough. Try another one.",
+        "cant_redraw": "This browser can't read that photo. Take it again as a JPEG, or use another browser.",
+        "not_allowed": "You can't do that.",
+        "failed": "Couldn't save the photo. Please try again."
+      }
+    },
     "general": {
       "typeLegend": "What type of product is it?",
       "typeHelp": {
@@ -2093,6 +2160,8 @@
       "trackUnitsHelp": "Each unit gets its own line, and a label if you want one. Leave it off to count them only.",
       "damageCover": "This is damage cover",
       "damageCoverHelp": "Tick it for cover for damage to the vehicle, so the app can tell it from a delivery or another service.",
+      "asksWhereTo": "Ask where to bring it",
+      "asksWhereToHelp": "For a delivery, for example. Your booking page then asks for the hotel, and charges this once for the whole booking, however many bikes. Until you tick it, the page asks for no hotel.",
       "quantity": "Quantity",
       "quantityAt": "Quantity at {location}",
       "quantityHelp": "How many you have. You can change it later on the Stock tab.",
@@ -2837,7 +2906,17 @@
       "plain": "Canceled {time}.",
       "deposit": "The deposit of {amount} is still with the shop.",
       "giveBack": "Give the deposit back",
-      "note": "Reason: {note}"
+      "note": "Reason: {note}",
+      "mail": {
+        "offer": "The customer hasn't been told by email.",
+        "no_email": "The customer has no email address. Tell them another way.",
+        "waiting": "The email to the customer is waiting to be sent.",
+        "sent": "Email sent to the customer, {time}.",
+        "not_sent": "The email to the customer wasn't sent.",
+        "unclear": "We don't know if the email reached the customer. They may get it twice if you send it again.",
+        "send": "Send email",
+        "again": "Send again"
+      }
     },
     "otherOrders": {
       "trigger": "Other bookings",
@@ -2919,7 +2998,8 @@
       "refund": "Refund",
       "keep": "Keep the money",
       "askManager": "Ask a manager to refund it."
-    }
+    },
+    "bookedMailFailed": "The booking email could not be sent."
   },
   "Emails": {
     "item": "{product} ({plate})",
@@ -2955,7 +3035,45 @@
       "intro": "These records expire in {month}:",
       "line": "{plate}: {kind}, {date}"
     },
-    "noPlate": "no plate"
+    "noPlate": "no plate",
+    "booking": {
+      "code": "Your code",
+      "pickup": "Pickup: {when}",
+      "return": "Return: {when}",
+      "shopTime": "Times are the shop's local time.",
+      "extras": "Extras",
+      "total": "Total: {amount}",
+      "totalAtPickup": "Total: {amount}, to pay at pickup",
+      "paid": "Paid now: {amount}",
+      "rental": "Rental still to pay: {amount}",
+      "deposit": "Refundable deposit: {amount}",
+      "due": "Due at pickup: {amount}",
+      "documents": "Please bring your passport and your driving licence.",
+      "where": "Where",
+      "map": "Map",
+      "phone": "Phone",
+      "canceling": "Canceling",
+      "notYou": "You didn't book this? Then somebody typed your address by mistake, and you can ignore this email.",
+      "reply": "Questions? Reply to this email.",
+      "footer": "Sent on behalf of {shop}.",
+      "confirmed": {
+        "subject": "Booked at {shop}: {code}",
+        "title": "Booked at {shop}"
+      },
+      "canceled": {
+        "subject": "Canceled: your booking at {shop}, {code}",
+        "title": "Your booking at {shop} is canceled",
+        "questions": "The shop has canceled this booking. If you didn't ask for that, please contact the shop."
+      },
+      "new": {
+        "subject": "New online booking: {bike}, {when}",
+        "title": "New online booking",
+        "code": "Code",
+        "customer": "Customer",
+        "hotel": "Hotel",
+        "order": "Order #{number}"
+      }
+    }
   },
   "OrderActions": {
     "refusal": {
@@ -3103,6 +3221,9 @@
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
       "reason_needed_void_charge": "Say why the charge is removed. Nothing was changed.",
       "not_found_unit_charge": "This vehicle is no longer in the fleet.",
+      "nothing_to_send": "There is no email to send for this order now.",
+      "no_email": "The customer has no email address. Tell them another way.",
+      "may_have_been_sent": "The last email may have arrived. Look at the order again before you send another.",
       "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
       "figures_changed": "Somebody else changed this order. Nothing was saved. Look at the new figures."
     },
@@ -5071,5 +5192,262 @@
     "change": "{plate}, change bike",
     "assign": "Assign a bike",
     "choose": "{plate}, choose a bike"
+  },
+  "OnlinePayments": {
+    "title": "Online payment",
+    "kind": {
+      "payment": "Online payment",
+      "hold": "Hold on the card"
+    },
+    "stands": {
+      "waiting": "Waiting for the customer",
+      "checking": "Still checking",
+      "paid": "Paid",
+      "refunded": "Refunded",
+      "charged_back": "Taken back by the bank",
+      "held": "Held",
+      "taken": "Taken from the hold",
+      "ended": "Ended"
+    },
+    "until": "open until {time}",
+    "notAgain": "Please don't take it again.",
+    "askManager": "Ask a manager.",
+    "unread": "The online payments can't be shown right now.",
+    "stillHeld": "{amount} still held on a card",
+    "letGo": "Let go",
+    "check": {
+      "button": "Check now",
+      "working": "Checking…",
+      "done": "Checked",
+      "refused": {
+        "not_allowed": "You can't check this payment.",
+        "no_answer": "No answer yet. Please don't take the money again. Check again in a few minutes.",
+        "try_again": "Someone else was working on this order. Check again.",
+        "not_written": "Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again.",
+        "not_understood": "The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again.",
+        "failed": "This couldn't be checked. Mango Works has been told."
+      }
+    },
+    "answerBy": "Answer by {time}.",
+    "settle": {
+      "button": "Settled",
+      "note": "Note: what was done",
+      "save": "Save",
+      "working": "Saving…",
+      "cancel": "Cancel",
+      "refused": {
+        "not_allowed": "Only owners and managers can do this.",
+        "try_again": "Someone else was working on this. Nothing was saved: try again.",
+        "failed": "This could not be saved. Try again.",
+        "no_answer": "No answer came back. It may have been saved: reload this page and look."
+      }
+    },
+    "red": {
+      "wrong_account": "The payment is in another account. Not entered.",
+      "wrong_reference": "The payment belongs to something else. Not entered.",
+      "wrong_site": "Test money and real money are mixed up. Not entered.",
+      "wrong_kind": "A hold where a payment was expected, or the other way round. Not entered.",
+      "wrong_currency": "The payment is in another currency. Not entered.",
+      "wrong_amount": "Another amount arrived than the page asked for. Entered as it arrived.",
+      "second_page": "Two payment pages were opened for one payment.",
+      "paid_twice": "The customer paid twice.",
+      "paid_too_late": "Paid after the hold on the vehicle ended. The booking is canceled, the money is credit.",
+      "heard_too_late": "Paid in time, but we heard of it too late. The booking is canceled: book it again or refund.",
+      "order_canceled": "Money arrived for a canceled order.",
+      "heard_after_a_day": "Entered more than a day after it happened. Tell the bookkeeper.",
+      "refund_failed": "A refund failed. The customer does not have the money.",
+      "refund_not_written": "This much was refunded at the provider and doesn't fit into the order.",
+      "chargeback": "The customer's bank disputes the payment. Answer before the date.",
+      "chargeback_lost": "The dispute is lost. The money stays gone.",
+      "chargeback_not_written": "This much was taken back and doesn't fit into the order.",
+      "return_not_written": "Money came back to us (from a dispute or a failed refund) and couldn't be entered.",
+      "hold_not_written": "What was taken from the hold or let go couldn't be entered. Compare it with what staff entered.",
+      "not_understood": "The payment provider's answer can't be read. Look in its Dashboard.",
+      "hold_missing": "A hold on the card couldn't be entered. No money has moved.",
+      "other": "Something about this payment needs a look."
+    }
+  },
+  "Book": {
+    "title": "Book at {shop}",
+    "pickup": "Pickup",
+    "return": "Return",
+    "time": "Time",
+    "howMany": "How many bikes",
+    "shopTime": "Times are the shop's local time.",
+    "looking": "Looking…",
+    "longer": "Longer than {days} days, or more bikes?",
+    "ask": "Ask on WhatsApp",
+    "shorter": "Return by {time} and pay {days, plural, one {# day} other {# days}} instead of {now}.",
+    "bikes": "Bikes",
+    "for": "{bikes, plural, one {} other {# bikes, }}{days, plural, one {# day} other {# days}}",
+    "fromDays": "Only for {days} days or longer",
+    "notFree": "Not free",
+    "noBikes": "No bikes for this time. Try another day.",
+    "nothing": "Online booking isn't possible right now. Please ask us.",
+    "gone": "This bike isn't free for this time any more. Choose another one.",
+    "back": "Other bikes and times",
+    "included": "Included: {list}",
+    "extras": "Extras",
+    "eachBike": "With each bike.",
+    "onceForAll": "Once for the whole booking.",
+    "boxes": {
+      "hotel": "Hotel name and address",
+      "name": "Name",
+      "phone": "Phone",
+      "phoneHelp": "With your country code, for example +49",
+      "email": "Email"
+    },
+    "errors": {
+      "hotel": "Write the hotel's name and address.",
+      "name": "Write your name.",
+      "phone": "Start with + and your country code, for example +49 171 1234567.",
+      "email": "Check your email address."
+    },
+    "sums": {
+      "total": "Total",
+      "deposit": "Refundable deposit",
+      "bring": "Due at pickup",
+      "now": "Paid now",
+      "rest": "Rental still to pay",
+      "due": "Due at pickup"
+    },
+    "payNothing": "You pay nothing now. You pay at pickup.",
+    "papers": "Please bring your passport and your driving licence.",
+    "book": "Book",
+    "booking": "Booking…",
+    "others": "See other bikes and times",
+    "trouble": {
+      "taken": "Just taken. Somebody was faster.",
+      "dates": "This time can't be booked any more.",
+      "price": "The price is now {total}. Nothing is booked yet. Press Book to take it.",
+      "try_again": "Nothing is booked yet. Please press Book again.",
+      "no_answer": "We don't know yet whether your booking arrived. Press Book again: you won't book twice.",
+      "ask": "This can't be booked online. Please ask us."
+    },
+    "done": {
+      "title": "Booked",
+      "code": "Your code is",
+      "picture": "Take a picture of this.",
+      "from": "Pickup: {when}",
+      "to": "Return: {when}",
+      "map": "Map"
+    },
+    "notFound": {
+      "title": "Page not found",
+      "body": "There is no booking page here."
+    },
+    "broken": "Something went wrong. Please try again.",
+    "again": "Try again",
+    "pay": {
+      "button": "Pay {amount} and book",
+      "next": "You pay on the next page. The bike is held for you while you pay.",
+      "opening": "Opening the payment page…",
+      "price": "The price is now {total}, and you pay {now} of it now. Nothing is booked yet. Press the button to take it.",
+      "try_again": "Nothing is booked yet. Please press the button again.",
+      "no_answer": "We don't know yet whether your booking arrived. Press the button again: you won't book twice.",
+      "no_page": "We couldn't open the payment page. Try again.",
+      "not_paid": "Nothing was paid, and nothing is booked.",
+      "waiting": "Nothing was paid yet",
+      "goPay": "Go to payment",
+      "startAgain": "Start again",
+      "checking": "We are checking your payment.",
+      "dontPay": "Please don't pay again.",
+      "slow": "This takes longer than usual. We will email you. Your code is {code}.",
+      "tooLateTitle": "Paid too late",
+      "tooLate": "Your payment of {amount} came too late, and the bike is no longer held. The shop gives the money back. Write to us on WhatsApp.",
+      "changedTitle": "Booking changed",
+      "changed": "The shop has changed this booking. If you have a question, write to us on WhatsApp.",
+      "canceledTitle": "Canceled",
+      "canceled": "This booking was canceled. If you have a question, write to us on WhatsApp."
+    }
+  },
+  "PayBack": {
+    "title": "Card page",
+    "held": {
+      "title": "Your card is ready",
+      "body": "The deposit is held on your card, not charged. You can close this page."
+    },
+    "stopped": {
+      "title": "Not finished",
+      "body": "You left the card page before it was finished. Nothing was charged. The shop can show you the code again."
+    }
+  },
+  "CardHold": {
+    "title": "Hold the deposit on a card",
+    "ask": "Hold {amount} on the customer's card",
+    "opening": "Opening the card page…",
+    "qr": "QR code of the card page",
+    "scan": "The customer scans this code with their phone.",
+    "notCharged": "Held, not charged. Open until {time}.",
+    "waiting": "Waiting for the customer",
+    "checking": "Still checking. Please wait.",
+    "tablet": "Open on this tablet",
+    "check": "Check now",
+    "checkWorking": "Checking…",
+    "cash": "Take cash instead",
+    "cashWorking": "Closing the card page…",
+    "held": "Held {amount} until {time}.",
+    "heldNoEnd": "Held {amount}.",
+    "done": "Done",
+    "closed": "The page closed. Nothing is held.",
+    "again": "Ask again",
+    "refused": {
+      "not_allowed": "You can't hold a deposit on a card for this order.",
+      "nothing_to_pay": "No deposit is to be paid on this order.",
+      "order_closed": "This order is closed.",
+      "no_account": "This shop has no account for card payments yet.",
+      "being_paid": "The customer's bank is at it. Wait a moment and check again.",
+      "no_answer": "We don't know yet. Try again: a second card page can't be opened this way.",
+      "try_again": "Someone else was working on this order. Try again.",
+      "failed": "This didn't work. Mango Works has been told. Please take the deposit another way."
+    },
+    "keep": {
+      "title": "Keep from the card hold",
+      "amount": "Keep",
+      "once": "{amount} is let go. This can be done once.",
+      "onceAll": "Nothing is let go. This can be done once.",
+      "atMost": "At most {amount}",
+      "confirm": "Keep {keep}, let go {rest}",
+      "confirmAll": "Keep {keep}",
+      "working": "Working…",
+      "nothingOpen": "Nothing is open on this order. Add the charge first.",
+      "kept": "{amount} kept.",
+      "keptAndRest": "{amount} kept, {rest} let go.",
+      "takenNotInBooks": "{amount} taken, but not in the books yet: tell the manager.",
+      "unknown": "We don't know yet whether {amount} was taken.",
+      "again": "Send again: {amount}",
+      "againHint": "Sending again takes nothing twice. Another amount can be sent after 5 minutes, once Check now says that nothing was taken.",
+      "stillHeld": "The whole hold still stands. Nothing was taken so far."
+    },
+    "letGo": {
+      "title": "Let the card hold go",
+      "question": "Let {amount} go?",
+      "warning": "This can't be undone. The customer's bank may take some days to show it.",
+      "confirm": "Let go",
+      "working": "Working…",
+      "done": "{amount} let go.",
+      "unknown": "We don't know yet whether {amount} was let go.",
+      "again": "Send again",
+      "againHint": "Sending it again is safe.",
+      "stillHeld": "The hold still stands."
+    },
+    "problem": {
+      "hold_ended": "This hold has ended. Nothing was taken.",
+      "already_taken": "Money was already taken from this hold. The page shows how much.",
+      "already_let_go": "This hold was already let go. Nothing was taken.",
+      "nothing_held": "Nothing is held on the card.",
+      "step_open_keep": "Keep {amount} was asked for and isn't answered yet. Try again 5 minutes after it was sent.",
+      "step_open_let_go": "Let go was asked for and isn't answered yet. Try again 5 minutes after it was sent.",
+      "order_changed": "The order changed meanwhile: {open} is open and {held} is held. Nothing was sent. Look again.",
+      "overpayment": "Only {open} is open on this order. Nothing was sent.",
+      "deposit_exceeded": "Only {left} is held. Nothing was sent.",
+      "not_in_books": "This hold isn't entered on the order, so nothing can be kept from it. Mango Works must look at it.",
+      "page_open": "Close the payment page first.",
+      "given_up": "It wasn't done: the whole hold still stands. You can ask again.",
+      "not_allowed": "You can't do this. Ask an owner or manager.",
+      "dispute_open": "The customer's bank disputes this. Nothing was sent.",
+      "try_again": "Someone else was working on this order. Nothing was sent. Try again.",
+      "failed": "This didn't work. Nothing was taken. Mango Works has been told."
+    }
   }
 }

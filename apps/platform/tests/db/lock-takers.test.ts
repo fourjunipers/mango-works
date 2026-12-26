@@ -61,6 +61,16 @@ const REVIEWED: Record<string, string> = {
     "Check-out PR 3 (20270101002600): the record's unit lock, the order's row, then the unit's row for no key update nowait; no product-and-location lock, for it moves no block and no money. Root CLAUDE.md, the hand-overs.",
   "platform_private.edit_return": `${ROOT}: the order's row only (stage 6); the core of edit_return_time() and change_late_charge() (CR3b).`,
 
+  // ---- The shop's own booking page (20270101003900).
+  "platform_private.booking_page_order":
+    "The shop's page lock (`1a04`, before class 1: only this function takes it, first, so nothing that holds another lock waits for it), then class 1 with keys sorted, then the new customer's insert and create_order(), which takes its own locks in its own order (its stock locks are in hand already). With payment (20270101003970) it then sets the hold's end on the order it just inserted and on its held reservation. Root CLAUDE.md, the booking page.",
+  "platform_private.forget_booking_page_requests":
+    "Rows of booking_page_requests a day old, `for update skip locked`: it never waits. Last of all in a booking.",
+
+  // ---- The models' photos (20270101003920).
+  "platform.save_product_photo":
+    "The vehicle product's row `for key share`, then its one photo's row: the order a product's delete takes them in. No advisory lock. Root CLAUDE.md, the photo of a model.",
+
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
@@ -214,6 +224,10 @@ const REVIEWED: Record<string, string> = {
     "The order's row `for no key update`, first; its customer's `for key share` (with a typed reason also the old paper's customer's: both in one statement, in id order, as merge_customers() takes them); the shop's and the payments' `for key share`; the papers' rows `for no key update` in id order; then every counter through papers_take_numbers(); then the new papers (root CLAUDE.md, lock order 3.11).",
   "platform_private.customers_erase_papers":
     "The trigger of the customer's delete, which holds the customer's row `for update`: the buyers' rows in order-id order, then the papers' rows in id order. Never an order's row, and nothing that holds a buyer's or a paper's row waits for a customer's (root CLAUDE.md, the Papers line).",
+  "platform_private.customers_erase_messages":
+    "The trigger of the customer's delete, which holds the customer's row `for update`: then outbox rows alone, in id order. The sender takes customers before outbox rows and never waits for either (root CLAUDE.md, the booking mails).",
+  "platform.send_booking_canceled":
+    "The order's row `for no key update`, with nothing in hand; then the insert of one outbox row (3.9).",
   "platform.save_document_settings":
     "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
   "platform.save_location_hours":
@@ -311,6 +325,10 @@ const REVIEWED: Record<string, string> = {
   // ---- Payment books (20270101003760).
   "platform_private.level_payment":
     "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
+
+  // ---- The card hold (20270101003960). No provider is asked under a lock.
+  "platform.ask_hold_step":
+    "The order's row for no key update, then the page's row for no key update, as level_payment() takes them; then the order's credit (apply_order_credit(), under that row) and the insert of the one step. No advisory lock. settle_hold_step() updates the step's row last, inside level_payment(), under both rows. hold_step() and hold_step_done() take the one step's row by their update, with nothing else in hand. card-hold-races.test.ts.",
 };
 
 /**
@@ -341,8 +359,22 @@ const REVIEWED_PUBLIC: Record<string, string> = {
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 
   // ---- Payment books (20270101003760).
+  "public.stop_booking_page_payment":
+    "As an order function: the stock locks of the order's reservations, the unit locks, the order's row for no key update, the payment pages read under it, then cancel_reservation(). Never the page's lock `1a04`. booking-page-pay-races.test.ts.",
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
+
+  // ---- The payment engine (20270101003950). No provider is asked under a lock.
+  "public.open_payment_page":
+    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update. No advisory lock and no other row. payment-engine-open.test.ts.",
+  "public.payment_pages_to_look_at":
+    "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
+  "public.payment_accounts_to_ask":
+    "Account rows only, for no key update skip locked, with nothing else in hand: it never waits, and one timer of two gets an account. payment-engine-timer.test.ts.",
+  "public.payment_not_understood":
+    "The order's row for key share (what the red line's key takes anyway), then the one page's row for no key update, then the line: the order before the page, as level_payment() takes them. No advisory lock. payment-engine-timer.test.ts.",
+  "public.payment_changes_heard":
+    "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
 };
 
 const LOCKS =
@@ -403,7 +435,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments)_secret'");
+    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments|booking)_secret'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",

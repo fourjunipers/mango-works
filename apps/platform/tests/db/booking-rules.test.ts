@@ -2317,13 +2317,16 @@ describe("bookOnline(): the one server entry point, against the database", () =>
         },
       ];
       // No `db`: bookOnline() makes its own client with createAdminClient().
-      const answer = await bookOnline(ask(lines), { now });
+      // Not for the shop's own page, which has two doors and no master key.
+      await expect(bookOnline(ask(lines), { now })).rejects.toThrow("bookFromPage()");
+      const byApi = { ...ask(lines), channel: "api" as const };
+      const answer = await bookOnline(byApi, { now });
       await gate.open();
       expect(answer).toEqual({ ok: false, reason: "try_again", line: null });
       expect(written(tenant)).toBe(before);
       expect((await holder).failed).toBe("");
       // Sent again once the lock is free, it goes through, through the same factory.
-      expect((await bookOnline(ask(lines), { now })).ok).toBe(true);
+      expect((await bookOnline(byApi, { now })).ok).toBe(true);
     } finally {
       vi.unstubAllEnvs();
     }

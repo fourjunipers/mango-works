@@ -60,6 +60,7 @@ describe("Settings menu", () => {
       "seasons",
       "priceLists",
       "extras",
+      "onlineBooking",
       "orders",
       "agreement",
       "papers",

@@ -294,6 +294,9 @@ for (const width of [375, 1280])
         if (kind !== "deposit") await send("100");
         await expect.poll(async () => (await booked(order)).length).toBe(1);
         const before = await booked(order);
+        // The page has read the order again: else its new sum comes into the box
+        // in the very moment the test types there (seen once in CI: "900.00200").
+        if (kind === "refund") await expect(page.getByTestId("payments-summary")).toContainText("900.00");
         await send("200");
         await expect(
           page.getByText("This was saved already with another amount. Look at the list below."),

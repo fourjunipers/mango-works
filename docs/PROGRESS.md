@@ -45,6 +45,88 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
+
+On `18e852f` (third-join-2). Backup refs `refs/backup/2026-12-25/fourth-join-1` and up, one after each part; no PR. One merge commit per part: stripe-3, engine-4 and -5, booking-page-4 and -5, booking-photo-3 and -4, booking-mail-4 and -5, card-hold-4, book-pay-5, and third-join-3 to -5 (refund-4, the payment window, deposit-5).
+
+- **Functions made again by two parts:** the later migration carries the earlier part's change, and its guard the fingerprint of the body that stands before it. `booking_page_read()` in `20270101003970` has the photos and "Ask where to bring it" of `3920`; `order_payment_pages()` and `open_payment_page()` in `20270101003960` have what engine-5 changed in `3950`.
+- **`open_payment_page()`, part "deposit",** asks what the deposit rule says is still to pay (`deposit_due` of `order_money_core()`), not `deposit_required` less what is held.
+- **No "Send email" for an order that was only held and never booked:** `booking_canceled_state()` (`20270101003910`) asks the order's history whether it was ever `booked`.
+- **The run of the sender after "Book"** starts only when the order is booked. Held for payment it starts nothing; the payment starts it.
+- **"Refundable deposit"** / "เงินมัดจำ (ได้คืน)" on the booking page, as in the emails.
+- **Expectations and set-ups changed:** `payment-lines.test.tsx` (engine-5 hides the amount of a hold that is not known); `booking-page-pay.test.ts` and `e2e-built/booking-page-pay.spec.ts` close the shop's open pages before they end its account, because `payment_account_in_use()` (engine-5) refuses it otherwise; the delivery in `booking-mails.test.ts` and in `booking-page-pay.spec.ts` has the tick "Ask where to bring it", because only such an extra keeps the hotel (booking-photo-4); `sales-one-place.test.ts` lists `booking_page_standing()`, which adds up what one booking's customer paid, for that customer alone.
+- **CI:** the built-app tests are 488; `PWTEST_SHARD_WEIGHTS` is `135:95:32:117:109`.
+- **A built app under test gets no settings of a developer's own:** `BLANKED` in `packages/db/testing/built-app.mts` has every `STRIPE_`, `PAYMENTS_`, `BOOKING_` and `EMAIL_SENDING` name of the platform's `.env.example`, held by `built-app-blanked.test.mts`. A test switches payments on with a made-up secret, `MW_BUILT_APP_PAYMENTS_SECRET`, as it does the booking pages.
+
+## 25 Dec 2026: online booking part 5, the emails (branch `platform/booking-emails`, not merged)
+
+On `1d97be3` (booking-page-4), with the fourth join (`2d9d5bdd`) merged in. Migration `20270101003910`. Sending is still off; everything is proved with the pretend sender.
+
+- **"Booked", to the customer, by itself:** queued in the booking's own transaction when an order of the page becomes `booked` (trigger `orders_booking_mails`), in the language booked in, with the shop as sender and its address as reply-to. Never for an order made at the counter: no confirmation existed for those, and none was added.
+- **"New online booking", to the shop,** in the same step, to where the shop's other mails go: who, what, when, phone, hotel, a link to the order (needs `MW_SITE_URL`).
+- **"Canceled", to the customer, only when staff press Send** (a line under the red "Canceled" line of an online booking; `booking_canceled_mail()` reads where it stands, `send_booking_canceled()` queues it). After an unclear send it warns that a second one may arrive twice.
+- **"Uses us to send mails to strangers" (plan, section 12):** nothing typed on the page is in a mail to a customer, not the name, not the hotel. The mail says that it can be ignored by who didn't book. The shop's mail has them as one line of plain text each, with nothing a mail program would turn into a link.
+- **What is true when it leaves:** the outbox holds the order's id and the language; all else is read at sending. Canceled first: neither goes. Moved: the new time. Merged: the kept customer. Deleted: none, and the shop's mail forgets who it was. A day late, or after the pickup: not sent.
+- **A mail never stops a booking:** the trigger works in an inner block; a failure there leaves a warning and no mail.
+- **It leaves right after the booking:** the server starts one run of the sender once the answer has gone to the customer (`lib/outbox/soon.ts`, Next's `after()`), and the same when a payment books the order (`lookAtPage()`). A run that fails touches nothing; the timer, every 5 minutes again, sends what is left. Two runs never send one email twice. Sending off: nothing is started.
+- **The sums in "Booked":** the total; when something was paid, "Paid now" and "Rental still to pay"; with a deposit still to pay (`deposit_due` of `order_money_core()`, the deposit rule), the deposit and "Due at pickup". It asks for the passport and the driving licence.
+- **"The booking email could not be sent."**: one amber line on the order (`booking_mail_failed()`) when "Booked" was given up for good or never tried in its 24 hours (that only for bookings made since `EMAIL_SENDING_SINCE`), while the pickup is ahead and sending is on. While sending is off the order page shows nothing of emails, no "Send email" either.
+- **The shop's mail is given only what it prints,** and the customer's id: a delete erases it by that id too, after the order went to somebody else or the customer was merged.
+- **608 functions, aggregate `a6f0019da269d02f0cf9126ce2394a4e`** (the standard check); 600, `45a538032022c582d22d3707b9502f5c` without this part. 8 new; `outbox_facts()` `b8aa0e67d100c0acc51962f18beea23f` and `outbox_stale()` `445780d2967b462c24b7378c608800c6` changed.
+- **Known limits:** when the first try of "Booked" failed and the order changed before the next, it is not sent (a retry is the first try's words or nothing); the order says so. An online order can't be restored by staff.
+- **Not built:** the reminder before pickup (decided, not in this part). **Before sending is switched on:** waiting messages from before that day are marked `skipped` first.
+
+## 25 Dec 2026: The deposit as a hold on a card, part A (branch `platform/card-hold`, not merged)
+
+Plan: `card-hold-and-pay-when-booking.md`, part A. Pretend provider only. Of the windows, only Let go is reachable, and only on a canceled order (below); the rest waits for the payment window.
+
+- **Database** (`20270101003960`): `payment_pages.hold_ref`, `hold_ends_at` and `hold_taken`; the table `platform_private.hold_steps` (a wish and its key, never money); `platform.ask_hold_step()` for staff; `public.hold_step()` and `public.hold_step_done()` for our server. Four bodies created again, each the newest one with an addition: `level_hold()`, `order_payment_pages()`, `record_deposit()` (staff can't keep a card hold by hand: `card_hold`), `open_payment_page()`. No shop's address can be "pay".
+- **Keep a part, Let go**: `askHoldStep()` (`lib/payments/card-hold.ts`) and `doHoldStep()` (`hold.ts`). Keeping is for who may refund, never more than is open or held; letting go is for everybody who takes money. An unanswered step can only be sent again as it was, for a day. Every look settles it, the timer's too: done, ended another way, or given up when the hold stands untouched 5 minutes after it was sent last; then Keep or Let go can be asked anew.
+- **Keep and a payment page exclude each other**: Keep is refused while one is open (`page_open`, "Close the payment page first."), and `openPaymentPage()` answers `keep_open` while a Keep has no answer. **The payment window and the booking page need words for `keep_open`.**
+- **What was taken**: `order_payment_pages()` answers `taken: { amount, in_books }`. "Kept" is said only with `in_books`; else "taken, but not in the books yet: tell the manager".
+- **A canceled order whose hold stands** says "5,000 still held on a card" with Let go, on the order's own payment line (`payment-lines.tsx`). For the order page's chats: `order_payment_pages()` answers `order_status`, and such a hold is a page of kind `hold` with state `held`. If the new order page or its Deposit card shows holds itself, it must say the same there and open `LetHoldGo`.
+- **The customer comes back** to `/pay/back` (open without signing in): it says thank you, or that nothing was held, and reads nothing.
+- **Windows**: `card-hold-window.tsx` and Keep in `keep-from-hold.tsx`, shown by tests only.
+- **Left for later**: the deposit card, the pickup form, the settling of the deposit and the order page; "Kept from a card hold: refund it in Stripe" in the refund window.
+
+## 25 Dec 2026: paying when booking (branch `platform/pay-when-booking`, not merged)
+
+On the booking page (part 3), with fourth-join-1 (`2d9d5bd`) merged in. A shop chooses in Settings › Online booking what a customer pays when booking: nothing (what every shop has until it chooses), a percentage, or everything; always of everything on the order without the deposit. Pretend provider only. With "nothing" the page is as before, and its tests are unchanged.
+
+- **The way:** the button "Pay ฿160 and book" holds the bike and opens the payment page (`openPaymentPage()`, `lib/booking-page-pay.ts`). Back from there the page asks `booking_page_standing()` every 3 seconds and shows how it stands: booked, nothing paid yet ("Go to payment", "Start again"), being checked, too late, canceled, changed by the shop; or screen 2 again when nothing was paid. "Please don't pay again" only when the provider says that money is on its way; "nothing was paid yet" only when it has answered since it was last asked. No amount comes from the browser: it sends the total and the "pay now" it showed, and another one by now books nothing ("The price is now..."). The database compares the share once more in the booking's own transaction (`share_changed`).
+- **45 minutes, with no new body of `reserve_core()` or `create_order()`:** `booking_page_order()` lets `create_order()` hold, then sets the hold's end on the order and on its reservation in the same transaction.
+- **A booking is found by the browser's own key only**, for 24 hours. A code alone learns nothing: an unknown key, another shop's and an old one get the same answer.
+- **A second try is a new order with a new key.** The browser sends the earlier key along; the server closes that page and lets that hold go first. If the first was paid after all, the customer sees the first.
+- **Limits where payment is asked** (`booking_page_limits(true)`): 30 days, 1 held booking for a phone number, 3 held and 10 started a day for an internet address, 10 held in a shop. While a shop's 10 are reached its orders list says so (`platform.booking_page_full()`).
+- **Database** (`20270101003970`): six bodies of 3900 made again (guarded by fingerprint), two of them with one more argument; three doors for anon with the secret, `public.booking_page_standing()`, `public.stop_booking_page_payment()` and `public.booking_page_for_key()` (the shop's name and place for who has a key, so that the page shows how a booking stands also when it was switched off meanwhile). 612 functions, aggregate `a79d18ba964546259a4cfd49df08abc3` (counted as in the second join's section), on a new stack from nothing.
+- **What is typed waits in the tab's `sessionStorage`** for at most 15 minutes, so that "Back" finds screen 2 filled in. It is gone once it is booked. While the payment page is open in the tab nothing of ours runs there: after 15 minutes it is gone at the next look at our page. Of a booking the phone keeps only the key: "Booked" on a later visit is asked from the server first. Nothing of the customer is in an address.
+- **At the join with the booking emails:** the email goes out when the order becomes `booked`, so after the payment, by itself. It needs a line "Paid now" and "Rental still to pay", must not say that nothing is paid now, and staff must not be offered a cancel email for an order that was never booked.
+- **Red in the join itself (`2d9d5bd`), not from this part:** `payment-engine-deposit.test.ts`, "then the bike is changed for one with 5,000.00", answers `not_out`, with and without `20270101003970`: the test swaps a bike that was not picked up. fourth-join-2 has the fix (`ed8681f`).
+- **For the join:** `e2e-built/booking-page-pay.spec.ts` is new with 10 tests: CI's split of the built-app tests (`PWTEST_SHARD_WEIGHTS`) is counted again there.
+- **Known limits:** an account that is ended later: the page takes no booking until the shop chooses "Nothing" (nobody can pay); Settings says so in red. The page opens only where `BOOKING_ENVIRONMENT` is not the real site, as before.
+
+## 25 Dec 2026: Payment engine (branch `platform/payments-engine`, not merged)
+
+Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment books (part 1). Runs with the pretend provider only. **Off** without `PAYMENTS_DB_SECRET`, `PAYMENTS_ENVIRONMENT` and `MW_SITE_URL`, or without a payment account for the shop: nothing on any screen, and the addresses answer 404.
+
+- **Open a page**: `openPaymentPage()` (`apps/platform/lib/payments/open.ts`). The database works out the amount (`open_payment_page()`): everything open, a share of everything on the order (with delivery, cover and extras, without the deposit; rounded to whole units of the currency), or the deposit as a hold. Asked again: the same page. Another amount or kind closes the old page first. A held order needs a hold of 42 minutes or more (`hold_too_short`).
+- **Paid at the counter and online**: money noted at the counter while a page was open, and then the page paid too, is the red line `paid_twice`: for what is too much, or when both paid the same amount. Asked once, when the page's money is written. Money noted at the counter *after* the page's money is in the books is not looked at: the ledger refuses what is more than is open.
+- **Look and level**: `lookAtPage()` (`look.ts`), for the return from the page, "Check now", a message and the timer.
+- **Messages**: `/api/payments/messages/<provider>/<account>`. Anything that isn't genuine gets the 404 of an address that doesn't exist.
+- **The timer**: `/api/payments/work`, every five minutes for every page somebody waits for. What changed at the provider (a refund in the Dashboard, a lost message about any other page) is asked once an hour for each account, because Stripe counts reads (10,000 in 30 days for a quiet account). The provider answers in stretches: a run goes on from exactly each "until" until now or until its time is up, and then the next run, five minutes later, goes on, starting three minutes earlier (`netlify/functions/payments-work.mts`; published site only, hence "Check now").
+- **An answer that can't be read** (`not_understood`): one red line at once, one error mail for each page, and the page rests for an hour (`payment_not_understood()`). An answer that can be read levels the books as always; the red line stays until a person settles it.
+- **On the order**: `<OrderPayments>` (`components/payments/order-payments.tsx`), one line in today's order page. The amount asked for stands only while we wait; after a refund of all of it, or a chargeback, it says so instead of "Paid"; an answer that can't be read says "Still checking"; who doesn't see red lines reads "Ask a manager" while one is open.
+- **A shop's account** can't be ended or changed while a page is open or a hold is held there (`payment_account_in_use`; the runbook, "A shop's payment account"). **A gap of more than 29 days** in what changed: one error mail.
+- **Database** (`20270101003950`; the last number comes at the join): thirteen new functions, two triggers on the tables of the payment books, no old function created again. New columns on `payment_pages` keep what was sent (a page whose answer was lost is opened again with the same words and key) and when it was last looked at.
+- **Functions** in `public`, `platform` and `platform_private` on a database made from nothing: 563, together `fc2d1b071a9a174da6129ad848731be1` (527 before the payment books, 23 of theirs, 13 of these).
+- The lock rules are in the root `CLAUDE.md` ("The payment engine").
+- **For part 4:** a hold's row is opened with `kind: "hold", part: "deposit"`; after taking or letting go call `lookAtPage()`. The timer looks at a hold every six hours; what changed is asked every hour, and "Check now" is at once.
+- **For part 6:** give the hold on the vehicle 42 minutes or more; call `lookAtPage()` when the customer comes back; put nothing secret into `returnPath`. `already_paid` and `being_paid` mean look, never open again; `no_answer` means "still checking, please don't pay again".
+- **Closing an open page** before money is taken another way: `closeOrderPage()`, built by the card hold part (card-hold-3), not here.
+- **With the card hold part** (`20270101003960`): it creates `order_payment_pages()` and `open_payment_page()` again; the fourth join carried this part's states (`payment_page_shown()`), `ask_manager` and the lock on the shop's account into both.
+- **The deposit** (`part: "deposit"`) asks what the deposit rule says is still to pay, `deposit_due` of `order_money_core()`: a hold that the bank let go after 7 days is not asked for again.
+- **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
@@ -232,6 +314,37 @@ Migration `20270101003660`; `docs/platform/money-fixes-functions.md` lists each 
 - Cash close: an opening float below what the last close left needs a note, in the database too.
 - Dashboard, owners and managers: "Canceled orders that still hold money" (`canceled_orders_holding()`, the figures of `money_owed()`).
 - The service role can't delete a charge. An order function's error is logged by its code and the function's name.
+
+## 25 Dec 2026: a photo for each model, and "Ask where to bring it" (branch `platform/booking-photos`, not merged)
+
+On booking-page-3 (`d38b6ef`), with booking-page-4 (`1d97be3`) merged. Migration `20270101003920`; its last number comes at the join.
+
+- **One photo for each vehicle product**, on its Details tab (owner, manager). Drawn anew in the browser (`lib/files/product-photo.ts`, on the documents' shrinker) in two sizes: 320 px, at most 20 KB, for the list; 1200 px, at most 100 KB, for the second screen. The server checks the bytes again and so does the table.
+- **In our database until there is a public store**: `platform.product_photos`, written by `platform.save_product_photo()`. Only `packages/db/src/product-photos.ts` reads, writes and addresses a photo (a static test holds it): change that file to move them.
+- **The address is the content's checksum**: `/book/<shop>/photo/<checksum>/<small|large>.jpg`, kept by the customer's browser for a year (`Cache-Control: private`) and by Netlify's shared store for one hour (`Netlify-CDN-Cache-Control: public, max-age=3600`; Mark, 25 Dec 2026). So a photo can still be given out for up to an hour after its model is hidden or the page is off, to somebody who has its address. A "not found" is stored nowhere. Not "durable", which could make the hour longer. Everything a stranger can try is one bare 404. The page's third door, `public.booking_page_photo()`, goes by the page's own rules.
+- **"Ask where to bring it"** (`products.asks_where_to`), a tick on a service that isn't damage cover. With it the page asks for the hotel and books **one** for the whole booking, as the counter does; before, 200 cost 400 with two bikes. Without it: one with each bike, and no hotel. No pricing code and no `store_charges()` changed. No service has the tick until an owner sets it.
+- **Known:** the one delivery hangs on the first bike of the booking, as at the counter: when staff cancel that bike alone, the delivery is canceled with it, and the cancel screen names it. Mark, 25 Dec 2026: it stays so.
+- **`booking_page_read()` is written against booking-page-4's text** (md5 `b172dc10…`); a later change of it in `20270101003900` stops this migration, on purpose.
+- **Weight, measured in Chrome:** 21 photos of about 7 KB: 94 KB at once on a phone, 164 KB with the whole list scrolled; at most 20 KB each. The rest of the page 392 KB.
+- **566 functions, aggregate `503d3205f2a771367f6aaa1a3fb81514`** (the standard check: `regprocedure:md5(prosrc)`, one line each, sorted); 564, `6229b5f2b87d3ea41a5f6e66826334c1` before. 2 new, `booking_page_read()` changed.
+- **One line above the page's button:** "Please bring your passport and your driving licence." (`Book.papers`).
+- **The review's cures** (26 Dec 2026): a photo's address with anything after a "?" is the bare 404. A tick set while a customer has the page open: the price is compared before the hotel is asked for, and the page reads itself anew on both answers, so the new price and the hotel's box are there. The hotel is passed on only when a ticked extra asks for one. The server reads a photo's width and height (at most 1,200 on a side; the database's own function doesn't check this). The staff's preview throws when the database's answer doesn't begin with `\x`.
+- **Left out:** the photo in New order's search (its search reads no photo; more than a few lines), several photos, Moto Mangos' photos.
+
+## 25 Dec 2026: online booking part 3, the booking page (branch `platform/booking-page`, not merged)
+
+On `61ee2562` (night-join-5) with books-5 (`aee4380a`) merged in. The page where a shop's customers book by themselves, `/book/<shop>`. Nothing is paid in this part: confirmed at once, and only where a server setting says it is not the real site.
+
+- **The two doors worked as the plan advised** (`20270101003900`): `public.show_booking_page()` and `public.book_from_page()`, granted to anon, volatile, refusing a GET, with the secret (`server_secrets`, name `booking`) checked first. "I am the service role" holds around the one inner call and is put back, after a failure too. No master key in the page's code.
+- **One decision for shown and booked:** `decideOnline()` in `packages/booking/src/book-online.ts`, asked by `bookOnline()` and by the page (`booking-page.ts`). `bookOnline()` refuses the page's channel when it would have to use the master key. A static test holds the doors' names to that one file.
+- **Limits while nothing is paid** (`booking_page_limits()`): 2 bikes, 14 days, 6 months ahead, 2 open bookings per phone, 5 a day per internet address, 10 a day per shop. A refusal by a limit reads like any other: "Ask on WhatsApp".
+- **Settings › Online booking** (owner, manager) has the switch, the address, the time between, the notice and the text for canceling. The time between and the notice are no longer on Booking rules.
+- **Words sent to the browser:** the root layout sends none any more. A shop's pages always had their own provider, so every page carried all words twice. A new part of the app outside `[tenant]` needs a layout that is `Words` (`components/words.tsx`).
+- **Server settings:** `BOOKING_ENVIRONMENT` (local, test, preview or staging; missing means closed) and `BOOKING_DB_SECRET` (64 hex characters; its SHA-256 goes into `platform_private.server_secrets`).
+- **564 functions, aggregate `6229b5f2b87d3ea41a5f6e66826334c1`** (the standard check); 550, `1cc07dbaa5bef495bc238924fc8a568a` before. 14 new, none changed; `reserve_core()` untouched.
+- **After the review (Fable: merge for the test site):** an open booking of a phone is one that still waits to be picked up; after "no answer" the boxes are locked and exactly the same goes again (`useUnanswered()`); at most 5 extras to tick (32 sums); the first look at a page is kept on the server for a minute (`lib/booking-page-first.ts`), and old request rows go with the next booking, not with a look; P0001 and 22023 from the booking door read "ask"; the last pickup day is a whole day, and both sides add months alike. What a real shop's page still needs: `docs/platform/online-booking-go-live.md`.
+- **Left for later parts:** photos, emails, paying, the customer's own link. No tick says "delivery", so every service that isn't damage cover asks for the hotel.
+- **Decided by Mark (25 Dec 2026):** a service gets its own tick "Ask where to bring it", with the photos (part 4). 14 days stay the longest while nothing is paid, 30 come with payment. 10 bookings a day per shop are enough.
 
 ## 25 Dec 2026: the night join (branch `platform/night-join`, not merged)
 

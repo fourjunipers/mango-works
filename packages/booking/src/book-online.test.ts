@@ -1684,6 +1684,40 @@ describe("no booking-page or marketplace path reaches reserve() without passing 
     },
   );
 
+  it("the booking page's doors are named in one file, which asks the decision before it books; the page's channel never uses the master key", async () => {
+    const PAGE = "packages/booking/src/booking-page.ts";
+    const names = /["'`](?:show_booking_page|book_from_page)["'`]/;
+    const files = sourceFiles();
+    expect(
+      [...files]
+        .filter(([path, source]) => path !== GENERATED_TYPES && names.test(withoutComments(source)))
+        .map(([path]) => path),
+    ).toEqual([PAGE]);
+    const page = withoutComments(files.get(PAGE)!);
+    expect(SERVICE_ROLE.test(page)).toBe(false);
+    const books = page.slice(page.indexOf("async function bookOnce("));
+    expect(books.indexOf("decide(")).toBeGreaterThan(0);
+    expect(books.indexOf('"book_from_page"')).toBeGreaterThan(books.indexOf("decide("));
+    await expect(
+      bookOnline({
+        tenantId: TENANT,
+        locationId: PLACE,
+        channel: "booking_page",
+        mode: "instant",
+        lines: [{ productId: SCOOTER, start: monday10, end: wednesday10, quantity: 1 }],
+      }),
+    ).rejects.toThrow("bookFromPage()");
+  });
+
+  it("the models' photos are read and written in one file, so that their store can be changed later", () => {
+    const names = /["'`](?:product_photos|save_product_photo|booking_page_photo)["'`]/;
+    expect(
+      [...sourceFiles()]
+        .filter(([path, source]) => path !== GENERATED_TYPES && names.test(withoutComments(source)))
+        .map(([path]) => path),
+    ).toEqual(["packages/db/src/product-photos.ts"]);
+  });
+
   it("the database tests' helpers (packages/db/testing), which the walk skips, are imported by test code only", () => {
     const listed = execFileSync(
       "git",

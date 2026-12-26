@@ -62,6 +62,8 @@ const REVIEWED: Record<string, string> = {
     "Adds up sales_moves()'s cash rows of one day beside the close's own figures; a remainder is an error. sales-cash-check.test.ts.",
   "platform.money_owed":
     "Its own sum of open, credit and deposits held: order_money_core()'s rules for a whole shop. money-owed.test.ts, sales-parity.test.ts.",
+  "platform_private.booking_mail_facts":
+    "One order's own total, deposit and what is still to be brought, for the mails about an online booking: order_money_core()'s figures.",
   "platform.canceled_orders_holding":
     "money_owed()'s credit and deposits held, for canceled orders alone: canceled-orders-holding.test.ts holds the two together.",
   "platform_private.sales_moves":
@@ -200,6 +202,24 @@ const REVIEWED: Record<string, string> = {
     "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
   "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
   "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
+
+  // The payment engine (20270101003950): what a payment page asks for.
+  "public.open_payment_page":
+    "One order's open amount, paid money and deposit, from order_money_core(). It writes no ledger row.",
+  "platform_private.payment_counter_paid_too":
+    "Asks payment_money() what one page's payment has over and what the counter took on that order since the page was opened, for the red line paid_twice.",
+  "platform_private.payment_page_shown":
+    "Whether one page's payment was charged back, or given back in full: adds up that payment's own refunds that stand, for a word on the order page. No figure of it is shown.",
+
+  // Paying when booking (20270101003970).
+  "public.booking_page_standing":
+    "What one booking's customer has paid: its payments added up, or order_money_core()'s paid and deposit_due, for that customer's own screen. No report.",
+
+  // The card hold (20270101003960): a wish and its key, never money.
+  "platform.ask_hold_step":
+    "What one hold has left (deposit_left()) and what one order still owes, to refuse more. It writes no ledger row.",
+  "platform.record_deposit":
+    "Looks whether the deposit staff want to keep is a card hold, to refuse it. No sum.",
 
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",

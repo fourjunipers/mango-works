@@ -74,10 +74,11 @@ export const FAKE_PROVIDER_ENV = {
  * that is set, cannot bring a real key, a hosted address or a provider pair
  * into a built app under test.
  */
-const BLANKED = [
+export const BLANKED = [
   "SUPABASE_SERVICE_ROLE_KEY",
   "RESEND_API_KEY",
   "EMAIL_SENDING",
+  "EMAIL_SENDING_SINCE",
   "EMAIL_FROM",
   "OUTBOX_SEND_SECRET",
   "MW_GOOGLE_CLIENT_ID",
@@ -96,6 +97,10 @@ const BLANKED = [
   "STRIPE_SECRET_KEY",
   "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "STRIPE_RESTRICTED_KEY",
+  "STRIPE_ACCOUNT_ID",
+  "STRIPE_MESSAGE_SECRET",
+  "STRIPE_MESSAGE_SECRET_NEW",
   "WHATSAPP_TOKEN",
   "WHATSAPP_PHONE_NUMBER_ID",
   "GOOGLE_PLACES_SERVER_KEY",
@@ -113,6 +118,12 @@ const BLANKED = [
   "FILES_GOOGLE_CLIENT_SECRET",
   "FILES_KEYS",
   "FILES_DB_SECRET",
+  // The booking pages: closed unless a test opens them at `next start`.
+  "BOOKING_ENVIRONMENT",
+  "BOOKING_DB_SECRET",
+  // The payment engine: off unless a test switches it on at `next start`.
+  "PAYMENTS_DB_SECRET",
+  "PAYMENTS_ENVIRONMENT",
 ] as const;
 
 /**
@@ -396,6 +407,7 @@ export async function bringUpApp(
     echo,
     fakeProviders = false,
     sentryDsn,
+    more,
   }: {
     build?: boolean;
     /** Google and LINE offered and faked (built-app-providers.mjs; step 4.7). */
@@ -403,6 +415,8 @@ export async function bringUpApp(
     /** A Sentry collector on 127.0.0.1 (sentryEnv()); without it Sentry is off. */
     sentryDsn?: string;
     env?: NodeJS.ProcessEnv;
+    /** Made-up settings for `next start` only, over the rest. */
+    more?: Record<string, string>;
     mailFile?: string;
     /** Each piece of the server's output, as it comes (the CLI prints it). */
     echo?: (chunk: string) => void;
@@ -410,5 +424,5 @@ export async function bringUpApp(
 ): Promise<RunningApp> {
   const appEnv = builtAppEnv(servedOrigin(port), env, { fakeProviders, sentryDsn });
   if (build) await buildApp(app, appEnv);
-  return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders });
+  return startBuiltApp(app, port, appEnv, mailFile, echo, { fakeProviders, more });
 }

@@ -6,12 +6,14 @@
   "sideEffects": false,
   "exports": {
     "./book-online": "./src/book-online.ts",
+    "./booking-page": "./src/booking-page.ts",
     "./booking-inputs": "./src/booking-inputs.ts",
     "./charge-rules": "./src/charge-rules.ts",
     "./charges": "./src/charges.ts",
     "./coupons": "./src/coupons.ts",
     "./order-edits": "./src/order-edits.ts",
     "./order-lines": "./src/order-lines.ts",
+    "./page-pay": "./src/page-pay.ts",
     "./pricing-inputs": "./src/pricing-inputs.ts",
     "./rental-changes": "./src/rental-changes.ts",
     "./try-again": "./src/try-again.ts"

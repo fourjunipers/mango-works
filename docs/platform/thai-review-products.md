@@ -4141,6 +4141,255 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
 
+## The order page: online payments (25 Dec 2026)
+
+Branch `platform/payments-engine`. How a payment made on a payment page stands, "Check now", and what needs a person. Seen only by a shop with a payment account.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OnlinePayments.title` | Online payment | การชำระเงินออนไลน์ |
+| `OnlinePayments.kind.payment` | Online payment | ชำระเงินออนไลน์ |
+| `OnlinePayments.kind.hold` | Hold on the card | กันวงเงินบนบัตร |
+| `OnlinePayments.stands.waiting` | Waiting for the customer | รอลูกค้าชำระเงิน |
+| `OnlinePayments.stands.checking` | Still checking | กำลังตรวจสอบ |
+| `OnlinePayments.stands.paid` | Paid | ชำระแล้ว |
+| `OnlinePayments.stands.held` | Held | กันวงเงินแล้ว |
+| `OnlinePayments.stands.taken` | Taken from the hold | หักจากวงเงินที่กันไว้แล้ว |
+| `OnlinePayments.stands.ended` | Ended | สิ้นสุดแล้ว |
+| `OnlinePayments.until` | open until {time} | เปิดถึง {time} |
+| `OnlinePayments.notAgain` | Please don't take it again. | กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.stands.refunded` | Refunded | คืนเงินแล้ว |
+| `OnlinePayments.stands.charged_back` | Taken back by the bank | ธนาคารเรียกเงินคืนแล้ว |
+| `OnlinePayments.askManager` | Ask a manager. | กรุณาสอบถามผู้จัดการ |
+| `OnlinePayments.unread` | The online payments can't be shown right now. | ยังแสดงการชำระเงินออนไลน์ไม่ได้ในขณะนี้ |
+| `OnlinePayments.check.button` | Check now | ตรวจสอบตอนนี้ |
+| `OnlinePayments.check.working` | Checking… | กำลังตรวจสอบ… |
+| `OnlinePayments.check.done` | Checked | ตรวจสอบแล้ว |
+| `OnlinePayments.check.refused.not_allowed` | You can't check this payment. | คุณไม่มีสิทธิ์ตรวจสอบการชำระเงินนี้ |
+| `OnlinePayments.check.refused.no_answer` | No answer yet. Please don't take the money again. Check again in a few minutes. | ยังไม่ได้รับคำตอบ กรุณาอย่าเก็บเงินซ้ำ และตรวจสอบอีกครั้งในอีกไม่กี่นาที |
+| `OnlinePayments.check.refused.try_again` | Someone else was working on this order. Check again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ กรุณาตรวจสอบอีกครั้ง |
+| `OnlinePayments.check.refused.not_written` | Money arrived but couldn't be entered. Mango Works has been told. Please don't take it again. | ได้รับเงินแล้วแต่บันทึกไม่ได้ ระบบแจ้ง Mango Works แล้ว กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.check.refused.not_understood` | The payment provider's answer can't be read. An owner or manager must look in its Dashboard. Please don't take the money again. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ เจ้าของร้านหรือผู้จัดการต้องตรวจสอบใน Dashboard ของผู้ให้บริการ กรุณาอย่าเก็บเงินซ้ำ |
+| `OnlinePayments.check.refused.failed` | This couldn't be checked. Mango Works has been told. | ตรวจสอบไม่ได้ ระบบแจ้ง Mango Works แล้ว |
+| `OnlinePayments.answerBy` | Answer by {time}. | ตอบภายใน {time} |
+| `OnlinePayments.settle.button` | Settled | จัดการแล้ว |
+| `OnlinePayments.settle.note` | Note: what was done | หมายเหตุ: จัดการอย่างไร |
+| `OnlinePayments.settle.save` | Save | บันทึก |
+| `OnlinePayments.settle.working` | Saving… | กำลังบันทึก… |
+| `OnlinePayments.settle.cancel` | Cancel | ยกเลิก |
+| `OnlinePayments.settle.refused.not_allowed` | Only owners and managers can do this. | เฉพาะเจ้าของร้านและผู้จัดการเท่านั้นที่ทำได้ |
+| `OnlinePayments.settle.refused.try_again` | Someone else was working on this. Nothing was saved: try again. | มีคนอื่นกำลังทำรายการนี้อยู่ ยังไม่ได้บันทึก ลองอีกครั้ง |
+| `OnlinePayments.settle.refused.failed` | This could not be saved. Try again. | บันทึกไม่ได้ ลองอีกครั้ง |
+| `OnlinePayments.settle.refused.no_answer` | No answer came back. It may have been saved: reload this page and look. | ไม่ได้รับคำตอบกลับ อาจบันทึกแล้ว โหลดหน้านี้ใหม่เพื่อดู |
+| `OnlinePayments.red.wrong_account` | The payment is in another account. Not entered. | การชำระเงินอยู่ในบัญชีอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_reference` | The payment belongs to something else. Not entered. | การชำระเงินนี้เป็นของรายการอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_site` | Test money and real money are mixed up. Not entered. | เงินทดสอบกับเงินจริงปนกัน ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_kind` | A hold where a payment was expected, or the other way round. Not entered. | ได้รับการกันวงเงินแทนการชำระเงิน หรือกลับกัน ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_currency` | The payment is in another currency. Not entered. | การชำระเงินเป็นสกุลเงินอื่น ยังไม่ได้บันทึก |
+| `OnlinePayments.red.wrong_amount` | Another amount arrived than the page asked for. Entered as it arrived. | ยอดเงินที่ได้รับไม่ตรงกับที่เรียกเก็บ บันทึกตามยอดที่ได้รับแล้ว |
+| `OnlinePayments.red.second_page` | Two payment pages were opened for one payment. | มีการเปิดหน้าชำระเงินสองหน้าสำหรับการชำระเงินเดียว |
+| `OnlinePayments.red.paid_twice` | The customer paid twice. | ลูกค้าชำระเงินซ้ำสองครั้ง |
+| `OnlinePayments.red.paid_too_late` | Paid after the hold on the vehicle ended. The booking is canceled, the money is credit. | ชำระเงินหลังหมดเวลากันรถ การจองถูกยกเลิกแล้ว เงินเป็นเครดิต |
+| `OnlinePayments.red.heard_too_late` | Paid in time, but we heard of it too late. The booking is canceled: book it again or refund. | ลูกค้าชำระเงินทันเวลา แต่ระบบทราบช้า การจองถูกยกเลิกแล้ว กรุณาจองใหม่หรือคืนเงิน |
+| `OnlinePayments.red.order_canceled` | Money arrived for a canceled order. | ได้รับเงินสำหรับคำสั่งจองที่ยกเลิกแล้ว |
+| `OnlinePayments.red.heard_after_a_day` | Entered more than a day after it happened. Tell the bookkeeper. | บันทึกช้ากว่าวันที่เกิดรายการเกินหนึ่งวัน กรุณาแจ้งฝ่ายบัญชี |
+| `OnlinePayments.red.refund_failed` | A refund failed. The customer does not have the money. | การคืนเงินไม่สำเร็จ ลูกค้ายังไม่ได้รับเงิน |
+| `OnlinePayments.red.refund_not_written` | This much was refunded at the provider and doesn't fit into the order. | มีการคืนเงินผ่านผู้ให้บริการจำนวนนี้ ซึ่งบันทึกในคำสั่งจองไม่ได้ |
+| `OnlinePayments.red.chargeback` | The customer's bank disputes the payment. Answer before the date. | ธนาคารของลูกค้าปฏิเสธรายการชำระเงิน กรุณาตอบก่อนวันที่กำหนด |
+| `OnlinePayments.red.chargeback_lost` | The dispute is lost. The money stays gone. | แพ้ข้อโต้แย้ง เงินจำนวนนี้จะไม่ได้คืน |
+| `OnlinePayments.red.chargeback_not_written` | This much was taken back and doesn't fit into the order. | เงินจำนวนนี้ถูกเรียกคืน แต่บันทึกในคำสั่งจองไม่ได้ |
+| `OnlinePayments.red.return_not_written` | Money came back to us (from a dispute or a failed refund) and couldn't be entered. | มีเงินกลับเข้ามา (จากข้อโต้แย้งหรือการคืนเงินที่ไม่สำเร็จ) แต่บันทึกไม่ได้ |
+| `OnlinePayments.red.hold_not_written` | What was taken from the hold or let go couldn't be entered. Compare it with what staff entered. | ยอดที่หักหรือปล่อยจากวงเงินที่กันไว้บันทึกไม่ได้ กรุณาตรวจสอบกับที่พนักงานบันทึก |
+| `OnlinePayments.red.not_understood` | The payment provider's answer can't be read. Look in its Dashboard. | อ่านคำตอบจากผู้ให้บริการชำระเงินไม่ได้ กรุณาตรวจสอบใน Dashboard ของผู้ให้บริการ |
+| `OnlinePayments.red.hold_missing` | A hold on the card couldn't be entered. No money has moved. | บันทึกการกันวงเงินบนบัตรไม่ได้ ยังไม่มีการตัดเงิน |
+| `OnlinePayments.red.other` | Something about this payment needs a look. | มีเรื่องเกี่ยวกับการชำระเงินนี้ที่ต้องตรวจสอบ |
+
+## Online booking, part 3: the booking page and its settings (25 Dec 2026)
+
+Branch `platform/booking-page`. `Book` is what a shop's customers read on /book/<shop>, on their phone. The time between and the notice moved from Booking rules to Online booking.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Settings.nav.onlineBooking` | Online booking | จองออนไลน์ |
+| `Settings.onlineBooking.title` | Online booking | จองออนไลน์ |
+| `Settings.onlineBooking.intro` | Your own page, where customers book a bike by themselves. | หน้าของร้านคุณเอง ที่ลูกค้าจองรถได้ด้วยตัวเอง |
+| `Settings.onlineBooking.filledIn` | Filled in for you. It counts once you press Save. | ใส่ไว้ให้แล้ว จะมีผลเมื่อกดบันทึก |
+| `Settings.onlineBooking.page.title` | Your booking page | หน้าจองของร้าน |
+| `Settings.onlineBooking.page.on` | Take bookings online | รับจองออนไลน์ |
+| `Settings.onlineBooking.page.onHelp` | A booking is confirmed at once when a bike is free. You confirm nothing. | ถ้ามีรถว่าง การจองจะยืนยันทันที ร้านไม่ต้องกดยืนยัน |
+| `Settings.onlineBooking.page.onHelpPaid` | A booking is confirmed once it is paid. You confirm nothing. | การจองจะยืนยันเมื่อลูกค้าจ่ายเงินแล้ว ร้านไม่ต้องกดยืนยัน |
+| `Settings.onlineBooking.page.notOpen` | Booking pages aren't open here yet. You can already fill in the rest. | หน้าจองยังไม่เปิดให้ใช้ที่นี่ แต่กรอกส่วนที่เหลือไว้ก่อนได้ |
+| `Settings.onlineBooking.page.address` | Address of the page | ลิงก์ของหน้าจอง |
+| `Settings.onlineBooking.page.copy` | Copy | คัดลอก |
+| `Settings.onlineBooking.page.copied` | Copied. | คัดลอกแล้ว |
+| `Settings.onlineBooking.page.copyFailed` | Couldn't copy. The address is selected: copy it yourself. | คัดลอกไม่ได้ เลือกลิงก์ไว้ให้แล้ว กรุณาคัดลอกเอง |
+| `Orders.bookingPageFull` | The booking page is full: {count, plural, one {# unpaid booking} other {# unpaid bookings}} | หน้าจองเต็มแล้ว: {count, plural, other {มีการจองที่ยังไม่จ่าย # รายการ}} |
+| `Settings.onlineBooking.page.payEnded` | Nobody can book on your page now: it asks for a payment, but card payments are not set up any more. Save "Nothing" to take bookings again. | ตอนนี้ลูกค้าจองผ่านหน้าจองไม่ได้ เพราะหน้านี้ให้จ่ายเงินตอนจอง แต่ร้านไม่มีการรับชำระด้วยบัตรแล้ว บันทึก "ไม่ต้องจ่าย" เพื่อเปิดรับจองอีกครั้ง |
+| `Settings.onlineBooking.page.payNow` | When booking, the customer pays | ตอนจอง ลูกค้าจ่าย |
+| `Settings.onlineBooking.page.payNothing` | Nothing | ไม่ต้องจ่าย |
+| `Settings.onlineBooking.page.payNothingHelp` | The customer pays at pickup. | ลูกค้าจ่ายตอนรับรถ |
+| `Settings.onlineBooking.page.payShare` | A percentage | เป็นเปอร์เซ็นต์ |
+| `Settings.onlineBooking.page.payShareHelp` | Of everything on the order, without the deposit. The rest at pickup. | ของยอดทั้งหมดในออเดอร์ ไม่รวมเงินมัดจำ ส่วนที่เหลือจ่ายตอนรับรถ |
+| `Settings.onlineBooking.page.payAll` | Everything | ทั้งหมด |
+| `Settings.onlineBooking.page.payAllHelp` | Everything on the order, without the deposit. | ยอดทั้งหมดในออเดอร์ ไม่รวมเงินมัดจำ |
+| `Settings.onlineBooking.page.payPercent` | Percent (1 to 99) | เปอร์เซ็นต์ (1 ถึง 99) |
+| `Settings.onlineBooking.page.payNotSetUp` | Card payments are not set up. | ยังไม่ได้ตั้งค่าการรับชำระด้วยบัตร |
+| `Settings.onlineBooking.when.title` | Time | เวลา |
+| `Settings.onlineBooking.when.intro` | For online bookings only. Your team can always book. | ใช้กับการจองออนไลน์เท่านั้น ทีมงานจองได้เสมอ |
+| `Settings.onlineBooking.when.timeBetween` | Time between online bookings (hours) | เวลาเว้นระหว่างการจองออนไลน์ (ชั่วโมง) |
+| `Settings.onlineBooking.when.timeBetweenHelp` | Between one rental and the next on the same bike. 0 is none; up to 168. A model can have its own. | ระหว่างการเช่าหนึ่งกับครั้งถัดไปของรถคันเดียวกัน 0 คือไม่มี สูงสุด 168 รถแต่ละรุ่นตั้งเวลาของตัวเองได้ |
+| `Settings.onlineBooking.when.notice` | Minimum notice (hours) | แจ้งล่วงหน้าอย่างน้อย (ชั่วโมง) |
+| `Settings.onlineBooking.when.noticeAt` | Minimum notice, {name} (hours) | แจ้งล่วงหน้าอย่างน้อย {name} (ชั่วโมง) |
+| `Settings.onlineBooking.when.noticeHelp` | How long before pickup a customer must book. 0 is none; up to 720. | ลูกค้าต้องจองก่อนรับรถนานแค่ไหน 0 คือไม่ต้องแจ้งล่วงหน้า สูงสุด 720 |
+| `Settings.onlineBooking.cancel.title` | Canceling | การยกเลิก |
+| `Settings.onlineBooking.cancel.text` | What your page says about canceling | ข้อความเรื่องการยกเลิกในหน้าจอง |
+| `Settings.onlineBooking.cancel.help` | Customers can't cancel by themselves: they write to you, and you cancel the order. Leave it blank to say nothing. | ลูกค้ายกเลิกเองไม่ได้ ต้องติดต่อร้าน แล้วร้านยกเลิกออเดอร์ให้ เว้นว่างไว้ถ้าไม่ต้องการแสดงข้อความ |
+| `Settings.bookingRules.intro` | How short a rental can be, how long a booking is held while someone pays, and same-day bookings on Moto Mangos. | เช่าสั้นที่สุดได้กี่วัน กันรถไว้นานแค่ไหนระหว่างที่ลูกค้าชำระเงิน และการจองวันเดียวกันบน Moto Mangos |
+| `Settings.bookingRules.location.intro` | Blank is no rule. | เว้นว่างคือไม่มีกฎ |
+| `FormErrors.onlineBookingNotOpen` | Booking pages aren't open here yet. | หน้าจองยังไม่เปิดให้ใช้ที่นี่ |
+| `FormErrors.onlineBookingTextLong` | Keep it under 1,000 characters. | ใส่ได้ไม่เกิน 1,000 ตัวอักษร |
+| `FormErrors.onlineBookingBothNeeded` | Fill in the time between and the notice first. 0 is allowed. | กรอกเวลาเว้นและการแจ้งล่วงหน้าก่อน ใส่ 0 ได้ |
+| `FormErrors.onlineBookingPercent` | Type a whole number from 1 to 99. | ใส่จำนวนเต็มตั้งแต่ 1 ถึง 99 |
+| `FormErrors.onlineBookingNoPayments` | Card payments are not set up. | ยังไม่ได้ตั้งค่าการรับชำระด้วยบัตร |
+| `Book.title` | Book at {shop} | จองกับ {shop} |
+| `Book.pickup` | Pickup | รับรถ |
+| `Book.return` | Return | คืนรถ |
+| `Book.time` | Time | เวลา |
+| `Book.howMany` | How many bikes | จำนวนรถ |
+| `Book.shopTime` | Times are the shop's local time. | เวลาตามเวลาท้องถิ่นของร้าน |
+| `Book.looking` | Looking… | กำลังค้นหา… |
+| `Book.longer` | Longer than {days} days, or more bikes? | เช่านานกว่า {days} วัน หรือต้องการรถเพิ่ม? |
+| `Book.ask` | Ask on WhatsApp | สอบถามทาง WhatsApp |
+| `Book.shorter` | Return by {time} and pay {days, plural, one {# day} other {# days}} instead of {now}. | คืนรถภายใน {time} จ่ายเพียง {days, plural, other {# วัน}} แทน {now} วัน |
+| `Book.bikes` | Bikes | รถ |
+| `Book.for` | {bikes, plural, one {} other {# bikes, }}{days, plural, one {# day} other {# days}} | {bikes, plural, =1 {} other {# คัน }}{days, plural, other {# วัน}} |
+| `Book.fromDays` | Only for {days} days or longer | เช่าขั้นต่ำ {days} วัน |
+| `Book.notFree` | Not free | ไม่ว่าง |
+| `Book.noBikes` | No bikes for this time. Try another day. | ไม่มีรถในช่วงเวลานี้ ลองเลือกวันอื่น |
+| `Book.nothing` | Online booking isn't possible right now. Please ask us. | ตอนนี้ยังจองออนไลน์ไม่ได้ กรุณาสอบถามทางร้าน |
+| `Book.gone` | This bike isn't free for this time any more. Choose another one. | รถรุ่นนี้ไม่ว่างในช่วงเวลานี้แล้ว กรุณาเลือกรุ่นอื่น |
+| `Book.back` | Other bikes and times | รถรุ่นอื่นและเวลาอื่น |
+| `Book.included` | Included: {list} | รวมแล้ว: {list} |
+| `Book.extras` | Extras | ของเสริม |
+| `Book.eachBike` | With each bike. | ต่อรถแต่ละคัน |
+| `Book.boxes.hotel` | Hotel name and address | ชื่อและที่อยู่โรงแรม |
+| `Book.boxes.name` | Name | ชื่อ |
+| `Book.boxes.phone` | Phone | เบอร์โทร |
+| `Book.boxes.phoneHelp` | With your country code, for example +49 | ใส่รหัสประเทศด้วย เช่น +66 |
+| `Book.boxes.email` | Email | อีเมล |
+| `Book.errors.hotel` | Write the hotel's name and address. | กรอกชื่อและที่อยู่โรงแรม |
+| `Book.errors.name` | Write your name. | กรอกชื่อของคุณ |
+| `Book.errors.phone` | Start with + and your country code, for example +49 171 1234567. | เริ่มด้วย + และรหัสประเทศ เช่น +66 81 234 5678 |
+| `Book.errors.email` | Check your email address. | ตรวจสอบอีเมลของคุณ |
+| `Book.sums.total` | Total | รวมทั้งหมด |
+| `Book.sums.deposit` | Refundable deposit | เงินมัดจำ (ได้คืน) |
+| `Book.sums.bring` | Due at pickup | ยอดที่ต้องจ่ายตอนรับรถ |
+| `Book.sums.now` | Paid now | จ่ายแล้วตอนนี้ |
+| `Book.sums.rest` | Rental still to pay | ค่าเช่าที่ยังต้องจ่าย |
+| `Book.sums.due` | Due at pickup | ยอดที่ต้องจ่ายตอนรับรถ |
+| `Book.payNothing` | You pay nothing now. You pay at pickup. | ตอนนี้ยังไม่ต้องจ่าย จ่ายตอนรับรถ |
+| `Book.book` | Book | จอง |
+| `Book.booking` | Booking… | กำลังจอง… |
+| `Book.others` | See other bikes and times | ดูรถรุ่นอื่นและเวลาอื่น |
+| `Book.trouble.taken` | Just taken. Somebody was faster. | เพิ่งมีคนจองไปก่อน |
+| `Book.trouble.dates` | This time can't be booked any more. | เวลานี้จองไม่ได้แล้ว |
+| `Book.trouble.price` | The price is now {total}. Nothing is booked yet. Press Book to take it. | ราคาตอนนี้คือ {total} ยังไม่ได้จอง กดจองถ้าตกลงราคานี้ |
+| `Book.trouble.try_again` | Nothing is booked yet. Please press Book again. | ยังไม่ได้จอง กรุณากดจองอีกครั้ง |
+| `Book.trouble.no_answer` | We don't know yet whether your booking arrived. Press Book again: you won't book twice. | ยังไม่แน่ใจว่าการจองส่งถึงร้านหรือไม่ กดจองอีกครั้งได้ ระบบจะไม่จองซ้ำ |
+| `Book.trouble.ask` | This can't be booked online. Please ask us. | รายการนี้จองออนไลน์ไม่ได้ กรุณาสอบถามทางร้าน |
+| `Book.done.title` | Booked | จองแล้ว |
+| `Book.done.code` | Your code is | รหัสการจองของคุณคือ |
+| `Book.done.picture` | Take a picture of this. | ถ่ายภาพหน้าจอนี้เก็บไว้ |
+| `Book.done.from` | Pickup: {when} | รับรถ: {when} |
+| `Book.done.to` | Return: {when} | คืนรถ: {when} |
+| `Book.done.map` | Map | แผนที่ |
+| `Book.notFound.title` | Page not found | ไม่พบหน้านี้ |
+| `Book.notFound.body` | There is no booking page here. | ไม่มีหน้าจองที่นี่ |
+| `Book.broken` | Something went wrong. Please try again. | เกิดข้อผิดพลาด กรุณาลองอีกครั้ง |
+| `Book.again` | Try again | ลองอีกครั้ง |
+
+## Online booking, part 3: a photo for each model, and "Ask where to bring it" (25 Dec 2026)
+
+Branch `platform/booking-photos`. The help article [Show a photo and ask where to deliver on your booking page](../help/th/products/booking-page-photo-and-delivery.md) is new in Thai too. `Fleet.model.photosLater` ("Photos are added with the online booking page.") is gone.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Fleet.model.photoAfterSave` | You can add a photo once the product is saved. | เพิ่มรูปได้หลังจากบันทึกสินค้าแล้ว |
+| `Products.photo.title` | Photo | รูปภาพ |
+| `Products.photo.intro` | Customers see it on your booking page, while the product can be booked online. One photo for each product. | ลูกค้าเห็นรูปนี้บนหน้าจองของร้าน ขณะที่สินค้านี้จองออนไลน์ได้ สินค้าละหนึ่งรูป |
+| `Products.photo.none` | No photo yet. | ยังไม่มีรูป |
+| `Products.photo.alt` | Photo of {name} | รูปของ {name} |
+| `Products.photo.add` | Add a photo | เพิ่มรูป |
+| `Products.photo.change` | Change the photo | เปลี่ยนรูป |
+| `Products.photo.remove` | Take the photo away | นำรูปออก |
+| `Products.photo.removeQuestion` | Take this photo away? Customers won't see it any more. | นำรูปนี้ออกหรือไม่ ลูกค้าจะไม่เห็นรูปนี้อีก |
+| `Products.photo.busy` | Saving… | กำลังบันทึก… |
+| `Products.photo.saved` | Photo saved. | บันทึกรูปแล้ว |
+| `Products.photo.removed` | Photo taken away. | นำรูปออกแล้ว |
+| `Products.photo.refused.not_a_photo` | That is not a photo. Choose a JPEG, PNG or WebP picture. | ไฟล์นี้ไม่ใช่รูป กรุณาเลือกรูป JPEG, PNG หรือ WebP |
+| `Products.photo.refused.too_big` | This photo can't be made small enough. Try another one. | ย่อรูปนี้ให้เล็กพอไม่ได้ กรุณาลองรูปอื่น |
+| `Products.photo.refused.cant_redraw` | This browser can't read that photo. Take it again as a JPEG, or use another browser. | เบราว์เซอร์นี้อ่านรูปนั้นไม่ได้ กรุณาถ่ายใหม่เป็น JPEG หรือใช้เบราว์เซอร์อื่น |
+| `Products.photo.refused.not_allowed` | You can't do that. | คุณทำสิ่งนี้ไม่ได้ |
+| `Products.photo.refused.failed` | Couldn't save the photo. Please try again. | บันทึกรูปไม่สำเร็จ กรุณาลองอีกครั้ง |
+| `Products.general.asksWhereTo` | Ask where to bring it | ถามว่าให้ส่งที่ไหน |
+| `Products.general.asksWhereToHelp` | For a delivery, for example. Your booking page then asks for the hotel, and charges this once for the whole booking, however many bikes. Until you tick it, the page asks for no hotel. | เช่น บริการส่งรถ หน้าจองของร้านจะถามชื่อโรงแรม และคิดเงินรายการนี้ครั้งเดียวต่อการจอง ไม่ว่าจะเช่ากี่คัน หากยังไม่เลือก หน้าจองจะไม่ถามชื่อโรงแรม |
+| `Products.history.field.asks_where_to` | Ask where to bring it | ถามว่าให้ส่งที่ไหน |
+| `Products.history.action.photo_add` | {who} added a photo to {what} | {who} เพิ่มรูปให้{what} |
+| `Products.history.action.photo_change` | {who} changed the photo of {what} | {who} เปลี่ยนรูปของ{what} |
+| `Products.history.action.photo_remove` | {who} took away the photo of {what} | {who} นำรูปของ{what}ออก |
+| `FormErrors.whereOrCover` | Damage cover isn't brought anywhere. Tick only one of the two. | ความคุ้มครองความเสียหายไม่ต้องส่งไปที่ใด กรุณาเลือกเพียงอย่างเดียว |
+| `Book.onceForAll` | Once for the whole booking. | คิดครั้งเดียวต่อการจอง |
+| `Book.papers` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |
+
+## Online booking, part 5: the emails (25 Dec 2026)
+
+The emails to the customer ("Booked", "Canceled") and to the shop ("New online booking"), and the line on a canceled order that sends the second one.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Emails.booking.code` | Your code | รหัสการจองของคุณ |
+| `Emails.booking.pickup` | Pickup: {when} | รับรถ: {when} |
+| `Emails.booking.return` | Return: {when} | คืนรถ: {when} |
+| `Emails.booking.shopTime` | Times are the shop's local time. | เวลาตามเวลาท้องถิ่นของร้าน |
+| `Emails.booking.extras` | Extras | ของเสริม |
+| `Emails.booking.total` | Total: {amount} | รวมทั้งหมด: {amount} |
+| `Emails.booking.deposit` | Refundable deposit: {amount} | เงินมัดจำ (ได้คืน): {amount} |
+| `Emails.booking.totalAtPickup` | Total: {amount}, to pay at pickup | รวมทั้งหมด: {amount} ชำระตอนรับรถ |
+| `Emails.booking.paid` | Paid now: {amount} | ชำระแล้วตอนนี้: {amount} |
+| `Emails.booking.rental` | Rental still to pay: {amount} | ค่าเช่าที่ยังต้องชำระ: {amount} |
+| `Emails.booking.due` | Due at pickup: {amount} | ยอดที่ต้องชำระตอนรับรถ: {amount} |
+| `Emails.booking.documents` | Please bring your passport and your driving licence. | กรุณานำหนังสือเดินทางและใบขับขี่มาด้วย |
+| `OrderPage.bookedMailFailed` | The booking email could not be sent. | ส่งอีเมลการจองถึงลูกค้าไม่ได้ |
+| `Emails.booking.where` | Where | สถานที่ |
+| `Emails.booking.map` | Map | แผนที่ |
+| `Emails.booking.phone` | Phone | โทร |
+| `Emails.booking.canceling` | Canceling | การยกเลิก |
+| `Emails.booking.notYou` | You didn't book this? Then somebody typed your address by mistake, and you can ignore this email. | หากคุณไม่ได้จอง อาจมีคนกรอกอีเมลของคุณโดยไม่ได้ตั้งใจ ไม่ต้องสนใจอีเมลนี้ |
+| `Emails.booking.reply` | Questions? Reply to this email. | มีคำถาม ตอบกลับอีเมลนี้ได้เลย |
+| `Emails.booking.footer` | Sent on behalf of {shop}. | ส่งในนามของ {shop} |
+| `Emails.booking.confirmed.subject` | Booked at {shop}: {code} | จองกับ {shop} แล้ว: {code} |
+| `Emails.booking.confirmed.title` | Booked at {shop} | จองกับ {shop} แล้ว |
+| `Emails.booking.canceled.subject` | Canceled: your booking at {shop}, {code} | ยกเลิกแล้ว: การจองของคุณกับ {shop}, {code} |
+| `Emails.booking.canceled.title` | Your booking at {shop} is canceled | การจองของคุณกับ {shop} ถูกยกเลิกแล้ว |
+| `Emails.booking.canceled.questions` | The shop has canceled this booking. If you didn't ask for that, please contact the shop. | ทางร้านยกเลิกการจองนี้แล้ว หากคุณไม่ได้ขอยกเลิก กรุณาติดต่อร้าน |
+| `Emails.booking.new.subject` | New online booking: {bike}, {when} | มีการจองออนไลน์ใหม่: {bike}, {when} |
+| `Emails.booking.new.title` | New online booking | มีการจองออนไลน์ใหม่ |
+| `Emails.booking.new.code` | Code | รหัสการจอง |
+| `Emails.booking.new.customer` | Customer | ลูกค้า |
+| `Emails.booking.new.hotel` | Hotel | โรงแรม |
+| `Emails.booking.new.order` | Order #{number} | ออเดอร์ #{number} |
+| `OrderPage.canceled.mail.offer` | The customer hasn't been told by email. | ยังไม่ได้แจ้งลูกค้าทางอีเมล |
+| `OrderPage.canceled.mail.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
+| `OrderPage.canceled.mail.waiting` | The email to the customer is waiting to be sent. | อีเมลถึงลูกค้ากำลังรอส่ง |
+| `OrderPage.canceled.mail.sent` | Email sent to the customer, {time}. | ส่งอีเมลถึงลูกค้าแล้ว {time} |
+| `OrderPage.canceled.mail.not_sent` | The email to the customer wasn't sent. | อีเมลถึงลูกค้ายังไม่ได้ส่ง |
+| `OrderPage.canceled.mail.unclear` | We don't know if the email reached the customer. They may get it twice if you send it again. | ไม่แน่ใจว่าอีเมลถึงลูกค้าหรือไม่ ถ้าส่งอีกครั้ง ลูกค้าอาจได้รับซ้ำ |
+| `OrderPage.canceled.mail.send` | Send email | ส่งอีเมล |
+| `OrderPage.canceled.mail.again` | Send again | ส่งอีกครั้ง |
+| `OrderActions.refusal.nothing_to_send` | There is no email to send for this order now. | ตอนนี้ไม่มีอีเมลที่ต้องส่งสำหรับออเดอร์นี้ |
+| `OrderActions.refusal.no_email` | The customer has no email address. Tell them another way. | ลูกค้าไม่มีอีเมล กรุณาแจ้งลูกค้าทางอื่น |
+| `OrderActions.refusal.may_have_been_sent` | The last email may have arrived. Look at the order again before you send another. | อีเมลครั้งก่อนอาจส่งถึงแล้ว กรุณาดูออเดอร์อีกครั้งก่อนส่งซ้ำ |
+
 ## The payment window (25 Dec 2026)
 
 New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The window opens with "Take payment" (รับชำระเงิน) on an order, and takes the rental and the deposit in one press. The last three are in the Pick up window.
@@ -4174,3 +4423,104 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The deposit as a hold on a card (card hold, part A)
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `PayBack.title` | Card page | หน้าบัตร |
+| `PayBack.held.title` | Your card is ready | บัตรของคุณเรียบร้อยแล้ว |
+| `PayBack.held.body` | The deposit is held on your card, not charged. You can close this page. | กันวงเงินมัดจำบนบัตรของคุณแล้ว ยังไม่ได้ตัดเงิน คุณปิดหน้านี้ได้เลย |
+| `PayBack.stopped.title` | Not finished | ยังไม่เสร็จ |
+| `PayBack.stopped.body` | You left the card page before it was finished. Nothing was charged. The shop can show you the code again. | คุณออกจากหน้าบัตรก่อนทำรายการเสร็จ ยังไม่มีการตัดเงิน ทางร้านแสดงโค้ดให้คุณใหม่ได้ |
+| `CardHold.title` | Hold the deposit on a card | กันวงเงินมัดจำบนบัตร |
+| `CardHold.ask` | Hold {amount} on the customer's card | กันวงเงิน {amount} บนบัตรของลูกค้า |
+| `CardHold.opening` | Opening the card page… | กำลังเปิดหน้าบัตร… |
+| `CardHold.qr` | QR code of the card page | คิวอาร์โค้ดของหน้าบัตร |
+| `CardHold.scan` | The customer scans this code with their phone. | ให้ลูกค้าสแกนโค้ดนี้ด้วยโทรศัพท์ |
+| `CardHold.notCharged` | Held, not charged. Open until {time}. | กันวงเงินไว้ ไม่ได้ตัดเงิน เปิดถึง {time} |
+| `CardHold.waiting` | Waiting for the customer | รอลูกค้า |
+| `CardHold.checking` | Still checking. Please wait. | กำลังตรวจสอบ กรุณารอสักครู่ |
+| `CardHold.tablet` | Open on this tablet | เปิดบนแท็บเล็ตนี้ |
+| `CardHold.check` | Check now | ตรวจสอบตอนนี้ |
+| `CardHold.checkWorking` | Checking… | กำลังตรวจสอบ… |
+| `CardHold.cash` | Take cash instead | รับเงินสดแทน |
+| `CardHold.cashWorking` | Closing the card page… | กำลังปิดหน้าบัตร… |
+| `CardHold.held` | Held {amount} until {time}. | กันวงเงิน {amount} แล้ว ถึง {time} |
+| `CardHold.heldNoEnd` | Held {amount}. | กันวงเงิน {amount} แล้ว |
+| `CardHold.done` | Done | เสร็จสิ้น |
+| `CardHold.closed` | The page closed. Nothing is held. | หน้าบัตรปิดแล้ว ไม่มีการกันวงเงิน |
+| `CardHold.again` | Ask again | ขอใหม่อีกครั้ง |
+| `CardHold.refused.not_allowed` | You can't hold a deposit on a card for this order. | คุณไม่มีสิทธิ์กันวงเงินมัดจำบนบัตรสำหรับออเดอร์นี้ |
+| `CardHold.refused.nothing_to_pay` | No deposit is to be paid on this order. | ออเดอร์นี้ไม่มีมัดจำที่ต้องชำระ |
+| `CardHold.refused.order_closed` | This order is closed. | ออเดอร์นี้ปิดแล้ว |
+| `CardHold.refused.no_account` | This shop has no account for card payments yet. | ร้านนี้ยังไม่มีบัญชีสำหรับรับชำระด้วยบัตร |
+| `CardHold.refused.being_paid` | The customer's bank is at it. Wait a moment and check again. | ธนาคารของลูกค้ากำลังดำเนินการ รอสักครู่แล้วตรวจสอบอีกครั้ง |
+| `CardHold.refused.no_answer` | We don't know yet. Try again: a second card page can't be opened this way. | ยังไม่ทราบผล ลองอีกครั้งได้ จะไม่มีการเปิดหน้าบัตรซ้ำเป็นหน้าที่สอง |
+| `CardHold.refused.try_again` | Someone else was working on this order. Try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ลองอีกครั้ง |
+| `CardHold.refused.failed` | This didn't work. Mango Works has been told. Please take the deposit another way. | ทำรายการไม่สำเร็จ ระบบแจ้ง Mango Works แล้ว กรุณารับมัดจำด้วยวิธีอื่น |
+| `CardHold.keep.title` | Keep from the card hold | หักจากวงเงินที่กันไว้บนบัตร |
+| `CardHold.keep.amount` | Keep | หัก |
+| `CardHold.keep.once` | {amount} is let go. This can be done once. | จะปล่อยวงเงิน {amount} ทำได้เพียงครั้งเดียว |
+| `CardHold.keep.onceAll` | Nothing is let go. This can be done once. | ไม่มีวงเงินที่จะปล่อย ทำได้เพียงครั้งเดียว |
+| `CardHold.keep.atMost` | At most {amount} | สูงสุด {amount} |
+| `CardHold.keep.confirm` | Keep {keep}, let go {rest} | หัก {keep} ปล่อย {rest} |
+| `CardHold.keep.confirmAll` | Keep {keep} | หัก {keep} |
+| `CardHold.keep.working` | Working… | กำลังทำรายการ… |
+| `CardHold.keep.nothingOpen` | Nothing is open on this order. Add the charge first. | ออเดอร์นี้ไม่มียอดค้างชำระ กรุณาเพิ่มค่าใช้จ่ายก่อน |
+| `CardHold.keep.kept` | {amount} kept. | หัก {amount} แล้ว |
+| `CardHold.keep.keptAndRest` | {amount} kept, {rest} let go. | หัก {amount} แล้ว ปล่อยวงเงิน {rest} แล้ว |
+| `CardHold.keep.unknown` | We don't know yet whether {amount} was taken. | ยังไม่ทราบว่าหัก {amount} ไปแล้วหรือไม่ |
+| `CardHold.keep.again` | Send again: {amount} | ส่งอีกครั้ง: {amount} |
+| `CardHold.keep.againHint` | Sending again takes nothing twice. Another amount can be sent after 5 minutes, once Check now says that nothing was taken. | ส่งอีกครั้งจะไม่หักเงินซ้ำ ส่งยอดอื่นได้หลังจาก 5 นาที เมื่อกดตรวจสอบตอนนี้แล้วพบว่ายังไม่มีการหักเงิน |
+| `CardHold.keep.stillHeld` | The whole hold still stands. Nothing was taken so far. | วงเงินทั้งหมดยังกันอยู่ จนถึงตอนนี้ยังไม่มีการหักเงิน |
+| `CardHold.letGo.title` | Let the card hold go | ปล่อยวงเงินที่กันไว้บนบัตร |
+| `CardHold.letGo.question` | Let {amount} go? | ปล่อยวงเงิน {amount} หรือไม่ |
+| `CardHold.letGo.warning` | This can't be undone. The customer's bank may take some days to show it. | ทำแล้วย้อนกลับไม่ได้ ธนาคารของลูกค้าอาจใช้เวลาหลายวันกว่าจะแสดงผล |
+| `CardHold.letGo.confirm` | Let go | ปล่อยวงเงิน |
+| `CardHold.letGo.working` | Working… | กำลังทำรายการ… |
+| `CardHold.letGo.done` | {amount} let go. | ปล่อยวงเงิน {amount} แล้ว |
+| `CardHold.letGo.unknown` | We don't know yet whether {amount} was let go. | ยังไม่ทราบว่าปล่อยวงเงิน {amount} ไปแล้วหรือไม่ |
+| `CardHold.letGo.again` | Send again | ส่งอีกครั้ง |
+| `CardHold.letGo.againHint` | Sending it again is safe. | ส่งอีกครั้งได้อย่างปลอดภัย |
+| `CardHold.letGo.stillHeld` | The hold still stands. | วงเงินยังกันอยู่ |
+| `CardHold.problem.hold_ended` | This hold has ended. Nothing was taken. | การกันวงเงินนี้สิ้นสุดแล้ว ไม่มีการหักเงิน |
+| `CardHold.problem.already_taken` | Money was already taken from this hold. The page shows how much. | มีการหักเงินจากวงเงินนี้ไปแล้ว ดูยอดได้ในหน้านี้ |
+| `CardHold.problem.already_let_go` | This hold was already let go. Nothing was taken. | ปล่อยวงเงินนี้ไปแล้ว ไม่มีการหักเงิน |
+| `CardHold.problem.nothing_held` | Nothing is held on the card. | ไม่มีวงเงินที่กันไว้บนบัตร |
+| `CardHold.problem.step_open_keep` | Keep {amount} was asked for and isn't answered yet. Try again 5 minutes after it was sent. | มีการขอหัก {amount} ไว้และยังไม่ทราบผล กรุณาลองอีกครั้งหลังจากส่งไปแล้ว 5 นาที |
+| `CardHold.problem.step_open_let_go` | Let go was asked for and isn't answered yet. Try again 5 minutes after it was sent. | มีการขอปล่อยวงเงินไว้และยังไม่ทราบผล กรุณาลองอีกครั้งหลังจากส่งไปแล้ว 5 นาที |
+| `CardHold.problem.order_changed` | The order changed meanwhile: {open} is open and {held} is held. Nothing was sent. Look again. | ออเดอร์มีการเปลี่ยนแปลง: ค้างชำระ {open} และกันวงเงินไว้ {held} ยังไม่ได้ส่งรายการ กรุณาตรวจดูอีกครั้ง |
+| `CardHold.problem.overpayment` | Only {open} is open on this order. Nothing was sent. | ออเดอร์นี้ค้างชำระเพียง {open} ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.deposit_exceeded` | Only {left} is held. Nothing was sent. | กันวงเงินไว้เพียง {left} ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.not_in_books` | This hold isn't entered on the order, so nothing can be kept from it. Mango Works must look at it. | การกันวงเงินนี้ยังไม่ได้บันทึกในออเดอร์ จึงหักเงินไม่ได้ Mango Works ต้องตรวจสอบ |
+| `CardHold.problem.not_allowed` | You can't do this. Ask an owner or manager. | คุณไม่มีสิทธิ์ทำรายการนี้ กรุณาแจ้งเจ้าของร้านหรือผู้จัดการ |
+| `CardHold.problem.dispute_open` | The customer's bank disputes this. Nothing was sent. | ธนาคารของลูกค้าปฏิเสธรายการนี้ ยังไม่ได้ส่งรายการ |
+| `CardHold.problem.try_again` | Someone else was working on this order. Nothing was sent. Try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ส่งรายการ ลองอีกครั้ง |
+| `CardHold.problem.failed` | This didn't work. Nothing was taken. Mango Works has been told. | ทำรายการไม่สำเร็จ ไม่มีการหักเงิน ระบบแจ้ง Mango Works แล้ว |
+| `CardHold.keep.takenNotInBooks` | {amount} taken, but not in the books yet: tell the manager. | หัก {amount} แล้ว แต่ยังไม่ได้บันทึกในบัญชี กรุณาแจ้งผู้จัดการ |
+| `CardHold.problem.page_open` | Close the payment page first. | กรุณาปิดหน้าชำระเงินก่อน |
+| `CardHold.problem.given_up` | It wasn't done: the whole hold still stands. You can ask again. | รายการนั้นไม่สำเร็จ วงเงินทั้งหมดยังกันอยู่ ส่งใหม่ได้ |
+| `OnlinePayments.stillHeld` | {amount} still held on a card | ยังกันวงเงิน {amount} ไว้บนบัตร |
+| `OnlinePayments.letGo` | Let go | ปล่อยวงเงิน |
+
+| `Book.pay.button` | Pay {amount} and book | จ่าย {amount} และจอง |
+| `Book.pay.next` | You pay on the next page. The bike is held for you while you pay. | จ่ายเงินในหน้าถัดไป ระหว่างจ่ายเงินเรากันรถไว้ให้คุณ |
+| `Book.pay.opening` | Opening the payment page… | กำลังเปิดหน้าจ่ายเงิน… |
+| `Book.pay.price` | The price is now {total}, and you pay {now} of it now. Nothing is booked yet. Press the button to take it. | ราคาตอนนี้คือ {total} โดยจ่ายตอนนี้ {now} ยังไม่ได้จอง กดปุ่มถ้าตกลงราคานี้ |
+| `Book.pay.try_again` | Nothing is booked yet. Please press the button again. | ยังไม่ได้จอง กรุณากดปุ่มอีกครั้ง |
+| `Book.pay.no_answer` | We don't know yet whether your booking arrived. Press the button again: you won't book twice. | ยังไม่แน่ใจว่าการจองส่งถึงร้านหรือไม่ กดปุ่มอีกครั้งได้ ระบบจะไม่จองซ้ำ |
+| `Book.pay.no_page` | We couldn't open the payment page. Try again. | เปิดหน้าจ่ายเงินไม่ได้ กรุณาลองอีกครั้ง |
+| `Book.pay.not_paid` | Nothing was paid, and nothing is booked. | ยังไม่มีการจ่ายเงิน และยังไม่ได้จอง |
+| `Book.pay.waiting` | Nothing was paid yet | ยังไม่มีการจ่ายเงิน |
+| `Book.pay.goPay` | Go to payment | ไปหน้าจ่ายเงิน |
+| `Book.pay.startAgain` | Start again | เริ่มใหม่ |
+| `Book.pay.checking` | We are checking your payment. | เรากำลังตรวจสอบการจ่ายเงินของคุณ |
+| `Book.pay.dontPay` | Please don't pay again. | กรุณาอย่าจ่ายซ้ำ |
+| `Book.pay.slow` | This takes longer than usual. We will email you. Your code is {code}. | ใช้เวลานานกว่าปกติ เราจะส่งอีเมลถึงคุณ รหัสการจองของคุณคือ {code} |
+| `Book.pay.tooLateTitle` | Paid too late | จ่ายเงินช้าเกินไป |
+| `Book.pay.tooLate` | Your payment of {amount} came too late, and the bike is no longer held. The shop gives the money back. Write to us on WhatsApp. | เราได้รับเงิน {amount} ของคุณช้าเกินไป และไม่ได้กันรถไว้ให้แล้ว ทางร้านจะคืนเงินให้ กรุณาติดต่อเราทาง WhatsApp |
+| `Book.pay.changedTitle` | Booking changed | การจองมีการเปลี่ยนแปลง |
+| `Book.pay.changed` | The shop has changed this booking. If you have a question, write to us on WhatsApp. | ทางร้านเปลี่ยนแปลงการจองนี้แล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
+| `Book.pay.canceledTitle` | Canceled | ยกเลิกแล้ว |
+| `Book.pay.canceled` | This booking was canceled. If you have a question, write to us on WhatsApp. | การจองนี้ถูกยกเลิกแล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |

@@ -492,6 +492,11 @@ describe("the order page's dialogs", () => {
     ]);
   });
 
+  it("never offers a deposit held on a card: that ends at the card's provider", () => {
+    const hold = { id: "hold1", kind: "deposit_hold", amount: 5000, method: null, refunds_payment_id: null, deposit_source_id: null, received_at: "2026-12-01T00:00:00Z" };
+    expect(depositSourcesOf([hold])).toEqual([]);
+  });
+
   it("undoes a pickup on a rental that is out and a return on one returned, nothing else", () => {
     expect(
       revertChoices([

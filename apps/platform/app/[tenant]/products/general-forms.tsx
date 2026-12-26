@@ -100,6 +100,7 @@ export function GeneralForm({
     description: string;
     track: boolean;
     damageCover: boolean;
+    asksWhereTo: boolean;
   };
 }) {
   const t = useTranslations("Products.general");
@@ -139,12 +140,20 @@ export function GeneralForm({
         />
       )}
       {values && type === "service" && (
-        <CheckboxInput
-          name="damage_cover"
-          label={t("damageCover")}
-          help={t("damageCoverHelp")}
-          defaultChecked={values.damageCover}
-        />
+        <>
+          <CheckboxInput
+            name="damage_cover"
+            label={t("damageCover")}
+            help={t("damageCoverHelp")}
+            defaultChecked={values.damageCover}
+          />
+          <CheckboxInput
+            name="asks_where_to"
+            label={t("asksWhereTo")}
+            help={t("asksWhereToHelp")}
+            defaultChecked={values.asksWhereTo}
+          />
+        </>
       )}
       {!values && type !== "service" && (
         <div className="grid gap-5 sm:grid-cols-2">

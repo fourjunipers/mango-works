@@ -48,6 +48,7 @@ type GeneralProduct = {
   description: string | null;
   retired_at: string | null;
   damage_cover: boolean;
+  asks_where_to: boolean;
 };
 
 type Locations = Awaited<ReturnType<typeof getLocations>>;
@@ -186,6 +187,7 @@ export async function GeneralProductPage({
                   description: product.description ?? "",
                   track: tracked,
                   damageCover: product.damage_cover,
+                  asksWhereTo: product.asks_where_to,
                 }}
               />
             </Card>

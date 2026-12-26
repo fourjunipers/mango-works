@@ -951,6 +951,26 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"online_booking_settings": {
+                  Row: {
+                    "cancel_text": string | null,"created_at": string,"enabled": boolean,"pay_now": string,"pay_share_bp": number | null,"tenant_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"pay_share_bp"?: number | null,"tenant_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "cancel_text"?: string | null,"created_at"?: string,"enabled"?: boolean,"pay_now"?: string,"pay_share_bp"?: number | null,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "online_booking_settings_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: true
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"order_buyers": {
                   Row: {
                     "address": string | null,"branch": string | null,"created_at": string,"customer_id": string | null,"name": string | null,"order_id": string,"tax_id": string | null,"tenant_id": string,"updated_at": string,"updated_by": string | null,"withholds_tax": boolean
@@ -1477,6 +1497,32 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id","type"]
     }
                   ]
+                },"product_photos": {
+                  Row: {
+                    "created_at": string,"large": string,"product_id": string,"product_type": string,"small": string,"tenant_id": string,"updated_at": string,"version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"large": string,"product_id": string,"product_type"?: string,"small": string,"tenant_id": string,"updated_at"?: string,"version"?: never
+                  }
+                  Update: {
+                    "created_at"?: string,"large"?: string,"product_id"?: string,"product_type"?: string,"small"?: string,"tenant_id"?: string,"updated_at"?: string,"version"?: never
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "product_photos_product_fkey"
+      columns: ["tenant_id","product_id","product_type"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["tenant_id","id","type"]
+    },{
+      foreignKeyName: "product_photos_tenant_id_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"product_pricing": {
                   Row: {
                     "base_amount": number | null,"created_at": string,"currency": string,"deposit": number | null,"long_stay_day": number | null,"price_amount": number | null,"price_period": string | null,"price_template_id": string | null,"pricing_method": string | null,"product_id": string,"product_type": string,"replacement_price": number | null,"tax_profile_id": string | null,"taxable": boolean,"template_kind": string | null,"tenant_id": string,"updated_at": string
@@ -1549,14 +1595,14 @@ isOneToOne: false
                   ]
                 },"products": {
                   Row: {
-                    "bookable_online": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"catalog_approved_at": string | null,"catalog_id": string | null,"catalog_reject_reason": string | null,"catalog_rejected_at": string | null,"categories": (string)[],"cc": number | null,"created_at": string,"damage_cover": boolean,"description": string | null,"id": string,"licence_class": string | null,"make": string | null,"min_age": number | null,"min_days_advance": number | null,"min_days_walkin": number | null,"model": string | null,"name": string,"photos": (string)[],"retired_at": string | null,"sort_position": number | null,"tenant_id": string,"tracking": string,"transmission": Database["public"]['Enums']["transmission"] | null,"type": string,"updated_at": string,"vehicle_type": string | null
+                    "asks_where_to": boolean,"bookable_online": boolean,"buffer_after_minutes": number | null,"buffer_before_minutes": number | null,"catalog_approved_at": string | null,"catalog_id": string | null,"catalog_reject_reason": string | null,"catalog_rejected_at": string | null,"categories": (string)[],"cc": number | null,"created_at": string,"damage_cover": boolean,"description": string | null,"id": string,"licence_class": string | null,"make": string | null,"min_age": number | null,"min_days_advance": number | null,"min_days_walkin": number | null,"model": string | null,"name": string,"photos": (string)[],"retired_at": string | null,"sort_position": number | null,"tenant_id": string,"tracking": string,"transmission": Database["public"]['Enums']["transmission"] | null,"type": string,"updated_at": string,"vehicle_type": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name": string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id": string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
+                    "asks_where_to"?: boolean,"bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name": string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id": string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
                   }
                   Update: {
-                    "bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name"?: string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id"?: string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
+                    "asks_where_to"?: boolean,"bookable_online"?: boolean,"buffer_after_minutes"?: number | null,"buffer_before_minutes"?: number | null,"catalog_approved_at"?: string | null,"catalog_id"?: string | null,"catalog_reject_reason"?: string | null,"catalog_rejected_at"?: string | null,"categories"?: (string)[],"cc"?: number | null,"created_at"?: string,"damage_cover"?: boolean,"description"?: string | null,"id"?: string,"licence_class"?: string | null,"make"?: string | null,"min_age"?: number | null,"min_days_advance"?: number | null,"min_days_walkin"?: number | null,"model"?: string | null,"name"?: string,"photos"?: (string)[],"retired_at"?: string | null,"sort_position"?: number | null,"tenant_id"?: string,"tracking"?: string,"transmission"?: Database["public"]['Enums']["transmission"] | null,"type"?: string,"updated_at"?: string,"vehicle_type"?: string | null
                   }
                   Relationships: [
                     {
@@ -2122,17 +2168,32 @@ isOneToOne: false
 "archive_settled_orders":
 { Args: { "p_now"?: string,"p_tenant_id"?: string }; Returns: Json
                            },
+"ask_hold_step":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "assign_order_units":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
 "availability":
 { Args: { "p_items": Json,"p_tenant_id": string }; Returns: Json
                            },
+"booking_canceled_mail":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "booking_inputs":
 { Args: { "p_location_id": string,"p_product_ids": (string)[],"p_tenant_id": string }; Returns: Json
                            },
+"booking_mail_failed":
+{ Args: { "p_order_id": string,"p_since"?: string,"p_tenant_id": string }; Returns: boolean
+                           },
+"booking_page_full":
+{ Args: { "p_tenant_id": string }; Returns: number
+                           },
 "bookings_at_risk":
 { Args: { "p_order_id"?: string,"p_tenant_id": string }; Returns: Json
+                           },
+"can_take_payments":
+{ Args: { "p_tenant_id": string }; Returns: boolean
                            },
 "cancel_order":
 { Args: { "p_cancel_note"?: string,"p_cancel_reason"?: string,"p_cancelled_by"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2322,6 +2383,9 @@ isOneToOne: false
 "order_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"order_payment_pages":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "order_view":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2488,6 +2552,9 @@ isOneToOne: false
 "save_location_hours":
 { Args: { "p_hours": Json,"p_location_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"save_online_booking":
+{ Args: { "p_settings": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "save_order":
 { Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
@@ -2509,6 +2576,9 @@ isOneToOne: false
 "save_product_extras":
 { Args: { "p_extras": Json,"p_product_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"save_product_photo":
+{ Args: { "p_large": string,"p_product_id": string,"p_small": string }; Returns: string
+                           },
 "save_product_pricing":
 { Args: { "p_product_id": string,"p_settings": Json }; Returns: Json
                            },
@@ -2526,6 +2596,9 @@ isOneToOne: false
                            },
 "say_file_gone":
 { Args: { "p_file_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"send_booking_canceled":
+{ Args: { "p_again"?: boolean,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
@@ -3194,6 +3267,18 @@ isOneToOne: true
 "bike_model_shop_id":
 { Args: { "p_bike_model_id": string }; Returns: string
                            },
+"book_from_page":
+{ Args: { "p_booking": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"booking_page_for_key":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"booking_page_photo":
+{ Args: { "p_secret": string,"p_shop": string,"p_size": string,"p_version": string }; Returns: string
+                           },
+"booking_page_standing":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
 "can_use_catalog":
 { Args: { "p_catalog_id": string,"p_shop_id": string }; Returns: boolean
                            },
@@ -3211,6 +3296,12 @@ isOneToOne: true
                            },
 "finish_upload":
 { Args: { "p_file_id": string,"p_mime"?: string,"p_outcome": string,"p_parents"?: Json,"p_readable_root"?: string,"p_secret": string,"p_sha256"?: string,"p_size"?: number,"p_trashed"?: boolean }; Returns: Json
+                           },
+"hold_step":
+{ Args: { "p_secret": string,"p_send": boolean,"p_step_id": string }; Returns: Json
+                           },
+"hold_step_done":
+{ Args: { "p_code": string,"p_secret": string,"p_step_id": string }; Returns: Json
                            },
 "is_admin":
 { Args: Record<PropertyKey, never>; Returns: boolean
@@ -3253,8 +3344,29 @@ isOneToOne: true
 "next_file_work":
 { Args: { "p_record_id"?: string,"p_record_kind"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string,"p_uploads_first"?: boolean }; Returns: Json
                            },
+"open_payment_page":
+{ Args: { "p_ask": Json,"p_order_id": string,"p_secret": string,"p_tenant_id": string }; Returns: Json
+                           },
+"payment_accounts_to_ask":
+{ Args: { "p_secret": string }; Returns: Json
+                           },
+"payment_changes_heard":
+{ Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_then"?: string,"p_until"?: string }; Returns: Json
+                           },
+"payment_look":
+{ Args: { "p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_looked":
+{ Args: { "p_asked_at": string,"p_never_opened"?: boolean,"p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_not_understood":
+{ Args: { "p_account"?: string,"p_asked_at"?: string,"p_page_id"?: string,"p_provider"?: string,"p_ref"?: string,"p_secret": string }; Returns: Json
+                           },
 "payment_page":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json
+                           },
+"payment_pages_to_look_at":
+{ Args: { "p_limit"?: number,"p_secret": string }; Returns: Json
                            },
 "promotion_shop_id":
 { Args: { "p_promotion_id": string }; Returns: string
@@ -3306,6 +3418,9 @@ isOneToOne: true
               "cancellation_rate": number,"rating": number,"response_rate": number,"review_count": number
             }[]
                            },
+"show_booking_page":
+{ Args: { "p_ask": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
 "slugify":
 { Args: { "value": string }; Returns: string
                            },
@@ -3316,6 +3431,9 @@ isOneToOne: true
 { Args: { "p_include_inactive"?: boolean }; Returns: {
               "active": boolean,"id": string,"lat": number,"lines": (string)[],"lng": number,"name_en": string,"name_th": string
             }[]
+                           },
+"stop_booking_page_payment":
+{ Args: { "p_key": string,"p_secret": string,"p_shop": string }; Returns: Json
                            },
 "submit_shop":
 { Args: { "p_accept_terms": boolean,"p_shop_id": string }; Returns: (string)[]

@@ -8,6 +8,7 @@
 import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import th from "@/messages/th.json";
+import { isBookingMail, wordBookingMail } from "./booking-mail";
 import type { StartedMessage } from "./types";
 
 export type Worded = { subject: string; text: string; html: string };
@@ -47,8 +48,14 @@ function assemble(subject: string, paragraphs: string[]): Worded {
 
 /** Words one message. Throws for a kind it does not know. */
 export function wordMessage(
-  message: Pick<StartedMessage, "kind" | "payload" | "shop_name" | "language">,
+  message: Pick<
+    StartedMessage,
+    "kind" | "payload" | "shop_name" | "language" | "reply_to"
+  >,
+  /** The app's own address, for the link to the order in the shop's mail. */
+  site: string | null = null,
 ): Worded {
+  if (isBookingMail(message)) return wordBookingMail(message, site);
   const language = emailLanguage(message.language);
   const t = createTranslator({
     locale: language,

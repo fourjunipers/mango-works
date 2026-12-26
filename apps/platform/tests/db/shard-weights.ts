@@ -266,4 +266,24 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/unused-day-prices.test.ts": 25,
   "tests/db/update-renewal.test.ts": 25,
   "tests/db/users-table.test.ts": 13,
+  // The booking mails: timed locally only (20 s on Mark's laptop, 16 tests).
+  "tests/db/booking-mails.test.ts": 20,
+  "tests/db/booking-page-book.test.ts": 78,
+  "tests/db/booking-page-doors.test.ts": 14,
+  // Paying when booking: a first guess beside the page's own files.
+  "tests/db/booking-page-pay-races.test.ts": 30,
+  "tests/db/booking-page-pay-server.test.ts": 60,
+  "tests/db/booking-page-pay.test.ts": 60,
+  "tests/db/booking-page-server.test.ts": 18,
+  "tests/db/booking-page-settings.test.ts": 6,
+  "tests/db/product-photos.test.ts": 14,
+  // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
+  "tests/db/payment-engine-look.test.ts": 41,
+  "tests/db/payment-engine-open.test.ts": 11,
+  "tests/db/payment-engine-timer.test.ts": 24,
+  // Card hold: timed locally beside payment-books (24, 14, engine-hold 21 s : 68 s), scaled to its 26.
+  "tests/db/card-hold-races.test.ts": 5,
+  "tests/db/card-hold.test.ts": 9,
+  // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
+  "tests/db/payment-engine-hold.test.ts": 8,
 };

@@ -21,6 +21,7 @@
     "./platform-server": "./src/platform-server.ts",
     "./price-writer": "./src/price-writer.ts",
     "./price-writers": "./src/price-writers.ts",
+    "./product-photos": "./src/product-photos.ts",
     "./public": "./src/public.ts",
     "./rows": "./src/rows.ts",
     "./script": "./src/script.ts",

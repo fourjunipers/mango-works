@@ -1,7 +1,7 @@
 /**
  * Phase 2, stage 11: Settings › Booking rules, at 375 px and 1280 px.
  *
- * An owner saves the shop's hold length, a location's notice and a
+ * An owner saves the shop's hold length, a location's rules and a
  * vehicle's own minimum days, and finds them after a reload; a value out of
  * range is refused in words, on its box, with the focus on it. Staff,
  * mechanics and drivers are answered "Page not found". Every rule is put
@@ -32,21 +32,17 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
     ).toBeVisible();
 
     const hold = page.getByLabel("Hold length (minutes)");
-    const notice = page.getByLabel("Minimum notice (hours)").first();
     const vehicle = page.getByRole("group").filter({
       has: page.getByLabel("Booked ahead (days)"),
     });
     const firstAhead = vehicle.first().getByLabel("Booked ahead (days)");
     const firstWalkin = vehicle.first().getByLabel("Walk-in (days)");
     const overbooking = page.getByLabel("Allow overbooking");
-    const between = page.getByLabel("Time between online bookings (hours)");
     const cutoff = page.getByLabel("Cut-off before closing (minutes)").first();
     const ahead = page.getByLabel("Minimum days, booked ahead").first();
     const walkin = page.getByLabel("Minimum days, walk-in").first();
 
     await hold.fill("20");
-    await between.fill("1.25");
-    await notice.fill("24");
     await cutoff.fill("90");
     await ahead.fill("2");
     await walkin.fill("1");
@@ -59,8 +55,6 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
 
     await page.reload();
     await expect(hold).toHaveValue("20");
-    await expect(between).toHaveValue("1.25");
-    await expect(notice).toHaveValue("24");
     await expect(cutoff).toHaveValue("90");
     await expect(ahead).toHaveValue("2");
     await expect(walkin).toHaveValue("1");
@@ -70,7 +64,6 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
 
     // Out of range: refused on its box, focus on it, nothing saved.
     await hold.fill("90");
-    await notice.fill("1,000");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.locator("#hold_minutes-error")).toHaveText(
       "Enter a hold length from 5 to 60 minutes.",
@@ -81,22 +74,14 @@ test("an owner saves the booking rules, and finds them after a reload", { tag: S
       /(^| )hold_minutes-error( |$)/,
     );
     await expect(hold).toBeFocused();
-    await expect(
-      page.getByText("Enter whole hours from 0 to 720. 0 is no notice."),
-    ).toBeVisible();
     await page.reload();
     await expect(hold).toHaveValue("20");
 
-    // Blank is no rule of its own; none is typed as 0 for the time between
-    // and the notice.
-    await between.fill("0");
-    await notice.fill("0");
+    // Blank is no rule of its own.
     await firstAhead.fill("");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("Saved");
     await page.reload();
-    await expect(between).toHaveValue("0");
-    await expect(notice).toHaveValue("0");
     await expect(firstAhead).toHaveValue("");
   });
 });
