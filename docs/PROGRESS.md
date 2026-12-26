@@ -55,7 +55,7 @@ Piece J5 of `one-order-page.md`. No migration, no new word. On top of `third-joi
 - **The search** picks a product and opens Add products with it in; the free counts are for the order's own dates, read when the field is entered.
 - **Has no place on the new page yet, for J6 to decide:** the other orders of a product over the dates; the line with the charge rules; an online order's booking code; the deposit's steps per bike; an extra charge's "added by", its plate and the removed ones (the history has them); the list of all charges with their states; the reason why a step can't be done now (the word isn't there instead); "Hold instead" of the plan's table for a reserved order (today's page has none either).
 - **For J6:** `revalidatePath()` in the order's actions names today's address; the new page reads itself again, so nothing is stale. A search result can lie under the bar on a phone whose browser shrinks the page for the keyboard; the field itself never does.
-- **Browser test** `e2e-built/order-sheet.spec.ts` (`SHEET_SHOTS=<folder>` keeps pictures): 20 tests, about 5 minutes, so it starts a shard of its own.
+- **Browser test** `e2e-built/order-sheet.spec.ts` (`SHEET_SHOTS=<folder>` keeps pictures): 21 tests, about 5 minutes, so it starts a shard of its own.
 
 ## 25 Dec 2026: the new order page's parts (branch `platform/order-sheet`, not merged)
 

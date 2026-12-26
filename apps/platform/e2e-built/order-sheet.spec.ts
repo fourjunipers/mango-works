@@ -604,6 +604,28 @@ test("375 px: the bar stays at the bottom edge with a window open and with the k
   await look(page, "bar-keyboard");
 });
 
+test("a pickup days ahead: the button, the Pick up form and its payment window name the same money", async ({ page }) => {
+  // The rental is due at its pickup: at the sum only the deposit is asked today.
+  const order = await make(page, "Reserve", { from: 3 });
+  await open(page, order, 375);
+  await expect(page.getByTestId("sheet-total")).toContainText("2,000");
+  await expect(main(page)).toHaveText(/^Pick up, .*3,500(\.00)? not paid$/);
+  await main(page).click();
+  await expect(page.getByTestId("pickup-to-pay")).toContainText(/3,500(\.00)?/);
+  await page.getByTestId("pickup-to-pay").getByRole("button", { name: "Take payment" }).click();
+  const { dialog, rental, deposit, take, way } = moneyWindow(page);
+  await expect(rental).toHaveValue(/^1500(\.00)?$/);
+  await expect(deposit).toHaveValue(/^2000(\.00)?$/);
+  await expect(take).toHaveText(/3,500\.00$/);
+  await look(page, "pick-up-pay");
+  await way("Cash").check();
+  await take.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("pickup-to-pay")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(main(page)).toHaveText("Pick up");
+});
+
 test("today's page has no link to this one; staff open it too, and an order that is not there says so", async ({ page }) => {
   const order = await make(page, "Reserve", { from: 3 });
   await expect(page.locator('a[href$="/sheet"]')).toHaveCount(0);
