@@ -105,7 +105,15 @@ type Dialog =
   | { kind: "refund" }
   | { kind: "write_off" }
   /** `keep`: the extra charge it was opened from, to keep what is open on it. */
-  | { kind: "deposit_settle"; rentalId: string; keep?: ChargeView }
+  | {
+      kind: "deposit_settle";
+      rentalId: string;
+      keep?: ChargeView;
+      /** Give back this much: the amount on what was pressed. */
+      giveBack?: number;
+      /** Opened again after a lost answer: what that was. */
+      again?: "deposit_out" | "deposit_capture";
+    }
   | { kind: "deposit_pencil" }
   | { kind: "add_charge" }
   | { kind: "remove_charge"; chargeId: string }
@@ -175,7 +183,15 @@ export function useOrderPage({
   payments,
   papers,
   justReserved = false,
-}: OrderPageProps) {
+}: OrderPageProps, {
+  depositOneWay = false,
+}: {
+  /**
+   * The deposit's window does what was pressed and nothing else: "Give back"
+   * or "Keep". Without it both can be chosen there, as on today's page.
+   */
+  depositOneWay?: boolean;
+} = {}) {
   const t = useTranslations("OrderActions");
   const readAgain = useReadAgain();
   const [pending, start] = useTransition();
@@ -535,6 +551,12 @@ export function useOrderPage({
     </>
   );
 
+  const settling = dialog?.kind === "deposit_settle" ? dialog : null;
+  const settleOnly =
+    settling && depositOneWay
+      ? (settling.again ?? (settling.keep ? "deposit_capture" : "deposit_out"))
+      : undefined;
+
   const windows = (
     <>
       <AddCustomerSheet
@@ -657,6 +679,12 @@ export function useOrderPage({
         }
         currency={order.currency}
         timeZone={order.timeZone}
+        only={settleOnly}
+        suggested={
+          settleOnly === "deposit_capture"
+            ? order.payments.dues.find((d) => d.open > 0)?.open
+            : settleOnly && (settling?.giveBack ?? order.depositSum?.toGiveBack)
+        }
         sources={depositSources}
         lost={lostAnswer || undefined}
         pending={pending}
@@ -793,5 +821,7 @@ function sentAs(base: { slug: string; orderId: string }, sent: MoneySent) {
 }
 
 /** The dialog of this money, opened again. */
-const dialogOf = ({ kind }: MoneySent): Dialog =>
-  kind === "deposit_settle" ? { kind, rentalId: "" } : { kind };
+const dialogOf = (sent: MoneySent): Dialog =>
+  sent.kind === "deposit_settle"
+    ? { kind: sent.kind, rentalId: "", again: sent.money.kind }
+    : { kind: sent.kind };

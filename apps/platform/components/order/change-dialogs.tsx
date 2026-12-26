@@ -143,6 +143,8 @@ export type ChangeOpen = {
     shown?: ShownDraft;
     /** Remove: the line as it was pressed. An extra is no rental of the page's, and what was removed leaves it. */
     line?: RemoveTarget;
+    /** Add products: the one picked in the page's search. */
+    add?: { id: string; name: string; type: AddOption["type"] };
   };
 };
 
@@ -2092,7 +2094,10 @@ function AddBody(p: Inner) {
     first?.returnAt ?? new Date(p.now.getTime() + 86_400_000).toISOString(),
   );
   const [search, setSearch] = useState("");
-  const [chosen, setChosen] = useState<Chosen[]>([]);
+  const [chosen, setChosen] = useState<Chosen[]>(() => {
+    const picked = p.open?.initial?.add;
+    return picked ? [{ productId: picked.id, name: picked.name, type: picked.type, quantity: 1 }] : [];
+  });
   const valid = Date.parse(endsAt) > Date.parse(startsAt);
   const options = usePreview<{ products: AddOption[] }>(
     valid ? () => addOptions(p.slug, p.order.id, startsAt, endsAt) : null,

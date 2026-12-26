@@ -45,12 +45,7 @@ export function ProductSearch({
   left: Record<string, number | null>;
   onPick: (p: SearchProduct) => void;
 }) {
-  const t = useTranslations("NewOrderForm");
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
   const [free, setFree] = useState<Record<string, number | null>>({});
-  const input = useRef<HTMLInputElement>(null);
-  const productKeys = searchKeys("product-results");
 
   useEffect(() => {
     let live = true;
@@ -62,6 +57,25 @@ export function ProductSearch({
     };
   }, [slug, locationId, dates.pickupAt, dates.returnAt]);
 
+  return <ProductSearchField products={products} free={{ ...free, ...left }} onPick={onPick} />;
+}
+
+/** The field and its list, for counts that are there already (`free`). */
+export function ProductSearchField({
+  products,
+  free,
+  onPick,
+}: {
+  products: SearchProduct[];
+  /** Null: nothing to count; missing: not counted yet. */
+  free: Record<string, number | null>;
+  onPick: (p: SearchProduct) => void;
+}) {
+  const t = useTranslations("NewOrderForm");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const productKeys = searchKeys("product-results");
   const shown = searchedProducts(products, query);
 
   return (
@@ -98,7 +112,6 @@ export function ProductSearch({
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {
-            const count = p.id in left ? left[p.id] : free[p.id];
             return (
               <li key={p.id}>
                 <button
@@ -111,7 +124,7 @@ export function ProductSearch({
                   }}
                 >
                   <span className="min-w-0 break-words">{p.name}</span>
-                  <FreeNumber count={count} />
+                  <FreeNumber count={free[p.id]} />
                 </button>
               </li>
             );

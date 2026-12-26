@@ -21,6 +21,10 @@ type Props = {
    * on that charge. Null: opened from the deposit itself.
    */
   keep: ChargeView | null;
+  /** The one thing it is opened for; without it both can be chosen. */
+  only?: SettledDeposit["kind"];
+  /** The amount on what was pressed; at most what the oldest deposit has left. */
+  suggested?: number;
   currency: string;
   timeZone: string;
   pending: boolean;
@@ -55,6 +59,8 @@ const openOn = (c: ChargeView) =>
 export function SettleDepositForm({
   source,
   keep,
+  only,
+  suggested,
   currency,
   timeZone,
   pending,
@@ -65,10 +71,10 @@ export function SettleDepositForm({
   const tM = useTranslations("OrderActions.money");
   const f = useOrderFormat(currency, timeZone);
   const [kind, setKind] = useState<SettledDeposit["kind"]>(
-    keep === null ? "deposit_out" : "deposit_capture",
+    only ?? (keep === null ? "deposit_out" : "deposit_capture"),
   );
   const [amount, setAmount] = useSuggestedAmount(
-    keep === null ? source.left : Math.min(source.left, openOn(keep)),
+    Math.min(source.left, keep === null ? (suggested ?? source.left) : openOn(keep)),
     currency,
   );
   const [method, setMethod] = useState<Money["method"]>("cash");
@@ -94,7 +100,7 @@ export function SettleDepositForm({
       </p>
       <fieldset>
         <legend className="mb-1 text-sm font-medium">{t("what")}</legend>
-        {(["deposit_out", "deposit_capture"] as const).map((k) => (
+        {(only ? [only] : (["deposit_out", "deposit_capture"] as const)).map((k) => (
           <label key={k} className="flex min-h-11 items-center gap-2 text-sm">
             <input
               type="radio"
