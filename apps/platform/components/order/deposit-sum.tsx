@@ -20,11 +20,14 @@ export function DepositSum({
   currency,
   timeZone,
   onEdit,
+  onTake,
 }: {
   sum: DepositSumView;
   currency: string;
   timeZone: string;
   onEdit?: () => void;
+  /** Opens the payment window: the deposit, or what is asked on top of one taken. */
+  onTake?: () => void;
 }) {
   const t = useTranslations("OrderPage.depositRule");
   const f = useOrderFormat(currency, timeZone);
@@ -74,6 +77,17 @@ export function DepositSum({
           </span>
         </p>
       </div>
+      {sum.due > 0 && onTake && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="mt-2 h-11 sm:h-8"
+          onClick={onTake}
+        >
+          {w.key === "more" ? t("takeMore", { amount: f.money(sum.due) }) : t("take")}
+        </Button>
+      )}
       {taken > 0 && (
         <p className="mt-1 text-xs text-muted-foreground" data-testid="deposit-asked">
           {sum.takenAt

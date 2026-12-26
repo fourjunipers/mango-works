@@ -9,6 +9,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import { leavePayment } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -322,6 +323,8 @@ test("New order and Extend: staff read when the bike goes out again, and go on",
   await look(page, "5-new-order-next-pickup");
   await page.getByRole("button", { name: "Save as draft" }).click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
+  // The payment window opens by itself for a pickup that is now.
+  await leavePayment(page);
 
   // Out until tomorrow, extended to 6 hours before the next pickup.
   const out = await booked(EXTEND_BIKE, wall(-2 * HOUR).iso, wall(20 * HOUR).iso, { channel: "walk_in", mode: "staff", action: "reserve" });

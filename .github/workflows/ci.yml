@@ -255,6 +255,7 @@ jobs:
   # summary below, which passes only if every shard succeeded. The shard count
   # is in this matrix and in the summary's SHARDS_PLAYWRIGHT.
   # 4 since 25 Dec 2026, weighted: one of 3 took 13m01s on PR 383 (our line is 12), and handover.spec.ts alone is 5 min of it.
+  # 5 since the third join: the first of 4 took 12m18s on main's run 51803988401, and new files come into it, so it is cut in two.
   built-apps-e2e-shards:
     name: "Playwright: sign-in on both built apps (new stack) [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
@@ -263,8 +264,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        of: [4]
+        shard: [1, 2, 3, 4, 5]
+        of: [5]
     env:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
@@ -318,9 +319,10 @@ jobs:
       - name: Platform, built with the switch on, in a browser (this shard's files)
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
-          # Tests per shard, one number for each: the files' order cut so that
-          # handover.spec.ts and sales.spec.ts, the two longest, are apart.
-          PWTEST_SHARD_WEIGHTS: "122:74:104:123"
+          # Tests per shard, one number for each: the files' order cut by
+          # the times of run 51803988401: handover.spec.ts, the longest at 5
+          # minutes, has a shard of its own.
+          PWTEST_SHARD_WEIGHTS: "117:95:32:99:117"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
@@ -374,7 +376,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:4
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:5
         run: node .github/scripts/ci-shards.mjs summary
 
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
@@ -386,7 +388,7 @@ jobs:
   # The test setup (packages/db/testing/test-setup) runs before each suite.
   #
   # Sharded by file (vitest --shard, split by recorded duration:
-  # apps/platform/tests/db/shard-sequencer.ts): 12 shards, each with its own
+  # apps/platform/tests/db/shard-sequencer.ts): 17 shards, each with its own
   # stack (4 until 15 Dec 2026, when the weights were refreshed and a fifth
   # shard added: the slowest of 4 was predicted at about 11.7 min; 6 since
   # 17 Dec 2026: the same shard took 10m25s and then 12m18s on two runs with
@@ -403,7 +405,15 @@ jobs:
   # job spent a median 88 s outside its files, and the files' slowest times
   # add up to 4,565 s, so 10 shards predict 9m06s and 11 predict 8m25s; 12
   # since 24 Dec 2026: with the extra charges' and the sales reports' files the
-  # weights predict 10m30s for the slowest of 11 and 9m45s of 12). The
+  # weights predict 10m30s for the slowest of 11 and 9m45s of 12; 14 since
+  # 25 Dec 2026: on run 51772180088 a part of 12 took 12m31s, its files
+  # 10m18s of it, and a part spends 85 to 133 s outside its files, so the
+  # weights from that run and the next predict 9m34s at most for the slowest of 14; 17
+  # since the third join: on run 51803988401 part 12 of 14 took 14m12s with no
+  # file to blame, its computer needed 1.6 times the usual time for all of
+  # them. With the third join's 19 new files a computer as slow as that one
+  # takes 13m30s for a part of 14, 11m59s of 16 and 11m21s of 17, a usual one
+  # 8m06s of 17). The
   # required check "@mango/platform: database tests (new stack)" is the
   # summary job below, which passes only if every shard succeeded. The shard
   # count is in this matrix and in the summary's SHARDS_VITEST.
@@ -415,8 +425,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        of: [12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        of: [17]
     env:
       MW_DB_STACK: new
       MW_STACK_PROJECT: mw-stack-ci
@@ -494,7 +504,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:12
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:17
         run: node .github/scripts/ci-shards.mjs summary
 
   marketplace-db-new-stack:

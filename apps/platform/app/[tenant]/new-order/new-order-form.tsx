@@ -373,7 +373,10 @@ export function NewOrderForm({
           () => placeOrder(slug, draft, how, idempotency, shown),
           NO_ANSWER,
         );
-        if (answer.ok) router.push(`/${slug}/orders/${answer.orderId}`);
+        if (answer.ok)
+          router.push(
+            `/${slug}/orders/${answer.orderId}${how === "reserve" ? "?reserved=1" : ""}`,
+          );
         else {
           setFailed(answer);
           // The price changed since it was shown: priced again, and the

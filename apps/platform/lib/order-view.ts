@@ -319,9 +319,16 @@ export type PaymentEntry = {
 /** Paid, due now, due later and credit: shown once, in Payments (§9.2 › Layout). */
 export type PaymentsView = {
   paid: number;
-  dueNow: number;
-  dueLater: number;
   credit: number;
+  /** What the order still owes in all; below 0 when too much was paid. */
+  balance: number;
+  /**
+   * Each charge: its open part of its total, when the database calls it due,
+   * and the pickup it waits for (null: a bike of it went out, or it has
+   * none). What is due now and later is worked out from these in one place,
+   * takeSumOf() (lib/take-money.ts).
+   */
+  dues: { at: string; open: number; total: number; pickupAt: string | null }[];
   entries: PaymentEntry[];
 };
 

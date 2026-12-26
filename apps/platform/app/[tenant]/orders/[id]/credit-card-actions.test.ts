@@ -13,13 +13,13 @@ vi.mock("@/lib/session", () => ({
   }),
 }));
 vi.mock("@mango/db/platform-server", () => ({ createClient: async () => ({}) }));
-vi.mock("@/lib/order-data", () => ({}));
+vi.mock("@/lib/order-data", () => ({ readOrderView: async () => ({ ok: false }) }));
 vi.mock("@/lib/order-calls", async (original) => ({
   ...(await original<typeof import("@/lib/order-calls")>()),
   orderCall: state.call,
 }));
 
-const { recordDeposit, takePayment, refundCredit } = await import("./actions");
+const { recordDeposit, takeOrderMoney, refundCredit } = await import("./actions");
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const base = { slug: "bsr", orderId: id(1) };
@@ -32,8 +32,15 @@ beforeEach(() => {
 
 describe("Credit card in the money actions", () => {
   it("a payment is sent as terminal", async () => {
-    await takePayment(base, money);
-    expect(state.call.mock.calls[0][1]).toBe("record_payment");
+    const press = {
+      way: "terminal" as const,
+      note: null,
+      rental: { amount: 50_000, key: id(2) },
+      deposit: null,
+      shown: { rentalOpen: 50_000, depositDue: 0 },
+    };
+    await takeOrderMoney(base, press, false);
+    expect(state.call.mock.calls[0][1]).toBe("take_order_money");
     expect(JSON.stringify(state.call.mock.calls[0][2])).toContain('"method":"terminal"');
   });
   it("a refund is sent with its payment; without one nothing is sent", async () => {
@@ -46,6 +53,15 @@ describe("Credit card in the money actions", () => {
   it("a deposit is never sent, taken, given back or kept", async () => {
     for (const kind of ["deposit_in", "deposit_out", "deposit_capture"] as const)
       expect(await recordDeposit(base, { ...money, kind, sourceId: id(4) } as never)).toEqual(invalid);
+    expect(state.call).not.toHaveBeenCalled();
+    const deposit = { amount: 200_000, key: id(3) };
+    expect(
+      await takeOrderMoney(
+        base,
+        { way: "terminal", note: null, rental: null, deposit, shown: { rentalOpen: 0, depositDue: 200_000 } },
+        false,
+      ),
+    ).toEqual(invalid);
     expect(state.call).not.toHaveBeenCalled();
   });
 });

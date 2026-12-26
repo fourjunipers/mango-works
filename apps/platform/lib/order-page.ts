@@ -77,17 +77,6 @@ export function moneyAfterHold(order: Pick<OrderView, "status" | "moneyAfterHold
   );
 }
 
-/**
- * Money taken for a draft pays for no vehicle yet: said above the amount,
- * and nothing is refused.
- */
-export function nothingReserved(
-  order: Pick<OrderView, "status">,
-  kind: "payment" | "refund" | "deposit_in",
-) {
-  return order.status === "draft" && kind !== "refund";
-}
-
 /** A held order whose hold has run out by `now` (the server settles it on the next call). */
 export function holdRanOut(order: Pick<OrderView, "status" | "holdExpiresAt">, now: Date) {
   return (

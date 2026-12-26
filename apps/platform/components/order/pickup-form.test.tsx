@@ -66,7 +66,7 @@ const checks = {
   reload: vi.fn(),
 };
 
-function render(renewals: Renewal[], locale: "en" | "th" = "en") {
+function render(renewals: Renewal[], locale: "en" | "th" = "en", toPay = 0) {
   return renderToStaticMarkup(
     <NextIntlClientProvider
       locale={locale}
@@ -83,6 +83,8 @@ function render(renewals: Renewal[], locale: "en" | "th" = "en") {
         now={FIXTURE_NOW}
         pending={false}
         checks={checks}
+        toPay={toPay}
+        onTakePayment={vi.fn()}
         onClose={vi.fn()}
         onConfirm={vi.fn()}
       />
@@ -139,6 +141,7 @@ describe("PickUpForm › Before handing over", () => {
           now={FIXTURE_NOW}
           pending={false}
           checks={checks}
+          toPay={0}
           onClose={vi.fn()}
           onConfirm={vi.fn()}
         />
@@ -153,5 +156,35 @@ describe("PickUpForm › Before handing over", () => {
     );
     expect(words).toContain("ก่อนส่งมอบรถ");
     expect(words).toContain("หมดอายุระหว่างการเช่านี้");
+  });
+});
+
+/** Plan 17.4: the pickup takes no money, and is never refused for it. */
+describe("PickUpForm › money that is open", () => {
+  const button = (html: string) =>
+    text(/<button[^>]*type="submit"[^>]*>.*?<\/button>/.exec(html)![0]).trim();
+
+  it("one line with Take payment, and the button says what is not paid; it can be pressed", () => {
+    const html = render([], "en", 275_000);
+    expect(html).toContain('data-testid="pickup-to-pay"');
+    expect(text(html)).toMatch(/To pay THB\s2,750\.00\s+·\s+Take payment/);
+    expect(button(html)).toMatch(/^Pick up, THB\s2,750\.00 not paid$/);
+    expect(confirm(html)).not.toMatch(/\sdisabled(=|\s|>)/);
+  });
+
+  it("nothing open: no line, and Pick up", () => {
+    const html = render([]);
+    expect(html).not.toContain("pickup-to-pay");
+    expect(button(html)).toBe("Pick up");
+  });
+
+  it("no tick, no amount and no way of paying is left on it", () => {
+    const html = render([], "en", 275_000);
+    expect(html).not.toMatch(/type="(checkbox|radio)" (name="method"|checked)/);
+    expect(html).not.toContain("pickup-deposit");
+  });
+
+  it("in Thai", () => {
+    expect(text(render([], "th", 275_000))).toMatch(/ยังไม่ชำระ ฿2,750\.00/);
   });
 });

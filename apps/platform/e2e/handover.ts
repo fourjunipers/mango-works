@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * The one step a pickup and a return ask since check-out PR 2, and a swap
@@ -21,4 +21,16 @@ export async function typeReadings(dialog: Locator) {
     const last = await vehicle.getByText(/^Last reading /).innerText();
     await vehicle.getByTestId("odometer").fill(last.replace(/[^\d.]/g, ""));
   }
+}
+
+/** The Pick-up form's button: "Pick up", or "Pick up, ฿2,750.00 not paid". */
+export const pickUpButton = (dialog: Locator) =>
+  dialog.getByRole("button", { name: /^Pick up(, .+ not paid)?$/ });
+
+/** Fills in the open Pick-up form, whatever is not paid, presses it, and waits until the vehicle is out. */
+export async function pickUpUnpaid(page: Page) {
+  const dialog = page.getByRole("dialog");
+  await typeReadings(dialog);
+  await pickUpButton(dialog).click();
+  await expect(page.getByTestId("order-status")).toHaveText("Picked up");
 }
