@@ -46,15 +46,19 @@ const salesOn = async (day: FixedDay, date: string) =>
       where m.day = '${date}';`),
   ) as { sales: number; deposits: number };
 
-/** The report itself, as the owner opens it: January and the 5th beside it. */
+/** The 5th, compared with the whole of January. */
+const FIFTH = {
+  from: "2038-01-05",
+  to: "2038-01-05",
+  compare_from: "2038-01-01",
+  compare_to: "2038-01-31",
+};
+/** The report itself, as the owner opens it. */
 const report = async (day: FixedDay, filters: object = {}) => {
   const { answer, raised } = await day.call<Summary>(
     "owner",
     `platform.sales_summary('${shop.id}', '${JSON.stringify({
-      from: "2038-01-05",
-      to: "2038-01-05",
-      compare_from: "2038-01-01",
-      compare_to: "2038-01-31",
+      ...FIFTH,
       ...filters,
     })}'::jsonb)`,
   );
@@ -119,11 +123,39 @@ describe("Orders that paid, in Sales", () => {
       expect((await report(day, { method: "cash" })).totals.orders_paid).toBe(0);
 
       // The right one, on the same order.
-      const order_id = day.orderOf.get(wrong);
+      const order_id = await day.run(
+        `select order_id from platform.payments where id = '${wrong}';`,
+      );
       await day.paid(thb(500), jan(5, "09:10"), "cash", { order_id });
       const right = await report(day);
       expect(right.totals).toMatchObject({ orders_paid: 1, sales: thb(500), rows: 3 });
       expect(right.compare).toMatchObject({ orders_paid: 1, sales: thb(500) });
+    });
+  });
+
+  it("the other counts: an undone payment and an undone deposit leave no order in Money owed, and the list and its file have every row", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const owed = async () => {
+        const { answer, raised } = await day.call<{ ok: boolean; counts: object }>(
+          "owner",
+          `platform.money_owed('${shop.id}', '{}'::jsonb)`,
+        );
+        if (raised) throw new Error(`${raised.code} ${raised.message}`);
+        return answer!;
+      };
+      const before = await owed();
+      const wrong = await day.paid(thb(5000), jan(5, "09:00"));
+      const deposit = await day.depositIn(thb(2000), jan(5, "09:00"));
+      expect(await owed()).not.toEqual(before);
+      await undoOn(day, wrong);
+      await undoOn(day, deposit);
+      expect(await owed()).toEqual(before);
+
+      const { answer } = await day.call<{ rows: unknown[] }>(
+        "owner",
+        `platform.sales_rows('${shop.id}', '${JSON.stringify(FIFTH)}'::jsonb)`,
+      );
+      expect(answer!.rows).toHaveLength((await report(day)).totals.rows);
     });
   });
 

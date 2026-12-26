@@ -38,6 +38,8 @@
 --                                      undoes it get no paper either
 --   platform_private.order_deposits()  an undone deposit was never taken
 --   platform.order_history()           says which row is an undo
+--   platform.sales_summary()           "Orders that paid" leaves out a payment
+--                                      that was undone; no amount changes
 -- Widened: payments_typed_wrong_check, to a deposit_out row.
 
 -- 0. lock_timeout, and what this migration expects to find --------------------------------------
@@ -55,7 +57,8 @@ begin
   for v in select * from (values
     ('platform_private.paper_due(uuid,uuid)', 'd93e6b5220893a54b71da14d42ac1b6b'),
     ('platform_private.order_deposits(uuid,uuid)', '40aa15de8bfc24066a35fea909d84b17'),
-    ('platform.order_history(uuid,uuid)', '7bfc723ec6177866448ed6ae547f994c')) f(name, body)
+    ('platform.order_history(uuid,uuid)', '7bfc723ec6177866448ed6ae547f994c'),
+    ('platform.sales_summary(uuid,jsonb)', 'f9113970878a390e6fce1f6e005c4d08')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -77,7 +80,8 @@ from pg_proc p
 where p.oid = any (array[
   to_regprocedure('platform_private.paper_due(uuid,uuid)'),
   to_regprocedure('platform_private.order_deposits(uuid,uuid)'),
-  to_regprocedure('platform.order_history(uuid,uuid)')]);
+  to_regprocedure('platform.order_history(uuid,uuid)'),
+  to_regprocedure('platform.sales_summary(uuid,jsonb)')]);
 
 -- 1. The mark, on a deposit given back too ------------------------------------------------------
 alter table platform.payments
@@ -92,7 +96,7 @@ comment on column platform.payments.typed_wrong is
 create unique index payments_one_undo on platform.payments (
   tenant_id, coalesce(refunds_payment_id, deposit_source_id)) where typed_wrong;
 
--- 2. The three bodies --------------------------------------------------------------------------
+-- 2. The four bodies ---------------------------------------------------------------------------
 -- paper_due(): as it stood (20270101003220), with deposits.
 create or replace function platform_private.paper_due(p_tenant_id uuid, p_payment_id uuid)
 returns text
@@ -471,6 +475,196 @@ begin
 end;
 $function$;
 
+-- sales_summary(): as it stood (20270101003700), but for orders_paid.
+create or replace function platform.sales_summary(p_tenant_id uuid, p_filters jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_key text;
+  v_text text;
+  v_dates date[] := '{}';
+  v_location_id uuid;
+  v_recorded_by uuid;
+  v_method text;
+  v_currency text;
+  v_answer jsonb;
+begin
+  if p_tenant_id is null or p_filters is null or jsonb_typeof(p_filters) <> 'object' then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if not platform_private.has_role(p_tenant_id, platform_private.report_roles()) then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+
+  for v_key in select jsonb_object_keys(p_filters) loop
+    if v_key not in ('from', 'to', 'compare_from', 'compare_to', 'location_id', 'method',
+      'recorded_by')
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+  end loop;
+  foreach v_key in array array['from', 'to', 'compare_from', 'compare_to'] loop
+    v_text := p_filters ->> v_key;
+    if jsonb_typeof(p_filters -> v_key) is distinct from 'string'
+      or v_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+    then
+      raise exception 'invalid_request' using errcode = '22023';
+    end if;
+    begin
+      v_dates := v_dates || v_text::date;
+    exception when datetime_field_overflow or invalid_datetime_format then
+      raise exception 'invalid_request' using errcode = '22023';
+    end;
+  end loop;
+  if v_dates[2] - v_dates[1] not between 0 and 365
+    or v_dates[4] - v_dates[3] not between 0 and 365
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  v_location_id := platform_private.json_uuid(p_filters, 'location_id', 'invalid_request');
+  v_recorded_by := platform_private.json_uuid(p_filters, 'recorded_by', 'invalid_request');
+  v_method := p_filters ->> 'method';
+  if coalesce(jsonb_typeof(p_filters -> 'method'), 'null') not in ('string', 'null')
+    or v_method not in ('cash', 'transfer', 'card', 'promptpay', 'terminal', 'deposit',
+      'other')
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+
+  select t.currency into v_currency from platform.tenants t where t.id = p_tenant_id;
+  if v_location_id is not null and not exists (
+    select 1 from platform.locations l where l.tenant_id = p_tenant_id and l.id = v_location_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  with moves as materialized (
+    select p.period, m.payment_id, m.order_id, m.day, m.line, m.method, m.sales, m.deposits, m.credit_kept,
+      m.tax_withheld, m.vat
+    from (values (1, v_dates[1], v_dates[2]), (2, v_dates[3], v_dates[4])) p(period, first, last)
+    cross join lateral platform_private.sales_moves(
+      p_tenant_id, p.first, p.last, v_location_id) m
+    where (v_method is null or m.method = v_method)
+      and (v_recorded_by is null or m.who = v_recorded_by)
+  ),
+  -- Few rows from here on: one per period, day, line and method.
+  parts as materialized (
+    select m.period, m.day, m.line, m.method, count(*) as n, sum(m.sales) as sales,
+      sum(m.deposits) as deposits, sum(m.credit_kept) as credit_kept,
+      sum(m.tax_withheld) as tax_withheld, sum(m.vat) as vat
+    from moves m
+    group by m.period, m.day, m.line, m.method
+  ),
+  paid as (
+    select m.period, count(distinct m.order_id) as orders
+    from moves m
+    where m.line in ('payment', 'kept_from_deposit', 'kept_from_hold')
+      -- A payment typed wrong and undone was never paid.
+      and not exists (
+        select 1 from platform.payments u
+        where u.tenant_id = p_tenant_id and u.typed_wrong
+          and u.refunds_payment_id = m.payment_id)
+    group by m.period
+  ),
+  totals as (
+    select w.period, coalesce(sum(p.sales), 0) as sales,
+      jsonb_build_object(
+        'from', v_dates[2 * w.period - 1], 'to', v_dates[2 * w.period],
+        'rows', coalesce(sum(p.n), 0), 'sales', coalesce(sum(p.sales), 0),
+        'vat', coalesce(sum(p.vat), 0),
+        'before_vat', coalesce(sum(p.sales), 0) - coalesce(sum(p.vat), 0),
+        'orders_paid', coalesce((select o.orders from paid o where o.period = w.period), 0),
+        'deposits', coalesce(sum(p.deposits), 0),
+        'credit_kept', coalesce(sum(p.credit_kept), 0),
+        'tax_withheld', coalesce(sum(p.tax_withheld), 0)) as figures
+    from (values (1), (2)) w(period)
+    left join parts p on p.period = w.period
+    group by w.period
+  ),
+  -- The period itself, by line and method.
+  lines as (
+    select p.line, p.method, sum(p.sales) as sales, sum(p.deposits) as deposits
+    from parts p
+    where p.period = 1
+    group by p.line, p.method
+  )
+  select jsonb_build_object(
+    'ok', true,
+    'currency', v_currency,
+    'filters', jsonb_build_object(
+      'location_id', v_location_id, 'method', v_method, 'recorded_by', v_recorded_by),
+    'filtered', num_nonnulls(v_location_id, v_method, v_recorded_by) > 0,
+    'totals', (select t.figures from totals t where t.period = 1),
+    'compare', (select t.figures from totals t where t.period = 2),
+    'change', (select sum(case t.period when 1 then t.sales else -t.sales end) from totals t),
+    'by_method', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'method', b.method, 'received', b.received, 'refunded', b.refunded, 'net', b.net)
+          order by b.method), '[]')
+      from (
+        select l.method, coalesce(sum(l.sales) filter (where l.line = 'payment'), 0) as received,
+          coalesce(-sum(l.sales) filter (where l.line = 'refund'), 0) as refunded,
+          sum(l.sales) as net
+        from lines l
+        where l.line in ('payment', 'refund')
+        group by l.method
+      ) b),
+    'kept', (
+      select jsonb_build_object(
+        'from_deposits', coalesce(sum(l.sales) filter (where l.line = 'kept_from_deposit'), 0),
+        'from_holds', coalesce(sum(l.sales) filter (where l.line = 'kept_from_hold'), 0))
+      from lines l),
+    'bank', (
+      select jsonb_build_object(
+        'taken_back', coalesce(-sum(l.sales) filter (where l.line = 'chargeback'), 0),
+        'returned', coalesce(sum(l.sales) filter (where l.line <> 'chargeback'), 0),
+        'net', coalesce(sum(l.sales), 0))
+      from lines l
+      where l.line in ('chargeback', 'chargeback_returned', 'refund_returned')),
+    'deposits', (
+      select jsonb_build_object(
+        'taken', coalesce(sum(l.deposits) filter (where l.line = 'deposit_taken'), 0),
+        'given_back', coalesce(-sum(l.deposits) filter (where l.line = 'deposit_given_back'), 0),
+        'returned', coalesce(sum(l.deposits) filter (where l.line = 'deposit_returned'), 0),
+        'kept', coalesce(-sum(l.deposits) filter (where l.line = 'deposit_kept'), 0),
+        'by_method', (
+          select coalesce(jsonb_agg(jsonb_build_object(
+              'method', b.method, 'taken', b.taken, 'given_back', b.given_back)
+              order by b.method), '[]')
+          from (
+            select x.method,
+              coalesce(sum(x.deposits) filter (where x.line = 'deposit_taken'), 0) as taken,
+              coalesce(-sum(x.deposits) filter (where x.line = 'deposit_given_back'), 0)
+                as given_back
+            from lines x
+            where x.line in ('deposit_taken', 'deposit_given_back')
+            group by x.method
+          ) b))
+      from lines l),
+    'by_day', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'day', b.day, 'rows', b.n, 'sales', b.sales, 'vat', b.vat) order by b.day), '[]')
+      from (
+        select p.day, sum(p.n) as n, sum(p.sales) as sales, sum(p.vat) as vat
+        from parts p where p.period = 1 group by p.day
+      ) b),
+    'by_month', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+          'month', b.month, 'rows', b.n, 'sales', b.sales, 'vat', b.vat) order by b.month), '[]')
+      from (
+        select to_char(p.day, 'YYYY-MM') as month, sum(p.n) as n, sum(p.sales) as sales,
+          sum(p.vat) as vat
+        from parts p where p.period = 1 group by 1
+      ) b))
+  into v_answer;
+  return v_answer;
+end;
+$function$;
+
 -- 3. May it be undone, and if not, why: the one place -------------------------------------------
 -- Null: yes. undo_payment() asks with both locks in hand; undoable_payments()
 -- asks without, for the page. p_now is the caller's one read of the clock.
@@ -818,7 +1012,7 @@ begin
       and p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
       and coalesce(array(select unnest(p.proconfig) order by 1), '{}')
         = coalesce(array(select unnest(b.proconfig) order by 1), '{}')
-  ) <> 3 then
+  ) <> 4 then
     raise exception 'undo-payment: a re-created function is not what it was apart from its body';
   end if;
   if not exists (

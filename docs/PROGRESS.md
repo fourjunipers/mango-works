@@ -53,7 +53,7 @@ Part 2.2 of `documents-and-emails.md`. Migration `20270101003810`.
 - **`platform.undo_payment()`** writes one row (a refund or a deposit given back, `typed_wrong`), under the order's row and then the place's row, which the cash close takes too. **`platform_private.undo_refusal()`** is the one place that says whether an entry may be undone; `platform.undoable_payments()` asks it for the page.
 - **Refused:** staff; another day; counted by a close (a transfer or a card typed before that day's close as well); refunded, kept or charged back; a kept deposit and what was made from it; a provider's or the server's; money that pays for something else now; an archived order; a refund.
 - **Credit card:** undone in our books only; staff cancel it on the bank's terminal themselves.
-- **Known limit:** the money in Sales is right, but "Orders that paid" still counts an order whose only payment was undone, and the list shows both rows (the payment and its refund). The cash close shows an undone cash payment among "Cash in" and "Cash refunds"; the drawer is right.
+- **Sales:** "Orders that paid" leaves out a payment that was undone (`sales_summary()`, re-created); an order with a good payment beside it counts once. No amount changes. The number of rows, the list and the CSV keep both rows, the payment and its refund. The cash close shows an undone cash payment among "Cash in" and "Cash refunds"; the drawer is right.
 - **Known limit:** a deposit slip printed for a later deposit keeps its "held after" sum, which still holds the undone one.
 
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
