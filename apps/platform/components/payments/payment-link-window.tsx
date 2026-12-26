@@ -38,14 +38,27 @@ type Common = { slug: string; orderId: string; shop: string; currency: string; t
 
 export function PaymentLinkButton(props: Common) {
   const t = useTranslations("PaymentLink");
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const paid = useRef(false);
+  /**
+   * The order's page behind the window shows the money too, once this closes:
+   * read again before that, it has nothing open any more, takes this button
+   * away and the window with it, and nobody sees "Paid".
+   */
+  function close() {
+    setOpen(false);
+    if (!paid.current) return;
+    paid.current = false;
+    router.refresh();
+  }
   return (
     <>
       <Button type="button" variant="outline" className="mb-2 h-11 w-full sm:h-9" onClick={() => setOpen(true)}>
         {t("title")}
       </Button>
-      <OrderSheet open={open} onClose={() => setOpen(false)} title={t("title")}>
-        <PaymentLinkWindow {...props} onDone={() => setOpen(false)} />
+      <OrderSheet open={open} onClose={close} title={t("title")}>
+        <PaymentLinkWindow {...props} onPaid={() => (paid.current = true)} onDone={close} />
       </OrderSheet>
     </>
   );
@@ -57,8 +70,7 @@ export type Face =
   | { face: "link"; link: ShownLink }
   | { face: "refused"; reason: LinkRefusal };
 
-function PaymentLinkWindow({ slug, orderId, shop, currency, timeZone, onDone }: Common & { onDone: () => void }) {
-  const router = useRouter();
+function PaymentLinkWindow({ slug, orderId, shop, currency, timeZone, onPaid, onDone }: Common & { onPaid: () => void; onDone: () => void }) {
   const [face, setFace] = useState<Face>({ face: "opening" });
   const [busy, setBusy] = useState<"make" | "withdraw" | null>(null);
   const [trouble, setTrouble] = useState<{ reason: LinkRefusal } | null>(null);
@@ -111,11 +123,10 @@ function PaymentLinkWindow({ slug, orderId, shop, currency, timeZone, onDone }: 
     };
   }, [linkId, settled, slug, orderId]);
 
-  // The order's page behind the window shows the money too.
   const paid = face.face === "link" && face.link.state === "paid";
   useEffect(() => {
-    if (paid) router.refresh();
-  }, [paid, router]);
+    if (paid) onPaid();
+  }, [paid, onPaid]);
 
   async function make(choice: Choice) {
     if (face.face !== "choose" || busy) return;

@@ -97,7 +97,10 @@ On `dcbdb82` (fourth-join-16), with `main` (`f1a3e23`, the same tree) tied in. B
 - **Tested together:** the pencil on a paid line while a link's page is open (down: the page is closed; up: it stays); a payment that came by a link can't be undone; canceled with an open link and the money kept, then restored (the money counts, the link stays ended, no email); a month's own price through a cancel and Restore.
 - **Expectations and set-ups changed:** `charge-writers.test.ts` (17 reviewed writers; two came), `order-display-333.test.ts` G1 (4020 and 4090 define `order_history()`), `swap-follow-ups.test.ts` 288k (the typed price's months, read with `dueOf()`), `order-calls.test.ts` (`take_order_money` in place of `record_payment`), `undo-payment.test.tsx` (the payment window's sum in the set-up), `e2e/fleet.spec.ts` ("94000" exactly).
 - **Built at the join: `app/agreement/layout.tsx`.** The root layout sends the browser no words since the fourth join, so the agreement link's page has a layout that sends its own. `tests/words-for-the-browser.test.ts` asks it of every part of the app outside a shop.
-- **CI:** see `PWTEST_SHARD_WEIGHTS` and `shard-weights.ts`, both counted again.
+- **"Payment link" shows "Paid" until staff close the window.** The order's page is read again when it closes; read under it, the page took the window away. Held by `e2e-built/payment-link.spec.ts`.
+- **Tests brought up to the join:** `new-order.spec.ts` pays in the payment window (`takeMoney`); `booking-mails.test.ts` has 40 bikes; the newest `pick_up()` stands in three lists (checkout-records, fleet-care-tables, maintenance-jobs).
+- **`restore-early-4`** is in with its last commit (`3c907e87`).
+- **CI:** browser tests of the built apps in 6 parts (510 tests), the database tests on Supabase in 11; the new files' times are in `shard-weights.ts`.
 
 ## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
 

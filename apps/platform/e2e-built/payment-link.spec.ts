@@ -133,6 +133,9 @@ for (const width of WIDTHS)
     await expect(box(page)).toHaveAttribute("data-face", "paid");
     await fits(page);
     await shot(page, "5-paid");
+    // It stays until staff close it; then the order shows the money, and nothing is left to ask for.
+    await box(page).getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("button", { name: "Payment link" })).toHaveCount(0);
     await customer.goto(new URL("/pay/link/back", baseURL!).href);
     await expect(customer.locator("main")).toContainText("Paid. Thank you.");
     await shot(customer, `6-customer-paid-of-${width}`);

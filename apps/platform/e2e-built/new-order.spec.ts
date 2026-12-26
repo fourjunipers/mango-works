@@ -8,6 +8,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import { takeMoney } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -536,9 +537,7 @@ test("a saved order: the sentence before Enter, Esc undoes, lower and higher, an
   await expect(page.getByText(/List price .*250\.00 a day/).first()).toBeVisible();
 
   // Paid ฿660: ฿300 a day is ฿240 more, ฿200 a day is ฿60 too much.
-  await page.getByRole("button", { name: "Take payment", exact: true }).first().click();
-  await page.getByRole("button", { name: "Record", exact: true }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await takeMoney(page, [{ rental: 660 }]);
   await saved(page).click();
   await field.fill("300");
   await expect(says(page)).toHaveText(/^.*240\.00 more to pay$/);
