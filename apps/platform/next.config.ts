@@ -25,11 +25,12 @@ const nextConfig: NextConfig = {
   // Nothing imports the papers' fonts (lib/papers/fonts.ts reads them), so
   // say which routes need them beside the server's code: the sample, and
   // the route that sends a paper (/[tenant]/papers/[id]/pdf, part 2.1), and
-  // the one that sends a rental agreement.
+  // the ones that send a rental agreement and an order's summary.
   outputFileTracingIncludes: {
     "/api/papers/*": ["./assets/fonts/**/*"],
     "/*/papers/*/pdf": ["./assets/fonts/**/*"],
     "/*/orders/*/agreement/*/pdf": ["./assets/fonts/**/*"],
+    "/*/orders/*/summary/pdf": ["./assets/fonts/**/*"],
   },
   // Price lists moved from Products to Settings in stage D6: old links and
   // bookmarks keep working.

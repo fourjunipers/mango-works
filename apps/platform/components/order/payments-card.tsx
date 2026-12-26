@@ -37,6 +37,7 @@ export function PaymentsCard({
   onTakePayment,
   onRefund,
   paperUnder,
+  invoices,
   onKeep,
   tooMuchAbove = false,
   archived = false,
@@ -50,6 +51,8 @@ export function PaymentsCard({
   onRefund?: () => void;
   /** One line under a payment: its paper (components/papers). */
   paperUnder?: (paymentId: string) => ReactNode;
+  /** Bills for what is open, under "Take payment" (components/papers). */
+  invoices?: ReactNode;
   /** Keep the money that was paid too much. */
   onKeep?: () => void;
   /** "Paid too much" stands at the top of the page already. */
@@ -104,6 +107,7 @@ export function PaymentsCard({
           {t("take")}
         </Button>
       )}
+      {invoices}
       {payments.entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (

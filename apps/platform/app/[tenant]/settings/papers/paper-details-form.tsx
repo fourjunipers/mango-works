@@ -10,7 +10,7 @@ import {
   TextInput,
 } from "@/components/action-form";
 import { BranchFields } from "@/components/papers/branch-fields";
-import { moneyPaperKinds } from "@/lib/papers-kinds";
+import { paperKinds } from "@/lib/papers-kinds";
 import type { PaperSettings } from "@/lib/papers-settings";
 import { savePaperSettingsAction } from "./actions";
 
@@ -76,7 +76,7 @@ export function PaperDetailsForm({
       </Panel>
       <Panel title={t("numbers.title")} intro={t("numbers.intro")}>
         <div className="grid gap-5 sm:grid-cols-2">
-          {moneyPaperKinds.map((kind) => {
+          {paperKinds.map((kind) => {
             const started = settings.started.includes(kind);
             return (
               <TextInput

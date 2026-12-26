@@ -105,13 +105,45 @@ export async function paperPdf(
   }
   return drawn(read.paper, String(read.paper.number ?? "paper"), {
     test: !papersAreLive(),
-    copy,
+    // An invoice is no paper with one original: it never says COPY.
+    copy: copy && read.paper.kind !== "invoice",
     print,
     compress,
   });
 }
 
-type Read = { paper: { number?: unknown; status?: unknown } } | PdfAnswer;
+/**
+ * An order's summary: the invoice's drawing with no number, worked out by
+ * order_summary() now and kept nowhere. An order that has none (a draft, one
+ * of Moto Mangos, a shop with papers off) is "not found", as is another shop's.
+ */
+export async function summaryPdf(
+  db: Client,
+  tenantId: string,
+  orderId: string,
+  { compress }: Pick<Options, "compress"> = {},
+): Promise<PdfAnswer> {
+  if (!isPaperId(orderId)) return { kind: "not_found" };
+  const { data, error } = await db.rpc("order_summary", {
+    p_tenant_id: tenantId,
+    p_order_id: orderId,
+  });
+  if (error) return failed("summary", error.code ?? "");
+  const answer = data as {
+    ok?: boolean;
+    reason?: string;
+    paper?: { content?: { order?: { number?: unknown } } };
+  } | null;
+  if (answer?.ok === false && answer.reason !== "paper_failed") return { kind: "not_found" };
+  if (!answer?.ok || !answer.paper) return failed("summary", "answer");
+  return drawn(answer.paper, `order-${String(answer.paper.content?.order?.number)}`, {
+    test: !papersAreLive(),
+    copy: false,
+    compress,
+  });
+}
+
+type Read = { paper: { kind?: unknown; number?: unknown; status?: unknown } } | PdfAnswer;
 
 async function readPaper(db: Client, tenantId: string, id: string): Promise<Read> {
   const { data, error } = await db.rpc("document_view", {
@@ -121,7 +153,7 @@ async function readPaper(db: Client, tenantId: string, id: string): Promise<Read
   if (error) return failed("read", error.code ?? "");
   const answer = data as {
     ok?: boolean;
-    paper?: { number?: unknown; status?: unknown };
+    paper?: { kind?: unknown; number?: unknown; status?: unknown };
   } | null;
   if (typeof answer?.ok !== "boolean") return failed("read", "answer");
   if (!answer.ok) return { kind: "not_found" };

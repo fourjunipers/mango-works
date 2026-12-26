@@ -4174,3 +4174,44 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The invoice and the order summary (part 2.4, 26 Dec 2026)
+
+An invoice is a bill for money still owed. **It is no tax paper, and no word on it, in either language, may read as a tax invoice or a receipt.** So it does not even say that it is none. **For Korn: are these words right for that? Should it say outright "not a tax invoice"? And may a bill show VAT? Today it shows no rate and no VAT amount; only the column says that VAT is in the amounts.**
+
+On the paper itself (`apps/platform/lib/papers/templates/v1/labels.ts`):
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `aBill` | A bill. It confirms no payment. | ใบแจ้งยอดที่ยังค้างชำระ ไม่ใช่การยืนยันว่าได้รับเงินแล้ว |
+| `anOverview` | An overview of the order. It confirms no payment. | ภาพรวมของออเดอร์ ไม่ใช่การยืนยันว่าได้รับเงินแล้ว |
+| `depositApart` | Deposit: not a sale, not in the amount above | เงินประกันความเสียหาย: ไม่ใช่การขาย ไม่รวมในยอดข้างต้น |
+| `depositToPay` | Deposit still to pay | เงินประกันที่ยังต้องชำระ |
+
+On the order (`Papers`):
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Papers.invoice.button` | Make an invoice | ออกใบแจ้งหนี้ |
+| `Papers.invoice.again` | Make a new invoice | ออกใบแจ้งหนี้ใหม่ |
+| `Papers.invoice.working` | Making… | กำลังออกใบแจ้งหนี้… |
+| `Papers.invoice.done` | Invoice made: {code} | ออกใบแจ้งหนี้แล้ว: {code} |
+| `Papers.invoice.changed` | The order has changed since. | ออเดอร์มีการเปลี่ยนแปลงหลังออกใบนี้ |
+| `Papers.invoice.settled` | Nothing is open any more. | ไม่มียอดค้างชำระแล้ว |
+| `Papers.invoice.older` | {count, plural, one {# older invoice} other {# older invoices}} | {count, plural, other {ใบแจ้งหนี้เก่า # ใบ}} |
+| `Papers.invoice.unread` | The invoices can't be shown right now. | ตอนนี้แสดงใบแจ้งหนี้ไม่ได้ |
+| `Papers.invoice.summary` | Order summary | สรุปรายการเช่า |
+| `Papers.invoice.refused.nothing_open` | Nothing is open on this order any more, so there is nothing to ask for. | ออเดอร์นี้ไม่มียอดค้างชำระแล้ว จึงไม่มียอดให้แจ้ง |
+| `Papers.invoice.refused.customer_needed` | Add a customer to the order first: an invoice needs a name. | เพิ่มลูกค้าในออเดอร์ก่อน ใบแจ้งหนี้ต้องมีชื่อ |
+| `Papers.invoice.refused.customer_anonymised` | This customer was deleted, so no invoice can be made out to them. | ลูกค้ารายนี้ถูกลบแล้ว จึงออกใบแจ้งหนี้ให้ไม่ได้ |
+| `Papers.invoice.refused.hold_expired` | The hold on this order has run out. Book it again first. | หมดเวลาการกันรถของออเดอร์นี้แล้ว จองใหม่ก่อน |
+| `Papers.invoice.refused.name_unprintable` | The customer's name, address or tax ID has letters that can't be printed. Write it in Thai or English letters, then try again. | ชื่อ ที่อยู่ หรือเลขประจำตัวผู้เสียภาษีของลูกค้ามีตัวอักษรที่พิมพ์ไม่ได้ แก้เป็นตัวอักษรไทยหรืออังกฤษ แล้วลองอีกครั้ง |
+| `Papers.invoice.refused.shop_unprintable` | The shop's own details have letters that can't be printed. The owner corrects them in Settings › Papers. | ข้อมูลของร้านมีตัวอักษรที่พิมพ์ไม่ได้ เจ้าของร้านแก้ได้ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.invoice.refused.too_long` | This order has too much on it for one invoice. | ออเดอร์นี้มีรายการมากเกินไปสำหรับใบแจ้งหนี้ใบเดียว |
+| `Papers.invoice.refused.vat_unregistered` | This order has VAT on it, but the shop is not registered for VAT in Settings › Papers. | ออเดอร์นี้มี VAT แต่ร้านไม่ได้ตั้งว่าจดทะเบียน VAT ที่ ตั้งค่าร้าน › เอกสาร |
+| `Papers.invoice.refused.try_again` | Someone else was working on this order. No invoice was made: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ออกใบแจ้งหนี้ ลองอีกครั้ง |
+| `Papers.invoice.refused.not_allowed` | Your role can't make invoices in this shop, or can't any more. | ตำแหน่งของคุณออกใบแจ้งหนี้ในร้านนี้ไม่ได้ หรือไม่ได้แล้ว |
+| `Papers.invoice.refused.not_found` | This order isn't in this shop. | ไม่พบออเดอร์นี้ในร้านนี้ |
+| `Papers.invoice.refused.failed` | The invoice could not be made. The order is safe. Try again; if it fails again, tell Mango Works. | ออกใบแจ้งหนี้ไม่ได้ ออเดอร์ไม่ได้รับผลกระทบ ลองอีกครั้ง ถ้ายังไม่ได้ แจ้ง Mango Works |
+| `Papers.invoice.refused.no_answer` | No answer came back. The invoice may have been made: look here again before you press once more. | ไม่ได้รับคำตอบกลับ ใบแจ้งหนี้อาจออกแล้ว ดูที่นี่อีกครั้งก่อนกดซ้ำ |
+| `Papers.to.form.withholdsHelp` (changed) | Then this order gets invoices but no other papers. It can only be set before the first of those. | ออเดอร์นี้จะมีเฉพาะใบแจ้งหนี้ ไม่มีเอกสารอื่น ตั้งได้ก่อนออกเอกสารอื่นใบแรกเท่านั้น |

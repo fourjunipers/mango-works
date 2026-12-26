@@ -1,7 +1,7 @@
 import "server-only";
 import type { createClient } from "@mango/db/platform-server";
 import { atMostOne } from "@mango/db/rows";
-import { moneyPaperKinds, type PaperKindCode } from "./papers-kinds";
+import { paperKinds, type PaperKindCode } from "./papers-kinds";
 import type { PapersRead } from "./papers-data";
 import { isOrderTryAgain } from "./try-again";
 
@@ -37,7 +37,7 @@ export async function readPaperSettings(
 ): Promise<PapersRead<PaperSettings>> {
   const [saved, ...series] = await Promise.all([
     db.from("document_settings").select("*").eq("tenant_id", tenantId),
-    ...moneyPaperKinds.map((kind) =>
+    ...paperKinds.map((kind) =>
       db.from("documents").select("id").eq("tenant_id", tenantId).eq("kind", kind).limit(1),
     ),
   ]);
@@ -57,7 +57,7 @@ export async function readPaperSettings(
       branch: row?.branch ?? "",
       vatRegistered: row?.vat_registered ?? false,
       firstNumbers: (row?.first_numbers ?? {}) as PaperSettings["firstNumbers"],
-      started: moneyPaperKinds.filter((_, i) => (series[i]?.data?.length ?? 0) > 0),
+      started: paperKinds.filter((_, i) => (series[i]?.data?.length ?? 0) > 0),
       version: row?.updated_at ?? null,
     },
   };
@@ -117,7 +117,7 @@ export async function savePaperSettings(
     if (!/^[0-9]{5}$/.test(branch)) errors.branch_number = "errors.branch";
   }
   const first_numbers: Record<string, number | null> = {};
-  for (const kind of moneyPaperKinds) {
+  for (const kind of paperKinds) {
     const typed = get(`first_${kind}`).trim();
     const number = typed === "" ? null : Number(typed);
     if (number !== null && (!/^[0-9]{1,9}$/.test(typed) || number < 1))

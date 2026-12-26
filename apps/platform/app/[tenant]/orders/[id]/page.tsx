@@ -18,6 +18,7 @@ import { mayCorrectReading } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
+import { orderInvoices } from "@/lib/invoices-data";
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
@@ -82,7 +83,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, savedCounts, agreements] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, invoices, savedCounts, agreements] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -91,6 +92,7 @@ export default async function OrderPage({
     readStaffCharges(tenantId, order),
     read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
     orderPapers(await createClient(), tenantId, id),
+    orderInvoices(await createClient(), tenantId, id),
     // Of a draft's lines, and of an order saved short: what is free now.
     readSavedCounts(tenantId, read),
     readOrderAgreements(tenantId, id),
@@ -112,6 +114,7 @@ export default async function OrderPage({
       nowIso={now.toISOString()}
       depositSources={depositSourcesOf(rows)}
       papers={papers}
+      invoices={invoices}
       payments={refundablePayments(rows)}
       justReserved={(await searchParams).reserved === "1"}
     />

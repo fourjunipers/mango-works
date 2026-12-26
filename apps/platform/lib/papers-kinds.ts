@@ -2,9 +2,6 @@
 export const paperKinds = ["TI", "RC", "CN", "RF", "DP", "DR", "INV"] as const;
 export type PaperKindCode = (typeof paperKinds)[number];
 
-/** The kinds a payment, a refund or a deposit gets today (no invoice before part 2.4). */
-export const moneyPaperKinds = ["TI", "RC", "CN", "RF", "DP", "DR"] as const satisfies readonly PaperKindCode[];
-
 /** Deposit slips: no sale, in a column of their own. */
 export const isSlip = (kind: PaperKindCode) => kind === "DP" || kind === "DR";
 /** Money that left the shop: a minus in the CSV, as in the Sales list. */

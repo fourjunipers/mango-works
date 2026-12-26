@@ -141,6 +141,7 @@ export function OrderPageView({
   agreement,
   rentalBelow,
   paperUnder,
+  invoices,
   depositPapers,
   removal,
   linesNote,
@@ -170,6 +171,8 @@ export function OrderPageView({
   rentalBelow?: (rental: RentalView) => ReactNode;
   /** The papers (components/papers): under each payment, and the deposit slips. */
   paperUnder?: (paymentId: string) => ReactNode;
+  /** The order's invoices, in the Payments card. */
+  invoices?: ReactNode;
   depositPapers?: ReactNode;
   /** The X at the end of the lines; none without it. */
   removal?: LineRemoval;
@@ -282,6 +285,7 @@ export function OrderPageView({
             onTakePayment={handlers.onTakePayment}
             onRefund={handlers.onRefund}
             paperUnder={paperUnder}
+            invoices={invoices}
             onKeep={handlers.onKeep}
             tooMuchAbove={order.cancel !== null}
             archived={order.status === "archived"}

@@ -98,7 +98,10 @@ export function papersCsv(papers: readonly FiledPaper[], words: PapersCsvWords):
   const lines = papers.map((p) => {
     const sign = isMoneyOut(p.kind) ? -1 : 1;
     // A canceled paper counts for nothing: the one in its place has the money.
-    const amount = (minor: number) => (p.canceled ? "" : csvAmount(sign * minor, p.currency));
+    // An invoice asks for money and is no sale: it stands there with no
+    // amount, or what is paid on it would be counted twice.
+    const amount = (minor: number) =>
+      p.canceled || p.kind === "INV" ? "" : csvAmount(sign * minor, p.currency);
     const sale = !isSlip(p.kind);
     return [
       p.date,

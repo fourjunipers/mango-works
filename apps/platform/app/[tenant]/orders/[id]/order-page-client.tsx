@@ -28,6 +28,7 @@ import { useHandoverChecks } from "@/components/order/handover-check-fields";
 import { OrderPageView } from "@/components/order/order-page-view";
 import { RefundOwedWarning } from "@/components/order/refund-owed";
 import { RefusalMessage } from "@/components/order/refusal";
+import { OrderInvoices } from "@/components/papers/order-invoices";
 import { DepositPapers, PapersOnTop, paperUnder, type OrderPapers } from "@/components/papers/order-papers";
 import { DraftNote, RentalCounts } from "@/components/order/rental-count";
 import type { SavedCount } from "@/lib/saved-counts-data";
@@ -76,6 +77,8 @@ import {
   type RefusalContext,
   isOnlineHold,
 } from "@/lib/order-refusals";
+import type { OrderInvoices as Invoices } from "@/lib/invoices-data";
+import type { PapersRead } from "@/lib/papers-data";
 import type { ChargeView, OrderView, OtherOrderView, RemoveTarget } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
 import { parseMoney } from "@/lib/money";
@@ -180,6 +183,7 @@ export function OrderPageClient({
   depositSources,
   payments,
   papers,
+  invoices,
   justReserved = false,
 }: {
   slug: string;
@@ -206,6 +210,7 @@ export function OrderPageClient({
   depositSources: DepositSource[];
   payments: RefundablePayment[];
   papers: OrderPapers;
+  invoices: PapersRead<Invoices>;
   /** New order has just reserved it: a walk-in pays now. */
   justReserved?: boolean;
 }) {
@@ -523,6 +528,7 @@ export function OrderPageClient({
         orderHref={(id) => `/${slug}/orders/${id}`}
         customerProfile={customerProfile}
         paperUnder={paperUnder(slug, papers)}
+        invoices={<OrderInvoices slug={slug} orderId={order.id} read={invoices} />}
         depositPapers={<DepositPapers slug={slug} papers={papers} />}
         depositHeld={depositHeld}
         agreement={

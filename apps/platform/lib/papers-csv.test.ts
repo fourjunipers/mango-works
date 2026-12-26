@@ -45,6 +45,12 @@ describe("the bookkeeper's CSV", () => {
     expect(file.map((l) => l[5])).toEqual(["", "1200.00", "", ""]);
   });
 
+  it("an invoice is no sale: its row stands there with no amount", () => {
+    expect(rows([paper({ kind: "INV", code: "INV-2026-00001", paymentId: null, total: 150_000, vat: 9_813 })])).toEqual([
+      "2026-12-24,INV-2026-00001,INV,Anna,12,,,,,THB,,Issued",
+    ]);
+  });
+
   it("a name that a spreadsheet would run as a formula is text; the file starts with its mark", () => {
     const file = papersCsv([paper({ buyer: '=HYPERLINK("x")' })], words);
     expect(file.startsWith("\uFEFFc1,")).toBe(true);

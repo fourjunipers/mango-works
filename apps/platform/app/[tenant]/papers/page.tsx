@@ -11,7 +11,7 @@ import { PaperLinks } from "@/components/papers/paper-links";
 import { CsvButton } from "@/components/reports/csv-button";
 import { Button } from "@/components/ui/button";
 import { papersPage } from "@/lib/papers-data";
-import { isMoneyOut, moneyPaperKinds } from "@/lib/papers-kinds";
+import { isMoneyOut, paperKinds } from "@/lib/papers-kinds";
 import { canPapers } from "@/lib/papers-permissions";
 import { papersQuery, parsePapersQuery } from "@/lib/papers-query";
 import { dayText, momentText, reportMoney } from "@/lib/report-format";
@@ -147,7 +147,7 @@ export default async function PapersPage({
             <span className="block">{t("filter.kind")}</span>
             <select name="kind" defaultValue={filters.kind ?? ""} className={inputClass}>
               <option value="">{t("filter.all")}</option>
-              {moneyPaperKinds.map((kind) => (
+              {paperKinds.map((kind) => (
                 <option key={kind} value={kind}>
                   {t(`kind.${kind}`)}
                 </option>

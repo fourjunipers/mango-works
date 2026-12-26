@@ -4796,6 +4796,32 @@
         "no_answer": "No answer came back. The paper may have been made: look here again before you press once more."
       }
     },
+    "invoice": {
+      "button": "Make an invoice",
+      "again": "Make a new invoice",
+      "working": "Making…",
+      "done": "Invoice made: {code}",
+      "changed": "The order has changed since.",
+      "settled": "Nothing is open any more.",
+      "older": "{count, plural, one {# older invoice} other {# older invoices}}",
+      "unread": "The invoices can't be shown right now.",
+      "summary": "Order summary",
+      "refused": {
+        "nothing_open": "Nothing is open on this order any more, so there is nothing to ask for.",
+        "customer_needed": "Add a customer to the order first: an invoice needs a name.",
+        "customer_anonymised": "This customer was deleted, so no invoice can be made out to them.",
+        "hold_expired": "The hold on this order has run out. Book it again first.",
+        "name_unprintable": "The customer's name, address or tax ID has letters that can't be printed. Write it in Thai or English letters, then try again.",
+        "shop_unprintable": "The shop's own details have letters that can't be printed. The owner corrects them in Settings › Papers.",
+        "too_long": "This order has too much on it for one invoice.",
+        "vat_unregistered": "This order has VAT on it, but the shop is not registered for VAT in Settings › Papers.",
+        "try_again": "Someone else was working on this order. No invoice was made: try again.",
+        "not_allowed": "Your role can't make invoices in this shop, or can't any more.",
+        "not_found": "This order isn't in this shop.",
+        "failed": "The invoice could not be made. The order is safe. Try again; if it fails again, tell Mango Works.",
+        "no_answer": "No answer came back. The invoice may have been made: look here again before you press once more."
+      }
+    },
     "missingList": {
       "title": "{count, plural, one {# paper is missing} other {# papers are missing}}",
       "help": "The money is recorded. Only the paper wasn't made."
@@ -4859,7 +4885,7 @@
         "taxId": "Tax ID",
         "taxIdHelp": "A foreign number with its country first, like US 12-3456789.",
         "withholds": "This customer withholds tax",
-        "withholdsHelp": "Then this order gets no papers. It can only be set before the first paper.",
+        "withholdsHelp": "Then this order gets invoices but no other papers. It can only be set before the first of those.",
         "save": "Save"
       },
       "errors": {
