@@ -232,7 +232,7 @@ function Drawer({
 
         {preview.other_takings.length > 0 && (
           <Rows title={t("otherTakings")} id="cash-other">
-            {preview.other_takings.map(({ method, received, refunded }) => (
+            {preview.other_takings.map(({ method, received, refunded, undone }) => (
               <li
                 key={method}
                 className="flex justify-between gap-3 py-2 text-sm"
@@ -246,6 +246,12 @@ function Drawer({
                     <>
                       {" · "}
                       {t("refunded")} {money(refunded)}
+                    </>
+                  )}
+                  {undone > 0 && (
+                    <>
+                      {" · "}
+                      {t("undone")} {money(undone)}
                     </>
                   )}
                 </span>

@@ -2,6 +2,7 @@ import { canCash } from "./cash-permissions";
 import {
   collectedToday,
   previewFrom,
+  undoneOf,
   type CashPreview,
   type CloseRequest,
 } from "./cash-close";
@@ -123,10 +124,17 @@ export async function sendClose(
           : { float_carried, float_from: last_close?.business_date ?? null }),
       };
   }
-  return cashCall(db, "close_cash", {
+  const answer = await cashCall(db, "close_cash", {
     p_tenant_id: tenantId,
     p_close: request,
   });
+  if (answer.ok || answer.reason !== "figures_changed") return answer;
+  // The new figures come without their rows: how much of them was undone, so
+  // that the form can name it. Without an answer it keeps what it knew.
+  const read = await readPreview(db, tenantId, request.location_id);
+  return read.kind === "ready"
+    ? { ...answer, undone: undoneOf(read.preview.rows) }
+    : answer;
 }
 
 export type Notice = "recorded" | "repeat" | "repeatVoided";

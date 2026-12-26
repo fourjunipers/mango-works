@@ -237,14 +237,24 @@ describe("the Cash page", () => {
     const page = text(
       today({
         other_takings: [
-          { method: "transfer", received: thb(2000), refunded: thb(100) },
-          { method: "terminal", received: thb(3600), refunded: thb(500) },
-          { method: "deposit", received: thb(500), refunded: 0 },
+          {
+            method: "transfer",
+            received: thb(2000),
+            refunded: thb(100),
+            undone: 0,
+          },
+          {
+            method: "terminal",
+            received: thb(3600),
+            refunded: 0,
+            undone: thb(500),
+          },
+          { method: "deposit", received: thb(500), refunded: 0, undone: 0 },
         ],
       }),
     );
     expect(page).toContain("Transfer Received ฿2,000 · Refunded ฿100");
-    expect(page).toContain("Credit card Received ฿3,600 · Refunded ฿500");
+    expect(page).toContain("Credit card Received ฿3,600 · Undone ฿500");
     expect(page).toContain("Kept from deposits Received ฿500");
   });
   it("reads in Thai", () => {
@@ -583,6 +593,110 @@ describe("past closes", () => {
         />,
       ),
     ).toContain("by Someone no longer in the team");
+  });
+});
+
+describe("an entry typed wrong and undone", () => {
+  // 300 refunded; 5,000 and a deposit of 2,000 undone.
+  const figures = {
+    ...example.figures,
+    cash_in: thb(13000),
+    cash_refunds: thb(5300),
+    deposit_cash_in: thb(2000),
+    deposit_cash_out: thb(2000),
+  };
+  const rows = [
+    row({}),
+    row({ id: "r5", bucket: "cash_refunds", amount: -thb(300) }),
+    row({
+      id: "u1",
+      bucket: "cash_refunds",
+      amount: -thb(5000),
+      undone: true,
+    }),
+    row({ id: "r6", bucket: "deposit_cash_in", amount: thb(2000) }),
+    row({
+      id: "u2",
+      bucket: "deposit_cash_out",
+      amount: -thb(2000),
+      undone: true,
+    }),
+  ];
+  const named = (page: string, count: string) => {
+    expect(page).toContain(`Cash refunds ${count && "1 entry "}−฿300`);
+    expect(page).toContain(`Payment undone ${count && "1 entry "}−฿5,000`);
+    expect(page).toContain("Cash deposits given back ฿0");
+    expect(page).toContain(`Deposit undone ${count && "1 entry "}−฿2,000`);
+  };
+  it("has its own line on the Cash page", () => {
+    named(text(today({ figures, rows })), "1");
+  });
+  it("in the close form, and in what changed while it was open", () => {
+    const start = openClose({ ...example, figures, rows }, "k");
+    const show = (state: CloseState) =>
+      text(
+        <CloseView
+          slug="bsr"
+          timezone="Asia/Bangkok"
+          state={state}
+          tried={false}
+          pending={false}
+          people={people}
+          onType={() => {}}
+          onSubmit={() => {}}
+        />,
+      );
+    named(show(start), "");
+    const page = show(
+      afterAnswer(openClose(example, "k"), {
+        ok: false,
+        reason: "figures_changed",
+        figures,
+        undone: { cash_refunds: thb(5000), deposit_cash_out: thb(2000) },
+      }),
+    );
+    expect(page).toContain("Payment undone ฿0 −฿5,000");
+    expect(page).toContain("Cash refunds ฿0 −฿300");
+    expect(page).toContain("Deposit undone ฿0 −฿2,000");
+    expect(page).not.toContain("Cash deposits given back ฿0 −");
+    named(page, "");
+  });
+  it("in a close as it was saved: the figures stored are as they were", () => {
+    named(
+      text(
+        <CloseDetail
+          slug="bsr"
+          close={{
+            id: "c1",
+            business_date: "2027-01-08",
+            timezone: "Asia/Bangkok",
+            currency: "THB",
+            opening_float: 0,
+            float_carried: null,
+            ...figures,
+            expected_cash: 0,
+            counted_cash: 0,
+            difference: 0,
+            cash_removed: 0,
+            cash_removed_before: 0,
+            note: null,
+            closed_by: "nok",
+            at: "2027-01-08T13:02:00Z",
+            status: "closed",
+            reopened_at: null,
+            reopened_by: null,
+            reopen_reason: null,
+          }}
+          rows={rows}
+          details={{}}
+          people={people}
+        />,
+      ),
+      "1",
+    );
+  });
+  it("with none, neither line is there", () => {
+    expect(text(today())).not.toContain("undone");
   });
 });
 

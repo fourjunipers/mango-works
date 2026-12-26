@@ -132,6 +132,7 @@ export const refusalReasons = [
   "undo_credit_used",
   "undo_day_over",
   "undo_cash_closed",
+  "undo_newer_deposit",
   "undo_vat_mismatch",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,

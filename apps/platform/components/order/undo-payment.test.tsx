@@ -153,6 +153,7 @@ it("each refusal of undo_payment() has its sentence in both languages", () => {
   const reasons = [
     "undo_not_possible", "undo_provider", "undo_from_deposit", "undo_already", "undo_has_refund",
     "undo_deposit_used", "undo_credit_used", "undo_day_over", "undo_cash_closed", "undo_vat_mismatch",
+    "undo_newer_deposit",
   ];
   for (const reason of reasons) {
     expect(refusalReasons).toContain(reason);

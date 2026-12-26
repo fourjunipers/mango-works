@@ -4208,3 +4208,11 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn: "Undo" on a paym
 | `OrderActions.refusal.undo_day_over` | A payment can be undone only on its own day. Refund it instead. | ย้อนรายการได้เฉพาะในวันเดียวกับที่รับเงิน ให้คืนเงินแทน |
 | `OrderActions.refusal.undo_cash_closed` | The day's cash is closed. Reopen the cash close first, or refund it. | ปิดยอดเงินสดของวันนี้แล้ว โปรดเปิดยอดอีกครั้งก่อน หรือคืนเงินแทน |
 | `OrderActions.refusal.undo_vat_mismatch` | The VAT of this payment doesn't come out even. Nothing was undone: refund it. | ยอด VAT ของรายการนี้ไม่ลงตัว ยังไม่ได้ย้อนรายการ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_newer_deposit` | Undo the newer deposit first. | ย้อนรายการเงินมัดจำที่ใหม่กว่าก่อน |
+| `Reports.line.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Reports.line.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Reports.byMethod.movedUndone` | Received {received} · Refunded {refunded} · Undone {undone} | รับ {received} · คืน {refunded} · ย้อน {undone} |
+| `Reports.deposits.movedUndone` | Taken {taken} · Given back {back} · Undone {undone} | รับ {taken} · คืน {back} · ย้อน {undone} |
+| `Cash.lines.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Cash.lines.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Cash.undone` | Undone | ย้อน |
