@@ -396,6 +396,11 @@ test("the way through: when and which bike, extras and details, booked; nothing 
 
   await expect(page.getByText("Not free")).toBeVisible();
   await expect(page.getByRole("link", { name: "Ask on WhatsApp" }).first()).toHaveAttribute("href", "https://wa.me/66800000000");
+  // The second day: with a day of notice the first one starts later than ten
+  // whenever it is past ten in Bangkok now.
+  const second = await page.getByLabel("Pickup").locator("option").nth(1).getAttribute("value");
+  await page.getByLabel("Pickup").selectOption(second);
+  await page.getByLabel("Time").first().selectOption("10:00");
   await expect(page.getByLabel("Time").first()).toHaveValue("10:00");
   const returns = page.getByLabel("Return");
   // Five days: the pickup's day is tomorrow or later, the return five on.
