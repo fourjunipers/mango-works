@@ -1,5 +1,6 @@
 import { createClient } from "@mango/db/platform-server";
 import { answerOf, letterRefusal, MOST_BYTES, notKnown, readSignRequest, refusal, type DbAnswer } from "@/lib/agreement/sign";
+import { copyAgreementSoon } from "@/lib/files/agreement-copy-soon";
 import { siteOrigin } from "@/lib/qr";
 import { getMemberships, getUser } from "@/lib/session";
 
@@ -42,6 +43,9 @@ async function sign(request: Request) {
   const answer = await db.rpc("sign_agreement", { p_tenant_id: membership.tenant.id, p_request: read.request });
   const sent = answerOf(answer);
   if (sent === notKnown) console.error("agreement sign: not known", answer.error?.code ?? "no code");
+  // Into the shop's own Drive, after this answer has gone out.
+  const signed = answer.data as { ok?: unknown; id?: unknown } | null;
+  if (signed?.ok === true && typeof signed.id === "string") copyAgreementSoon(membership.tenant.id, signed.id);
   return sent;
 }
 

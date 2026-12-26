@@ -36,12 +36,15 @@ const REPO = join(APP, "../..");
 const NEXT = join(REPO, "node_modules/next/dist/bin/next");
 /**
  * The pages and routes that draw a paper: the samples, and the route that
- * sends a real one (part 2.1), and the one that sends a rental agreement.
+ * sends a real one (part 2.1), the one that sends a rental agreement, and
+ * the two that make its copy for the shop's own Drive.
  */
 const DRAWS = [
   "app/api/papers/sample/route.js",
   "app/[tenant]/papers/[id]/pdf/route.js",
   "app/[tenant]/orders/[id]/agreement/[agreement]/pdf/route.js",
+  "app/api/agreement/sign/route.js",
+  "app/api/storage/work/route.js",
 ];
 const SERVER = join(APP, ".next/server");
 const ROUTE = join(SERVER, DRAWS[0]!);

@@ -107,6 +107,23 @@ export async function agreementPdf(
   );
 }
 
+/**
+ * The copy for the shop's own Drive, from what our server was handed
+ * (next_agreement_copy()). The drawing of "Show PDF", but **never with a
+ * passport number**: the database's list of fields has none, and there is no
+ * line for it here. Whoever adds one to "Show PDF" leaves it out here.
+ */
+export async function agreementCopyPdf(
+  handed: unknown,
+  { compress }: Options = {},
+): Promise<AgreementPdfAnswer> {
+  return drawn(
+    () => drawAgreement(handed, { test: !papersAreLive(), compress }),
+    () =>
+      `agreement-${(handed as { content: { order: { number: number } } }).content.order.number}`,
+  );
+}
+
 export async function agreementToSignPdf(
   db: Client,
   tenantId: string,

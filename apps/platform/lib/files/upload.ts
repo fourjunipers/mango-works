@@ -155,7 +155,46 @@ export async function sendFile(
   // "The place where it was taken never reaches Drive."
   if (carriesCameraData(bytes, mime)) return { ok: false, reason: "not_redrawn" };
   const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return sendBytes(config, capped, serverDb, {
+    tenantId: sending.tenantId,
+    bytes,
+    mime,
+    name: fileName(sending.fileType, mime),
+    until,
+    start: () =>
+      memberDb.rpc("start_upload", {
+        p_secret: config.dbSecret,
+        p_tenant_id: sending.tenantId,
+        p_record_kind: sending.recordKind,
+        p_record_id: sending.recordId,
+        p_file_type: sending.fileType,
+        p_mime: mime,
+        p_size: bytes.length,
+        p_sha256: sha256,
+        p_fingerprint: sending.fingerprint,
+      }),
+  });
+}
 
+/**
+ * Steps 2 to 5 of a send, for whatever is sent: a photo (sendFile) or the
+ * copy of a signed agreement (agreement-copy.ts). `start` writes or finds
+ * the row and answers as start_upload() does; it is asked again in each
+ * round. `capped` and `serverDb` are cut off at `until` already.
+ */
+export async function sendBytes(
+  config: FilesConfig,
+  capped: Fetch,
+  serverDb: FilesDb,
+  {
+    tenantId,
+    bytes,
+    mime,
+    name,
+    until,
+    start,
+  }: { tenantId: string; bytes: Uint8Array; mime: FileMime; name: string; until: number; start: () => ReturnType<FilesDb["rpc"]> },
+): Promise<Sent> {
   // Again, three rounds at most: a shop whose folders are not made yet gets
   // them first; a ready row that turns out to have a problem makes way for a
   // new one; a send that another one overtook takes that one's row; a folder
@@ -166,7 +205,7 @@ export async function sendFile(
   const checkOnce = async () => {
     if (checked) return false;
     checked = true;
-    await runDriveChecks(config, capped, serverDb, { tenantId: sending.tenantId, until: Math.min(until, Date.now() + 8_000) });
+    await runDriveChecks(config, capped, serverDb, { tenantId, until: Math.min(until, Date.now() + 8_000) });
     return true;
   };
   /** The row of the round before, while it is still "being checked". */
@@ -174,17 +213,7 @@ export async function sendFile(
   for (let round = 0; round < 3; round += 1) {
     // The time is up between two rounds: the first one's row is being checked.
     if (unfinished && Date.now() >= until) return { ok: false, reason: "no_answer", fileId: unfinished, checking: true };
-    const started = await memberDb.rpc("start_upload", {
-      p_secret: config.dbSecret,
-      p_tenant_id: sending.tenantId,
-      p_record_kind: sending.recordKind,
-      p_record_id: sending.recordId,
-      p_file_type: sending.fileType,
-      p_mime: mime,
-      p_size: bytes.length,
-      p_sha256: sha256,
-      p_fingerprint: sending.fingerprint,
-    });
+    const started = await start();
     if (started.error && unfinished && Date.now() >= until) return { ok: false, reason: "no_answer", fileId: unfinished, checking: true };
     if (started.error) return { ok: false, reason: isOrderTryAgain(started.error) ? "try_again" : "failed" };
     const row = (started.data ?? {}) as Row;
@@ -216,7 +245,7 @@ export async function sendFile(
     /** Nothing more can be said now. A row being sent heals by itself: the file work asks Drive. */
     const noAnswer = (): Sent => ({ ok: false, reason: "no_answer", fileId, ...(unfinished ? { checking: true } : {}) });
 
-    const session = await driveFor(config, capped, sending.tenantId, token);
+    const session = await driveFor(config, capped, tenantId, token);
     if (!session.ok) return session.reason === "no_answer" ? noAnswer() : { ok: false, reason: "not_connected", fileId };
     const { api } = session;
     const finish = async (args: Record<string, unknown>) => {
@@ -273,7 +302,7 @@ export async function sendFile(
 
     const upload = await api.upload({
       id: driveFileId,
-      name: fileName(sending.fileType, mime),
+      name,
       mime,
       folderId,
       bytes,

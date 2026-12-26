@@ -324,29 +324,3 @@ export async function runFileWork(
   }
   return report;
 }
-
-/**
- * The timer's whole run (the review of 24 Dec 2026, point 5). The file work
- * first, and in it deletions before uploads (the database's order): a
- * passport that should be gone never waits behind a check. Then the daily
- * checks. One deadline for all of it, which also cuts off every single call
- * to Google; the file work stops taking new files after its share, so the
- * checks always get some of the time. A shop whose Drive was silent once,
- * refused a removal or could not be entered is left out for the rest of the
- * run (a silent one: files and check alike), and every fourth turn of the
- * file work asks for an upload first.
- *
- * Counts only.
- */
-export async function runStorageWork(
-  config: FilesConfig,
-  fetcher: Fetch,
-  db: FilesDb,
-  { budgetMs = 20_000, filesShareMs = 12_000 }: { budgetMs?: number; filesShareMs?: number } = {},
-): Promise<{ files: FileWorkReport; checks: ChecksReport }> {
-  const until = Date.now() + budgetMs;
-  const silent = new Set<string>();
-  const files = await runFileWork(config, fetcher, db, { limit: 40, until: Math.min(until, Date.now() + filesShareMs), silent });
-  const checks = await runDriveChecks(config, fetcher, db, { until, silent });
-  return { files, checks };
-}

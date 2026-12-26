@@ -1,7 +1,7 @@
 /** The agreement's PDF: what the database is asked, and what its answers become. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pageText, readPdf } from "@/tests/papers/read-pdf";
-import { agreementPdf, agreementToSignPdf } from "./pdf";
+import { pageText, paperText, readPdf } from "@/tests/papers/read-pdf";
+import { agreementCopyPdf, agreementPdf, agreementToSignPdf } from "./pdf";
 import { sampleOffer as offer, shortAgreement } from "./pdf-samples";
 
 const SHOP = "00000000-0000-4000-8000-000000000001";
@@ -88,6 +88,25 @@ describe("a signed one", () => {
         : "";
     };
     expect(await text()).toContain("TEST");
+  });
+});
+
+describe("the copy in the shop's Drive", () => {
+  it("never holds a passport number, not even if the database's answer did", async () => {
+    const more = structuredClone(shortAgreement) as { details: object };
+    Object.assign(more.details, { passport_number: "X1234567" });
+    Object.assign(more, { passport_number: "X1234567" });
+    const answer = await agreementCopyPdf(more, { compress: false });
+    if (answer.kind !== "ready") throw new Error(answer.kind);
+    const text = paperText(readPdf(answer.pdf));
+    expect(text).toContain(shortAgreement.details.name);
+    expect(text).not.toMatch(/X1234567|passport/i);
+  });
+  it("one that can't be drawn is an answer, and logs no word of it", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await agreementCopyPdf({ content: "Anna Berg" })).toEqual({ kind: "failed" });
+    expect(JSON.stringify(said.mock.calls)).not.toContain("Anna");
+    said.mockRestore();
   });
 });
 
