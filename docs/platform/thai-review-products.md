@@ -4215,3 +4215,5 @@ On the order (`Papers`):
 | `Papers.invoice.refused.failed` | The invoice could not be made. The order is safe. Try again; if it fails again, tell Mango Works. | ออกใบแจ้งหนี้ไม่ได้ ออเดอร์ไม่ได้รับผลกระทบ ลองอีกครั้ง ถ้ายังไม่ได้ แจ้ง Mango Works |
 | `Papers.invoice.refused.no_answer` | No answer came back. The invoice may have been made: look here again before you press once more. | ไม่ได้รับคำตอบกลับ ใบแจ้งหนี้อาจออกแล้ว ดูที่นี่อีกครั้งก่อนกดซ้ำ |
 | `Papers.to.form.withholdsHelp` (changed) | Then this order gets invoices but no other papers. It can only be set before the first of those. | ออเดอร์นี้จะมีเฉพาะใบแจ้งหนี้ ไม่มีเอกสารอื่น ตั้งได้ก่อนออกเอกสารอื่นใบแรกเท่านั้น |
+
+Help, `docs/help/th/`: `orders/make-an-invoice.md` (new), one line each in `orders/see-all-papers.md` and `team/what-each-role-can-do.md`.

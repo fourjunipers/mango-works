@@ -119,6 +119,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Back to draft, undo, restore and archive](en/orders/undo-archive-and-restore.md): also add products and the History box
 - [Take a payment on an order](en/orders/take-a-payment.md)
 - [Show, print or make a payment's paper](en/orders/papers.md): Paper missing
+- [Make an invoice or an order summary](en/orders/make-an-invoice.md): what is still open
 - [See all papers and send them to the bookkeeper](en/orders/see-all-papers.md)
 - [Refund what was paid too much, or keep it](en/orders/refund-or-write-off-credit.md)
 - [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
@@ -217,6 +218,7 @@ Waiting for Korn's review. Links to articles with no Thai version yet go to the 
 - [เพิ่มค่าใช้จ่าย](th/orders/add-an-extra-charge.md)
 - [กลับเป็นฉบับร่าง ย้อนขั้นตอน กู้คืน และเก็บเข้าคลัง](th/orders/undo-archive-and-restore.md)
 - [ดู พิมพ์ หรือออกเอกสารของการชำระเงิน](th/orders/papers.md)
+- [ออกใบแจ้งหนี้หรือสรุปรายการเช่า](th/orders/make-an-invoice.md)
 - [ดูเอกสารทั้งหมดและส่งให้นักบัญชี](th/orders/see-all-papers.md)
 - [เชิญคนเข้าทีม](th/team/invite-someone.md)
 - [แต่ละตำแหน่งทำอะไรได้บ้าง](th/team/what-each-role-can-do.md)

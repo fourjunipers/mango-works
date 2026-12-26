@@ -4,7 +4,7 @@ summary: A plain list of what owners, managers, staff, mechanics and drivers can
 roles: [owner, manager, staff, mechanic, driver]
 keywords: [roles, permissions, invite, who can, access, owner, manager, staff, mechanic, driver, can't see, missing tab, not allowed, บทบาท, สิทธิ์, เจ้าของ, ผู้จัดการ, พนักงาน, ช่าง, คนขับ]
 screens: [/[tenant]/team, /[tenant]/me]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # What each role can do
@@ -48,6 +48,7 @@ Staff have **Shop settings** in the menu (the sidebar, or **You and this device*
 | [Delete a customer](../customers/delete-a-customer.md) | Yes | No | No | No | No |
 | Add or remove an [extra charge](../orders/add-an-extra-charge.md) on an order | Yes | Yes | Yes | No | No |
 | [Show, print or make a payment's paper](../orders/papers.md) | Yes | Yes | Yes | No | No |
+| [Make an invoice or an order summary](../orders/make-an-invoice.md) | Yes | Yes | Yes | No | No |
 | See the drawer, record cash paid out, collect cash, close the day | Yes | Yes | Yes | No | No |
 | Void a cash entry, reopen today's close | Yes | Yes | No | No | No |
 

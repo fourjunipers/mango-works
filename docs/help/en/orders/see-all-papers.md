@@ -4,7 +4,7 @@ summary: The Papers page lists every tax invoice, receipt, credit note and depos
 roles: [owner, manager]
 keywords: [papers, tax invoices, bookkeeper, accountant, csv, missing paper, list of invoices, เอกสาร, ใบกำกับภาษี, นักบัญชี, ดาวน์โหลด]
 screens: [/[tenant]/papers]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # See all papers and send them to the bookkeeper
@@ -25,6 +25,7 @@ Owners and managers.
 - One row for each paper of the days you chose, oldest first.
 - **Sales** and **Deposits** have a column each. Money given back has a minus.
 - A canceled paper keeps its number and has no amounts.
+- An [invoice](make-an-invoice.md) has no amounts either: it asks for money and is no sale.
 - The part of a deposit that you kept is a sale, and is taken off under **Deposits**.
 - For the same days, **Sales** comes to the total of the Sales page, when no paper is missing. These have no paper, so only the Sales page counts them:
   - payments from before papers were switched on

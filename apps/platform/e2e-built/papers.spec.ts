@@ -155,6 +155,53 @@ test("refunds and deposits have their papers' numbers; a payment from before the
   await picture(page, "2-order");
 });
 
+test("Make an invoice: staff, 375 px; the order changes, says so, and a new one is made; paid, nothing is open", async ({ browser }) => {
+  await papersOn(shop);
+  const anna = await shop.order("Anna Smith");
+  await charge(shop, anna.id, 1500);
+  await pay(shop, anna.id, 500);
+  const { page, errors } = await open(browser, "staff", PHONE);
+  await go(page, `orders/${anna.id}`);
+  const box = page.getByTestId("order-invoices");
+  await fits(page, "[data-testid=order-invoices]");
+  await button(page, t.invoice.button).click();
+  const newest = page.getByTestId("newest-invoice");
+  await expect(newest).toContainText(/INV-\d{4}-00001/);
+  await expect(newest).toContainText("1,000.00");
+  // It fits the order: another press would make the same one.
+  await expect(box.getByRole("button")).toHaveCount(0);
+  await fits(page, "[data-testid=order-invoices]");
+  await picture(page, "7-order-invoice");
+  const pdf = async (name: string | RegExp) => {
+    const href = (await box.getByRole("link", { name }).first().getAttribute("href"))!;
+    const sent = await page.request.get(href, { headers: PRESS });
+    expect(sent.status()).toBe(200);
+    expect((await sent.body()).subarray(0, 5).toString()).toBe("%PDF-");
+    return sent.headers()["content-disposition"];
+  };
+  expect(await pdf(/^Show INV-/)).toMatch(/INV-\d{4}-00001\.pdf/);
+  expect(await pdf(new RegExp(`^${t.invoice.summary}`))).toMatch(/order-\d+\.pdf/);
+
+  await charge(shop, anna.id, 200, "addition");
+  await page.reload();
+  await expect(newest).toContainText(t.invoice.changed);
+  await picture(page, "8-order-invoice-changed");
+  await button(page, t.invoice.again).click();
+  await expect(newest).toContainText(/INV-\d{4}-00002/);
+  await expect(newest).toContainText("1,200.00");
+  await expect(newest).not.toContainText(t.invoice.changed);
+  await box.getByText("1 older invoice").click();
+  await expect(box.getByRole("listitem")).toContainText(/INV-\d{4}-00001/);
+  await expect(box.getByRole("listitem")).toContainText("1,000.00");
+
+  await pay(shop, anna.id, 1200);
+  await page.reload();
+  await expect(newest).toContainText(t.invoice.settled);
+  await expect(box.getByRole("button")).toHaveCount(0);
+  expect(await one("select count(*)::int as v from platform.documents where tenant_id = $1 and kind = 'INV'", [shop.id])).toBe(2);
+  expect(errors).toEqual([]);
+});
+
 test("a shop without papers sees nothing new on the order", async ({ browser }) => {
   const anna = await shop.order("Anna Smith");
   await charge(shop, anna.id, 1070);
@@ -162,7 +209,7 @@ test("a shop without papers sees nothing new on the order", async ({ browser }) 
   const { page } = await open(browser, "staff", PHONE);
   await go(page, `orders/${anna.id}`);
   await expect(page.getByTestId("payments-summary")).toBeVisible();
-  await expect(page.locator("[data-testid=payment-paper], [data-testid=new-papers], [data-testid=deposit-papers]")).toHaveCount(0);
+  await expect(page.locator("[data-testid=payment-paper], [data-testid=new-papers], [data-testid=deposit-papers], [data-testid=order-invoices]")).toHaveCount(0);
 });
 
 test("Paper missing: staff are told why it can't be made, and make it once the name is right", async ({ browser }) => {
