@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { holdStepAction, readCardHoldAction } from "@/app/[tenant]/payments/actions";
+import { withdrawPaymentLinkAction } from "@/app/[tenant]/payments/link-actions";
 import { FocusedAlert } from "@/components/focused-alert";
 import { AmountField, Footer } from "@/components/order/dialog-bits";
 import { useOrderFormat } from "@/components/order/format";
@@ -12,6 +13,7 @@ import { useSuggestedAmount } from "@/components/order/use-suggested-amount";
 import { Button } from "@/components/ui/button";
 import { parseMoney } from "@/lib/money";
 import { answered } from "@/lib/no-answer";
+import type { LinkStands } from "@/lib/payments/link-shown";
 import type { HoldPage, HoldRead, StepAsked, StepWish } from "@/lib/payments/hold-shown";
 
 /**
@@ -23,7 +25,7 @@ type Step = { what: "keep" | "let_go"; amount: number };
 type Refusal = Extract<StepAsked, { ok: false }>;
 
 export type StepFace =
-  | { face: "ask"; refused: Refusal | null }
+  | { face: "ask"; refused: Refusal | null; withdrawn?: "done" | "failed" }
   /**
    * `stillHeld`: "Check now" came back, and the hold still stands.
    * `refused`: sent again, and stopped before it got there; the first is as unknown as before.
@@ -35,7 +37,7 @@ export type StepFace =
 
 const OVER = ["hold_ended", "already_taken", "already_let_go", "nothing_held"] as const;
 /** After these the step before is still unanswered, if it was. */
-const TELLS_NOTHING = ["try_again", "failed", "not_allowed", "order_changed", "overpayment", "deposit_exceeded", "not_in_books", "page_open"];
+const TELLS_NOTHING = ["try_again", "failed", "not_allowed", "order_changed", "overpayment", "deposit_exceeded", "not_in_books", "page_open", "link_page_open"];
 
 /** What an answer to `step` makes of the window. */
 export function afterStep(before: StepFace, step: Step, answer: StepAsked): StepFace {
@@ -105,7 +107,23 @@ function useStep(slug: string, orderId: string, hold: Common["hold"], what: Step
       router.refresh();
     });
   };
-  return { face, pending, send, look };
+  /** The payment link's page is in the way: the link is withdrawn, its page closed, and Keep can be pressed again. */
+  const withdraw = (linkId: string) => {
+    if (pending) return;
+    start(async () => {
+      const done = await answered<LinkStands>(() => withdrawPaymentLinkAction(slug, linkId, true), { ok: false, reason: "no_answer" });
+      setFace((before) => afterWithdraw(before, done.ok));
+      router.refresh();
+    });
+  };
+  return { face, pending, send, look, withdraw };
+}
+
+/** An unanswered step stays what it is; a form says how the withdrawing went. */
+export function afterWithdraw(before: StepFace, ok: boolean): StepFace {
+  if (before.face === "unknown") return ok ? { ...before, refused: undefined } : before;
+  if (before.face !== "ask") return before;
+  return ok ? { face: "ask", refused: null, withdrawn: "done" } : { ...before, withdrawn: "failed" };
 }
 
 /** Opened while a step is unanswered: that one is shown, not a new form. */
@@ -137,7 +155,7 @@ export function KeepFromHold({ open, onClose, ...rest }: Common & Keeping) {
 }
 
 function Keep({ slug, orderId, hold, held, openTotal, ...rest }: Omit<Common & Keeping, "open">) {
-  const { face, pending, send, look } = useStep(slug, orderId, hold, "keep");
+  const { face, pending, send, look, withdraw } = useStep(slug, orderId, hold, "keep");
   const [shown] = useState({ held, open: openTotal });
   // Refused because the order changed: the page was read again, and its numbers are true now.
   const seen = face.face === "ask" && face.refused ? { held, open: openTotal } : shown;
@@ -156,6 +174,7 @@ function Keep({ slug, orderId, hold, held, openTotal, ...rest }: Omit<Common & K
       openTotal={seen.open}
       onKeep={keep}
       onLook={look}
+      onWithdraw={withdraw}
     />
   );
 }
@@ -170,6 +189,7 @@ export function KeepFace({
   charges,
   onKeep,
   onLook,
+  onWithdraw,
   onClose,
 }: {
   face: StepFace;
@@ -178,6 +198,7 @@ export function KeepFace({
   timeZone: string;
   onKeep: (amount: number) => void;
   onLook: () => void;
+  onWithdraw: (linkId: string) => void;
   onClose: () => void;
 } & Keeping) {
   const t = useTranslations("CardHold.keep");
@@ -187,7 +208,7 @@ export function KeepFace({
   const amount = parseMoney(typed, currency) ?? 0;
   const tooMuch = amount > most;
 
-  if (face.face !== "ask") return <Settled face={face} held={held} {...{ currency, timeZone, pending, onLook, onClose }} onAgain={onKeep} />;
+  if (face.face !== "ask") return <Settled face={face} held={held} {...{ currency, timeZone, pending, onLook, onWithdraw, onClose }} onAgain={onKeep} />;
   return (
     <form
       data-testid="keep-from-hold"
@@ -196,7 +217,12 @@ export function KeepFace({
         if (!pending && amount > 0 && !tooMuch) onKeep(amount);
       }}
     >
-      {face.refused && <Problem refused={face.refused} {...{ currency, timeZone }} />}
+      {face.refused && <Problem refused={face.refused} {...{ currency, timeZone, pending, onWithdraw }} />}
+      {face.withdrawn && (
+        <FocusedAlert answer={face} className={`mb-3 ${face.withdrawn === "done" ? "font-medium" : "text-destructive"}`}>
+          {t(face.withdrawn === "done" ? "linkWithdrawn" : "linkNotWithdrawn")}
+        </FocusedAlert>
+      )}
       {openTotal <= 0 ? (
         <>
           <p className="font-medium">{t("nothingOpen")}</p>
@@ -321,6 +347,7 @@ function Settled({
   pending,
   onAgain,
   onLook,
+  onWithdraw,
   onClose,
 }: {
   face: Exclude<StepFace, { face: "ask" }>;
@@ -330,6 +357,7 @@ function Settled({
   pending: boolean;
   onAgain: (amount: number) => void;
   onLook: () => void;
+  onWithdraw?: (linkId: string) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("CardHold");
@@ -374,7 +402,7 @@ function Settled({
       <FocusedAlert answer={face} className="font-semibold">
         {t(`${own}.unknown`, { amount: f.money(step.amount) })}
       </FocusedAlert>
-      {refused && <Problem refused={refused} {...{ currency, timeZone }} />}
+      {refused && <Problem refused={refused} {...{ currency, timeZone, pending, onWithdraw }} />}
       {stillHeld && <p>{t(`${own}.stillHeld`)}</p>}
       <p className="text-sm text-muted-foreground">{t(`${own}.againHint`)}</p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:justify-end">
@@ -398,18 +426,37 @@ function Close({ onClose }: { onClose: () => void }) {
   );
 }
 
-const WITH_WORDS = ["order_changed", "overpayment", "deposit_exceeded", "not_in_books", "not_allowed", "dispute_open", "try_again", "page_open", "given_up"] as const;
+const WITH_WORDS = ["order_changed", "overpayment", "deposit_exceeded", "not_in_books", "not_allowed", "dispute_open", "try_again", "page_open", "link_page_open", "given_up"] as const;
 
-function Problem({ refused, currency, timeZone }: { refused: Refusal; currency: string; timeZone: string }) {
-  const t = useTranslations("CardHold.problem");
+type Withdraws = {
+  pending?: boolean;
+  /** Only a Keep is ever refused for an open page. */
+  onWithdraw?: (linkId: string) => void;
+};
+
+function Problem({
+  refused,
+  currency,
+  timeZone,
+  pending,
+  onWithdraw,
+}: { refused: Refusal; currency: string; timeZone: string } & Withdraws) {
+  const t = useTranslations("CardHold");
   const f = useOrderFormat(currency, timeZone);
-  const { reason, what, amount = 0, open = 0, held = 0, left = 0 } = refused;
+  const { reason, linkId, what, amount = 0, open = 0, held = 0, left = 0 } = refused;
   const numbers = { amount: f.money(amount), open: f.money(open), held: f.money(held), left: f.money(left) };
   return (
-    <FocusedAlert answer={refused} className="mb-3 text-destructive">
-      {reason === "step_open"
-        ? t(`step_open_${what ?? "keep"}`, numbers)
-        : t(WITH_WORDS.find((r) => r === reason) ?? "failed", numbers)}
-    </FocusedAlert>
+    <div className="mb-3">
+      <FocusedAlert answer={refused} className="text-destructive">
+        {reason === "step_open"
+          ? t(`problem.step_open_${what ?? "keep"}`, numbers)
+          : t(`problem.${WITH_WORDS.find((r) => r === reason) ?? "failed"}`, numbers)}
+      </FocusedAlert>
+      {reason === "link_page_open" && linkId && onWithdraw && (
+        <Button type="button" variant="outline" className="mt-3 h-12 w-full" disabled={pending} focusableWhenDisabled onClick={() => onWithdraw(linkId)}>
+          {t("withdrawLink")}
+        </Button>
+      )}
+    </div>
   );
 }

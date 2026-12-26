@@ -3348,7 +3348,7 @@ isOneToOne: true
 { Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_then"?: string,"p_until"?: string }; Returns: Json
                            },
 "payment_link_look":
-{ Args: { "p_link_secret": string,"p_secret": string }; Returns: Json
+{ Args: { "p_address": string,"p_link_secret": string,"p_secret": string,"p_what": string }; Returns: Json
                            },
 "payment_links_stale":
 { Args: { "p_limit"?: number,"p_order_id"?: string,"p_secret": string,"p_tenant_id"?: string }; Returns: Json

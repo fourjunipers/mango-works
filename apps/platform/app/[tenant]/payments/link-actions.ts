@@ -3,7 +3,7 @@
 import { createClient } from "@mango/db/platform-server";
 import { canBooking } from "@/lib/booking-permissions";
 import { paymentEngine } from "@/lib/payments/engine";
-import { backFromLink } from "@/lib/payments/link";
+import { backFromLink, closeStalePages } from "@/lib/payments/link";
 import type { LinkAsk, LinkMade, LinkStands, OfferAnswer, Refusal } from "@/lib/payments/link-shown";
 import { makeStaffLink, readStaffLink, shownLink, withdrawStaffLink } from "@/lib/payments/link-staff";
 import { closeStaleSoon } from "@/lib/payments/stale-soon";
@@ -53,7 +53,7 @@ export async function readPaymentLinkAction(
   const read = () => readStaffLink(who.db, who.tenantId, orderId, linkId);
   let now = await read();
   if (now.ok && now.link && provider && (now.link.state === "pay" || now.link.state === "checking")) {
-    await backFromLink(who.engine, now.link.secret);
+    await backFromLink(who.engine, now.link.secret, null);
     now = await read();
   }
   if (!now.ok) return now;
@@ -62,12 +62,16 @@ export async function readPaymentLinkAction(
   return { ok: true, state, amount, endsAt };
 }
 
-export async function withdrawPaymentLinkAction(slug: string, linkId: string): Promise<LinkStands> {
+/** `closeFirst`: its page is closed before the answer, for a Keep that waits for that. */
+export async function withdrawPaymentLinkAction(slug: string, linkId: string, closeFirst = false): Promise<LinkStands> {
   const who = await member(slug, linkId);
   if (!who) return NOT_ALLOWED;
   const done = await withdrawStaffLink(who.db, who.tenantId, linkId);
   if (!done.ok) return done;
-  closeStaleSoon(who.tenantId, done.order_id);
+  const order = { tenantId: who.tenantId, orderId: done.order_id };
+  // Withdrawn it is, whatever comes of the page: the timer closes it otherwise.
+  const closed = closeFirst && (await closeStalePages(who.engine, order).then(() => true, () => false));
+  if (!closed) closeStaleSoon(who.tenantId, done.order_id);
   const { state, amount, ends_at: endsAt } = done.link;
   return { ok: true, state, amount, endsAt };
 }

@@ -66,6 +66,14 @@ async function fits(page: Page, inside = box(page)) {
   for (const button of await inside.getByRole("button").all())
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 }
+/** Paid at the provider, as our server writes it: the money on the order, then the page. */
+async function paid(orderId: string, pageId: string, baht: number) {
+  await shop.run(
+    `select platform_private.record_payment($1, jsonb_build_object('order_id', $2::uuid, 'amount', $3::bigint,
+      'method', 'transfer', 'source', 'provider', 'received_at', now()), false)`, [shop.id, orderId, baht * 100]);
+  await shop.run(
+    "update platform_private.payment_pages set state = 'paid', paid_ref = 'pretend_paid', paid_heard_at = now() where id = $1", [pageId]);
+}
 /** The customer's own phone: signed in nowhere. */
 async function phone(browser: Browser, path: string, base: string) {
   const context = await browser.newContext({ viewport: { width: 375, height: 740 }, locale: "en-US" });
@@ -121,8 +129,7 @@ for (const width of WIDTHS)
     const opened = await pages();
     expect(opened).toHaveLength(1);
 
-    await shop.run(
-      "update platform_private.payment_pages set state = 'paid', paid_ref = 'pretend_paid', paid_heard_at = now() where id = $1", [opened[0].id]);
+    await paid(orderId, opened[0].id, 10_500);
     await expect(box(page)).toHaveAttribute("data-face", "paid");
     await fits(page);
     await shot(page, "5-paid");
@@ -169,6 +176,36 @@ test("withdrawn, a new one ends the old one, and nothing to pay", async ({ brows
   await customer.goto(new URL(await addressOf(orderId), baseURL!).href);
   await expect(customerSees(customer)).toContainText("Nothing to pay.");
   await shot(customer, "9-customer-nothing");
+  await customer.context().close();
+});
+
+test("more added while the customer pays: a part arrived, and the rest is asked; pressed too often: in a minute", async ({ browser, baseURL }) => {
+  await account();
+  const orderId = await anOrder(5_000);
+  const page = await openOrder(browser, orderId, 375);
+  await page.getByRole("button", { name: "Payment link" }).click();
+  await box(page).getByRole("button", { name: "Make the link" }).click();
+  await expect(box(page).getByRole("img", { name: "QR code of the payment link" })).toBeVisible();
+  const address = await addressOf(orderId);
+  const customer = await phone(browser, address, baseURL!);
+  await customer.route("https://pretend.invalid/**", (route) => route.fulfill({ contentType: "text/html", body: "the provider's page" }));
+  await customer.getByRole("button", { name: "Pay" }).click();
+  await customer.waitForURL("https://pretend.invalid/**");
+  await charge(shop, orderId, 100);
+  const { rows } = await shop.run("select id from platform_private.payment_pages where order_id = $1", [orderId]);
+  await paid(orderId, (rows[0] as { id: string }).id, 5_000);
+  await customer.goto(new URL("/pay/link/back", baseURL!).href);
+  await expect(customerSees(customer)).toContainText("Your payment has arrived. This is still open:");
+  await expect(customerSees(customer)).toContainText("100.00");
+  await fits(customer, customerSees(customer));
+  await shot(customer, "11-customer-part-paid");
+
+  await shop.run(
+    "select public.payment_link_look($1, $2, 'pay', repeat('a', 64)) from generate_series(1, 10)", [SECRET, address.split("/").at(-1)]);
+  await customer.getByRole("button", { name: "Pay" }).click();
+  await expect(customerSees(customer)).toContainText("Try again in a minute.");
+  await fits(customer, customerSees(customer));
+  await shot(customer, "12-customer-wait");
   await customer.context().close();
 });
 

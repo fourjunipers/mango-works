@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { paymentEngine } from "@/lib/payments/engine";
 import { backFromLink, isLinkSecret, LINK_BACK } from "@/lib/payments/link";
+import { payingVisitor } from "@/lib/payments/visitor";
 import { LINK_COOKIE } from "../cookie";
 import { Face } from "../face";
 
@@ -18,10 +20,11 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function PayLinkBackPage() {
   const engine = paymentEngine();
+  if (!engine) notFound();
   const secret = (await cookies()).get(LINK_COOKIE)?.value;
-  if (!engine || !isLinkSecret(secret)) {
+  if (!isLinkSecret(secret)) {
     const t = await getTranslations("PayLink");
     return <p className="text-lg">{t("back")}</p>;
   }
-  return <Face face={await backFromLink(engine, secret)} secret={secret} here={LINK_BACK} />;
+  return <Face face={await backFromLink(engine, secret, await payingVisitor(engine.config))} secret={secret} here={LINK_BACK} />;
 }

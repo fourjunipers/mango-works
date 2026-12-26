@@ -8,7 +8,16 @@ import type { LinkAsk, LinkRefusal, LinkState, Refusal, ShownLink } from "./link
 type Db = Awaited<ReturnType<typeof createClient>>;
 
 /** The database's word for a link. Its secret goes into the address, and nowhere else. */
-type Row = { id: string; secret: string; part: ShownLink["part"]; state: LinkState; amount: number; ends_at: string };
+type Row = {
+  id: string;
+  secret: string;
+  part: ShownLink["part"];
+  state: LinkState;
+  amount: number;
+  ends_at: string;
+  /** A page of the provider's that was opened from it is open, and nobody is paying there yet. */
+  page_open: boolean;
+};
 type Read = { ok: true; available: boolean; currency: string; open: number; total: number; paid: number; link: Row | null };
 
 const REFUSALS: readonly string[] = [

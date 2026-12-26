@@ -2,13 +2,24 @@
 -- send it or show it as a QR code, and the customer pays on their own phone.
 --
 -- THE LINK is an address of ours with a random secret in it. It lives until it
--- is paid, at most 30 days, and ends at once when staff withdraw it, when a new
--- one is made for the order, or when the order is canceled or archived. What it
--- asks for is worked out again with every look and every press:
+-- has nothing more to ask for, at most 30 days, and ends at once when staff
+-- withdraw it, when a new one is made for the order, or when the order is no
+-- longer reserved (canceled, archived, a draft again): for good, also when it is
+-- reserved again. What it asks for is worked out again with every look and press:
 --   part 'open'             everything that is open at that moment;
 --   part 'share', 'amount'  the amount fixed when it was made, less what was
 --                           paid on the order since, never more than is open.
 -- It never holds the deposit (order_money_core() keeps that out of "open").
+--
+-- A PAGE OPENED FROM IT IS CLOSED ONLY WHEN IT COULD TAKE TOO MUCH: more than
+-- the link asks for now (money noted, a price lowered), or its link has ended.
+-- When more is open than the page asks for, it stays, for the customer may be
+-- paying on it at this moment: a right part payment, and the link then asks for
+-- the rest (payment_link_page_fits()).
+--
+-- TRIES. Pay and opening an address are counted by take_try(), as a sign-in and
+-- the rental agreement's link are; the numbers stand in payment_link_limits().
+-- An internet address comes from our server as a keyed hash, never as it is.
 --
 --  1. platform_private.payment_links: one living link for each order.
 --     platform_private.payment_link_pages: which pages of the provider were
@@ -17,10 +28,11 @@
 --  2. For staff, as the signed-in member: platform.payment_link() (a read),
 --     platform.make_payment_link(), platform.withdraw_payment_link().
 --  3. The doors for our server alone, with the payments secret:
---       public.payment_link_look(secret, link_secret)
+--       public.payment_link_look(secret, link_secret, what, address)
 --       public.payment_links_stale(secret, tenant, order, limit)
 --  4. public.open_payment_page() is made again: it takes part 'link'. For the
---     parts it had, not a word of what it does is different.
+--     parts it had, not a word of what it does is different. A link closes no
+--     card page of a deposit that is open: it answers hold_page_open.
 --  5. Two triggers end a link: payment_links_order_closed on platform.orders,
 --     payment_links_paid on platform_private.payment_pages.
 --
@@ -32,7 +44,9 @@
 -- nothing after a link's but the insert of its line in payment_link_pages, whose
 -- keys take the page's and the link's rows for key share. make_payment_link()
 -- takes no account's row: whether the shop has one is asked again by the press.
--- payment_link_look() and payment_links_stale() take no lock.
+-- payment_links_stale() takes no lock. payment_link_look() takes its counters'
+-- rows of platform_private.tries, the address's and then the link's, and a few
+-- old ones skip locked: nothing else in hand, and nothing after them.
 --
 -- This migration's own locks: SHARE ROW EXCLUSIVE on orders, payment_pages,
 -- payment_links and tenants for the triggers and the keys, waited for at most 3
@@ -139,6 +153,19 @@ $function$;
 revoke all on function platform_private.is_link_page(uuid)
   from public, anon, authenticated, service_role;
 
+-- How often a minute. The one place where these numbers stand.
+create function platform_private.payment_link_limits()
+returns jsonb
+language sql
+immutable
+set search_path = ''
+as $function$
+  select jsonb_build_object(
+    'pay_per_link', 10, 'pay_per_address', 30, 'open_per_address', 60);
+$function$;
+revoke all on function platform_private.payment_link_limits()
+  from public, anon, authenticated, service_role;
+
 -- What it asks for at this moment; 0: nothing. Only a booked order is paid by link.
 create function platform_private.payment_link_amount(p platform_private.payment_links)
 returns bigint
@@ -161,8 +188,32 @@ $function$;
 revoke all on function platform_private.payment_link_amount(platform_private.payment_links)
   from public, anon, authenticated, service_role;
 
+-- May this page stay open for this link? It asks for as much as the link does;
+-- or for less and was opened from this very link: a part, and the rest later.
+create function platform_private.payment_link_page_fits(
+  p platform_private.payment_links,
+  p_page platform_private.payment_pages
+)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select (p).order_id = (p_page).order_id and platform_private.payment_link_lives(p)
+    and (p_page).kind = 'payment' and platform_private.is_link_page((p_page).id)
+    and ((p_page).amount = m.asks
+      or (p_page).amount < m.asks and exists (
+        select from platform_private.payment_link_pages x
+        where x.page_id = (p_page).id and x.link_id = (p).id))
+  from (select platform_private.payment_link_amount(p) as asks) m;
+$function$;
+revoke all on function platform_private.payment_link_page_fits(
+  platform_private.payment_links, platform_private.payment_pages)
+  from public, anon, authenticated, service_role;
+
 -- One word for the customer's page and for the shop's window alike.
---   paid      a page that was opened from it was paid
+--   paid      all it asked for was paid from it; or a page of it was paid after it had ended
 --   checking  the bank is at it
 --   nothing   nothing to pay
 --   over      ask the shop for a new link
@@ -178,12 +229,14 @@ as $function$
     when (p).ended_why = 'paid' or exists (
       select from platform_private.payment_link_pages x
       join platform_private.payment_pages g on g.id = x.page_id
-      where x.link_id = (p).id and g.paid_ref is not null) then 'paid'
+      where x.link_id = (p).id and g.paid_heard_at >= least((p).ended_at, (p).ends_at)) then 'paid'
     when exists (
       select from platform_private.payment_link_pages x
       join platform_private.payment_pages g on g.id = x.page_id
       where x.link_id = (p).id and g.state = 'processing') then 'checking'
-    when (p).ended_why = 'order_closed' then 'nothing'
+    when (p).ended_why = 'order_closed' and exists (
+      select from platform.orders o
+      where o.id = (p).order_id and o.status in ('canceled', 'archived')) then 'nothing'
     when not platform_private.payment_link_lives(p) then 'over'
     when not exists (
       select from platform_private.payment_accounts a
@@ -206,7 +259,14 @@ as $function$
   select jsonb_build_object(
     'id', (p).id, 'secret', (p).secret, 'part', (p).part, 'share_bp', (p).share_bp,
     'state', platform_private.payment_link_state(p),
-    'amount', platform_private.payment_link_amount(p), 'ends_at', (p).ends_at);
+    'amount', platform_private.payment_link_amount(p), 'ends_at', (p).ends_at,
+    -- A page of the provider's that was opened from it is open, and nobody is
+    -- paying there as far as we know: withdrawn, it can be closed for a Keep.
+    'page_open', exists (
+      select from platform_private.payment_link_pages x
+      join platform_private.payment_pages g on g.id = x.page_id
+      where x.link_id = (p).id
+        and (g.state = 'awaiting_customer' or platform_private.payment_page_is_lost(g))));
 $function$;
 revoke all on function platform_private.payment_link_shown(platform_private.payment_links)
   from public, anon, authenticated, service_role;
@@ -433,7 +493,7 @@ revoke all on function platform_private.end_links_of_closed_order()
 create trigger payment_links_order_closed
   after update of status on platform.orders
   for each row
-  when (new.status in ('canceled', 'archived') and old.status is distinct from new.status)
+  when (old.status = 'booked' and new.status is distinct from old.status)
   execute function platform_private.end_links_of_closed_order();
 
 create function platform_private.end_paid_links()
@@ -443,9 +503,12 @@ security definer
 set search_path = ''
 as $function$
 begin
+  -- The money is in the ledger already (level_arrivals()), so what the link
+  -- asks for now is the rest; with a rest it lives on.
   update platform_private.payment_links l
   set ended_at = clock_timestamp(), ended_why = 'paid'
   where l.ended_at is null
+    and platform_private.payment_link_amount(l) < 1
     and l.id in (
       select x.link_id from platform_private.payment_link_pages x where x.page_id = new.id);
   return null;
@@ -462,8 +525,18 @@ create trigger payment_links_paid
 
 -- 5. The doors for our server --------------------------------------------------------------------
 -- What whoever holds the link may see (shop, state, amount, currency), and the
--- ids our server needs for it, which it never passes on.
-create function public.payment_link_look(p_secret text, p_link_secret text)
+-- ids our server needs for it, which it never passes on. p_what, and p_address,
+-- a keyed hash of the internet address that asks:
+--   open   somebody opens the link    counted by the address
+--   pay    somebody presses Pay       counted by the address and by the link
+--   again  our own next look for the same visit, or the shop's: p_address null
+-- Over a limit: { ok: false, reason: wait }, whatever link it is.
+create function public.payment_link_look(
+  p_secret text,
+  p_link_secret text,
+  p_what text,
+  p_address text
+)
 returns jsonb
 language plpgsql
 volatile
@@ -472,23 +545,54 @@ set search_path = ''
 set lock_timeout = '6s'
 as $function$
 declare
+  v_limits jsonb := platform_private.payment_link_limits();
   v_link platform_private.payment_links%rowtype;
   v_state text;
+  v_wait constant jsonb := jsonb_build_object('ok', false, 'reason', 'wait');
 begin
   if current_setting('transaction_read_only') = 'on' then
     raise exception 'use_post' using errcode = '25006';
   end if;
   perform platform_private.require_payments_secret(p_secret);
+  if (p_what in ('open', 'pay') and p_address ~ '^[0-9a-f]{64}$'
+      or p_what = 'again' and p_address is null) is not true
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  if p_what <> 'again' then
+    perform platform_private.clear_old_tries();
+    if not platform_private.take_try('payment link ' || p_what || ' ' || p_address,
+      (v_limits ->> (p_what || '_per_address'))::integer, 60)
+    then
+      return v_wait;
+    end if;
+  end if;
   select * into v_link from platform_private.payment_links l where l.secret = p_link_secret;
   if not found then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  if p_what = 'pay' and not platform_private.take_try('payment link ' || v_link.id,
+    (v_limits ->> 'pay_per_link')::integer, 60)
+  then
+    return v_wait;
   end if;
   v_state := platform_private.payment_link_state(v_link);
   return jsonb_build_object('ok', true,
     'link_id', v_link.id, 'tenant_id', v_link.tenant_id, 'order_id', v_link.order_id,
     'state', v_state,
     'shop', (select t.name from platform.tenants t where t.id = v_link.tenant_id),
-    'amount', case when v_state = 'pay' then platform_private.payment_link_amount(v_link) end,
+    -- What a press would take now: an open page of it asks for a part.
+    'amount', case when v_state = 'pay' then coalesce((
+        select min(g.amount) from platform_private.payment_link_pages x
+        join platform_private.payment_pages g on g.id = x.page_id
+        where x.link_id = v_link.id and g.closes_at > clock_timestamp()
+          and (g.state = 'awaiting_customer' or platform_private.payment_page_is_lost(g))
+          and platform_private.payment_link_page_fits(v_link, g)),
+      platform_private.payment_link_amount(v_link)) end,
+    'part_paid', v_state = 'pay' and exists (
+      select from platform_private.payment_link_pages x
+      join platform_private.payment_pages g on g.id = x.page_id
+      where x.link_id = v_link.id and g.paid_ref is not null),
     'currency', case when v_state <> 'over' then v_link.currency end,
     'pages', coalesce((
       select jsonb_agg(g.id order by g.created_at, g.id)
@@ -499,12 +603,12 @@ begin
           or platform_private.payment_page_is_lost(g))), '[]'::jsonb));
 end;
 $function$;
-revoke all on function public.payment_link_look(text, text)
+revoke all on function public.payment_link_look(text, text, text, text)
   from public, anon, authenticated, service_role;
-grant execute on function public.payment_link_look(text, text) to anon;
+grant execute on function public.payment_link_look(text, text, text, text) to anon;
 
--- Pages opened from a link on which somebody could still pay what no living link
--- asks for any more: for one order, or of every shop. One whose time is over is
+-- Pages opened from a link on which somebody could still pay more than a living
+-- link asks for: for one order, or of every shop. One whose time is over is
 -- closed by itself. In no order, so that one that can't be closed holds up no other.
 create function public.payment_links_stale(
   p_secret text,
@@ -533,8 +637,7 @@ begin
         and platform_private.is_link_page(g.id)
         and not exists (
           select from platform_private.payment_links l
-          where l.order_id = g.order_id and platform_private.payment_link_lives(l)
-            and platform_private.payment_link_amount(l) = g.amount)
+          where l.order_id = g.order_id and platform_private.payment_link_page_fits(l, g))
       order by random()
       limit least(greatest(coalesce(p_limit, 20), 1), 100)) s), '[]'::jsonb));
 end;
@@ -568,7 +671,8 @@ declare
   v_account_id uuid;
   v_money jsonb;
   v_amount bigint;
-  v_live platform_private.payment_pages%rowtype;
+  -- Of the page that is open: its id, its kind, and whether it does for this ask.
+  v_live record;
   v_closes timestamptz;
   v_started jsonb;
   -- A payment link's page: its amount is the link's, worked out anew.
@@ -664,22 +768,34 @@ begin
       - (v_money ->> 'paid')::bigint)
   end;
 
+  -- A link never closes the card page of a deposit: the customer may be typing
+  -- there, at the counter.
+  if v_part = 'link' and v_amount > 0 and exists (
+    select from platform_private.payment_pages g
+    where g.tenant_id = p_tenant_id and g.order_id = p_order_id and g.kind = 'hold'
+      and (g.state in ('awaiting_customer', 'processing')
+        or platform_private.payment_page_is_lost(g)))
+  then
+    return jsonb_build_object('ok', false, 'reason', 'hold_page_open');
+  end if;
+
   -- The order's row is held, so no other call opens a page meanwhile. One that
   -- asks for something else comes first. For a link so does a page that was not
-  -- opened from one: it has the order's number on it.
-  select g.* into v_live from platform_private.payment_pages g
+  -- opened from one: it has the order's number on it. One of its own that asks
+  -- for less stays (payment_link_page_fits()).
+  select g.id, g.kind, f.fits into v_live
+  from platform_private.payment_pages g
+  cross join lateral (
+    select g.account_id = v_account_id and case when v_part = 'link'
+      then platform_private.payment_link_page_fits(v_link, g)
+      else g.kind = v_kind and g.amount = v_amount end as fits) f
   where g.tenant_id = p_tenant_id and g.order_id = p_order_id
     and (g.state in ('awaiting_customer', 'processing')
       or platform_private.payment_page_is_lost(g))
-  order by (g.kind = v_kind and g.amount = v_amount and g.account_id = v_account_id
-      and (v_part <> 'link' or platform_private.is_link_page(g.id))),
-    g.created_at, g.id
+  order by f.fits, g.created_at, g.id
   limit 1;
 
-  if v_live.id is not null and v_live.kind = v_kind and v_live.amount = v_amount
-    and v_live.account_id = v_account_id
-    and (v_part <> 'link' or platform_private.is_link_page(v_live.id))
-  then
+  if v_live.id is not null and v_live.fits then
     if v_part = 'link' then
       insert into platform_private.payment_link_pages (page_id, link_id)
       values (v_live.id, v_link.id) on conflict do nothing;
@@ -757,8 +873,11 @@ begin
       ('platform_private.payment_link_lives(platform_private.payment_links)', false, 's', false,
         array[]::text[]),
       ('platform_private.is_link_page(uuid)', true, 's', false, array[]::text[]),
+      ('platform_private.payment_link_limits()', false, 'i', false, array[]::text[]),
       ('platform_private.payment_link_amount(platform_private.payment_links)', true, 's', false,
         array[]::text[]),
+      ('platform_private.payment_link_page_fits(platform_private.payment_links,'
+        || 'platform_private.payment_pages)', true, 's', false, array[]::text[]),
       ('platform_private.payment_link_state(platform_private.payment_links)', true, 's', false,
         array[]::text[]),
       ('platform_private.payment_link_shown(platform_private.payment_links)', true, 's', false,
@@ -768,7 +887,7 @@ begin
       ('platform.withdraw_payment_link(uuid,uuid)', true, 'v', true, array['authenticated']),
       ('platform_private.end_links_of_closed_order()', true, 'v', false, array[]::text[]),
       ('platform_private.end_paid_links()', true, 'v', false, array[]::text[]),
-      ('public.payment_link_look(text,text)', true, 'v', true, array['anon']),
+      ('public.payment_link_look(text,text,text,text)', true, 'v', true, array['anon']),
       ('public.payment_links_stale(text,uuid,uuid,integer)', true, 'v', true, array['anon']),
       ('public.open_payment_page(text,uuid,uuid,jsonb)', true, 'v', true, array['anon'])
     ) as t(name, definer, volatility, waits, grantees)

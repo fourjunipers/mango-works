@@ -21,13 +21,14 @@ vi.mock("next-intl/server", () => ({
   getLocale: async () => "en",
   getTranslations: async () => (key: keyof typeof en.PayLink) => en.PayLink[key],
 }));
+vi.mock("@/lib/payments/visitor", () => ({ payingVisitor: async () => "me" }));
 vi.mock("@/lib/payments/engine", () => ({ paymentEngine: () => s.engine }));
 vi.mock("@/lib/payments/link", async () => ({
   LINK_PATH: "/pay/link", LINK_BACK: "/pay/link/back",
   isLinkSecret: (x: unknown) => typeof x === "string" && /^[0-9a-f]{64}$/.test(x),
-  readLink: async () => (s.calls.push("read"), s.face),
-  backFromLink: async () => (s.calls.push("back"), s.back),
-  pressLink: async () => (s.calls.push("press"), s.pressed),
+  readLink: async (_e: unknown, _s: unknown, who: unknown) => (s.calls.push(`read by ${who}`), s.face),
+  backFromLink: async (_e: unknown, _s: unknown, who: unknown) => (s.calls.push(`back by ${who}`), s.back),
+  pressLink: async (_e: unknown, _s: unknown, _l: unknown, who: unknown) => (s.calls.push(`press by ${who}`), s.pressed),
 }));
 const { default: LinkPage, generateMetadata } = await import("../app/pay/link/[secret]/page");
 const { default: BackPage } = await import("../app/pay/link/back/page");
@@ -59,7 +60,7 @@ beforeEach(() => Object.assign(s, {
 describe("the link, opened", () => {
   it("the shop's name, the amount and Pay, and nothing else; opening it presses nothing", async () => {
     expect(text(await linkPage())).toBe("Sea &lt;b&gt;Bikes THB 1,050.00 Pay");
-    expect(s.calls).toEqual(["read"]);
+    expect(s.calls).toEqual(["read by me"]);
   });
   it("nothing to pay, over, paid: no Pay", async () => {
     for (const [state, words] of [["nothing", "Nothing to pay."], ["over", "This link has ended. Ask the shop for a new link."], ["paid", "Paid. Thank you."]]) {
@@ -74,7 +75,7 @@ describe("the link, opened", () => {
     const html = await linkPage();
     expect(text(html)).toContain("Please don't pay again. Look again");
     expect(html).not.toContain("<form");
-    expect(s.calls).toEqual(["read", "back"]);
+    expect(s.calls).toEqual(["read by me", "back by null"]);
   });
   it("no answer: nothing about money; payments off: not there", async () => {
     s.face = null;
@@ -87,6 +88,12 @@ describe("the link, opened", () => {
   });
   it("the provider's page didn't open: said, and Pay again", async () => {
     expect(text(await linkPage({ try_again: "" }))).toContain("The payment page didn't open. Try again. Pay");
+  });
+  it("too often: in a minute, and no Pay that is pressed at once; a card page at the counter: in a few minutes", async () => {
+    expect(text(await linkPage({ wait: "" }))).toBe("Sea &lt;b&gt;Bikes THB 1,050.00 Try again in a minute. Pay");
+    expect(text(await linkPage({ later: "" }))).toBe("Sea &lt;b&gt;Bikes THB 1,050.00 Try again in a few minutes. Pay");
+    s.face = { state: "wait", shop: null, amount: null, currency: null };
+    expect(text(await linkPage())).toBe("Try again in a minute. Look again");
   });
 });
 
@@ -101,6 +108,9 @@ describe("Pay", () => {
     expect(await press()).toBe(`to /pay/link/${SECRET}`);
     s.pressed = { ok: false, reason: "try_again" };
     expect(await press()).toBe(`to /pay/link/${SECRET}?try_again`);
+    s.pressed = { ok: false, reason: "wait" };
+    expect(await press()).toBe(`to /pay/link/${SECRET}?wait`);
+    expect(s.calls).toContain("press by me");
     expect(s.set).toEqual([]);
   });
   it("something else than a link's secret goes nowhere else", async () => {
@@ -114,7 +124,19 @@ describe("the way back", () => {
     s.cookie = SECRET;
     s.back = face("paid");
     expect(text(await shown(BackPage()))).toBe("Sea &lt;b&gt;Bikes Paid. Thank you.");
-    expect(s.calls).toEqual(["back"]);
+    expect(s.calls).toEqual(["back by me"]);
+  });
+  it("a part was paid: that has arrived, and the rest with Pay", async () => {
+    s.cookie = SECRET;
+    s.back = { ...PAY, partPaid: true };
+    expect(text(await shown(BackPage()))).toBe("Sea &lt;b&gt;Bikes Your payment has arrived. This is still open: THB 1,050.00 Pay");
+  });
+  it("payments off: not there, whatever the browser holds", async () => {
+    s.engine = null;
+    for (const cookie of [undefined, SECRET]) {
+      s.cookie = cookie;
+      await expect(shown(BackPage())).rejects.toThrow("404");
+    }
   });
   it("in another browser: one sentence, and nothing is read", async () => {
     for (const cookie of [undefined, "x"]) {

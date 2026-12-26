@@ -5220,7 +5220,10 @@
     "unread": "This can't be shown right now.",
     "notOpened": "The payment page didn't open. Try again.",
     "lookAgain": "Look again",
-    "back": "Thank you. If you paid, the shop sees it. To look again, open the link you were sent."
+    "back": "Thank you. If you paid, the shop sees it. To look again, open the link you were sent.",
+    "partPaid": "Your payment has arrived. This is still open:",
+    "wait": "Try again in a minute.",
+    "later": "Try again in a few minutes."
   },
   "OnlinePayments": {
     "title": "Online payment",
@@ -5421,7 +5424,9 @@
       "unknown": "We don't know yet whether {amount} was taken.",
       "again": "Send again: {amount}",
       "againHint": "Sending again takes nothing twice. Another amount can be sent after 5 minutes, once Check now says that nothing was taken.",
-      "stillHeld": "The whole hold still stands. Nothing was taken so far."
+      "stillHeld": "The whole hold still stands. Nothing was taken so far.",
+      "linkWithdrawn": "The payment link is withdrawn. Now you can keep the money.",
+      "linkNotWithdrawn": "The payment link couldn't be withdrawn. Try again."
     },
     "letGo": {
       "title": "Let the card hold go",
@@ -5451,7 +5456,9 @@
       "not_allowed": "You can't do this. Ask an owner or manager.",
       "dispute_open": "The customer's bank disputes this. Nothing was sent.",
       "try_again": "Someone else was working on this order. Nothing was sent. Try again.",
-      "failed": "This didn't work. Nothing was taken. Mango Works has been told."
-    }
+      "failed": "This didn't work. Nothing was taken. Mango Works has been told.",
+      "link_page_open": "The customer has a payment page open. Withdraw the payment link first."
+    },
+    "withdrawLink": "Withdraw the payment link"
   }
 }

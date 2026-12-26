@@ -3,6 +3,7 @@
  * three calls, the customer's press as the site makes it (lib/payments/link.ts),
  * and time that goes by.
  */
+import { randomBytes } from "node:crypto";
 import { pressLink, type Pressed } from "@/lib/payments/link";
 import { sqlValue, type Db, type TestTenant } from "./helpers";
 import type { TestEngine } from "./payment-engine";
@@ -51,8 +52,15 @@ export const seen = (shop: TestTenant, orderId: string, linkId: string | null = 
 export const withdraws = (shop: TestTenant, linkId: string, db = staffOf(shop)) =>
   call(db, "withdraw_payment_link", { p_tenant_id: shop.id, p_link_id: linkId });
 
-export const press = (engine: TestEngine, secret: string): Promise<Pressed> =>
-  pressLink(engine, secret, "en", { waitsMs: [50, 200] });
+/** Somebody at an internet address of their own, as our server tells the database: a keyed hash. */
+export const visitor = () => randomBytes(32).toString("hex");
+
+export const press = (engine: TestEngine, secret: string, who = visitor()): Promise<Pressed> =>
+  pressLink(engine, secret, "en", who, { waitsMs: [50, 200] });
+
+/** A minute goes by for every count of tries. */
+export const minutePasses = () =>
+  sqlValue(`update platform_private.tries set began_at = began_at - interval '61 seconds';`);
 
 /** `days` days go by: for the link, and for the pages that were opened from it. */
 export const daysPass = (orderId: string, days: number) =>

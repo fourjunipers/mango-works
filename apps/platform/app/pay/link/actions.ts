@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 import { paymentEngine } from "@/lib/payments/engine";
 import { isLinkSecret, LINK_BACK, LINK_PATH, pressLink } from "@/lib/payments/link";
+import { payingVisitor } from "@/lib/payments/visitor";
 import { LINK_COOKIE } from "./cookie";
 
 /**
@@ -16,7 +17,7 @@ export async function payAction(form: FormData): Promise<void> {
   const secret = form.get("link");
   const engine = paymentEngine();
   if (!engine || !isLinkSecret(secret)) redirect(LINK_BACK);
-  const pressed = await pressLink(engine, secret, await getLocale());
+  const pressed = await pressLink(engine, secret, await getLocale(), await payingVisitor(engine.config));
   if (pressed.ok) {
     (await cookies()).set(LINK_COOKIE, secret, {
       httpOnly: true,

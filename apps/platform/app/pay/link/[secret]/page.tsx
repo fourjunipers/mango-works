@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { paymentEngine } from "@/lib/payments/engine";
 import { backFromLink, LINK_PATH, readLink } from "@/lib/payments/link";
-import { Face } from "../face";
+import { payingVisitor } from "@/lib/payments/visitor";
+import { Face, problemIn } from "../face";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("PayLink");
@@ -20,10 +21,7 @@ export default async function PayLinkPage({ params, searchParams }: PageProps<"/
   const engine = paymentEngine();
   if (!engine) notFound();
   const { secret } = await params;
-  let face = await readLink(engine, secret);
-  if (face?.state === "checking") face = await backFromLink(engine, secret);
-  const asked = await searchParams;
-  return (
-    <Face face={face} secret={secret} notOpened={"try_again" in asked || "failed" in asked} here={`${LINK_PATH}/${secret}`} />
-  );
+  let face = await readLink(engine, secret, await payingVisitor(engine.config));
+  if (face?.state === "checking") face = await backFromLink(engine, secret, null);
+  return <Face face={face} secret={secret} problem={problemIn(await searchParams)} here={`${LINK_PATH}/${secret}`} />;
 }

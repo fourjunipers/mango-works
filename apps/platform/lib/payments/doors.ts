@@ -80,7 +80,9 @@ export type OpenRefusal =
   /** Paid, withdrawn, replaced, or its 30 days are over. */
   | "link_over"
   /** A payment page, while a "Keep" from a card hold has no answer: it may have taken the same money. */
-  | "keep_open";
+  | "keep_open"
+  /** For a payment link: the card page of a deposit is open, and is not closed for it. */
+  | "hold_page_open";
 
 export type OpenStep =
   | { ok: true; step: "new" | "use" | "close"; page: PageRow }
@@ -108,9 +110,14 @@ export type LinkRow = {
   shop: string;
   amount: number | null;
   currency: string | null;
+  /** With `pay`: something was paid from it already, and this is the rest. */
+  part_paid: boolean;
   /** Its pages at the provider on which something can still happen. */
   pages: string[];
 };
+
+/** `open`, `pay`: counted, by who asks. `again`: our own next look, or the shop's; not counted. */
+export type LinkLook = "open" | "pay" | "again";
 
 /** How a step of a hold ended: done, given up (it never got there), or the provider's refusal. */
 export type StepEnd =
@@ -197,11 +204,14 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
       }),
-    link: (secret: string) =>
-      call<({ ok: true } & LinkRow) | { ok: false; reason: "not_found" }>("payment_link_look", {
+    /** `address`: a keyed hash (visitor.ts), null with `again`. `wait`: too often in this minute. */
+    link: (secret: string, what: LinkLook, address: string | null) =>
+      call<({ ok: true } & LinkRow) | { ok: false; reason: "not_found" | "wait" }>("payment_link_look", {
         p_link_secret: secret,
+        p_what: what,
+        p_address: address,
       }),
-    /** Pages opened from a link that no living link asks for any more; of every shop without `order`. */
+    /** Pages opened from a link that could take more than a living link asks for; of every shop without `order`. */
     staleLinkPages: async (order: { tenantId: string; orderId: string } | null) =>
       (
         await call<{ ok: true; pages: string[] }>("payment_links_stale", {

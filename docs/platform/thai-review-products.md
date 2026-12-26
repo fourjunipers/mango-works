@@ -4430,6 +4430,9 @@ The window on the order page (`PaymentLink`) and the customer's own page (`PayLi
 | `PayLink.notOpened` | The payment page didn't open. Try again. | เปิดหน้าชำระเงินไม่สำเร็จ กรุณาลองอีกครั้ง |
 | `PayLink.lookAgain` | Look again | ดูอีกครั้ง |
 | `PayLink.back` | Thank you. If you paid, the shop sees it. To look again, open the link you were sent. | ขอบคุณ หากคุณชำระแล้ว ร้านจะเห็นการชำระเงิน หากต้องการดูอีกครั้ง ให้เปิดลิงก์ที่ได้รับ |
+| `PayLink.partPaid` | Your payment has arrived. This is still open: | ได้รับการชำระเงินของคุณแล้ว ยอดที่ยังค้างชำระ: |
+| `PayLink.wait` | Try again in a minute. | กรุณาลองใหม่ในอีกหนึ่งนาที |
+| `PayLink.later` | Try again in a few minutes. | กรุณาลองใหม่ในอีกสองสามนาที |
 
 ## The deposit as a hold on a card (card hold, part A)
 
@@ -4508,5 +4511,9 @@ The window on the order page (`PaymentLink`) and the customer's own page (`PayLi
 | `CardHold.keep.takenNotInBooks` | {amount} taken, but not in the books yet: tell the manager. | หัก {amount} แล้ว แต่ยังไม่ได้บันทึกในบัญชี กรุณาแจ้งผู้จัดการ |
 | `CardHold.problem.page_open` | Close the payment page first. | กรุณาปิดหน้าชำระเงินก่อน |
 | `CardHold.problem.given_up` | It wasn't done: the whole hold still stands. You can ask again. | รายการนั้นไม่สำเร็จ วงเงินทั้งหมดยังกันอยู่ ส่งใหม่ได้ |
+| `CardHold.problem.link_page_open` | The customer has a payment page open. Withdraw the payment link first. | ลูกค้ากำลังเปิดหน้าชำระเงินอยู่ กรุณายกเลิกลิงก์ชำระเงินก่อน |
+| `CardHold.withdrawLink` | Withdraw the payment link | ยกเลิกลิงก์ชำระเงิน |
+| `CardHold.keep.linkWithdrawn` | The payment link is withdrawn. Now you can keep the money. | ยกเลิกลิงก์ชำระเงินแล้ว ตอนนี้คุณเก็บเงินได้ |
+| `CardHold.keep.linkNotWithdrawn` | The payment link couldn't be withdrawn. Try again. | ยกเลิกลิงก์ชำระเงินไม่สำเร็จ กรุณาลองใหม่ |
 | `OnlinePayments.stillHeld` | {amount} still held on a card | ยังกันวงเงิน {amount} ไว้บนบัตร |
 | `OnlinePayments.letGo` | Let go | ปล่อยวงเงิน |

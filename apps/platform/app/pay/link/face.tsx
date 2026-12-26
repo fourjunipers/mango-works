@@ -5,17 +5,23 @@ import type { LinkFace } from "@/lib/payments/link";
 import { payAction } from "./actions";
 import { PayButton } from "./pay-button";
 
+/** What the page says when "Pay" opened nothing, by the address the press came back to. */
+const PROBLEMS = { wait: "wait", later: "later", try_again: "notOpened", failed: "notOpened" } as const;
+type Problem = (typeof PROBLEMS)[keyof typeof PROBLEMS];
+export const problemIn = (search: Record<string, unknown>): Problem | null =>
+  PROBLEMS[(Object.keys(PROBLEMS) as (keyof typeof PROBLEMS)[]).find((p) => p in search)!] ?? null;
+
 /** Null: we couldn't ask, and say nothing about money. */
 export async function Face({
   face,
   secret,
-  notOpened = false,
+  problem = null,
   here,
 }: {
   face: LinkFace | null;
   secret: string;
   /** "Pay" was pressed and the provider's page didn't open. */
-  notOpened?: boolean;
+  problem?: Problem | null;
   /** This page's own address, to look again. */
   here: string;
 }) {
@@ -39,10 +45,15 @@ export async function Face({
       {face.shop && <h1 className="text-xl font-semibold break-words">{face.shop}</h1>}
       {face.state === "pay" ? (
         <>
+          {face.partPaid && (
+            <p role="status" className="rounded-lg bg-leaf-soft px-3 py-4 font-semibold text-leaf">
+              {t("partPaid")}
+            </p>
+          )}
           <p className="text-4xl font-bold tabular-nums">{formatMoney(face.amount!, face.currency!, locale)}</p>
-          {notOpened && (
+          {problem && (
             <p role="alert" className="text-destructive">
-              {t("notOpened")}
+              {t(problem)}
             </p>
           )}
           <form action={payAction}>
@@ -59,7 +70,7 @@ export async function Face({
           <p role="status" className="text-lg">
             {t(face.state)}
           </p>
-          {face.state === "checking" && again}
+          {(face.state === "checking" || face.state === "wait") && again}
         </>
       )}
     </div>

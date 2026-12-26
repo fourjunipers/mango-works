@@ -11,7 +11,7 @@ import { asStaff, serverPays } from "./ledger";
 import { deadlocks } from "./order-status";
 import { booked, openAccount, redLines, sumsOf, withPaymentsSecret } from "./payment-books";
 import { engineOn, newWorld, pagesOf, refOf, type TestEngine, type World } from "./payment-engine";
-import { endsOf, link, makes, payable, press, withdraws } from "./payment-link";
+import { endsOf, link, makes, payable, press, visitor, withdraws } from "./payment-link";
 
 const THAI = { country: "TH", currency: "THB", locale: "th-TH", timezone: "Asia/Bangkok" };
 let shop: TestTenant;
@@ -46,7 +46,7 @@ describe("two tablets", () => {
   it("make different ones: one lives, every other is over", async () => {
     const orderId = await booked(shop, 300_000);
     const all = await Promise.all([1, 2, 3, 4].map((n) => makes(shop, orderId, { part: "amount", amount: n * 10_000 })));
-    const faces = await Promise.all(all.map((a) => readLink(engine, a.link!.secret)));
+    const faces = await Promise.all(all.map((a) => readLink(engine, a.link!.secret, visitor())));
     expect(faces.map((f) => f?.state).sort()).toEqual(["over", "over", "over", "pay"]);
     expect(endsOf(orderId).filter((why) => why === null)).toHaveLength(1);
   });
@@ -109,7 +109,7 @@ describe("the link against the counter", () => {
       expect(cash.data, JSON.stringify(cash)).toMatchObject({ ok: true });
       await closeStalePages(engine, { tenantId: shop.id, orderId });
       expect(payable(orderId)).toEqual([]);
-      expect((await readLink(engine, secret))?.state).toBe("nothing");
+      expect((await readLink(engine, secret, visitor()))?.state).toBe("nothing");
       expect(sumsOf(orderId)).toEqual([["payment", 300_000]]);
     }
   });
