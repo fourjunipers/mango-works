@@ -6,7 +6,9 @@
  * only sums made here are the ones a person needs while typing, before the
  * database can answer: what is expected with the float they typed, counted
  * less expected, the next float, and how far a typed float is from what was
- * left. close_cash() works all of it out again and is the judge;
+ * left. And one split for the eye: what was typed wrong and undone, taken
+ * out of the refunds and the deposits given back, which hold it.
+ * close_cash() works all of it out again and is the judge;
  * tests/db/cash-screens.test.ts holds the two together for every example.
  * All amounts are whole minor units.
  */
@@ -33,12 +35,73 @@ export const figureKeys = [...movementKeys, "removed_before"] as const;
 export type FigureKey = (typeof figureKeys)[number];
 export type Figures = Record<FigureKey, number>;
 
-/** The movements that take cash out of the drawer: shown with a minus. */
-export const outgoing: readonly FigureKey[] = [
+/**
+ * What platform.undo_payment() took back is stored among these two; on the
+ * screen it has a name of its own.
+ */
+const undoneIn = {
+  cash_refunds: "payment_undone",
+  deposit_cash_out: "deposit_undone",
+} as const;
+export type Undone = Record<keyof typeof undoneIn, number>;
+/** The lines as they are shown, in their order; the undone ones only when there is something. */
+export const lineKeys = [
+  "cash_in",
   "cash_refunds",
+  "payment_undone",
+  "cash_paid_out",
+  "cash_collected",
+  "deposit_cash_in",
+  "deposit_cash_out",
+  "deposit_undone",
+] as const;
+export type LineKey = (typeof lineKeys)[number];
+export const undoneLines: readonly LineKey[] = Object.values(undoneIn);
+
+/** The line a movement stands in. */
+export const lineOf = (row: Pick<CashRow, "bucket" | "undone">): LineKey =>
+  row.undone && row.bucket in undoneIn
+    ? undoneIn[row.bucket as keyof Undone]
+    : row.bucket;
+
+/** How much of the two figures was undone, by the rows they came with. */
+export function undoneOf(rows: CashRow[]): Undone {
+  const sum = (key: LineKey) =>
+    rows.reduce((n, r) => (lineOf(r) === key ? n + Math.abs(r.amount) : n), 0);
+  return {
+    cash_refunds: sum("payment_undone"),
+    deposit_cash_out: sum("deposit_undone"),
+  };
+}
+
+/** The figures as lines: together always what the database gave. */
+export function shownLines(
+  figures: Pick<Figures, MovementKey>,
+  undone: Undone,
+): Record<LineKey, number> {
+  // Read a moment later than the figures it may hold more than they do.
+  const payment = Math.min(undone.cash_refunds, figures.cash_refunds);
+  const deposit = Math.min(undone.deposit_cash_out, figures.deposit_cash_out);
+  return {
+    cash_in: figures.cash_in,
+    cash_refunds: figures.cash_refunds - payment,
+    payment_undone: payment,
+    cash_paid_out: figures.cash_paid_out,
+    cash_collected: figures.cash_collected,
+    deposit_cash_in: figures.deposit_cash_in,
+    deposit_cash_out: figures.deposit_cash_out - deposit,
+    deposit_undone: deposit,
+  };
+}
+
+/** The movements that take cash out of the drawer: shown with a minus. */
+export const outgoing: readonly (FigureKey | LineKey)[] = [
+  "cash_refunds",
+  "payment_undone",
   "cash_paid_out",
   "cash_collected",
   "deposit_cash_out",
+  "deposit_undone",
   "removed_before",
 ];
 
@@ -59,6 +122,8 @@ export type CashRow = {
   collected_by: string | null;
   /** A close already covers its day. */
   late: boolean;
+  /** It takes back an entry typed wrong (platform.undo_payment()). */
+  undone?: boolean;
 };
 
 /** platform.cash_close_preview()'s answer. */
@@ -87,7 +152,12 @@ export type CashPreview = {
   drawer_now: number | null;
   rows: CashRow[];
   dated_ahead: CashRow[];
-  other_takings: { method: string; received: number; refunded: number }[];
+  other_takings: {
+    method: string;
+    received: number;
+    refunded: number;
+    undone: number;
+  }[];
 };
 
 export type PreviewRead =
@@ -175,6 +245,9 @@ export type CloseState = {
   seen: Figures;
   /** The figures they replaced, when they moved while the form was open. */
   was: Figures | null;
+  /** How much of each was undone: only names the lines, never sent. */
+  undone: Undone;
+  undoneWas: Undone;
   typed: Record<CloseField, string>;
   /** "Already taken out" was typed by a person. */
   beforeTyped: boolean;
@@ -187,6 +260,7 @@ export type CloseState = {
 export function openClose(preview: CashPreview, key: string): CloseState {
   const float = preview.float_carried ?? preview.reopened_float;
   const { currency, figures } = preview;
+  const undone = undoneOf(preview.rows);
   return {
     key,
     currency,
@@ -196,6 +270,8 @@ export function openClose(preview: CashPreview, key: string): CloseState {
     reopened: preview.reopened_float,
     seen: figures,
     was: null,
+    undone,
+    undoneWas: undone,
     typed: {
       float: float === null ? "" : amountText(float, currency),
       drawer: "",
@@ -334,6 +410,8 @@ export function afterAnswer(state: CloseState, answer: Refused): CloseState {
       ...next,
       was: state.seen,
       seen,
+      undoneWas: state.undone,
+      undone: (answer.undone as Undone | undefined) ?? state.undone,
       typed: state.beforeTyped
         ? state.typed
         : { ...state.typed, before: beforeText(seen, state.currency) },

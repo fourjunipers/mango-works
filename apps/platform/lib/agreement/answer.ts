@@ -24,7 +24,9 @@ export type SignAnswer =
   | { kind: "terms_changed"; offer: Offer }
   | ({ kind: "invalid" } & Need)
   /** This page has signed already, with other words: look at the order. */
-  | { kind: "key_used" };
+  | { kind: "key_used" }
+  /** By link only: the link is good no more. Says nothing of a try before it. */
+  | { kind: "over" };
 
 const unknown = { kind: "unknown" } as const;
 
@@ -81,6 +83,7 @@ export async function understood(response: Response): Promise<SignAnswer> {
     case "hold_expired":
     case "key_used":
     case "try_again":
+    case "over":
       return { kind: body.reason };
     case "terms_changed": {
       const offer = offerOf(body.offer);
@@ -104,13 +107,15 @@ export async function understood(response: Response): Promise<SignAnswer> {
 /** Longer than the database's own limits, so an answer is rarely cut off. */
 const WITHIN = 30_000;
 
+/** `to`: another address than the shop's own device sends to (the customer's link has its own). */
 export async function sendSign(
   body: string,
   send: (url: string, init: RequestInit) => Promise<Response> = (url, init) => fetch(url, init),
+  to = "/api/agreement/sign",
 ): Promise<SignAnswer> {
   try {
     return await understood(
-      await send("/api/agreement/sign", {
+      await send(to, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body,

@@ -8,7 +8,9 @@
  *     still billed) are re-issued. Dead lines that do not come to ฿0 are
  *     refused charges_changed, in the app and in the database.
  *  2. A special price, a re-price, then a swap: the dry run and the write
- *     read the same price-change rules, the rental's and its extras'.
+ *     read the same price-change rules, the rental's and its extras'. Since
+ *     20270101004000 (one-order-page plan, 14.9) the rental's own ends with a
+ *     swap to another model: 2a, 2b and 288h have the new bike's list price.
  *  3. Mixed later months (one priced the same): later_periods_needed,
  *     nothing written, until issue 265 let it through (its own block).
  *  4. The rental's extras: the set and the end check cover them.
@@ -567,27 +569,27 @@ const carriedLines = (rentalId: string, from: Date) =>
 
 describe("item 2: a special price, re-priced beside paid months, then swapped", () => {
   for (const [daysAgo, right] of [
-    [10, 18_072],
-    [9, 18_270],
+    [10, 19_772],
+    [9, 20_020],
   ] as const)
-    it(`2a 10% off, list down to ฿280 (฿252, a difference with no money), swapped on day ${daysAgo + 1} to ฿500 (฿450 kept 10% off): ฿${right}; the 10% carried onto month 2`, async () => {
+    it(`2a 10% off, list down to ฿280 (฿252, a difference with no money), swapped on day ${daysAgo + 1} to another model at ฿500: ฿${right}; the 10% ends with the old bike, month 2 at ฿500`, async () => {
       const { o, dear, rental } = await specialRepriced(daysAgo, 280);
       const [, m2, end] = monthsOf(rental);
       const before = charges(o.orderId);
       const { answer } = await swap(o.orderId, rental, dear.units[0]);
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-      expect(billed(rental, m2)).toBe(thb(450) * daysBetween(m2, end));
+      expect(billed(rental, m2)).toBe(thb(500) * daysBetween(m2, end));
       expect(total(rental)).toBe(thb(right));
-      // The dry run and the write took the same rule: the 10% kept on month 2.
-      const carried = carriedLines(rental, new Date(m2));
-      expect(carried.length).toBeGreaterThan(0);
-      for (const l of carried) expect(l.carried).toBe(true);
+      // The dry run and the write took the same rule: none on month 2.
+      const later = carriedLines(rental, new Date(m2));
+      expect(later.length).toBeGreaterThan(0);
+      for (const l of later) expect(l).toEqual({ num: null, den: null, carried: false });
       noMoneyVoided(before, o.orderId);
     });
 
   for (const [daysAgo, right] of [
-    [10, 18_468],
-    [9, 18_630],
+    [10, 20_168],
+    [9, 20_380],
   ] as const)
     it(`2b the same with the list up to ฿320 (฿288), paid again (money on the difference), swapped on day ${daysAgo + 1}: ฿${right}`, async () => {
       const { o, dear, rental } = await specialRepriced(daysAgo, 320, true);
@@ -622,15 +624,16 @@ describe("item 2: a special price, re-priced beside paid months, then swapped", 
       expect(billed(bike, m2)).toBe(thb(500) * daysBetween(m2, end));
     });
 
-  it("the function body: the rules are set once, for the rental and its extras, before any charge is checked (no edit_charges())", () => {
+  it("the function body: the rules are set once, for the extras and, within the model, the rental, before any charge is checked (no edit_charges())", () => {
     const body = sqlValue(
       `select prosrc from pg_proc where oid = 'platform.swap_rental_unit(uuid,uuid,uuid,jsonb)'::regprocedure;`,
     );
     expect(body).not.toContain("edit_charges(");
     expect(body.split("set_price_change_rules(")).toHaveLength(2);
     expect(body.indexOf("set_price_change_rules(")).toBeLessThan(body.indexOf("store_charges("));
-    expect(body).toMatch(/set_price_change_rules\(\s*p_tenant_id, p_order_id, v_own, null/);
-    expect(body).toMatch(/price_change_rules_moved\(\s*p_tenant_id, p_order_id, v_own, null/);
+    expect(body).toMatch(/set_price_change_rules\(\s*p_tenant_id, p_order_id, v_carrying, null/);
+    expect(body).toMatch(/price_change_rules_moved\(\s*p_tenant_id, p_order_id, v_carrying, null/);
+    expect(body).toContain("v_carrying := case when v_other_model then array_remove(v_own, p_rental_id) else v_own end;");
   });
 });
 
@@ -1190,7 +1193,7 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
       });
 
   for (const daysAgo of [10, 9])
-    it(`288h a 10% staff price change (decision 4, carried), the new bike +20% over month 2 (day ${daysAgo + 1}): month 2 ฿324 a day, month 3 a pair at ฿270, the swap charge ฿0`, async () => {
+    it(`288h a 10% staff price change (not carried to another model), the new bike +20% over month 2 (day ${daysAgo + 1}): the swap charge ฿30 a day left, month 2 ฿360 and month 3 ฿300 a day at list`, async () => {
       const s = await mixed(daysAgo, {
         seasons: [{ bp: 2000, from: 1, to: 1 }],
         fresh: perDay(300),
@@ -1200,13 +1203,13 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
       const [d1, d2, d3] = [daysBetween(m1, m2), daysBetween(m2, m3), daysBetween(m3, end)];
       expect(bookedMonths(s)).toEqual([thb(270) * d1, thb(270) * d2, thb(270) * d3]);
       const booked = total(s.rental);
-      expect(figures(await priced(s, 2))).toEqual([
-        ["period", thb(270) * d3, 0],
-        ["difference", -thb(270) * d3, 0],
-        ["swap", 0, 0],
-        ["difference", thb(54) * d2, thb(54) * d2],
+      const now = thb(30) * leftInMonth1(s, daysAgo);
+      expect(figures(await priced(s, 0))).toEqual([
+        ["swap", now, now],
+        ["difference", thb(90) * d2, thb(90) * d2],
+        ["difference", thb(30) * d3, thb(30) * d3],
       ]);
-      expect(total(s.rental)).toBe(booked + thb(54) * d2);
+      expect(total(s.rental)).toBe(booked + now + thb(90) * d2 + thb(30) * d3);
     });
 
   for (const daysAgo of [10, 9])
@@ -1246,26 +1249,25 @@ describe("issue 288: a swap between bikes of the same list price bills the seaso
     });
 
   for (const daysAgo of [10, 9])
-    it(`288k the ฿0 case: a booking comped by a 100% price change, the new bike +20% over month 2 (day ${daysAgo + 1}): priced, every month ฿0 and the new bike's, nothing owed`, async () => {
+    it(`288k the ฿0 case: a booking comped by a 100% price change, which ends on a swap to another model (one-order-page plan, 14.9); the new bike +20% over month 2 (day ${daysAgo + 1}): ฿300 a day from now on, month 2 ฿360`, async () => {
       const s = await mixed(daysAgo, {
         seasons: [{ bp: 2000, from: 1, to: 1 }],
         fresh: perDay(300),
         bookWith: { priceChanges: [{ line: 0, amount: 0 }] },
       });
-      const [, m2] = s.months;
+      const [, m2, m3, end] = s.months;
+      const [d2, d3] = [daysBetween(m2, m3), daysBetween(m3, end)];
       expect(total(s.rental)).toBe(0);
+      const now = thb(300) * leftInMonth1(s, daysAgo);
       const added = await priced(s, 0);
       expect(added.map((c) => [c.kind, c.total])).toEqual([
-        ["swap", 0],
-        ["period", 0],
-        ["period", 0],
+        ["swap", now],
+        ["period", thb(360) * d2],
+        ["period", thb(300) * d3],
       ]);
-      expect(total(s.rental)).toBe(0);
-      expect(billedPeriodLines(s.rental, m2).map((l) => [l.product_id, l.amount])).toEqual([
-        [s.fresh.id, 0],
-        [s.fresh.id, 0],
-      ]);
-      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(0);
+      expect(total(s.rental)).toBe(now + thb(360) * d2 + thb(300) * d3);
+      expect(billedPeriodLines(s.rental, m2).map((l) => l.product_id)).toEqual([s.fresh.id, s.fresh.id]);
+      expect(dueOf(await viewOf(s.orderId)).dueNow).toBe(now);
     });
 
   for (const daysAgo of [10, 9])
@@ -2479,14 +2481,18 @@ describe("the reverse mix: the new app's request against 20261231000300's swap_r
     else expect(result?.written).toBe(0);
   });
 
-  it("2a special price, re-priced, swapped: refused (invalid_charge, raised), nothing written", async () => {
+  // Since a typed price ends with its vehicle (one-order-page plan, 14.9) the
+  // app sends no kept change to another model. The older body still refuses,
+  // now by its answer (charges_changed) and no longer raised (invalid_charge).
+  it("2a special price, re-priced, swapped to another model: refused (charges_changed), nothing written", async () => {
     const { o, dear, rental } = await specialRepriced(10, 280);
     const built = await swapRequest(o.orderId, rental, dear.units[0]);
     if (!built.ok) throw new Error(JSON.stringify(built));
     const before = written(o.orderId);
     const { failed, result } = againstPrior(o.orderId, rental, built.request);
-    expect(failed).toMatch(/invalid_charge/);
-    expect(result).toBeNull();
+    expect(failed).toBe("");
+    expect(result?.answer).toMatchObject({ ok: false, reason: "charges_changed" });
+    expect(result?.written).toBe(0);
     expect(written(o.orderId)).toBe(before);
   });
 

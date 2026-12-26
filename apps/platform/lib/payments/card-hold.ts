@@ -6,6 +6,7 @@ import { isOrderTryAgain } from "../try-again";
 import type { Engine } from "./engine";
 import { doHoldStep } from "./hold";
 import type { HoldAsked, HoldPage, HoldRead, PageClosed, StepAsked, StepWish } from "./hold-shown";
+import { readStaffLink } from "./link-staff";
 import { closeOrderPage, openPaymentPage } from "./open";
 import { checkOrderPayments, readOrderPayments } from "./order";
 import { standsOf, type OrderPage } from "./shown";
@@ -151,6 +152,11 @@ export async function askHoldStep(engine: Engine, db: Db, tenantId: string, wish
     if (asked?.reason === "not_held") return { ok: false, reason: NOT_HELD[asked.state ?? ""] ?? "nothing_held" };
     const reason = asked?.reason === "step_old" ? "step_open" : TOLD.find((r) => r === asked?.reason);
     if (!reason) return { ok: false, reason: "failed" };
+    if (reason === "page_open") {
+      // Whose page? One of the living link's goes when that is withdrawn.
+      const read = await readStaffLink(db, tenantId, order_id);
+      if (read.ok && read.link?.page_open) return { ok: false, reason: "link_page_open", linkId: read.link.id };
+    }
     const { held, open, left, amount, what: other } = asked as Partial<Extract<StepAsked, { ok: false }>>;
     return { ok: false, reason, held, open, left, amount, what: other };
   }

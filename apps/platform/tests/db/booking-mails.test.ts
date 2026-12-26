@@ -44,7 +44,7 @@ beforeAll(async () => {
   sqlValue(`insert into platform.pricing_settings (tenant_id, currency, deposit_mode)
     values ('${shop.id}', 'THB', 'per_product')
     on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode;`);
-  const made = await onlineBike(shop, 30);
+  const made = await onlineBike(shop, 40);
   bike = { id: made.id, name: sqlValue(`select name from platform.products where id = '${made.id}';`) };
   shopName = sqlValue(`select name from platform.tenants where id = '${shop.id}';`);
   // Only an extra with the tick "Ask where to bring it" keeps the hotel.
@@ -197,6 +197,28 @@ describe("a booking on the page", () => {
     expect(outbox(shop)).toEqual([]);
     sqlValue(`update platform.orders set status = 'booked' where id = '${id}';`);
     expect(outbox(shop)).toHaveLength(2);
+  });
+});
+
+describe("an address that sent an email back", () => {
+  it("a passing one: the next 'Booked' goes there. A lasting one: none does, and the shop's goes on", async () => {
+    const customer = { email: "comes-back@example.test" };
+    const report = async (id: string, lasting: boolean) => {
+      const row = sqlValue(`select id from platform.notification_outbox where dedupe_key = 'booking_confirmed:${id}';`);
+      const { error } = await service.rpc("mail_came_back" as never, { p_id: Number(row), p_to: [customer.email], p_why: "returned", p_lasting: lasting } as never);
+      expect(error).toBeNull();
+    };
+    const stands = (id: string) => ends(outbox(shop).filter((x) => x.payload.order_id === id));
+    const first = await booked({ customer });
+    await run();
+    await report(first.id, false);
+    const second = await booked({ customer });
+    await run();
+    expect(stands(second.id)).toEqual(["booking_confirmed sent -", "booking_new sent -"]);
+    await report(second.id, true);
+    const third = await booked({ customer });
+    await run();
+    expect(stands(third.id)).toEqual(["booking_confirmed cancelled address_returned", "booking_new sent -"]);
   });
 });
 
@@ -463,6 +485,20 @@ describe("Canceled, on Send", () => {
     expect(await standing(id)).toBe("sent");
     expect(await press(id)).toMatchObject({ ok: true, state: "sent" });
     expect(outbox(shop, "booking_canceled")).toHaveLength(1);
+  });
+
+  it("counts among the shop's 50 a day by hand, and is refused after them; 'Booked' is not", async () => {
+    const { id, customer } = await booked();
+    await cancelIt(id);
+    sqlValue(`insert into platform.notification_outbox (tenant_id, customer_id, kind, recipient, dedupe_key, payload)
+      select '${shop.id}', '${customer}', 'paper', 'customer', 'paper:filler-' || n, '{}' from generate_series(1, 50) n;
+      update platform.notification_outbox set status = 'sent', sent_at = now(), held_reason = null
+      where tenant_id = '${shop.id}' and kind = 'paper';`);
+    expect(await press(id)).toEqual({ ok: false, reason: "too_many_today" });
+    expect(outbox(shop).filter((x) => x.kind === "booking_canceled")).toEqual([]);
+    const next = await booked();
+    await run();
+    expect(outbox(shop).filter((x) => x.payload.order_id === next.id).map((x) => x.status)).toEqual(["sent", "sent"]);
   });
 
   it("restored before it left: not sent; canceled again: offered again", async () => {

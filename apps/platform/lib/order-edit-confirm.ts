@@ -61,6 +61,7 @@ export type Confirmed =
 export type ConfirmSend = (
   fn:
     | "change_rental_dates"
+    | "change_line_price"
     | "cancel_rental"
     | "swap_order_coupon"
     | "extend_rental"
@@ -563,7 +564,7 @@ export async function confirmEarly(
   asked: Date | "now",
   pricedAt: Date,
   leftover: LeftoverChoice,
-  price: PriceChoice,
+  price: PriceChoice | undefined,
   shown: ShownEarly,
   send: ConfirmSend,
   /** "check_in", as the database takes it (check-out PR 3); null: none. */

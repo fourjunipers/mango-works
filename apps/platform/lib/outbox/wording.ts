@@ -9,6 +9,7 @@ import { createTranslator } from "next-intl";
 import en from "@/messages/en.json";
 import th from "@/messages/th.json";
 import { isBookingMail, wordBookingMail } from "./booking-mail";
+import { isPaperMail, wordPaperMail } from "./paper-mail";
 import type { StartedMessage } from "./types";
 
 export type Worded = { subject: string; text: string; html: string };
@@ -56,6 +57,7 @@ export function wordMessage(
   site: string | null = null,
 ): Worded {
   if (isBookingMail(message)) return wordBookingMail(message, site);
+  if (isPaperMail(message)) return wordPaperMail(message);
   const language = emailLanguage(message.language);
   const t = createTranslator({
     locale: language,

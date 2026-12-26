@@ -10,11 +10,12 @@ import {
   afterAnswer,
   closeMeaning,
   closeRequest,
-  figureKeys,
   floatFlag,
+  lineKeys,
   openClose,
   outgoing,
   readClose,
+  shownLines,
   takenOutAsk,
   typeInto,
   type CashPreview,
@@ -169,10 +170,20 @@ export function CloseView({
           day: state.carriedFrom ? day(state.carriedFrom) : "",
         })
       : t(state.reopened === null ? "close.firstFloat" : "close.floatReopened");
-  const changed = state.was
-    ? figureKeys.filter((key) => state.was![key] !== seen[key])
+  const lines = {
+    ...shownLines(seen, state.undone),
+    removed_before: seen.removed_before,
+  };
+  const before = state.was && {
+    ...shownLines(state.was, state.undoneWas),
+    removed_before: state.was.removed_before,
+  };
+  const changed = before
+    ? ([...lineKeys, "removed_before"] as const).filter(
+        (key) => before[key] !== lines[key],
+      )
     : [];
-  const signed = (key: (typeof figureKeys)[number], minor: number) =>
+  const signed = (key: keyof typeof lines, minor: number) =>
     money(outgoing.includes(key) && minor !== 0 ? -minor : minor);
 
   return (
@@ -204,7 +215,7 @@ export function CloseView({
             </Hint>
           </div>
         )}
-        {state.was && (
+        {before && (
           <table
             data-testid="figures-changed"
             className="mt-3 w-full rounded-md border border-highlight-border bg-highlight text-sm text-highlight-foreground"
@@ -227,10 +238,10 @@ export function CloseView({
                     {t(`lines.${key}`)}
                   </th>
                   <td className="p-2 text-right tabular-nums">
-                    {signed(key, state.was![key])}
+                    {signed(key, before[key])}
                   </td>
                   <td className="p-2 text-right font-semibold tabular-nums">
-                    {signed(key, seen[key])}
+                    {signed(key, lines[key])}
                   </td>
                 </tr>
               ))}
@@ -241,6 +252,7 @@ export function CloseView({
           <Movements
             figures={seen}
             groups={[]}
+            undone={state.undone}
             slug={slug}
             currency={currency}
             timezone={timezone}

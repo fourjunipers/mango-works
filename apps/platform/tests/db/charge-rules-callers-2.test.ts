@@ -487,11 +487,11 @@ describe("issue 152: added and late days after a swap", () => {
       expect(await addedDay(o, end)).toBe(thb(300));
     });
 
-    // A staff price change on the rental wins over the floor (as decided
-    // before): the free booking's 100% change is carried, ฿0.
-    it("a free booking (a ฿0 price change), ฿0 typed to ฿500, then a 1-day extend: ฿0, the change carried", async () => {
+    // A price typed for the old bike ends with it on a swap to another model
+    // (one-order-page plan, 14.9): the floor, as with the discount above.
+    it("a free booking (a ฿0 price change), ฿0 typed to ฿500, then a 1-day extend: ฿300, the change not carried", async () => {
       const { o, end } = await swappedTo(dear.id, "manual", { manualExtra: 0, priceChange: 0 });
-      expect(await addedDay(o, end)).toBe(0);
+      expect(await addedDay(o, end)).toBe(thb(300));
     });
 
     it("a ฿300 booking at 10% off (฿270), ฿0 typed to ฿500, then a 1-day extend: ฿270", async () => {

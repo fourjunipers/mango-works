@@ -1,10 +1,10 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
-import type { StoredCharge, StoredLine } from "@mango/booking/order-edits";
+import type { StoredCharge } from "@mango/booking/order-edits";
 import type { OtherOrderView, RentalStage } from "./order-view";
 import type { OrderViewRead } from "./order-view-read";
 import type { OverlapCandidate } from "./order-refusals";
-import type { PricedLine } from "./booked-lines";
+import type { PriceLine } from "./line-price-change";
 import type { LedgerRow } from "./order-page";
 import { keysetPages } from "@mango/db/paged";
 import { compareKey } from "./row-order";
@@ -144,8 +144,10 @@ export async function readStoredCharges(
   db?: Client,
 ): Promise<
   (Omit<StoredCharge, "lines"> & {
-    lines: (StoredLine & PricedLine)[];
+    lines: PriceLine[];
     kind: string;
+    /** The call that wrote it (order_charges.batch). */
+    batch: number;
     deposit: number;
     due_at: string | null;
     created_at: string;
@@ -158,7 +160,7 @@ export async function readStoredCharges(
       const page = supabase
         .from("order_charges")
         .select(
-          "id, kind, status, total, tax_total, deposit, rate_groups, due_at, created_at, snapshot",
+          "id, kind, status, total, tax_total, deposit, rate_groups, due_at, created_at, batch, snapshot",
           { count: "exact" },
         )
         .eq("tenant_id", tenantId)
@@ -174,7 +176,7 @@ export async function readStoredCharges(
       const page = supabase
         .from("order_lines")
         .select(
-          "id, position, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, included_quantity, list_price, season_total, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount, deposit, snapshot",
+          "id, position, charge_id, rental_id, kind, product_id, product_type, period_start, period_end, quantity, included_quantity, charged_quantity, list_price, season_total, discount_total, amount, tax_rate_bp, tax_profile_id, tax_profile_name, tax_inclusive, tax_amount, deposit, snapshot, note, closed_at, price_change_num, price_change_den, override_reason",
           { count: "exact" },
         )
         .eq("tenant_id", tenantId)
@@ -195,6 +197,7 @@ export async function readStoredCharges(
   return charges.map((c) => ({
     id: c.id,
     kind: c.kind,
+    batch: Number(c.batch),
     due_at: c.due_at,
     created_at: c.created_at,
     snapshot: c.snapshot,
@@ -206,10 +209,9 @@ export async function readStoredCharges(
     lines: lines
       .filter((l) => l.charge_id === c.id)
       .map((l) => {
-        // The key and the order are the read's, not the line's.
-        const { charge_id, id, position, ...line } = l;
+        // Its charge and the order of the read are not the line's.
+        const { charge_id, position, ...line } = l;
         void charge_id;
-        void id;
         void position;
         return line;
       }),
@@ -233,7 +235,7 @@ export async function readOrderLedger(
     const page = supabase
       .from("payments")
       .select(
-        "id, kind, method, amount, deposit_source_id, refunds_payment_id, received_at",
+        "id, kind, method, amount, deposit_source_id, refunds_payment_id, received_at, typed_wrong",
         { count: "exact" },
       )
       .eq("tenant_id", tenantId)

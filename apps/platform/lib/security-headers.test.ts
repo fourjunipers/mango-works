@@ -51,6 +51,13 @@ describe("security headers on every response", () => {
 });
 
 describe("the page an emailed sign-in link opens", () => {
+  it("a payment link's address: the same, for the link and the way back", async () => {
+    const rules = (await config.headers?.()) ?? [];
+    const at = rules.findIndex((rule) => rule.source === "/pay/link/:path*");
+    expect(at).toBeGreaterThan(rules.findIndex((rule) => rule.source === "/:path*"));
+    expect(rules[at].headers).toEqual(rules.find((rule) => rule.source === "/auth/confirm")!.headers);
+  });
+
   it("the link in its address goes to no other site and no search engine, and the page is never stored", async () => {
     const rules = (await config.headers?.()) ?? [];
     // Next.js: of two rules for one path, the later one's value holds.

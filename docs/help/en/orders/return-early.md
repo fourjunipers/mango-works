@@ -31,6 +31,8 @@ If the reading is lower than the vehicle's current one, the dialog asks **"Are y
 
 If the rental has a special price (a discount for a long rental), the dialog first shows it: **Recalculate at the standard price for the days used**, **Keep the special price (the same % off) for the days used**, or, with **Change a price** on, **Set a new price** with its **New price for the days used** and an optional reason.
 
+If the rental has a price above the list, **Keep this price (the same % over) for the days used** stands first and is chosen. **Recalculate at the standard price for the days used** charges those days at the lower list price.
+
 The order's History shows **Returned early**. An early return has no late charge.
 
 ## Common problems

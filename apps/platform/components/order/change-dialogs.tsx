@@ -99,6 +99,7 @@ import { DepositSentence } from "./deposit-sentence";
 import type { DepositAfter } from "@/lib/deposit-rule";
 import { HandoverCheckFields, useHandoverChecks } from "./handover-check-fields";
 import { LateDiscountWords } from "./late-discount-words";
+import { SwapTypedPrice } from "./swap-typed-price";
 import { NextPickup } from "./next-pickup";
 import { RefusalMessage } from "./refusal";
 import { OrderSheet } from "./sheet";
@@ -1105,6 +1106,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
               {t("swap.lastChargedDay")}
             </p>
           )}
+          <SwapTypedPrice dropped={x.typedPriceDropped} option={x.option} money={p.f.money} />
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
           <Row testId="swap-charge" label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />
@@ -1231,8 +1233,9 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
   const at = picked ?? "now";
   const shownAt = picked ?? p.now.toISOString();
   const [leftover, setLeftover] = useState<LeftoverChoice | null>(null);
-  const [special, setSpecial] = useState<SpecialChoice>({ kind: "recalculate" });
-  const sentSpecial = sentChoiceOf(special, p.order.currency);
+  // None until staff choose: the server and the window take the same default.
+  const [special, setSpecial] = useState<SpecialChoice | null>(null);
+  const sentSpecial = special === null ? undefined : sentChoiceOf(special, p.order.currency);
   // Issue 234 R-B: priced at P (the preview says it), confirmed with P and
   // the figures shown; a Confirm refused total_changed, status_changed or
   // stale_price prices again.
@@ -1289,7 +1292,7 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
       {shownSpecial && (
         <SpecialPriceChoice
           special={shownSpecial}
-          value={special}
+          value={special ?? defaultSpecial(shownSpecial)}
           onChange={setSpecial}
           mayChangePrice={may.change_price}
           f={p.f}
@@ -1887,7 +1890,7 @@ function DatesBody(p: Inner) {
         <SpecialPriceChoice
           key={sp.rentalId}
           special={sp}
-          value={specials[sp.rentalId] ?? { kind: "recalculate" }}
+          value={specials[sp.rentalId] ?? defaultSpecial(sp)}
           onChange={(v) => setSpecials((now) => ({ ...now, [sp.rentalId]: v }))}
           mayChangePrice={mayOf(p.read).change_price}
           f={p.f}
@@ -1992,6 +1995,11 @@ type SpecialChoice =
   | { kind: "keep" }
   | { kind: "new"; amount: string; reason: string };
 
+/** The choice while staff have made none: a price above the list is kept (as defaultChoice() prices it). */
+export const defaultSpecial = (special: SpecialPrice): SpecialChoice => ({
+  kind: special.percentBp < 0 ? "keep" : "recalculate",
+});
+
 /** The choice as the action takes it; null while a new price is not a number yet. */
 function sentChoiceOf(choice: SpecialChoice, currency: string): SentPriceChoice | null {
   if (choice.kind !== "new") return choice.kind;
@@ -2004,9 +2012,10 @@ function sentChoiceOf(choice: SpecialChoice, currency: string): SentPriceChoice 
  * decision 2): "This rental has a special price (฿X for N days, P% off)."
  * Recalculate at the standard price for the days used (the default), keep
  * the same percentage off, or set a new price (members who may change a
- * price only; a reason optional, as on New order).
+ * price only; a reason optional, as on New order). A price above the list
+ * (one-order-page plan, 14.3) says so, and "keep" stands first.
  */
-function SpecialPriceChoice({
+export function SpecialPriceChoice({
   special,
   value,
   onChange,
@@ -2023,16 +2032,18 @@ function SpecialPriceChoice({
 }) {
   const t = useTranslations("OrderChanges.special");
   const ids = useId();
-  const options: SpecialChoice["kind"][] = mayChangePrice
-    ? ["recalculate", "keep", "new"]
-    : ["recalculate", "keep"];
+  const over = special.percentBp < 0;
+  const options: SpecialChoice["kind"][] = [
+    ...(over ? (["keep", "recalculate"] as const) : (["recalculate", "keep"] as const)),
+    ...(mayChangePrice ? (["new"] as const) : []),
+  ];
   return (
     <fieldset className="flex flex-col gap-1 rounded-lg border p-3" data-testid="special-price">
       <legend className="px-1 text-sm font-medium">
-        {t("intro", {
+        {t(over ? "introOver" : "intro", {
           amount: f.money(special.amount),
           days: special.days,
-          percent: f.percent(special.percentBp),
+          percent: f.percent(Math.abs(special.percentBp)),
         })}
       </legend>
       {options.map((kind) => (
@@ -2045,7 +2056,7 @@ function SpecialPriceChoice({
               onChange(kind === "new" ? { kind, amount: "", reason: "" } : { kind })
             }
           />
-          {t(kind)}
+          {t(kind === "keep" && over ? "keepOver" : kind)}
         </label>
       ))}
       {value.kind === "new" && (
@@ -2071,7 +2082,11 @@ function SpecialPriceChoice({
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        {value.kind === "recalculate" ? t("recalculateNote") : value.kind === "keep" ? t("keepNote") : t("newNote")}
+        {value.kind === "new"
+          ? t("newNote")
+          : value.kind === "keep"
+            ? t(over ? "keepOverNote" : "keepNote")
+            : t(over ? "recalculateOverNote" : "recalculateNote")}
       </p>
       <span className="sr-only">{currency}</span>
     </fieldset>

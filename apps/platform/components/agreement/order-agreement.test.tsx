@@ -1,18 +1,20 @@
 /** The Agreement card and the pickup form's line, in each state an order can be in. */
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import en from "@/messages/en.json";
 import type { OrderAgreements, SignedAgreement } from "@/lib/agreement/signed";
 import { AgreementCard, PickupAgreement, type OrderAgreementProps } from "./order-agreement";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), unstable_rethrow: () => {} }));
+
 const signed: SignedAgreement = {
   id: "a2", signed_at: "2026-12-24T17:30:00.000Z", language: "en", version: 3, signed_by: "Anna Berg", given_by_name: "Somchai",
   answer: "no", starts_at: "2026-12-25T03:00:00.000Z", ends_at: "2026-12-28T03:00:00.000Z", total: 90000, currency: "THB", decimals: 2,
-  differs: [], to_check: false, erased: false,
+  differs: [], to_check: false, erased: false, way: "device", withdrawn_at: null, withdrawn_by_name: null,
 };
 const read = (more: Partial<Extract<OrderAgreements, { read: true }>> = {}): OrderAgreements => ({
-  read: true, agreements: [], refused: null, noPlate: [], languages: ["en"], ...more,
+  read: true, agreements: [], refused: null, noPlate: [], languages: ["en"], nameOnOrder: "Anna Berg", link: null, sends: false, mayErase: false, ...more,
 });
 const add = () => {};
 function draw(agreements: OrderAgreements | null, more: Partial<OrderAgreementProps> = {}) {
@@ -99,5 +101,65 @@ describe("the Agreement card and the pickup line", () => {
       expect(html).toContain("couldn't be read");
       expect(html).not.toMatch(/Not signed|No signed/);
     }
+  });
+});
+
+describe("the link to the customer's phone", () => {
+  const link = { id: "l1", state: "open", until: "2026-12-26T03:00:00.000Z", made_at: "2026-12-25T03:00:00.000Z", made_by_name: "Somchai" } as const;
+  const byLink: SignedAgreement = { ...signed, way: "link" };
+
+  it("without the server's setting: no word of it, on the card and in the pickup form", () => {
+    for (const html of Object.values(draw(read({ link })))) expect(html).not.toMatch(/phone|link/i);
+  });
+  it("beside Give on the card, and not in the pickup form; not once a bike is out, nor when none can be given", () => {
+    const { card, pickup } = draw(read({ sends: true }));
+    expect(card).toContain("Send to the customer's phone");
+    expect(card.indexOf("Give to customer")).toBeLessThan(card.indexOf("Send to the customer"));
+    expect(pickup).not.toContain("Send to the customer");
+    expect(draw(read({ sends: true }), { pickedUp: true }).card).not.toContain("Send to the customer");
+    expect(draw(read({ sends: true, refused: "order_canceled" })).card).not.toContain("Send to the customer");
+  });
+  it("an open link: until when, in the shop's time, with Withdraw; an ended one: why, without it", () => {
+    const { card } = draw(read({ sends: true, link }));
+    expect(card).toContain("The link works until 26 December 2026, 10:00");
+    expect(card).toContain("Withdraw");
+    for (const [state, words] of [["withdrawn", "withdrawn"], ["expired", "run out"], ["pickup", "run out"], ["refused", "wrong tries"], ["customer", "another customer"], ["maker", "no longer works"]] as const) {
+      const ended = draw(read({ sends: true, link: { ...link, state } })).card;
+      expect(ended, state).toContain(words);
+      expect(ended, state).not.toContain("Withdraw<");
+    }
+    for (const state of ["signed", "newer", "replaced", "order"] as const)
+      expect(draw(read({ sends: true, link: { ...link, state } })).card, state).not.toMatch(/The link|Withdraw</);
+  });
+  it("signed by another name than the order's: both names in red, on the card and in the pickup form", () => {
+    const wrong = draw(read({ agreements: [{ ...byLink, signed_by: "Ben Example" }], nameOnOrder: "Anna Example" }));
+    for (const html of [wrong.card, wrong.pickup])
+      expect(html).toMatch(/<p[^>]*text-destructive[^>]*>Name on the order: Anna Example\. Signed by Ben Example/);
+  });
+  it("no name on the order: said in red, on the card and in the pickup form", () => {
+    const nameless = draw(read({ agreements: [{ ...byLink, signed_by: "Ben Example" }], nameOnOrder: null }));
+    for (const html of [nameless.card, nameless.pickup])
+      expect(html).toMatch(/<p[^>]*text-destructive[^>]*>No name on the order\. Signed by Ben Example/);
+  });
+  it("the same name in other capitals and spaces is no other name; on the shop's device staff saw who signed; an erased one isn't compared", () => {
+    for (const one of [{ ...byLink, signed_by: " anna  BERG" }, { ...signed, signed_by: "Ben Example" }, { ...byLink, signed_by: "Ben Example", erased: true }]) {
+      const { card, pickup } = draw(read({ agreements: [one] }));
+      expect(card + pickup).not.toContain("Name on the order");
+    }
+  });
+  it("Withdraw and erase: for owners and managers, for one signed by link", () => {
+    expect(draw(read({ agreements: [byLink], mayErase: true })).card).toContain("Withdraw and erase");
+    expect(draw(read({ agreements: [byLink] })).card).not.toContain("Withdraw and erase");
+    expect(draw(read({ agreements: [signed], mayErase: true })).card).not.toContain("Withdraw and erase");
+  });
+  it("a withdrawn one doesn't count: not signed, said below by whom it was withdrawn, and nothing to open", () => {
+    const gone: SignedAgreement = { ...byLink, signed_by: null, erased: true, withdrawn_at: "2026-12-25T04:00:00.000Z", withdrawn_by_name: "Olga" };
+    const { card, pickup } = draw(read({ agreements: [gone], mayErase: true }));
+    expect(card).toContain("Not signed yet");
+    expect(card).toContain("Withdrawn 25 December 2026, 11:00 by Olga");
+    expect(card).not.toMatch(/agreements\/a2|agreement\/a2|Withdraw and erase|null/);
+    expect(pickup).toContain("No signed agreement");
+    const before = { ...signed, id: "a1" };
+    expect(draw(read({ agreements: [gone, before] })).pickup).toContain("Signed by Anna Berg");
   });
 });

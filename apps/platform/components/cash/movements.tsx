@@ -3,12 +3,18 @@ import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
-  movementKeys,
+  lineKeys,
+  lineOf,
   outgoing,
+  shownLines,
+  undoneLines,
+  undoneOf,
   type CashRow,
   type Figures,
+  type LineKey,
   type MovementKey,
   type RowGroup,
+  type Undone,
 } from "@/lib/cash-close";
 import type { EntryDetails, Person } from "@/lib/cash-view";
 import { Line, useCashText, useWho } from "./bits";
@@ -104,29 +110,36 @@ export function useGroupTitle(currency: string, timezone: string) {
 
 /**
  * The figures as the database gave them, each opening to its entries by day.
- * Deposits stand under their own heading: they are never takings.
+ * Deposits stand under their own heading: they are never takings. What was
+ * typed wrong and undone has its own line, taken out of the refunds and the
+ * deposits given back.
  */
 export function Movements({
   figures,
   groups,
   title,
+  undone,
   ...shared
 }: Shared & {
   figures: Pick<Figures, MovementKey>;
   groups: { key: string; title: string | null; rows: CashRow[] }[];
   title?: string;
+  /** How much of the figures was undone, where their rows are not given. */
+  undone?: Undone;
 }) {
   const t = useTranslations("Cash");
+  const lines = shownLines(
+    figures,
+    undone ?? undoneOf(groups.flatMap((g) => g.rows)),
+  );
   const { money } = useCashText(shared.currency, shared.timezone);
-  const line = (key: MovementKey) => {
+  const line = (key: LineKey) => {
     const parts = groups
-      .map((g) => ({ ...g, rows: g.rows.filter((r) => r.bucket === key) }))
+      .map((g) => ({ ...g, rows: g.rows.filter((r) => lineOf(r) === key) }))
       .filter((g) => g.rows.length > 0);
     const count = parts.reduce((n, g) => n + g.rows.length, 0);
     const value = money(
-      outgoing.includes(key) && figures[key] !== 0
-        ? -figures[key]
-        : figures[key],
+      outgoing.includes(key) && lines[key] !== 0 ? -lines[key] : lines[key],
     );
     if (count === 0)
       return <Line key={key} label={t(`lines.${key}`)} value={value} />;
@@ -160,11 +173,12 @@ export function Movements({
       </details>
     );
   };
-  const deposits = movementKeys.filter((k) => k.startsWith("deposit"));
+  const shown = lineKeys.filter((k) => !undoneLines.includes(k) || lines[k]);
+  const deposits = shown.filter((k) => k.startsWith("deposit"));
   return (
     <div className="divide-y">
       {title && <h3 className="py-2 font-medium">{title}</h3>}
-      {movementKeys.filter((k) => !deposits.includes(k)).map(line)}
+      {shown.filter((k) => !deposits.includes(k)).map(line)}
       <div>
         <h3 className="pt-3 text-sm font-medium text-muted-foreground">
           {t("lines.deposits")}

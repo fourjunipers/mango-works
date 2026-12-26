@@ -28,11 +28,17 @@
  *    provider knows a key for 24 hours, so 23 hours after its first try the
  *    database lets a message go no more: "may have been sent".
  *
+ * A paper or an agreement goes along as a PDF, made here just before the send
+ * and kept nowhere. Its name and fingerprint are kept with the words: a retry
+ * makes it again and sends it only when it is the very same file.
+ *
  * A run is short: Netlify's timer, which calls the route, has 30 seconds.
  */
+import { createHash } from "node:crypto";
 import { retryAt } from "./backoff";
 import { isBookingMail, senderName } from "./booking-mail";
 import { outboxKey, type SenderConfig } from "./config";
+import { isPaperMail } from "./paper-mail";
 import { KeyUsedError } from "./transport";
 import type {
   EmailTransport,
@@ -79,10 +85,17 @@ const CALL_TIMEOUT_MS = 5_000;
  */
 export const LEASE_SECONDS = 120;
 
+/** Makes the PDF that a message carries. Throws when it can't. */
+export type AttachmentMaker = (
+  message: StartedMessage,
+) => Promise<{ name: string; pdf: Uint8Array }>;
+
 export type SendOptions = {
   config: SenderConfig;
   store: OutboxStore;
   transport: EmailTransport;
+  /** For papers and agreements; without it none of them goes. */
+  attach?: AttachmentMaker;
   /** The time the claim, the starts and the retries are dated with. */
   now?: () => Date;
   /** Elapsed time, in milliseconds, for the limits (a monotonic clock). */
@@ -145,6 +158,7 @@ export async function sendDueMessages(
     let outcome: Outcome | null = null;
     let message: StartedMessage;
     let words: SentWords | null = null;
+    let file: File | null = null;
     try {
       const answer = await store.start(id, attempt, beforeSending());
       if (!answer.ok) {
@@ -160,17 +174,36 @@ export async function sendDueMessages(
         outcome = { outcome: "failed", error: "channel_not_built" };
       else if (message.to.length === 0)
         outcome = { outcome: "failed", error: "no_address" };
-      else if (message.words) words = message.words;
-      else {
+      else if (message.words) {
+        words = message.words;
+        if (words.attachment) {
+          try {
+            file = await fileOf(message, options.attach);
+            // Other bytes under the same key would be another email.
+            if (file.sha256 !== words.attachment.sha256)
+              outcome = { outcome: "failed", error: "file_changed" };
+            else file.name = words.attachment.name;
+          } catch (cause) {
+            outcome = again(message.try, now(), cause);
+          }
+          if (outcome) words = null;
+        }
+      } else {
         try {
+          if (isPaperMail(message))
+            file = await fileOf(message, options.attach);
           words = {
-            // A customer who booked sees the shop as the sender.
+            // A customer who booked, or gets a paper, sees the shop as the sender.
             from:
-              message.recipient === "customer" && isBookingMail(message)
+              message.recipient === "customer" &&
+              (isBookingMail(message) || isPaperMail(message))
                 ? senderName(message.shop_name, from)
                 : from,
             reply_to: message.reply_to,
             ...wordMessage(message, options.config.site),
+            ...(file
+              ? { attachment: { name: file.name, sha256: file.sha256 } }
+              : {}),
           };
         } catch (cause) {
           // It reached nobody, so no try counts it. Its claims do: else it
@@ -212,6 +245,9 @@ export async function sendDueMessages(
             subject: words.subject,
             text: words.text,
             html: words.html,
+            ...(file
+              ? { attachment: { name: file.name, content: file.content } }
+              : {}),
             idempotencyKey: outboxKey(environment, id),
           },
           { timeoutMs: SEND_TIMEOUT_MS },
@@ -255,6 +291,21 @@ export async function sendDueMessages(
     ]++;
   }
   return report;
+}
+
+type File = { name: string; sha256: string; content: string };
+
+async function fileOf(
+  message: StartedMessage,
+  attach: AttachmentMaker | undefined,
+): Promise<File> {
+  if (!attach) throw new Error("nobody makes the file");
+  const { name, pdf } = await attach(message);
+  return {
+    name,
+    sha256: createHash("sha256").update(pdf).digest("hex"),
+    content: Buffer.from(pdf).toString("base64"),
+  };
 }
 
 const said = (cause: unknown) =>

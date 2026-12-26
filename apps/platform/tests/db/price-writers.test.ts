@@ -74,6 +74,7 @@ function args(fn: PriceWriter): Record<string, unknown> {
     case "save_order":
     case "add_to_order":
     case "change_rental_dates":
+    case "change_line_price":
     case "swap_order_coupon":
       return { ...base, p_order_id: orderId, p_request: {} };
     // An extra charge typed by staff (20270101002950): the request alone.

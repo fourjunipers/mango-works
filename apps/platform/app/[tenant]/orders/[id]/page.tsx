@@ -12,17 +12,22 @@ import {
   readUnitRenewals,
 } from "@/lib/order-data";
 import { readBookedMailFailed, readCanceledMail } from "@/lib/booking-mail-data";
+import { readOrderMails } from "@/lib/order-mail-data";
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
-import { mayCorrectReading } from "@/lib/roles";
+import { withLinePencils } from "@/lib/line-price-saved";
+import { mayCorrectReading, mayUndoPayment } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
+import { withUndone } from "@/lib/undo-payment";
+import { readUndoable } from "@/lib/undo-payment-data";
 import { readSavedCounts } from "@/lib/saved-counts-data";
+import { OrderPaymentLink } from "@/components/payments/order-payment-link";
 import { OrderPayments } from "@/components/payments/order-payments";
 import { OrderPageClient } from "./order-page-client";
 
@@ -73,7 +78,7 @@ export default async function OrderPage({
   if (read.order.status === "canceled")
     read.order.cancel_note = await readCancelNote(tenantId, id);
   const now = new Date();
-  const order = orderViewFrom(read, now);
+  const order = orderViewFrom(await withLinePencils(tenantId, read, now), now);
   // Tax and insurance of the vehicles still to be handed over, for the
   // pickup dialog's warnings (a warning only, never a block).
   const unitIds = [
@@ -84,7 +89,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements, mails, undoable] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -97,8 +102,11 @@ export default async function OrderPage({
     order.channel === "booking_page" && read.order.status === "booked" ? readBookedMailFailed(tenantId, id) : false,
     // Of a draft's lines, and of an order saved short: what is free now.
     readSavedCounts(tenantId, read),
-    readOrderAgreements(tenantId, id),
+    readOrderAgreements(tenantId, id, membership.role),
+    readOrderMails(tenantId, id),
+    mayUndoPayment(membership.role) ? readUndoable(tenantId, id) : [],
   ]);
+  order.payments.entries = withUndone(order.payments.entries, rows);
   return (
     <OrderPageClient
       slug={slug}
@@ -118,9 +126,12 @@ export default async function OrderPage({
       papers={papers}
       canceledMail={canceledMail}
       bookedMailFailed={bookedMailFailed}
+      mails={mails}
       payments={refundablePayments(rows)}
+      undoable={undoable}
       onlinePayments={<OrderPayments slug={slug} tenant={membership.tenant} orderId={id} />}
       justReserved={(await searchParams).reserved === "1"}
+      paymentLink={<OrderPaymentLink slug={slug} tenant={membership.tenant} orderId={id} />}
     />
   );
 }

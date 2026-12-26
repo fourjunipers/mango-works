@@ -102,7 +102,6 @@ describe("queue_due_messages: one runner", () => {
       JSON.parse(done.out.split("\n").find((l) => l.startsWith("{"))!),
     ).toMatchObject({
       ran: true,
-      end_of_rental: 0,
       overdue_staff: 3,
     });
     for (const r of rentals)
@@ -115,6 +114,11 @@ describe("queue_due_messages: one runner", () => {
   });
 
   it("eight runs released together: each message once, 0 deadlocks", async () => {
+    // The bikes of the test before are back: they are on no list.
+    const back = await sqlBackground(
+      `update platform.reservations set state = 'returned' where tenant_id = '${shop.id}' and state = 'out';`,
+    );
+    expect(back.failed).toBe("");
     const end = new Date("2035-11-12T10:00:00Z");
     const rentals = [];
     for (let i = 0; i < 4; i++)
@@ -127,7 +131,7 @@ describe("queue_due_messages: one runner", () => {
       );
     const before = deadlocks();
     const gate = await closedGate();
-    const now = plus(end, MINUTE);
+    const now = plus(end, DAY + 61 * MINUTE);
     const runs = Array.from({ length: 8 }, (_, i) =>
       sqlBackground(`
         begin;
@@ -143,10 +147,10 @@ describe("queue_due_messages: one runner", () => {
     });
     const ran = answers.filter((a) => a.ran);
     expect(ran.length).toBeGreaterThanOrEqual(1);
-    expect(ran.reduce((sum, a) => sum + a.end_of_rental, 0)).toBe(4);
+    expect(ran.reduce((sum, a) => sum + a.overdue_staff, 0)).toBe(4);
     for (const r of rentals)
       expect(
-        outbox(shop, "end_of_rental").filter(
+        outbox(shop, "overdue_staff").filter(
           (x) => x.payload.order_id === r.orderId,
         ),
       ).toHaveLength(1);

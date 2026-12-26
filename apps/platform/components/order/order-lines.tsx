@@ -13,6 +13,7 @@ import {
   type RentalStage,
   type RentalView,
 } from "@/lib/order-view";
+import type { SavedPencil } from "@/lib/line-price-words";
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate, When, type Tone } from "./bits";
 import { useChargeWords } from "./charge-words";
@@ -57,6 +58,7 @@ export function OrderLines({
   productAside,
   rentalBelow,
   removal,
+  linePrice,
   note,
 }: {
   order: OrderView;
@@ -68,6 +70,8 @@ export function OrderLines({
   rentalBelow?: (rental: RentalView) => ReactNode;
   /** The X at the end of the lines that can go. */
   removal?: LineRemoval;
+  /** The price of a line with a pencil (LinePriceSaved). */
+  linePrice?: (pencil: SavedPencil) => ReactNode;
   /** Under the lines: what was just removed. */
   note?: ReactNode;
 }) {
@@ -100,6 +104,7 @@ export function OrderLines({
           aside={productAside?.(r)}
           below={rentalBelow?.(r)}
           removal={removal}
+          linePrice={linePrice}
         />
       ))}
       {order.looseLines.length > 0 && (
@@ -124,6 +129,7 @@ function RentalBlock({
   aside,
   below,
   removal,
+  linePrice,
 }: {
   order: OrderView;
   rental: RentalView;
@@ -134,6 +140,7 @@ function RentalBlock({
   aside?: ReactNode;
   below?: ReactNode;
   removal?: LineRemoval;
+  linePrice?: (pencil: SavedPencil) => ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const step = dateEdit?.stepMinutes ?? defaultTimeStep;
@@ -252,7 +259,7 @@ function RentalBlock({
       </div>
       <div className="pb-2">
         {r.lines.map((l) => (
-          <SubLine key={l.id} order={order} line={l} f={f} rental={r} removal={removal} />
+          <SubLine key={l.id} order={order} line={l} f={f} rental={r} removal={removal} linePrice={linePrice} />
         ))}
       </div>
       {below}
@@ -282,13 +289,17 @@ function SubLine({
   f,
   rental,
   removal,
+  linePrice,
 }: {
   order: OrderView;
   line: LineView;
   f: OrderFormat;
   rental: RentalView | null;
   removal?: LineRemoval;
+  linePrice?: (pencil: SavedPencil) => ReactNode;
 }) {
+  // The price with its pencil says the list price itself.
+  const priced = l.pencil && linePrice ? linePrice(l.pencil) : null;
   const leaving = l.remove !== undefined && removal?.leaving === l.remove.rentalId;
   const t = useTranslations("OrderPage");
   const tChanges = useTranslations("OrderChanges");
@@ -366,7 +377,9 @@ function SubLine({
             {l.listPrice !== null && " · "}
           </span>
         )}
-        {l.listPrice !== null && (
+        {priced}
+        {priced && l.overrideReason}
+        {!priced && l.listPrice !== null && (
           <>
             {t.rich("lines.list", {
               amount: f.money(l.listPrice),

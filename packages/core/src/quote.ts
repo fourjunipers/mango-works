@@ -23,6 +23,7 @@
  */
 
 import { divideHalfUp } from "./price-list";
+import { MOST_ADDED } from "./price-change";
 import {
   continuationPrice,
   lateReturnPoint,
@@ -133,6 +134,8 @@ export type DiscountSource =
 /**
  * An already-decided discount. Whether a coupon applies (code, dates, uses,
  * customer, channel, minimum spend, products) is decided before the pricer.
+ * A staff amount, and only that, may be below 0: a price typed above the list
+ * (one-order-page plan, 14.5).
  */
 export type Discount = {
   id: string;
@@ -750,7 +753,8 @@ export function quote(input: QuoteInput): Quote {
         divideHalfUp(line.amount * percent, BP_SCALE),
       );
     } else {
-      if (typeof discount.amount !== "bigint" || discount.amount <= ZERO) {
+      const raises = discount.source === "staff" && typeof discount.amount === "bigint" && discount.amount < ZERO;
+      if (typeof discount.amount !== "bigint" || (discount.amount <= ZERO && !raises)) {
         bad(`Discount ${discount.id} must be more than 0`);
       }
       // A fixed amount is shared out over its lines in proportion, so each
@@ -758,8 +762,14 @@ export function quote(input: QuoteInput): Quote {
       // can't take more than the lines come to.
       const weights = targets.map((line) => line.amount);
       const available = weights.reduce((a, b) => a + b, ZERO);
-      const taken = discount.amount > available ? available : discount.amount;
-      shares = splitProportionally(taken, weights);
+      if (raises) {
+        if (-discount.amount > available * MOST_ADDED)
+          bad(`Discount ${discount.id} adds more than ten times the price`);
+        shares = splitProportionally(-discount.amount, weights).map((share) => -share);
+      } else {
+        const taken = discount.amount > available ? available : discount.amount;
+        shares = splitProportionally(taken, weights);
+      }
     }
     targets.forEach((line, index) => {
       const share = shares[index];

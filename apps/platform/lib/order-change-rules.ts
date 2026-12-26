@@ -271,16 +271,21 @@ export function swapChoicesFor(
  *  - `priced`: any other swap.
  * The same total over the rest is not enough: seasons in different months
  * (month 2 −฿600 on one, month 3 +฿600 on the other) are priced.
+ * A price staff typed on the rental never moves to another model (one-order-
+ * page plan, 14.9): with one (`typedPrice`) another product is never the same
+ * price, however the list prices compare, since the new bike goes at its own.
  * `old` and `new` are each period's prices after seasons; `oldList` and
  * `newList` its list prices.
  */
 export function swapKindOf(rest: {
   periods: readonly { old: bigint; new: bigint; oldList: bigint; newList: bigint }[];
   sameProduct: boolean;
+  typedPrice?: boolean;
 }): "same_price" | "last_charged_day" | "priced" {
   if (rest.periods.some((p) => p.old !== p.new)) return "priced";
   const nothingLeft = rest.periods.every((p) => p.oldList === ZERO && p.newList === ZERO);
-  return nothingLeft && !rest.sameProduct ? "last_charged_day" : "same_price";
+  if (rest.sameProduct) return "same_price";
+  return nothingLeft ? "last_charged_day" : rest.typedPrice ? "priced" : "same_price";
 }
 
 /**
@@ -442,9 +447,9 @@ export function laterDayOff(
   return day.seasonPrice - target;
 }
 
-/** num ÷ den in basis points, rounded half up (as the early return's percentBp). */
-export const basisPoints = (num: bigint, den: bigint) =>
-  Number((num * BigInt(10_000) + den / BigInt(2)) / den);
+/** num ÷ den in basis points, rounded half up (as the early return's percentBp); below 0 for a price above the list. */
+export const basisPoints = (num: bigint, den: bigint): number =>
+  num < ZERO ? -basisPoints(-num, den) : Number((num * BigInt(10_000) + den / BigInt(2)) / den);
 
 /**
  * The percent the Return dialog's words say the late charge includes

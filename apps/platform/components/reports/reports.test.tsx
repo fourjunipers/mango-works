@@ -130,6 +130,33 @@ describe("under a method filter", () => {
   });
 });
 
+describe("a payment and a deposit typed wrong and undone", () => {
+  const undone = summary({
+    by_method: [{ method: "cash", received: 727000, refunded: 30000, undone: 500000, net: 197000 }],
+    deposits: {
+      ...summary().deposits,
+      undone: 200000,
+      by_method: [{ method: "cash", taken: 500000, given_back: 0, undone: 200000 }],
+    },
+  });
+  it("each is a figure of its own, never among the refunds", () => {
+    const page = text(<SalesFigures slug="bsr" query={q()} period={day} read={ready(undone)} />);
+    expect(page).toContain("Received ฿7,270.00 · Refunded ฿300.00 · Undone ฿5,000.00");
+    expect(page).toContain("Deposit undone ฿2,000.00");
+    expect(page).toContain("Taken ฿5,000.00 · Given back ฿0.00 · Undone ฿2,000.00");
+  });
+  it("without one the word is not there", () => {
+    const page = text(<SalesFigures slug="bsr" query={q()} period={day} read={ready(summary())} />);
+    expect(page).not.toContain("ndone");
+  });
+  it.each([["en", en], ["th", th]] as const)("%s: its row in the list and in the file has its own name", (_, words) => {
+    expect(words.Reports.line.payment_undone).toBeTruthy();
+    expect(words.Reports.line.deposit_undone).toBeTruthy();
+    expect(words.Reports.line.payment_undone).not.toBe(words.Reports.line.refund);
+    expect(words.Reports.line.deposit_undone).not.toBe(words.Reports.line.deposit_given_back);
+  });
+});
+
 describe("the figures", () => {
   const page = text(<SalesFigures slug="bsr" query={q()} period={day} read={ready(summary())} />);
   it("the total, its VAT, before VAT, who paid, and the change", () => {

@@ -1241,7 +1241,7 @@ describe("issue 278: the coupon and the returning discount compared on the price
   // on a tie: "a coupon swap on an unpaid draft" > "the ฿135 code already on
   // the draft, entered again" above.
 
-  describe("a new price above what the line comes to in one way only (3 days to 2, A ฿600, B ฿600, ฿100 on B)", () => {
+  describe("a new price above what the line comes to in one way, or in both (3 days to 2, A ฿600, B ฿600, ฿100 on B)", () => {
     async function shortened(t: { d: number }, amount: number) {
       const { order, coupon } = await draftAB(t, { on: "B", off: { baht: 100 }, typed: { line: 0, baht: 450 }, total: 1250 });
       const ctx = await changeContext(owner() as never, shop.id, order.orderId);
@@ -1251,7 +1251,7 @@ describe("issue 278: the coupon and the returning discount compared on the price
       return { order, coupon, ctx, dates, choices };
     }
     for (const t of twins) {
-      it(`฿560 for A: above A with the returning discount (฿540), so that way is not on offer; ฿1,060 with the coupon${t.label}`, async () => {
+      it(`฿560 for A: above A with the returning discount (฿540): ฿1,060 with the coupon (1,060 vs 1,100)${t.label}`, async () => {
         const { order, coupon, ctx, dates, choices } = await shortened(t, 560);
         const b = await repriceBooking(ctx, { dates, priceChoice: choices });
         if (!b.ok) throw new Error(JSON.stringify(b));
@@ -1264,10 +1264,14 @@ describe("issue 278: the coupon and the returning discount compared on the price
         expect(confirmed.sent && confirmed.answer.ok).toBe(true);
         expect([orderTotal(order.orderId), couponOn(order.orderId)]).toEqual([thb(1060), kept(coupon, 100)]);
       });
-      it(`฿650 for A: above A both ways (฿600 and ฿540): price_too_high, nothing written${t.label}`, async () => {
+      it(`฿650 for A: above A both ways (฿600 and ฿540), on offer since one-order-page 14.5: ฿1,150 with the coupon; more than eleven times: price_over_limit, nothing written${t.label}`, async () => {
         const { order, ctx, dates, choices } = await shortened(t, 650);
         const before = written(order.orderId);
-        expect(await repriceBooking(ctx, { dates, priceChoice: choices })).toEqual({ ok: false, reason: "price_too_high" });
+        const b = await repriceBooking(ctx, { dates, priceChoice: choices });
+        if (!b.ok) throw new Error(JSON.stringify(b));
+        expect([b.repriced.total, b.repriced.couponOff ?? false]).toEqual([thb(1150), false]);
+        const tooMuch = new Map<string, PriceChoice>([[order.rentalIds[0], { amount: thb(6_601), reason: "" }]]);
+        expect(await repriceBooking(ctx, { dates, priceChoice: tooMuch })).toEqual({ ok: false, reason: "price_over_limit" });
         expect(written(order.orderId)).toBe(before);
       });
     }

@@ -308,6 +308,7 @@ export type Summary = {
     method: string;
     received: number;
     refunded: number;
+    undone: number;
     net: number;
   }[];
   kept: { from_deposits: number; from_holds: number };
@@ -315,9 +316,10 @@ export type Summary = {
   deposits: {
     taken: number;
     given_back: number;
+    undone: number;
     returned: number;
     kept: number;
-    by_method: { method: string; taken: number; given_back: number }[];
+    by_method: { method: string; taken: number; given_back: number; undone: number }[];
   };
   by_day: { day: string; rows: number; sales: number; vat: number }[];
   by_month: { month: string; rows: number; sales: number; vat: number }[];

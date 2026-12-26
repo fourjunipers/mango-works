@@ -1204,6 +1204,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_charges order_charges_guard platform_private.order_charges_guard",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
+      // The pencil on a saved order (20270101004020): "This month" on a line.
+      "order_lines order_lines_once platform_private.order_lines_once",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
       // The booking mails (20270101003910): "Booked" and the shop's, queued
@@ -1224,6 +1226,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // Stage 8 (20261205000100, Mark, 2 Dec 2026): when an order left
       // `archived`, so the archive job counts its days from then.
       "orders orders_unarchived_at platform_private.orders_unarchived_at",
+      // The payment link (20270101004080): it ends with its order.
+      "orders payment_links_order_closed platform_private.end_links_of_closed_order",
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
       "rentals rentals_canceled_at platform_private.rentals_canceled_at",
@@ -2362,7 +2366,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730); the inner parts, rules and guards are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730), the link's as well (20270101004050); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2378,15 +2382,24 @@ describe("the rental agreement's texts (20270101003400)", () => {
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      // The sender's, which draws the PDF for an email (20270101004070): the server's alone.
+      'platform.agreement_for_mail false false true false | true s search_path="",lock_timeout=6s',
       'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
+      'platform.make_agreement_link false true false false | true v search_path="",lock_timeout=6s',
       'platform.mark_agreement_checked false true false false | true v search_path="",lock_timeout=6s',
       'platform.order_agreements false true false false | true s search_path="",lock_timeout=6s',
       'platform.save_agreement_terms false true false false | true v search_path="",lock_timeout=6s',
       'platform.sign_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform.withdraw_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform.withdraw_agreement_link false true false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreement_details false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_details_differ false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_hash false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_of false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_state false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_unknown false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreement_link_until false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreement_offer_core false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreement_strokes_problem false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_texts_problem false false false false | false i search_path=""',
@@ -2396,7 +2409,28 @@ describe("the rental agreement's texts (20270101003400)", () => {
       'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.order_has_cover false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.require_agreement_secret false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.sign_agreement_core false false false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+
+  it("the link's two doors (20270101004050) are anon's alone, and refuse without our server's secret; nobody reads or writes the links", () => {
+    expect(
+      lines(`
+        select p.proname || ' ' || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' ' || array_to_string(p.proconfig, ',')
+        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like '%agreement%' order by 1;
+        select 'links ' || c.relrowsecurity || ' ' || (select count(*) from pg_policy p where p.polrelid = c.oid) || ' '
+          || (select count(*) from aclexplode(c.relacl) a where a.grantee <> c.relowner)
+        from pg_class c where c.oid = 'platform_private.agreement_links'::regclass;
+      `),
+    ).toEqual([
+      'show_agreement_link true false false false | true v search_path="",lock_timeout=6s',
+      'sign_agreement_link true false false false | true v search_path="",lock_timeout=6s',
+      "links true 0 0",
     ]);
   });
 
@@ -2450,6 +2484,30 @@ describe("the rental and its deposit in one call (20270101003690)", () => {
   });
 });
 
+describe("undo a payment (20270101004090)", () => {
+  it("undo_payment() and undoable_payments() are signed-in members' only (each checks for an owner or a manager itself), never the server's, a visitor's or PUBLIC's; the rule behind them is nobody's", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce((select string_agg(c, ',' order by c) from unnest(p.proconfig) c), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('undo_payment', 'undoable_payments', 'undo_refusal')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.undo_payment false true false false | true v lock_timeout=6s,search_path=""',
+      'platform.undoable_payments false true false false | true s search_path=""',
+      'platform_private.undo_refusal false false false false | true s search_path=""',
+    ]);
+  });
+});
+
 describe("the bike list (20270101003710)", () => {
   it("unit_choices() is signed-in members' only (it checks the role itself), never the server's, a visitor's or PUBLIC's; it is stable, runs as its owner and takes no setting but an empty search path", () => {
     expect(
@@ -2468,6 +2526,30 @@ describe("the bike list (20270101003710)", () => {
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       'platform.unit_choices false true false false | true s search_path=""',
+    ]);
+  });
+});
+
+describe("the pencil on a saved order (20270101004020)", () => {
+  it("change_line_price() is members' only (through platform_server on the new stack), never the service role's; its two helpers are nobody's", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('change_line_price', 'line_price_rest', 'order_lines_once')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.change_line_price false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      'platform_private.line_price_rest false false false false | false s search_path=""',
+      'platform_private.order_lines_once false false false false | true v search_path=""',
     ]);
   });
 });

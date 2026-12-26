@@ -37,11 +37,27 @@ const NEXT = join(REPO, "node_modules/next/dist/bin/next");
 /**
  * The pages and routes that draw a paper: the samples, and the route that
  * sends a real one (part 2.1), and the one that sends a rental agreement.
+ * Then everything that starts a run of the outbox's sender (sendSoon() and
+ * the timer's route): any run may meet a paper's email and draws its PDF.
+ * An order's actions do too: each may close a payment link's page, and money
+ * that turns out to have arrived there sends its email.
  */
 const DRAWS = [
   "app/api/papers/sample/route.js",
   "app/[tenant]/papers/[id]/pdf/route.js",
   "app/[tenant]/orders/[id]/agreement/[agreement]/pdf/route.js",
+  "app/[tenant]/dashboard/page.js",
+  "app/[tenant]/orders/[id]/page.js",
+  "app/api/outbox/send/route.js",
+  "app/api/payments/messages/[provider]/[account]/route.js",
+  "app/api/payments/work/route.js",
+  "app/book/[shop]/page.js",
+  "app/[tenant]/calendar/page.js",
+  "app/[tenant]/maintenance/units/[id]/page.js",
+  "app/[tenant]/new-order/page.js",
+  "app/[tenant]/settings/online-booking/page.js",
+  "app/pay/link/[secret]/page.js",
+  "app/pay/link/back/page.js",
 ];
 const SERVER = join(APP, ".next/server");
 const ROUTE = join(SERVER, DRAWS[0]!);

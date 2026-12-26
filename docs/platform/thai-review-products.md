@@ -3721,7 +3721,6 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
 | `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
 | `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
-| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
 | `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
 | `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
 | `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
@@ -4501,6 +4500,10 @@ Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pi
 | `CardHold.keep.takenNotInBooks` | {amount} taken, but not in the books yet: tell the manager. | หัก {amount} แล้ว แต่ยังไม่ได้บันทึกในบัญชี กรุณาแจ้งผู้จัดการ |
 | `CardHold.problem.page_open` | Close the payment page first. | กรุณาปิดหน้าชำระเงินก่อน |
 | `CardHold.problem.given_up` | It wasn't done: the whole hold still stands. You can ask again. | รายการนั้นไม่สำเร็จ วงเงินทั้งหมดยังกันอยู่ ส่งใหม่ได้ |
+| `CardHold.problem.link_page_open` | The customer has a payment page open. Withdraw the payment link first. | ลูกค้ากำลังเปิดหน้าชำระเงินอยู่ กรุณายกเลิกลิงก์ชำระเงินก่อน |
+| `CardHold.withdrawLink` | Withdraw the payment link | ยกเลิกลิงก์ชำระเงิน |
+| `CardHold.keep.linkWithdrawn` | The payment link is withdrawn. Now you can keep the money. | ยกเลิกลิงก์ชำระเงินแล้ว ตอนนี้คุณเก็บเงินได้ |
+| `CardHold.keep.linkNotWithdrawn` | The payment link couldn't be withdrawn. Try again. | ยกเลิกลิงก์ชำระเงินไม่สำเร็จ กรุณาลองใหม่ |
 | `OnlinePayments.stillHeld` | {amount} still held on a card | ยังกันวงเงิน {amount} ไว้บนบัตร |
 | `OnlinePayments.letGo` | Let go | ปล่อยวงเงิน |
 
@@ -4524,3 +4527,352 @@ Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pi
 | `Book.pay.changed` | The shop has changed this booking. If you have a question, write to us on WhatsApp. | ทางร้านเปลี่ยนแปลงการจองนี้แล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
 | `Book.pay.canceledTitle` | Canceled | ยกเลิกแล้ว |
 | `Book.pay.canceled` | This booking was canceled. If you have a question, write to us on WhatsApp. | การจองนี้ถูกยกเลิกแล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
+
+**A typed price ends with its own vehicle on a swap to another model (one-order-page plan, 14.9; 25 Dec 2026).** One line in the swap window, made of two sentences; the prices read as on New order ("฿220 ต่อวัน"). With "ไม่คิดเพิ่ม" or "ระบุจำนวนเอง" only the first sentence stands (26 Dec 2026); the help says so in one more sentence, and `orders/change-a-price.md` has "แม้จะพิมพ์ราคาปกติ" ("also when you type the list price").
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.swap.typedPrice.notCarried` | The price typed for the {name}, {price}, is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} ({price}) จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.notCarriedPlain` | The price typed for the {name} is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.newPrice` | {name}: list price {price}. | {name}: ราคาปกติ {price} |
+| `OrderChanges.swap.typedPrice.newPricePlain` | The {name} takes its list price. | {name} คิดตามราคาปกติ |
+
+Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed price and another model).
+
+**The pencil on a saved order (one-order-page plan, 14.4; 26 Dec 2026).** The price of a line of a reserved or running order, on the spot; under the field one sentence says what it does to the money. The words for the price itself are New order's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.linePrice.scopeLabel` | Which months | เดือนที่ใช้ราคานี้ |
+| `OrderPage.linePrice.scope.from` | From now on | ตั้งแต่นี้ไป |
+| `OrderPage.linePrice.scope.month` | This month | เฉพาะเดือนนี้ |
+| `OrderPage.linePrice.says.toPay` | {amount} more to pay | ต้องชำระเพิ่ม {amount} |
+| `OrderPage.linePrice.says.tooMuch` | {amount} too much paid | ชำระเกินมา {amount} |
+| `OrderPage.linePrice.says.lessToPay` | {amount} less to pay | ยอดที่ต้องชำระลดลง {amount} |
+| `OrderPage.linePrice.says.covered` | {amount} more, already paid | เพิ่มขึ้น {amount} ชำระไว้แล้ว |
+| `OrderPage.linePrice.says.moreThen` | {amount} more: {balance} to pay | เพิ่มขึ้น {amount}: ต้องชำระ {balance} |
+| `OrderPage.linePrice.says.lessThen` | {amount} less: {balance} too much paid | ลดลง {amount}: ชำระเกินมา {balance} |
+| `OrderPage.linePrice.working` | Working it out… | กำลังคำนวณ… |
+| `OrderPage.linePrice.save` | Save price | บันทึกราคา |
+| `OrderPage.linePrice.cancel` | Cancel | ยกเลิก |
+| `OrderPage.linePrice.refusal.price_over_limit` | That is more than eleven times the price. Check the number. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ โปรดตรวจสอบตัวเลข |
+| `OrderPage.linePrice.refusal.nothing_changed` | That is the price it has. | ราคานี้เป็นราคาปัจจุบันอยู่แล้ว |
+| `OrderPage.linePrice.refusal.price_change_not_allowed` | Changing the price needs the permission to change prices. Ask a manager. | การเปลี่ยนราคาต้องมีสิทธิ์เปลี่ยนราคา กรุณาติดต่อผู้จัดการ |
+| `OrderPage.linePrice.refusal.charges_changed` | This order just changed. Check the line and type the price again. | คำสั่งซื้อนี้เพิ่งมีการเปลี่ยนแปลง กรุณาตรวจสอบรายการแล้วพิมพ์ราคาอีกครั้ง |
+| `OrderPage.linePrice.refusal.total_changed` | The figures just changed. Check the new ones, then save. | ยอดเงินเพิ่งเปลี่ยน กรุณาตรวจสอบยอดใหม่แล้วบันทึก |
+| `OrderPage.linePrice.refusal.not_editable` | This order can’t be changed any more. | แก้ไขคำสั่งซื้อนี้ไม่ได้แล้ว |
+| `OrderPage.linePrice.refusal.rental_not_open` | This is back or canceled: its price can’t be changed any more. | รายการนี้คืนหรือยกเลิกแล้ว จึงเปลี่ยนราคาไม่ได้ |
+| `OrderPage.linePrice.refusal.no_answer` | No answer came back. Check the price on the line before you try again. | ไม่ได้รับคำตอบกลับ กรุณาตรวจสอบราคาในรายการก่อนลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.try_again` | Somebody else is working on this order. Try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้ กรุณาลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.other` | The price was not saved. Reload the page and try again. | ยังไม่ได้บันทึกราคา กรุณาโหลดหน้านี้ใหม่แล้วลองอีกครั้ง |
+| `OrderActions.history.linePrice` | Price of {name}: {price} | ราคาของ {name}: {price} |
+| `OrderActions.history.underList` | {percent} under the list | ต่ำกว่าราคาปกติ {percent} |
+| `OrderActions.history.overList` | {percent} over | สูงกว่าราคาปกติ {percent} |
+| `OrderActions.history.thisMonthOnly` | for this month only | เฉพาะเดือนนี้ |
+| `OrderActions.history.linePriceBack` | Price of {name} set back to the list price | เปลี่ยนราคาของ {name} กลับเป็นราคาปกติ |
+| `OrderActions.history.event.change_line_price` | Price changed | เปลี่ยนราคา |
+
+**A typed price may be higher than the list (one-order-page plan, 14.5; 25 Dec 2026).** `NewOrderForm.price.higher` is gone: a higher price is taken now.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.price.tooMuch` | That is more than eleven times the price. At most {price}. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ ใส่ได้ไม่เกิน {price} |
+| `OrderActions.refusal.price_over_limit` | That is more than eleven times the price. Check the number. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ โปรดตรวจสอบตัวเลข |
+| `OrderChanges.special.introOver` | This rental has a price above the list ({amount} for {days} days, {percent} over). | รายการเช่านี้มีราคาสูงกว่าราคาปกติ ({amount} สำหรับ {days} วัน สูงกว่า {percent}) |
+| `OrderChanges.special.keepOver` | Keep this price (the same % over) for the days used | คงราคานี้ (สูงกว่าราคาปกติเท่าเดิม) สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.keepOverNote` | The days used keep the same percentage over the list. | วันที่ใช้จริงคิดสูงกว่าราคาปกติในสัดส่วนเท่าเดิม |
+| `OrderChanges.special.recalculateOverNote` | The days used are charged at the standard price, which is lower. | วันที่ใช้จริงคิดตามราคาปกติ ซึ่งต่ำกว่า |
+| `OrderActions.history.priceChangeKeptOver` | Price change kept ({percent} over the list) | คงการเปลี่ยนราคาไว้ (สูงกว่าราคาปกติ {percent}) |
+
+Help, `docs/help/th/`: a sentence or a paragraph in `orders/create-an-order.md`, `orders/return-early.md`, `orders/change-rental-dates.md` and `orders/extend-a-rental.md`.
+
+## Restore and early pickup (26 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `before_pickup_time` had other words before.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.main.restoreOnline` | Restore | กู้คืน |
+| `OrderActions.refusal.unavailable_restore` | {name} isn't free for these dates any more. Nothing was changed. | {name} ไม่ว่างในช่วงวันที่นี้แล้ว ไม่มีอะไรเปลี่ยนแปลง |
+| `OrderActions.refusal.before_pickup_time` | This rental hasn't started yet. Press Pick up again, or change the dates first. | การเช่านี้ยังไม่เริ่ม กดรับรถอีกครั้ง หรือเปลี่ยนวันที่ก่อน |
+| `OrderActions.refusal.busy_before_start` | The bike has another booking or a repair before this rental starts. Choose another bike first. | รถคันนี้มีการจองอื่นหรือการซ่อมก่อนเวลาเริ่มเช่า โปรดเลือกรถคันอื่นก่อน |
+| `OrderActions.refusal.never_confirmed` | This booking was never paid or confirmed, so it can't be restored. Make a new order. | การจองนี้ยังไม่เคยชำระเงินหรือยืนยัน จึงกู้คืนไม่ได้ โปรดสร้างคำสั่งซื้อใหม่ |
+| `OrderActions.pickUp.early` | The rental starts at {time}. Pick up now? | การเช่าเริ่มเวลา {time} ส่งมอบรถตอนนี้เลยไหม |
+| `OrderActions.pickUp.changeDates` | Change dates | เปลี่ยนวันที่ |
+| `OrderActions.step.restore_online.title` | Restore booking | กู้คืนการจอง |
+| `OrderActions.step.restore_online.intro` | The bikes are reserved again, at the same price. The customer gets no email. | รถจะถูกจองอีกครั้งในราคาเดิม ลูกค้าจะไม่ได้รับอีเมล |
+| `OrderActions.step.restore_online.confirm` | Restore | กู้คืน |
+| `OrderActions.history.restoredBooked` | Restored and reserved | กู้คืนและจองแล้ว |
+| `OrderActions.step.restore.kept` | The {amount} you kept counts as paid again. | เงิน {amount} ที่ร้านเก็บไว้จะนับเป็นเงินที่ชำระแล้วอีกครั้ง |
+| `OrderPage.payments.keptBack`, `OrderActions.history.keptBack` | Kept money counts again | เงินที่เก็บไว้นับเป็นชำระแล้วอีกครั้ง |
+
+Help, `docs/help/th/orders/`: parts of `undo-archive-and-restore.md` and `pick-up-a-rental.md`, and a sentence in `cancel-a-rental-or-order.md`.
+
+## The rental agreement by link (26 Dec 2026)
+
+The customer's own phone (`AgreementLink`, `AgreementPage.link`) and the order (`Agreements`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `AgreementLink.title` | Rental agreement | สัญญาเช่า |
+| `AgreementLink.open` | Open your agreement | เปิดสัญญาของคุณ |
+| `AgreementLink.opening` | Opening… | กำลังเปิด… |
+| `AgreementLink.signed` | Signed. Thank you | เซ็นแล้ว ขอบคุณ |
+| `AgreementLink.over` | This page is over | หน้านี้ใช้ไม่ได้แล้ว |
+| `AgreementLink.askShop` | Ask the shop for a new link. | กรุณาขอลิงก์ใหม่จากร้าน |
+| `AgreementLink.tryLater` | Too many tries. Please try again in an hour. | ลองหลายครั้งเกินไป กรุณาลองใหม่ในอีกหนึ่งชั่วโมง |
+| `AgreementLink.unread` | The agreement couldn't be opened. | เปิดสัญญาไม่ได้ |
+| `AgreementLink.failed` | The link couldn't be opened. Please try again. | เปิดลิงก์ไม่ได้ กรุณาลองอีกครั้ง |
+| `AgreementLink.tryAgain` | Try again | ลองอีกครั้ง |
+| `AgreementLink.cut` | This link isn't complete. Open it again from the shop's message. | ลิงก์นี้ไม่ครบ กรุณาเปิดอีกครั้งจากข้อความของร้าน |
+| `AgreementLink.openAgain` | Open the link again from the shop's message. | กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementLink.turnOnJavaScript` | Turn on JavaScript to open your agreement. | กรุณาเปิดใช้ JavaScript เพื่อเปิดสัญญาของคุณ |
+| `AgreementPage.link.notRight` | Not right? Tell the shop before you sign. | ไม่ถูกต้องใช่ไหม กรุณาแจ้งร้านก่อนเซ็น |
+| `AgreementPage.link.said.signedOut` | Open the link again from the shop's message. | กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementPage.link.said.signInHint` | Then come back to this page. Everything typed is still here. | แล้วกลับมาที่หน้านี้ ทุกอย่างที่กรอกไว้ยังอยู่ |
+| `AgreementPage.link.said.notAllowed` | Nothing was signed. Please tell the shop. | ยังไม่ได้เซ็น กรุณาแจ้งร้าน |
+| `AgreementPage.link.said.wrongAddress` | Nothing was signed. Open the link again from the shop's message. | ยังไม่ได้เซ็น กรุณาเปิดลิงก์อีกครั้งจากข้อความของร้าน |
+| `AgreementPage.link.said.bad` | Nothing was signed. Please tell the shop. | ยังไม่ได้เซ็น กรุณาแจ้งร้าน |
+| `AgreementPage.link.said.unknownStaff` | Please ask the shop. | กรุณาสอบถามร้าน |
+| `AgreementPage.link.signed` | Signed. Thank you | เซ็นแล้ว ขอบคุณ |
+| `AgreementPage.link.changed` | The shop changed this booking. | ร้านได้เปลี่ยนการจองนี้ |
+| `AgreementPage.link.nothing` | Nothing was signed. | ยังไม่ได้เซ็น |
+| `AgreementPage.link.readAgain` | Read it again | อ่านอีกครั้ง |
+| `AgreementPage.link.keyUsed` | Something was signed already. | มีการเซ็นไปแล้ว |
+| `AgreementPage.link.over` | This page is over | หน้านี้ใช้ไม่ได้แล้ว |
+| `AgreementPage.link.askShop` | Please ask the shop. | กรุณาสอบถามร้าน |
+| `Agreements.otherName` | Name on the order: {order}. Signed by {name} | ชื่อในออเดอร์: {order} ผู้เซ็น: {name} |
+| `Agreements.withdrawn` | Withdrawn {time} | ยกเลิกแล้ว {time} |
+| `Agreements.withdrawnBy` | Withdrawn {time} by {name} | ยกเลิกแล้ว {time} โดย {name} |
+| `Agreements.noPlateSend` | No plate chosen for {names}. Send it anyway? | ยังไม่ได้เลือกทะเบียนรถสำหรับ {names} ส่งเลยหรือไม่ |
+| `Agreements.sendAnyway` | Send anyway | ส่งเลย |
+| `Agreements.link.send` | Send to the customer's phone | ส่งไปที่มือถือลูกค้า |
+| `Agreements.link.making` | Making the link… | กำลังสร้างลิงก์… |
+| `Agreements.link.ready` | The link works until {time}, for one signature. Send it to the customer only. | ลิงก์ใช้ได้ถึง {time} เซ็นได้หนึ่งครั้ง ส่งให้ลูกค้าเท่านั้น |
+| `Agreements.link.onlyNow` | You see it only now. | ลิงก์จะแสดงเฉพาะตอนนี้ |
+| `Agreements.link.label` | Link | ลิงก์ |
+| `Agreements.link.share` | Send | ส่ง |
+| `Agreements.link.copy` | Copy link | คัดลอกลิงก์ |
+| `Agreements.link.copied` | Copied | คัดลอกแล้ว |
+| `Agreements.link.copyFailed` | It couldn't be copied. Press and hold the link. | คัดลอกไม่ได้ กรุณากดค้างที่ลิงก์ |
+| `Agreements.link.open` | The link works until {time}. | ลิงก์ใช้ได้ถึง {time} |
+| `Agreements.link.withdraw` | Withdraw | ยกเลิกลิงก์ |
+| `Agreements.link.ended.withdrawn` | The link was withdrawn. | ลิงก์ถูกยกเลิกแล้ว |
+| `Agreements.link.ended.over` | The link has run out. | ลิงก์หมดอายุแล้ว |
+| `Agreements.link.ended.refused` | The link ended after too many wrong tries. | ลิงก์สิ้นสุดแล้วเพราะลองผิดหลายครั้งเกินไป |
+| `Agreements.link.ended.customer` | The link ended: this order has another customer now. | ลิงก์สิ้นสุดแล้ว เพราะออเดอร์นี้เปลี่ยนลูกค้า |
+| `Agreements.link.ended.maker` | The link no longer works. Send a new one. | ลิงก์ใช้ไม่ได้แล้ว กรุณาส่งลิงก์ใหม่ |
+| `Agreements.link.erase` | Withdraw and erase | ยกเลิกและลบข้อมูล |
+| `Agreements.link.eraseAsk` | This agreement then counts no more, and the name, the details and the signature are erased. It can't be undone. | สัญญานี้จะไม่มีผลอีกต่อไป และชื่อ ข้อมูล และลายเซ็นจะถูกลบ ไม่สามารถย้อนกลับได้ |
+| `Agreements.link.eraseYes` | Erase | ลบ |
+| `Agreements.link.problem.pickup_passed` | The pickup time has passed. Give it to the customer on your device. | เลยเวลารับรถแล้ว กรุณาให้ลูกค้าเซ็นบนเครื่องของคุณ |
+| `Agreements.link.problem.too_many_links` | This shop has too many open links. Withdraw one first. | ร้านนี้มีลิงก์ที่ยังเปิดอยู่มากเกินไป กรุณายกเลิกลิงก์อื่นก่อน |
+| `Agreements.link.problem.signed` | The customer signed meanwhile. | ลูกค้าเซ็นไปแล้วในระหว่างนี้ |
+| `Agreements.link.problem.not_allowed` | Your role can't do this. | บทบาทของคุณทำสิ่งนี้ไม่ได้ |
+| `Agreements.link.problem.try_again` | This order is busy. Please try again. | ออเดอร์นี้กำลังถูกใช้งาน กรุณาลองอีกครั้ง |
+| `Agreements.link.problem.unknown` | No answer came back. Load the page again. | ไม่ได้รับคำตอบ กรุณาโหลดหน้าใหม่ |
+| `Agreements.link.problem.other` | That didn't work. Load the page again. | ทำไม่สำเร็จ กรุณาโหลดหน้าใหม่ |
+| `Agreements.noNameOnOrder` | No name on the order. Signed by {name} | ไม่มีชื่อในออเดอร์ ผู้เซ็น: {name} |
+| `Agreements.link.eraseOutAsk` | A bike is out on this agreement. The signature and the name are gone for good. Erase it? | รถในสัญญานี้ยังอยู่กับลูกค้า ลายเซ็นและชื่อจะหายไปถาวร ต้องการลบหรือไม่ |
+| `Agreements.link.problem.not_set_up` | This isn't set up yet | ยังไม่ได้ตั้งค่าส่วนนี้ |
+
+Help, `docs/help/th/orders/sign-the-rental-agreement.md`: the part "บนมือถือของลูกค้าเอง".
+
+## Papers and late rentals by email, Messages (26 Dec 2026)
+
+`Emails.paper.*` is what a customer reads; the rest is for staff. The four words of Settings › Orders are changed ones.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderMail.send` | Send by email | ส่งทางอีเมล |
+| `OrderMail.sendNow` | Send | ส่ง |
+| `OrderMail.again` | Send again | ส่งอีกครั้ง |
+| `OrderMail.sending` | Sending… | กำลังส่ง… |
+| `OrderMail.to` | This email goes to | อีเมลนี้จะส่งถึง |
+| `OrderMail.noEmail` | The customer has no email address. Add it to the customer first. | ลูกค้าไม่มีอีเมล กรุณาเพิ่มอีเมลให้ลูกค้าก่อน |
+| `OrderMail.noReply` | Your shop has no email address for the customer's answer, so nothing can be sent. | ร้านของคุณยังไม่มีอีเมลสำหรับรับคำตอบจากลูกค้า จึงยังส่งไม่ได้ |
+| `OrderMail.toLocations` | Add it in Locations | เพิ่มได้ที่ สาขา |
+| `OrderMail.checkAddress` | Check the address well. | กรุณาตรวจอีเมลให้ดี |
+| `OrderMail.state.waiting` | Email waiting to be sent. | อีเมลกำลังรอส่ง |
+| `OrderMail.state.sent` | Emailed {time}. | ส่งอีเมลแล้ว {time} |
+| `OrderMail.state.returned` | The email came back. | อีเมลถูกตีกลับ |
+| `OrderMail.state.unclear` | We don't know if the email arrived. | ไม่แน่ใจว่าอีเมลถึงลูกค้าหรือไม่ |
+| `OrderMail.state.not_sent` | The email wasn't sent. | อีเมลไม่ได้ถูกส่ง |
+| `OrderMail.refused.other_customer` | Made for another customer, so it can't be emailed. | ออกให้ลูกค้าคนอื่น จึงส่งทางอีเมลไม่ได้ |
+| `OrderMail.refused.to_check` | Check it first, then it can be emailed. | ตรวจสอบก่อน แล้วจึงส่งทางอีเมลได้ |
+| `OrderMail.address.returned` | An email to this address came back. Is it right? | อีเมลที่ส่งไปที่อยู่นี้เคยถูกตีกลับ ที่อยู่ถูกต้องหรือไม่ |
+| `OrderMail.address.complained` | This address reported an email from you as spam. | ที่อยู่นี้เคยแจ้งว่าอีเมลของร้านเป็นสแปม |
+| `OrderMail.ask.sent` | It was emailed already, {time}. Send it once more? | ส่งทางอีเมลไปแล้ว {time} ต้องการส่งอีกครั้งหรือไม่ |
+| `OrderMail.ask.unclear` | We don't know if the last one arrived. The customer may get it twice. | ไม่แน่ใจว่าอีเมลครั้งก่อนถึงหรือไม่ ลูกค้าอาจได้รับซ้ำ |
+| `OrderMail.refusal.email_changed` | The customer's address has changed. Look at it again, then press Send. | อีเมลของลูกค้าเปลี่ยนแล้ว ตรวจดูอีกครั้งแล้วกดส่ง |
+| `OrderMail.refusal.nothing_to_send` | This can't be sent any more: the order has changed. Nothing was sent. | ส่งไม่ได้แล้ว เพราะออเดอร์เปลี่ยนไป ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.already_sent` | It was sent already. Look at it again before you send it once more. | ส่งไปแล้ว กรุณาตรวจดูก่อนส่งอีกครั้ง |
+| `OrderMail.refusal.may_have_been_sent` | The last one may have arrived. Look at it again before you send it once more. | อีเมลครั้งก่อนอาจถึงแล้ว กรุณาตรวจดูก่อนส่งอีกครั้ง |
+| `OrderMail.refusal.not_allowed` | Your role can't send emails to customers. | สิทธิ์ของคุณส่งอีเมลถึงลูกค้าไม่ได้ |
+| `OrderMail.refusal.try_again` | Someone else is working on this order. Nothing was sent: try again. | มีคนอื่นกำลังทำออเดอร์นี้อยู่ ยังไม่ได้ส่ง ลองอีกครั้ง |
+| `OrderMail.refusal.no_answer` | No answer came back. Press Send again: the customer still gets it only once. | ไม่ได้รับคำตอบ กดส่งอีกครั้งได้ ลูกค้าจะได้รับเพียงครั้งเดียว |
+| `OrderMail.refusal.sending_off` | Emails are switched off now. Nothing was sent. | ตอนนี้ปิดการส่งอีเมลอยู่ ยังไม่ได้ส่ง |
+| `OrderMail.refusal.other` | It could not be sent. Nothing was sent. | ส่งไม่ได้ ยังไม่ได้ส่งอะไร |
+| `OrderMail.top.returned` | An email to {email} came back. Ask the customer for the right address. Until it is changed, no email goes there by itself. | อีเมลที่ส่งถึง {email} ถูกตีกลับ กรุณาถามอีเมลที่ถูกต้องจากลูกค้า ระบบจะไม่ส่งอีเมลอัตโนมัติไปที่นี่จนกว่าจะเปลี่ยน |
+| `OrderMail.top.complained` | {email} reported an email from you as spam. Until the address is changed, no email goes there by itself. | {email} แจ้งว่าอีเมลของร้านเป็นสแปม ระบบจะไม่ส่งอีเมลอัตโนมัติไปที่นี่จนกว่าจะเปลี่ยนอีเมล |
+| `OrderMail.late.end_of_rental` | The rental has ended. | การเช่าสิ้นสุดแล้ว |
+| `OrderMail.late.overdue_customer` | The rental is overdue. | การเช่าเกินกำหนดคืนแล้ว |
+| `OrderMail.lateList.title` | Remind customers by email | เตือนลูกค้าทางอีเมล |
+| `OrderMail.lateList.ended` | Rental ended | การเช่าสิ้นสุดแล้ว |
+| `OrderMail.lateList.days` | {days, plural, one {# day late} other {# days late}} | {days, plural, other {เกินกำหนด # วัน}} |
+| `OrderMail.lateList.order` | Order #{number} | ออเดอร์ #{number} |
+| `OrderMail.messages` | {count, plural, one {Messages (#)} other {Messages (#)}} | {count, plural, other {ข้อความ (#)}} |
+| `OrderMail.kind.booking_confirmed` | Booked | ยืนยันการจอง |
+| `OrderMail.kind.booking_new` | New online booking | การจองออนไลน์ใหม่ |
+| `OrderMail.kind.booking_canceled` | Booking canceled | ยกเลิกการจอง |
+| `OrderMail.kind.end_of_rental` | Rental ended | การเช่าสิ้นสุด |
+| `OrderMail.kind.overdue_customer` | Rental overdue | เกินกำหนดคืน |
+| `OrderMail.kind.overdue_staff` | Overdue alert | แจ้งเตือนเกินกำหนด |
+| `OrderMail.kind.paper` | Paper | เอกสาร |
+| `OrderMail.kind.agreement` | Signed agreement | สัญญาที่ลงนามแล้ว |
+| `OrderMail.toShop` | Your shop | ร้านของคุณ |
+| `OrderMail.toDeleted` | A deleted customer | ลูกค้าที่ถูกลบแล้ว |
+| `OrderMail.toEarlier` | {name}, at an earlier address | {name} ที่อีเมลเดิม |
+| `OrderMail.stands.waiting` | Waiting to be sent | กำลังรอส่ง |
+| `OrderMail.stands.sent` | Sent | ส่งแล้ว |
+| `OrderMail.stands.unclear` | May have been sent | อาจส่งแล้ว |
+| `OrderMail.stands.not_sent` | Not sent | ไม่ได้ส่ง |
+| `OrderMail.came.returned` | Came back | ถูกตีกลับ |
+| `OrderMail.came.complained` | Reported as spam | ถูกแจ้งว่าเป็นสแปม |
+| `OrderMail.why.address_changed` | The customer's address changed before it went. | อีเมลของลูกค้าเปลี่ยนก่อนส่ง |
+| `OrderMail.why.address_returned` | This address sent an earlier email back. | ที่อยู่นี้เคยตีกลับอีเมล |
+| `OrderMail.text` | Show the text | ดูข้อความ |
+| `OrderMail.refusal.other_customer` | This was made for another customer, so it can't be emailed. Nothing was sent. | เอกสารนี้ออกให้ลูกค้าคนอื่น จึงส่งทางอีเมลไม่ได้ ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.to_check` | This has to be checked first. Nothing was sent. | ต้องตรวจสอบก่อน ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.no_email` | The customer has no email address any more. Nothing was sent. | ลูกค้าไม่มีอีเมลแล้ว ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.no_reply_address` | Your shop has no email address for the customer's answer. Add it in Locations. Nothing was sent. | ร้านของคุณยังไม่มีอีเมลให้ลูกค้าตอบกลับ เพิ่มได้ที่ สาขา ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.too_many_today` | Too many emails today. Try again tomorrow. | วันนี้ส่งอีเมลครบจำนวนแล้ว ลองอีกครั้งพรุ่งนี้ |
+| `OrderMail.canceledSince` | Canceled since. | ถูกยกเลิกหลังจากส่ง |
+| `OrderMail.withdrawnSince` | Withdrawn since. | ถูกยกเลิกหลังจากส่ง |
+| `OrderMail.instead` | The right one now: {what} | ฉบับที่ถูกต้องตอนนี้: {what} |
+| `OrderMail.shop.returned` | An email to your shop's own address {email} came back, so alerts may not reach you. | อีเมลที่ส่งถึงอีเมลของร้าน {email} ถูกตีกลับ การแจ้งเตือนอาจไม่ถึงคุณ |
+| `OrderMail.shop.complained` | {email}, your shop's own address, reported an email from us as spam, so alerts may not reach you. | {email} ซึ่งเป็นอีเมลของร้าน แจ้งว่าอีเมลจากเราเป็นสแปม การแจ้งเตือนอาจไม่ถึงคุณ |
+| `OrderMail.shop.change` | Change the address in Locations | เปลี่ยนอีเมลได้ที่ สาขา |
+| `OrderActions.refusal.too_many_today` | Too many emails today. Try again tomorrow. | วันนี้ส่งอีเมลครบจำนวนแล้ว ลองอีกครั้งพรุ่งนี้ |
+| `Emails.paper.TI.subject` | Your tax invoice {number} from {shop} | ใบกำกับภาษีเลขที่ {number} จาก {shop} |
+| `Emails.paper.TI.body` | Thank you for your payment of {amount} on {date}. Your tax invoice is attached. | ขอบคุณสำหรับการชำระเงิน {amount} เมื่อวันที่ {date} ใบกำกับภาษีอยู่ในไฟล์แนบ |
+| `Emails.paper.RC.subject` | Your receipt {number} from {shop} | ใบเสร็จรับเงินเลขที่ {number} จาก {shop} |
+| `Emails.paper.RC.body` | Thank you for your payment of {amount} on {date}. Your receipt is attached. | ขอบคุณสำหรับการชำระเงิน {amount} เมื่อวันที่ {date} ใบเสร็จรับเงินอยู่ในไฟล์แนบ |
+| `Emails.paper.CN.subject` | Your credit note {number} from {shop} | ใบลดหนี้เลขที่ {number} จาก {shop} |
+| `Emails.paper.CN.body` | We gave you back {amount} on {date}. Your credit note is attached. | ทางร้านคืนเงิน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบลดหนี้อยู่ในไฟล์แนบ |
+| `Emails.paper.RF.subject` | Your refund receipt {number} from {shop} | ใบรับเงินคืนเลขที่ {number} จาก {shop} |
+| `Emails.paper.RF.body` | We gave you back {amount} on {date}. Your refund receipt is attached. | ทางร้านคืนเงิน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบรับเงินคืนอยู่ในไฟล์แนบ |
+| `Emails.paper.DP.subject` | Your deposit slip {number} from {shop} | ใบรับเงินประกันความเสียหายเลขที่ {number} จาก {shop} |
+| `Emails.paper.DP.body` | We received your deposit of {amount} on {date}. Your deposit slip is attached. | ทางร้านได้รับเงินประกัน {amount} แล้วเมื่อวันที่ {date} ใบรับเงินประกันความเสียหายอยู่ในไฟล์แนบ |
+| `Emails.paper.DR.subject` | Your deposit return slip {number} from {shop} | ใบคืนเงินประกันความเสียหายเลขที่ {number} จาก {shop} |
+| `Emails.paper.DR.body` | We gave you back {amount} of your deposit on {date}. Your deposit return slip is attached. | ทางร้านคืนเงินประกัน {amount} ให้คุณแล้วเมื่อวันที่ {date} ใบคืนเงินประกันความเสียหายอยู่ในไฟล์แนบ |
+| `Emails.paper.INV.subject` | Your invoice {number} from {shop} | ใบแจ้งหนี้เลขที่ {number} จาก {shop} |
+| `Emails.paper.INV.body` | Your invoice of {date} for {amount} is attached. | ใบแจ้งหนี้วันที่ {date} จำนวน {amount} อยู่ในไฟล์แนบ |
+| `Emails.paper.agreement.subject` | Your rental agreement with {shop} | สัญญาเช่าของคุณกับ {shop} |
+| `Emails.paper.agreement.body` | Your signed rental agreement is attached. | สัญญาเช่าที่คุณลงนามแล้วอยู่ในไฟล์แนบ |
+| `Settings.orders.alerts.customerDays` | Remind staff to email the customer after (days) | เตือนพนักงานให้ส่งอีเมลถึงลูกค้าหลังจาก (วัน) |
+| `Settings.orders.alerts.customerDaysHelp` | Optional, in the same way. Blank: no reminders to email. | ไม่บังคับ ใส่แบบเดียวกัน เว้นว่าง: ไม่เตือนให้ส่งอีเมล |
+| `Settings.orders.alerts.endOfRental` | Remind staff to send an email when a rental ends and the vehicle is not back | เตือนพนักงานให้ส่งอีเมลเมื่อหมดเวลาเช่าแต่ยังไม่คืนรถ |
+| `Settings.orders.alerts.endOfRentalHelp` | It goes only when someone presses Send, on the order or on the Dashboard under Late. | อีเมลจะส่งเมื่อมีคนกดส่งเท่านั้น ที่ออเดอร์หรือที่แดชบอร์ดในแท็บล่าช้า |
+
+## Payment link (part 6b of card payments)
+
+The window on the order page (`PaymentLink`) and the customer's own page (`PayLink`).
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `PaymentLink.title` | Payment link | ลิงก์ชำระเงิน |
+| `PaymentLink.opening` | Opening… | กำลังเปิด… |
+| `PaymentLink.howMuch` | How much? | จำนวนเท่าไร |
+| `PaymentLink.part.open` | Everything that is open | ยอดค้างชำระทั้งหมด |
+| `PaymentLink.part.share` | A percentage | เป็นเปอร์เซ็นต์ |
+| `PaymentLink.part.amount` | Another amount | จำนวนอื่น |
+| `PaymentLink.percent` | Percent of the order | เปอร์เซ็นต์ของออเดอร์ |
+| `PaymentLink.amount` | Amount ({currency}) | จำนวนเงิน ({currency}) |
+| `PaymentLink.comesTo` | {amount}, what is paid already taken off | {amount} หักยอดที่ชำระแล้ว |
+| `PaymentLink.tooMuch` | Between 0 and {amount} | ระหว่าง 0 ถึง {amount} |
+| `PaymentLink.endsOld` | The link you sent before stops working. | ลิงก์ที่ส่งไปก่อนหน้านี้จะใช้ไม่ได้อีก |
+| `PaymentLink.make` | Make the link | สร้างลิงก์ |
+| `PaymentLink.making` | Making… | กำลังสร้าง… |
+| `PaymentLink.qr` | QR code of the payment link | คิวอาร์โค้ดของลิงก์ชำระเงิน |
+| `PaymentLink.until` | Until {date}, or until it is paid | ใช้ได้ถึง {date} หรือจนกว่าจะชำระ |
+| `PaymentLink.checking` | The bank is checking a payment. Please don't take it again. | ธนาคารกำลังตรวจสอบการชำระเงิน กรุณาอย่ารับเงินซ้ำ |
+| `PaymentLink.nothing` | Nothing to pay right now. | ตอนนี้ไม่มียอดที่ต้องชำระ |
+| `PaymentLink.copy` | Copy link | คัดลอกลิงก์ |
+| `PaymentLink.copied` | Copied | คัดลอกแล้ว |
+| `PaymentLink.send` | Send | ส่ง |
+| `PaymentLink.other` | Another amount | จำนวนอื่น |
+| `PaymentLink.withdraw` | Withdraw | ยกเลิกลิงก์ |
+| `PaymentLink.sure` | The customer can't pay with this link any more. | ลูกค้าจะชำระด้วยลิงก์นี้ไม่ได้อีก |
+| `PaymentLink.keep` | Keep it | เก็บไว้ |
+| `PaymentLink.withdrawing` | Withdrawing… | กำลังยกเลิก… |
+| `PaymentLink.paid` | Paid | ชำระแล้ว |
+| `PaymentLink.over` | This link has ended. | ลิงก์นี้ใช้ไม่ได้แล้ว |
+| `PaymentLink.newLink` | New link | ลิงก์ใหม่ |
+| `PaymentLink.done` | Done | เสร็จสิ้น |
+| `PaymentLink.again` | Try again | ลองอีกครั้ง |
+| `PaymentLink.refused.not_allowed` | You can't make a payment link. | คุณไม่มีสิทธิ์สร้างลิงก์ชำระเงิน |
+| `PaymentLink.refused.nothing_to_pay` | Nothing is open on this order. | ออเดอร์นี้ไม่มียอดค้างชำระ |
+| `PaymentLink.refused.overpayment` | That is more than is open now. Close this window and look again. | มากกว่ายอดค้างชำระตอนนี้ กรุณาปิดหน้าต่างนี้แล้วดูใหม่ |
+| `PaymentLink.refused.reserve_first` | Reserve the order first. | กรุณาจองออเดอร์ก่อน |
+| `PaymentLink.refused.order_closed` | This order is closed. | ออเดอร์นี้ปิดแล้ว |
+| `PaymentLink.refused.no_account` | The shop can't take online payments. | ร้านยังรับชำระเงินออนไลน์ไม่ได้ |
+| `PaymentLink.refused.no_answer` | No answer came back. Try again: it won't make a second link. | ไม่ได้รับคำตอบ กรุณาลองอีกครั้ง จะไม่มีลิงก์ซ้ำ |
+| `PaymentLink.refused.try_again` | Someone else was working on this order. Try again. | มีคนอื่นกำลังทำงานกับออเดอร์นี้ กรุณาลองอีกครั้ง |
+| `PaymentLink.refused.failed` | This didn't work. Try again later. | ทำรายการไม่สำเร็จ กรุณาลองใหม่ภายหลัง |
+| `PayLink.title` | Payment | ชำระเงิน |
+| `PayLink.pay` | Pay | ชำระเงิน |
+| `PayLink.opening` | Opening… | กำลังเปิด… |
+| `PayLink.paid` | Paid. Thank you. | ชำระแล้ว ขอบคุณ |
+| `PayLink.checking` | We are checking your payment. Please don't pay again. | กำลังตรวจสอบการชำระเงินของคุณ กรุณาอย่าชำระซ้ำ |
+| `PayLink.nothing` | Nothing to pay. | ไม่มียอดที่ต้องชำระ |
+| `PayLink.over` | This link has ended. Ask the shop for a new link. | ลิงก์นี้ใช้ไม่ได้แล้ว กรุณาขอลิงก์ใหม่จากร้าน |
+| `PayLink.unread` | This can't be shown right now. | ตอนนี้แสดงข้อมูลไม่ได้ |
+| `PayLink.notOpened` | The payment page didn't open. Try again. | เปิดหน้าชำระเงินไม่สำเร็จ กรุณาลองอีกครั้ง |
+| `PayLink.lookAgain` | Look again | ดูอีกครั้ง |
+| `PayLink.back` | Thank you. If you paid, the shop sees it. To look again, open the link you were sent. | ขอบคุณ หากคุณชำระแล้ว ร้านจะเห็นการชำระเงิน หากต้องการดูอีกครั้ง ให้เปิดลิงก์ที่ได้รับ |
+| `PayLink.partPaid` | Your payment has arrived. This is still open: | ได้รับการชำระเงินของคุณแล้ว ยอดที่ยังค้างชำระ: |
+| `PayLink.wait` | Try again in a minute. | กรุณาลองใหม่ในอีกหนึ่งนาที |
+| `PayLink.later` | Try again in a few minutes. | กรุณาลองใหม่ในอีกสองสามนาที |
+
+## Undo payment (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn: "Undo" on a payment typed wrong, on the same day before the cash close, its one question, and why it is refused.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.payments.undone` | Undone | ย้อนแล้ว |
+| `OrderActions.history.paymentUndone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `OrderActions.history.depositUndone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `OrderActions.undo.undo` | Undo | ย้อน |
+| `OrderActions.undo.ask` | Take back {amount}, {way}, {time}? | ย้อนรายการ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.askDeposit` | Take back the deposit {amount}, {way}, {time}? | ย้อนรายการเงินมัดจำ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.what` | Undo payment | ย้อนรายการชำระเงิน |
+| `OrderActions.undo.whatDeposit` | Undo deposit | ย้อนรายการรับเงินมัดจำ |
+| `OrderActions.undo.bank` | Cancel it on the bank's terminal too. | ให้ยกเลิกรายการที่เครื่องรูดบัตรของธนาคารด้วย |
+| `OrderActions.undo.paper` | Its paper is canceled. Take back a printed one. | เอกสารของรายการนี้จะถูกยกเลิก หากพิมพ์ให้ลูกค้าแล้ว ให้ขอคืน |
+| `OrderActions.undo.way.cash` | cash | เงินสด |
+| `OrderActions.undo.way.transfer` | transfer | โอนเงิน |
+| `OrderActions.undo.way.card` | card (online) | บัตร (ออนไลน์) |
+| `OrderActions.undo.way.promptpay` | PromptPay | พร้อมเพย์ |
+| `OrderActions.undo.way.terminal` | credit card | บัตรเครดิต |
+| `OrderActions.undo.way.deposit` | from the deposit | หักจากเงินมัดจำ |
+| `OrderActions.undo.way.other` | other | วิธีอื่น |
+| `OrderActions.refusal.undo_not_possible` | Only a payment or a deposit taken can be undone. | ย้อนได้เฉพาะรายการชำระเงินหรือรายการรับเงินมัดจำ |
+| `OrderActions.refusal.undo_provider` | This payment was confirmed online. It can't be undone: refund it. | รายการนี้ยืนยันผ่านระบบออนไลน์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_from_deposit` | This was kept from the deposit. It can't be undone: refund it. | รายการนี้หักจากเงินมัดจำ ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_already` | It was undone already. | รายการนี้ถูกย้อนไปแล้ว |
+| `OrderActions.refusal.undo_has_refund` | Money was already given back, kept or charged back from this payment. It can't be undone. | มีการคืนเงิน เก็บเงินไว้ หรือปฏิเสธการชำระจากรายการนี้แล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_deposit_used` | Part of this deposit was given back or kept already. It can't be undone. | เงินมัดจำนี้ถูกคืนหรือหักไปบางส่วนแล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_credit_used` | Money of this payment pays for something else on the order now. It can't be undone: refund it. | เงินของรายการนี้ถูกใช้ชำระรายการอื่นในออเดอร์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_day_over` | A payment can be undone only on its own day. Refund it instead. | ย้อนรายการได้เฉพาะในวันเดียวกับที่รับเงิน ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_cash_closed` | The day's cash is closed. Reopen the cash close first, or refund it. | ปิดยอดเงินสดของวันนี้แล้ว โปรดเปิดยอดอีกครั้งก่อน หรือคืนเงินแทน |
+| `OrderActions.refusal.undo_vat_mismatch` | The VAT of this payment doesn't come out even. Nothing was undone: refund it. | ยอด VAT ของรายการนี้ไม่ลงตัว ยังไม่ได้ย้อนรายการ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_newer_deposit` | Undo the newer deposit first. | ย้อนรายการเงินมัดจำที่ใหม่กว่าก่อน |
+| `Reports.line.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Reports.line.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Reports.byMethod.movedUndone` | Received {received} · Refunded {refunded} · Undone {undone} | รับ {received} · คืน {refunded} · ย้อน {undone} |
+| `Reports.deposits.movedUndone` | Taken {taken} · Given back {back} · Undone {undone} | รับ {taken} · คืน {back} · ย้อน {undone} |
+| `Cash.lines.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Cash.lines.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Cash.undone` | Undone | ย้อน |

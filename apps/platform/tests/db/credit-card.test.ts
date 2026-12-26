@@ -312,7 +312,7 @@ describe("3,600 by Credit card, 500 of it given back on the terminal", () => {
     });
     expect(shown.figures).toMatchObject({ cash_in: thb(200), cash_refunds: 0 });
     expect(shown.other_takings).toEqual([
-      { method: "terminal", received: thb(3600), refunded: thb(500) },
+      { method: "terminal", received: thb(3600), refunded: thb(500), undone: 0 },
     ]);
     const closed = await call<CloseAnswer>("close_cash", {
       p_close: closeRequest(shown, trace.locationId, thb(1200), {
@@ -331,8 +331,8 @@ describe("3,600 by Credit card, 500 of it given back on the terminal", () => {
     const sales = await summed(trace, asked);
     expect(sales.totals).toMatchObject({ sales: thb(3300), deposits: 0 });
     expect(sales.by_method).toEqual([
-      { method: "cash", received: thb(200), refunded: 0, net: thb(200) },
-      { method: "terminal", received: thb(3600), refunded: thb(500), net: thb(3100) },
+      { method: "cash", received: thb(200), refunded: 0, undone: 0, net: thb(200) },
+      { method: "terminal", received: thb(3600), refunded: thb(500), undone: 0, net: thb(3100) },
     ]);
     const { rows } = await rowsOf(trace, { ...asked, method: "terminal" });
     expect(

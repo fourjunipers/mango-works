@@ -10,6 +10,10 @@ import "./lib/auth/sign-in";
  * in and nothing of the shop. So no shop's address can be "join".
  * /book/<shop> is a shop's own booking page, for its customers: it reads no
  * session. No shop's address can be "book" (the database refuses it).
+ * /agreement is the rental agreement by link: the customer has no sign-in. Its
+ * secret stands after the #, which reaches no server; without the server's
+ * setting each address under it answers "not found". No shop's address can be
+ * "agreement" (tenants_slug_not_agreement_check).
  * /auth covers Better Auth's own route too (/auth/api, its basePath; step
  * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
@@ -20,6 +24,8 @@ import "./lib/auth/sign-in";
  * PAYMENTS_DB_SECRET), and /api/payments/messages the address for a provider's
  * messages, which checks that each is genuine; both are a 404 while payments
  * are off.
+ * /api/webhooks/resend is the email provider's address for returned emails: it
+ * checks each report's signature, and is a 404 while sending is off.
  * /api/storage/google/callback is the return from Google when a shop
  * connects its Drive: its address carries Google's one-time code and our
  * state, so it is never redirected, neither to /login?next= nor through
@@ -30,15 +36,15 @@ import "./lib/auth/sign-in";
  * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|agreement|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/webhooks\/resend|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * Where a card page sends the customer, who has no account here: two fixed
- * sentences (app/pay/back). Exactly that address, nothing else under /pay. So
- * no shop's address can be "pay".
+ * sentences (app/pay/back). A payment link, and its own way back (app/pay/link).
+ * Exactly those three, nothing else under /pay. So no shop's address can be "pay".
  */
-const payBackPath = /^\/pay\/back\/?$/;
-const isPublic = (path: string) => publicPaths.test(path) || payBackPath.test(path);
+const payPaths = /^\/pay\/(back|link\/(back|[0-9a-f]{64}))\/?$/;
+const isPublic = (path: string) => publicPaths.test(path) || payPaths.test(path);
 
 /**
  * The public key set Neon reads (/.well-known/jwks/<version>.json, a static

@@ -248,7 +248,7 @@ jobs:
   #
   # Sharded, 23 Dec 2026: the platform's tests by file (playwright --shard; one
   # worker and fullyParallel off, so a file never splits), 3 shards, each with
-  # its own stack; Moto Mangos' tests run in the second only. The one job took
+  # its own stack; Moto Mangos' tests run in one of them only. The one job took
   # 719 s on PR 374's run and 546 s on 51313927858, and the merge and delete
   # pages add 33 tests: at PR 374's speed the slower of 2 shards predicts about
   # 700 s, the slowest of 3 about 520 s. The job with the old name is the
@@ -256,6 +256,7 @@ jobs:
   # is in this matrix and in the summary's SHARDS_PLAYWRIGHT.
   # 4 since 25 Dec 2026, weighted: one of 3 took 13m01s on PR 383 (our line is 12), and handover.spec.ts alone is 5 min of it.
   # 5 since the third join: the first of 4 took 12m18s on main's run 51803988401, and new files come into it, so it is cut in two.
+  # 6 since the fifth join: the slowest of 5 took 11m15s on run 51896812407, and 24 tests are new; 6 predict 9m41s. Moto Mangos' tests are in the fourth, the lightest.
   built-apps-e2e-shards:
     name: "Playwright: sign-in on both built apps (new stack) [${{ matrix.shard }}/${{ matrix.of }}]"
     runs-on: ubuntu-latest
@@ -264,8 +265,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
-        of: [5]
+        shard: [1, 2, 3, 4, 5, 6]
+        of: [6]
     env:
       MW_STACK_PROJECT: mw-stack-ci
       MW_STACK_DB_PASSWORD: stack-ci-${{ github.run_id }}
@@ -320,9 +321,9 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/shard-report/report.json
           # Tests per shard, one number for each: the files' order cut by
-          # the times of run 51803988401: handover.spec.ts, the longest at 5
+          # the times of run 51896812407: handover.spec.ts, the longest at 5
           # minutes, has a shard of its own.
-          PWTEST_SHARD_WEIGHTS: "135:95:32:117:109"
+          PWTEST_SHARD_WEIGHTS: "107:129:32:65:81:96"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json
@@ -339,7 +340,7 @@ jobs:
           # instead of failing on the name or leaving two.
           overwrite: true
       - name: Moto Mangos, built with the switch on, in a browser
-        if: matrix.shard == 2
+        if: matrix.shard == 4
         run: npm run test:e2e:built -w @mango/marketplace
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
@@ -354,7 +355,7 @@ jobs:
 
   # Never skipped (if: always()), and green only if every shard's result is
   # "success" (failed, cancelled or skipped fail it). It prints the platform's
-  # counts summed; Moto Mangos' are in the second shard's log.
+  # counts summed; Moto Mangos' are in the fourth shard's log.
   built-apps-e2e:
     name: "Playwright: sign-in on both built apps (new stack)"
     needs: [built-apps-e2e-shards]
@@ -376,7 +377,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:5
+          SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:6
         run: node .github/scripts/ci-shards.mjs summary
 
   # The apps' database tests on the new stack (Neon move, PR 2e): the same
@@ -568,6 +569,8 @@ jobs:
   # 10 since 24 Dec 2026: on PR 378 the slowest of 8 took 11m41s, the limit being
   # 12m, where the weights predict 14m05s; with the sales reports' files they
   # predict 12m12s for the slowest of 10, by the same ratio about 10m07s;
+  # 11 since the fifth join: on run 51896812407 the slowest of 10 took 10m52s,
+  # and with the join's 17 new files that is about 11m24s of 10 and 10m22s of 11;
   # split by recorded duration as above) and Playwright by test (playwright --shard, 3 shards since
   # 23 Dec 2026: the slower of 2 took 10m22s to 10m54s that day, the limit being 12m), each
   # entry with its own Supabase. Playwright needs only the demo seed, not
@@ -584,16 +587,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { part: RLS, shard: 1, of: 10 }
-          - { part: RLS, shard: 2, of: 10 }
-          - { part: RLS, shard: 3, of: 10 }
-          - { part: RLS, shard: 4, of: 10 }
-          - { part: RLS, shard: 5, of: 10 }
-          - { part: RLS, shard: 6, of: 10 }
-          - { part: RLS, shard: 7, of: 10 }
-          - { part: RLS, shard: 8, of: 10 }
-          - { part: RLS, shard: 9, of: 10 }
-          - { part: RLS, shard: 10, of: 10 }
+          - { part: RLS, shard: 1, of: 11 }
+          - { part: RLS, shard: 2, of: 11 }
+          - { part: RLS, shard: 3, of: 11 }
+          - { part: RLS, shard: 4, of: 11 }
+          - { part: RLS, shard: 5, of: 11 }
+          - { part: RLS, shard: 6, of: 11 }
+          - { part: RLS, shard: 7, of: 11 }
+          - { part: RLS, shard: 8, of: 11 }
+          - { part: RLS, shard: 9, of: 11 }
+          - { part: RLS, shard: 10, of: 11 }
+          - { part: RLS, shard: 11, of: 11 }
           - { part: Playwright, shard: 1, of: 3 }
           - { part: Playwright, shard: 2, of: 3 }
           - { part: Playwright, shard: 3, of: 3 }
@@ -773,7 +777,7 @@ jobs:
       - name: Every shard succeeded, and the summed counts
         env:
           NEEDS: ${{ toJSON(needs) }}
-          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:10
+          SHARDS_VITEST: ${{ runner.temp }}/reports/vitest:11
           SHARDS_PLAYWRIGHT: ${{ runner.temp }}/reports/playwright:3
         run: node .github/scripts/ci-shards.mjs summary
 

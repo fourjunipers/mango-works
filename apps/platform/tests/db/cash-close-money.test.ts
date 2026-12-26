@@ -162,7 +162,7 @@ describe("a normal week (E1 to E7)", () => {
         figures: figures({ cash_in: 2400, cash_refunds: 300 }),
         dated_ahead: [],
         other_takings: [
-          { method: "transfer", received: thb(2000), refunded: 0 },
+          { method: "transfer", received: thb(2000), refunded: 0, undone: 0 },
         ],
       });
       expect(await stored(day, answer)).toEqual({
@@ -216,7 +216,7 @@ describe("a normal week (E1 to E7)", () => {
         }),
       );
       expect(shown.other_takings).toEqual([
-        { method: "deposit", received: thb(500), refunded: 0 },
+        { method: "deposit", received: thb(500), refunded: 0, undone: 0 },
       ]);
       expect(await stored(day, answer)).toMatchObject({
         opening_float: 5100,
@@ -1178,7 +1178,7 @@ describe("what else moves, and what does not (P16, P20, D5)", () => {
       ]);
       expect(here.other_takings).toEqual([]);
       expect(there.other_takings).toEqual([
-        { method: "transfer", received: thb(80), refunded: 0 },
+        { method: "transfer", received: thb(80), refunded: 0, undone: 0 },
       ]);
     });
   });
@@ -1201,9 +1201,9 @@ describe("what else moves, and what does not (P16, P20, D5)", () => {
       await day.ledgerRow("withholding", "transfer", thb(30), jan(5, "12:00"));
       await day.clock(jan(5, "20:00"));
       expect((await day.preview()).other_takings).toEqual([
-        { method: "deposit", received: thb(500), refunded: 0 },
-        { method: "other", received: thb(70), refunded: 0 },
-        { method: "transfer", received: thb(2000), refunded: thb(300) },
+        { method: "deposit", received: thb(500), refunded: 0, undone: 0 },
+        { method: "other", received: thb(70), refunded: 0, undone: 0 },
+        { method: "transfer", received: thb(2000), refunded: thb(300), undone: 0 },
       ]);
     });
   });

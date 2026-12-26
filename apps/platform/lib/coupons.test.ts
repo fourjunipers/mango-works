@@ -948,9 +948,9 @@ describe("bookAsStaff(): the figures New order showed (issue 153)", () => {
  * the returning-customer discount (which can't be combined with it) on the
  * prices as they would be stored, after the staff price change, never on
  * list prices. A staff price on New order is the line's final price. On a
- * tie the returning discount wins, as at any booking (Mark, decision 1); a
- * branch where a typed price is above what the line comes to is not on
- * offer (decision 2); above list it is price_too_high. Scooter (A) and
+ * tie the returning discount wins, as at any booking (Mark, decision 1). A
+ * typed price may be above what the line comes to, and above the list (Mark,
+ * 25 Dec 2026, in place of decision 2). Scooter (A) and
  * helmet (B) at ฿300 a day each, 3 days (฿900 each), returning 10%.
  */
 describe("issue 278: New order compares the coupon and the returning discount on the prices as stored", () => {
@@ -1040,15 +1040,23 @@ describe("issue 278: New order compares the coupon and the returning discount on
     });
   });
 
-  it("A typed ฿880 (above A with the returning discount, ฿810), ฿170 on B: that branch is not on offer; ฿1,610 with the coupon, not price_too_high", async () => {
+  it("A typed ฿880 (above A with the returning discount, ฿810), ฿170 on B: ฿1,610 with the coupon (1,610 vs 1,690)", async () => {
     expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 88000 })).toEqual({
       total: 161000,
       coupon: 17000,
     });
   });
 
-  it("A typed ฿950, above its list price: price_too_high (a pin that can't be red)", async () => {
-    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 95000 })).toBe("price_too_high");
+  it("A typed ฿950, above its list price: ฿1,680 with the coupon (1,680 vs 1,760)", async () => {
+    expect(await newOrder({ coupon: separate(B, { amount: "17000" }), typedA: 95000 })).toEqual({
+      total: 168000,
+      coupon: 17000,
+    });
+  });
+
+  it("A typed at eleven times its price is taken, a satang more is price_over_limit", async () => {
+    expect(await newOrder({ typedA: 81000 * 11 })).toMatchObject({ total: 81000 * 12 });
+    expect(await newOrder({ typedA: 81000 * 11 + 1 })).toBe("price_over_limit");
   });
 
   it("a 16% coupon on B, A typed ฿450: ฿1,206 with the coupon (1,206 vs 1,260), not ฿1,260", async () => {
@@ -1122,13 +1130,17 @@ describe("a price typed per day or month", () => {
     // With 10% off for a returning customer it is ฿270 now.
     expect(await typed({ each: 27_000, per: "day" }, { completed: 1 })).toMatchObject({ total: 81_000, changed: false });
   });
-  it("higher: refused, naming the line", async () => {
-    expect(await typed({ each: 30_001, per: "day" })).toMatchObject({ reason: "price_too_high", line: 0 });
+  it("higher: ฿350 instead of ฿300 a day is a change too; the list price for a returning customer as well", async () => {
+    expect(await typed({ each: 35_000, per: "day" })).toMatchObject({ total: 105_000, changed: true });
     expect(await typed({ each: 30_000, per: "day" }, { completed: 1 })).toMatchObject({
-      reason: "price_too_high",
-      line: 0,
+      total: 90_000,
+      changed: true,
       unit: { per: "day", before: 81_000 },
     });
+  });
+  it("more than eleven times the price: refused, naming the line", async () => {
+    expect(await typed({ each: 330_000, per: "day" })).toMatchObject({ total: 990_000 });
+    expect(await typed({ each: 330_001, per: "day" })).toMatchObject({ reason: "price_over_limit", line: 0 });
   });
   it("typed per day, and the line is per month now: asked again, never guessed", async () => {
     expect(

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,8 +8,10 @@ import {
   type DepositStatus,
   type DepositView,
 } from "@/lib/order-view";
+import type { Undoable } from "@/lib/undo-payment";
 import { Chip, OrderCard, Plate, type Tone } from "./bits";
 import { useOrderFormat, type OrderFormat } from "./format";
+import { UndoButton } from "./undo-payment";
 
 const statusTone: Record<DepositStatus["key"], Tone> = {
   notNeeded: "neutral",
@@ -40,6 +42,8 @@ export function DepositCard({
   currency,
   timeZone,
   onSettle,
+  undoable = [],
+  onUndo,
   papers,
 }: {
   deposits: DepositView[];
@@ -47,11 +51,17 @@ export function DepositCard({
   timeZone: string;
   /** A deposit taken as money: give it back or keep it (stage 9). */
   onSettle?: (rentalId: string) => void;
+  /** The order's payments and deposits that can be undone now: a row for each deposit. */
+  undoable?: Undoable[];
+  onUndo?: (deposit: Undoable) => void;
   /** The deposits' slips (components/papers). */
   papers?: ReactNode;
 }) {
   const t = useTranslations("OrderPage.deposit");
+  const tWay = useTranslations("OrderPage.payments.method");
   const f = useOrderFormat(currency, timeZone);
+  const rowId = useId();
+  const taken = onUndo ? undoable.filter((u) => u.kind === "deposit_in") : [];
   return (
     <OrderCard title={t("title")}>
       {deposits.length === 0 ? (
@@ -73,6 +83,22 @@ export function DepositCard({
               f={f}
               onSettle={onSettle}
             />
+          ))}
+        </ul>
+      )}
+      {taken.length > 0 && (
+        <ul className="mt-2 border-t pt-2 text-sm" data-testid="deposits-undoable">
+          {taken.map((d) => (
+            <li key={d.id}>
+              <div id={`${rowId}-${d.id}`} className="flex justify-between gap-2">
+                <span>
+                  {tWay(d.method)}
+                  <span className="block text-xs text-muted-foreground">{f.when(d.receivedAt)}</span>
+                </span>
+                <span className="tabular-nums">{f.money(d.amount)}</span>
+              </div>
+              <UndoButton rowId={`${rowId}-${d.id}`} onClick={() => onUndo?.(d)} />
+            </li>
           ))}
         </ul>
       )}

@@ -87,7 +87,7 @@ describe("the Neon-only step on a fresh database", () => {
     );
   });
 
-  it("leaves the two that type an extra charge (20270101002960) executable by platform_server alone; their void by authenticated", async () => {
+  it("leaves the two that type an extra charge (20270101002960) and the pencil on a saved line (20270101004025) executable by platform_server alone; their void by authenticated", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `select p.proname || ' ' || (
@@ -95,12 +95,13 @@ describe("the Neon-only step on a fresh database", () => {
                   from aclexplode(p.proacl) a where a.grantee <> p.proowner) as line
          from pg_proc p
         where p.pronamespace = 'platform'::regnamespace
-          and p.proname in ('add_staff_charge', 'add_unit_charge', 'void_staff_charge')
+          and p.proname in ('add_staff_charge', 'add_unit_charge', 'change_line_price', 'void_staff_charge')
         order by p.proname`,
     );
     expect(rows.map((r) => r.line)).toEqual([
       "add_staff_charge platform_server",
       "add_unit_charge platform_server",
+      "change_line_price platform_server",
       "void_staff_charge authenticated",
     ]);
   });

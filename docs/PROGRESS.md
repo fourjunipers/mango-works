@@ -26,6 +26,25 @@ Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the windo
 - **For the window:** where an older charge stood open, the order gets three `credit_applied` rows (placed, undone, placed). They move credit, not money, and the list of payments must not show them as money. New credit from a later change of dates goes to the oldest open charge again, as does a refund's credit when a charge it sits on is voided: the sum stays right, which charge is open can change.
 - **Decided for now (the smaller way):** `lowers` is needed in every request; a paper is not named in a first answer (papers are made at the end of the transaction), a repeat names it; a refund that cannot be stored with every charge open as before is refused (`open_changed`), not stored. No undo. No existing test's expectation changed; three lists got the new function (charge-writers, lock-takers, sales-one-place).
 
+## Papers and late rentals by email, Messages on the order (branch `platform/email-papers`, 26 Dec 2026)
+
+Part 3.2 of the plan for documents and emails. One migration, `20270101004070_platform_order_mails.sql`. **Sending is off everywhere, and while it is off none of this shows.**
+
+- **"Send by email"** on a paper (after Print) and on a signed agreement (after "Show PDF"): the window shows the address large, one press sends one email with the PDF. The PDF is drawn at the send and stored nowhere; the outbox keeps its name and SHA-256. A paper by email always says COPY until the accountant has answered (Korn 23).
+- **It goes to the address that was on the screen, of the customer the paper was made for, or nowhere.** Asked at the press and again just before the send. An agreement whose details differ from the record goes only after "checked".
+- **End of a rental and overdue, to the customer:** the job queues them no longer; a list on the Dashboard's Late tab and a line on the order offer Send. The migration skips the ones that waited. The shop's own alert is as before. `tests/db/order-jobs.ts` › `queueAndPress()` stands in for the presses in the older outbox tests.
+- **Messages** on the order for owner, manager and staff: a folded line before History. On the new one-order page: right column, between Notes and History.
+- **`/api/webhooks/resend`**: an email that came back, a complaint, or one that arrived, with a right signature only. Red on the order. After a lasting bounce or a complaint nothing goes by itself to that customer's address until it is changed (`platform_private.returned_addresses` holds a fingerprint, no address); a passing one (full mailbox) marks that one email only. Which is which: Resend's page "Email Bounces", named in `lib/outbox/came-back.ts`; a word it doesn't know is passing and stands in the log.
+- **The shop's own address is never blocked.** When it sends an email back, owner and manager get one red line on the Dashboard, until a later email arrives there or the address is changed (Locations).
+- **Limits for emails by hand:** one paper 5 times, one shop 50 emails, in 24 hours (`platform_private.send_limits()`). "Booked", reminders and the shop's alerts neither count nor wait.
+- **A paper canceled after it was sent** says "Canceled since." under Messages, with Send for the right one.
+- **"Delete customer"** clears the fingerprints of that customer's addresses in all three places; those of an address that another customer of the shop still has stay.
+- **To set before sending is switched on:** `EMAIL_SENDING`, `EMAIL_SENDING_SINCE`, `EMAIL_FROM`, `RESEND_API_KEY`, `OUTBOX_ENVIRONMENT`, `OUTBOX_SEND_SECRET`, `RESEND_WEBHOOK_SECRET` (new), `MW_SITE_URL`; the webhook at Resend for `email.bounced`, `email.complained`, `email.suppressed` and `email.delivered`.
+- **An emailed agreement never holds the passport number** (Mark, 26 Dec 2026). No signed agreement has one yet, in the app neither. Whoever adds it to the app's PDF (the customer page's part C2) leaves the email as it is: `agreement_for_mail()` hands the sender a fixed list of fields, and `order-mails.test.ts` holds it.
+- **A paper made before the order had a customer** may be sent only while the order still holds the same buyer's name and tax ID.
+- **Found, not from this branch:** `e2e-built/agreement-sign.spec.ts` looks for "Hold for …" where the button says "Hold until …" (with today's words it passes, 12 of 12); `tests/db/order-display-333.test.ts` G1 lacks `20270101003740_platform_deposit_rule.sql`.
+- **Not in it:** the confirmation and the reminder for bookings made at the counter (part 3.3); a shop-wide list of messages; the late reminders still come from the plain sender address, papers from the shop's name.
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
@@ -44,6 +63,44 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Explained, fixed by PR 376: `apps/platform/e2e-built/join.spec.ts`, "the address, the history, and every request's address, headers and body"** (run 51336869590, 23 Dec). Likely cause: a request that started after the list was collected was still being read when the browser closed. Recording now stops first.
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
+
+## 26 Dec 2026: Payment link (branch `platform/payment-link`, not merged)
+
+Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101004080` (its number may change at the join). Pretend provider only; without payment settings or a payment account for the shop nothing shows.
+
+- **For staff:** "Payment link" under "Take payment" on a booked order: everything open, a percentage of the order, or an amount of their own, never above what is open and never the deposit. The window shows the QR code, "Copy link", "Send", until when it lives and "Withdraw", and turns green when it is paid. Opened again it shows the same link.
+- **How long:** until all it asks for is paid, at most 30 days (Mark, 25 Dec 2026). Withdrawn, or the order no longer reserved (canceled, archived, a draft again): it ends at once and for good. One living link for each order; a new one ends the old one. An order reserved again needs a new link.
+- **For the customer:** `/pay/link/<secret>`, without signing in: the shop's name, the amount and "Pay". Opening the address opens no page at the provider (chat apps open every address they are sent); pressing "Pay" does. Every press reads the order anew.
+- **Never two payable pages:** a press goes through `openPaymentPage()`, under the order's row.
+- **When a page is closed (after the review, 26 Dec):** only when it could take too much: money noted at the counter, a price lowered, the order no longer reserved, the link withdrawn or replaced. After the staff's press that changed it (`closeStaleSoon()` in `orderCall()`), or by the timer within 5 minutes. **Never because more is open:** ฿5,000 is on its way by PromptPay and a helmet for ฿100 is added: the page stays, the ฿5,000 is a right part, and the link then asks for ฿100. While that page is open the customer's page shows its amount, what a press takes; the shop's window shows what the link asks for in all.
+- **Limits:** "Pay" 10 times a minute for each link and 30 for each internet address; opening an address 60 a minute for each internet address; then "Try again in a minute." Counted by `take_try()` with a keyed hash of the address the host saw, as the rental agreement's link does. The numbers stand in `platform_private.payment_link_limits()` alone.
+- **With a card hold:** "Keep" while a page opened from the link is open says "The customer has a payment page open. Withdraw the payment link first.", with the button. "Pay" while the deposit's card page is open leaves that page alone: "Try again in a few minutes." A card page asked for at the counter closes the link's page, but not while the provider says that it is being paid.
+- **To try in Stripe's test hour, before real money** (what the pretend provider can't tell). With a link over ฿5,000, in Stripe's test mode:
+  1. Press "Pay", choose PromptPay, so that the QR code shows, and don't confirm yet. Ask Stripe for the session. **Expected:** `awaiting_customer`: a code that was scanned looks like one that wasn't.
+  2. Withdraw the link, so that our server closes the page (`checkout.sessions.expire`). **Expected:** it is accepted, and our page is `expired` or `canceled`.
+  3. Now confirm the payment of step 1 (in test mode: the "authorize" page behind the QR code, opened before step 2). **Expected, and what decides:** it is refused, the session stays `expired`, its PaymentIntent is `canceled`, no `charge.succeeded` comes, and the link's order has no payment.
+  4. The other order of things: confirm first, close in the same second. **Expected:** `expire` is refused, our server answers `already_paid` or `being_paid`, and the money is on the order once.
+  5. Once with a real bank app and a small amount, when the first real account is there: scan, wait on the bank's confirm screen, close, confirm. Test mode has no bank, so step 3 alone doesn't prove this. **Expected:** the bank app refuses, or the money comes back by itself.
+
+  If in step 3 or 5 money arrives, or hangs: don't go live with closing as it is. Then a page younger than its PromptPay code is not closed at once but left to the timer, and money that arrives on a closed page must be written with a red line.
+- **Joined with the card hold** (card-hold-4). It was built on engine-4, so its migration `20270101003960` is rewritten here on engine-5's texts: `open_payment_page()` keeps the account's row `for share`, `order_payment_pages()` keeps `payment_page_shown()` and `ask_manager`, and its guard names engine-5's bodies. Nothing else in it changed. While a "Keep" has no answer, a press of a link says "try again" and opens nothing.
+- **Known:** "Pay" closes a payment page that was opened at the counter, as the engine does. An open page of a link also keeps the shop's payment account from being changed until it is over (31 minutes at most). A link over a fixed amount or a percentage asks for less by what was noted on the order since it was made.
+
+## 26 Dec 2026: the fifth join, money and links (branch `platform/fifth-join`, not merged)
+
+On `dcbdb82` (fourth-join-16), with `main` (`f1a3e23`, the same tree) tied in. Backup refs `refs/backup/2026-12-26/fifth-join-1` and up. One merge commit per part: saved-price-3, restore-early-4, agreement-link-6, email-papers-4, payment-link-4, undo-payment-4.
+
+- **New numbers**, because staging's newest is `20270101003970`: 3770 is `20270101004000`, 3780 is 4010, 3790 is 4020 (neon-only 3795 is 4025), 3800 is 4030, 3830 is 4040, 3840 is 4050, 3845 is 4060, 3930 is 4070, 3980 is 4080, 3810 is 4090. The old numbers above 3970 are in the parts' history only.
+- **Functions made again by two parts:** `order_history()` (4020, then 4090) and `order_deposits()` (4040, marked RESTORE, then 4090). The body in 4090 has both changes, its guard the fingerprint of the earlier part's body. `tests/db/money-together.test.ts` tests the two on one order.
+- **New here: `20270101004100`**, one change to `order_mails()`: Messages say of a signed agreement that was emailed and withdrawn afterwards "Withdrawn since.", as they say "Canceled since." of a paper. One that waits isn't sent (4070 did that already; now tested).
+- **Today's order page shows no pencil on the deposit of an online booking that isn't paid yet** (`mayEditDeposit()`). `set_order_deposit()` itself doesn't refuse it. Open: whether it should.
+- **Tested together:** the pencil on a paid line while a link's page is open (down: the page is closed; up: it stays); a payment that came by a link can't be undone; canceled with an open link and the money kept, then restored (the money counts, the link stays ended, no email); a month's own price through a cancel and Restore.
+- **Expectations and set-ups changed:** `charge-writers.test.ts` (17 reviewed writers; two came), `order-display-333.test.ts` G1 (4020 and 4090 define `order_history()`), `swap-follow-ups.test.ts` 288k (the typed price's months, read with `dueOf()`), `order-calls.test.ts` (`take_order_money` in place of `record_payment`), `undo-payment.test.tsx` (the payment window's sum in the set-up), `e2e/fleet.spec.ts` ("94000" exactly).
+- **Built at the join: `app/agreement/layout.tsx`.** The root layout sends the browser no words since the fourth join, so the agreement link's page has a layout that sends its own. `tests/words-for-the-browser.test.ts` asks it of every part of the app outside a shop.
+- **"Payment link" shows "Paid" until staff close the window.** The order's page is read again when it closes; read under it, the page took the window away. Held by `e2e-built/payment-link.spec.ts`.
+- **Tests brought up to the join:** `new-order.spec.ts` pays in the payment window (`takeMoney`); `booking-mails.test.ts` has 40 bikes; the newest `pick_up()` stands in three lists (checkout-records, fleet-care-tables, maintenance-jobs).
+- **`restore-early-4`** is in with its last commit (`3c907e87`).
+- **CI:** browser tests of the built apps in 6 parts (510 tests), the database tests on Supabase in 11; the new files' times are in `shard-weights.ts`.
 
 ## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
 
@@ -123,9 +180,69 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **For part 4:** a hold's row is opened with `kind: "hold", part: "deposit"`; after taking or letting go call `lookAtPage()`. The timer looks at a hold every six hours; what changed is asked every hour, and "Check now" is at once.
 - **For part 6:** give the hold on the vehicle 42 minutes or more; call `lookAtPage()` when the customer comes back; put nothing secret into `returnPath`. `already_paid` and `being_paid` mean look, never open again; `no_answer` means "still checking, please don't pay again".
 - **Closing an open page** before money is taken another way: `closeOrderPage()`, built by the card hold part (card-hold-3), not here.
+- **Done in the payment link's branch: the join with the card hold part** (`20270101003960`, card-hold-3): it creates `platform.order_payment_pages()` again from engine-4's text. At the join its version must take over `payment_page_shown(g)` for `state`, and `ask_manager`; without them the order says "Paid" after a refund and staff aren't sent to a manager. `payment-engine-timer.test.ts` ("what the order says") fails until then.
 - **With the card hold part** (`20270101003960`): it creates `order_payment_pages()` and `open_payment_page()` again; the fourth join carried this part's states (`payment_page_shown()`), `ask_manager` and the lock on the shop's account into both.
 - **The deposit** (`part: "deposit"`) asks what the deposit rule says is still to pay, `deposit_due` of `order_money_core()`: a hold that the bank let go after 7 days is not asked for again.
 - **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
+
+## 26 Dec 2026: Restore an online booking, and a pickup before the start (branch `platform/restore-early`, not merged; stands on `platform/third-join`)
+
+Migration `20270101004030` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
+
+What happened before:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| Staff cancel an online booking and want it back | "Restore as draft" was shown, the press was refused `not_allowed`; only the server could, and got a draft | **Restore**: reserved again at once, or it names the bike that isn't free |
+| Pick up 20 minutes before | `before_pickup_time`, "It's too early to pick this up." | goes |
+| 2 hours, a day before | the same refusal | asked once: "The rental starts at 14:00. Pick up now?" |
+| The bike is still out with the customer before | `blocked` | the same |
+
+- **Restore** (`booking_page` only): the bike it had, else another of the model; never overbooked; prices, charges, payments and deposit as they stand; the coupon's use counted again, not judged again; no message. Refused: `unavailable` (names the rental and the bike), `not_restorable` (ran out unpaid), `never_confirmed` (canceled before it was paid or confirmed), `not_canceled`.
+- **Early pickup**: the bike's block starts now; the booked dates, the price and the reservation's `block_period` stay; undoing the pickup puts the block back. Another booking or a repair before the start: `busy_before_start`, with or without the yes. `pick_up()` takes `"early": true` as the yes.
+- **Decided for now (the smaller way):** marketplace and api orders are still the server's to restore; walk-in and phone orders still come back as a draft.
+- **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
+- **At the join with the booking mails** (`20270101003910`): its trigger queues nothing for an order that goes from `canceled` to `booked`, so a restore still sends no mail.
+- **Browser tests**: `e2e-built/restore-early.spec.ts`; the split in `ci.yml` counts its 2 tests (462 in all).
+- **Its money** (Mark, 26 Dec 2026; `20270101004040`, which makes `order_deposits()` and `restore_order()` again and adds `platform_private.restore_money()`):
+  - What was kept after the cancel ("Keep the money") counts as paid again, on both kinds of restore: a `reversal` row for each write-off, nothing deleted. The window says so before the press. A refund stays given. What was kept before the cancel stays kept.
+  - Sales: the money counts on the day it was paid, as before; "Credit kept" has +1,000 on the day of the cancel and −1,000 on the day of the restore. The cash close doesn't move and no paper is made.
+  - A deposit that ended (a card hold let go) or was kept before the last restore covers its bikes no more and is asked again. Never restored: every number as it was; a hold that ran out is still never asked twice.
+  - The warning "order canceled" of a payment that counts again is settled by the person who restores, note "Restored". Restored by the server: the line stays, because a settled line names a person.
+- **At the join with "undo payment"** (`20270101004090`): both make `order_deposits()` again. This branch adds the CTEs `restored` and `since`, reads `since` instead of `sources` in `split`, and adds one condition to its `firm_and_kept` (all marked RESTORE); that branch changes `sources` alone.
+- **Red before this branch, not fixed here**: `order-display-333.test.ts`, "G1": its list of later migrations that define `order_view()` doesn't name `20270101003740` (the deposit rule).
+
+## 26 Dec 2026: rental agreement E1, by link on the customer's own phone (branch `platform/agreement-link`)
+
+Not merged; on top of the third join (`1ff103b`). Migration `20270101004050_platform_agreement_link.sql`.
+
+- **What it is:** "Send to the customer's phone" on the order's Agreement card makes a link, shown once. The customer opens `/agreement#<secret>`, reads and signs without a sign-in; the details are empty, whatever the shop knows. The first functions a person without a sign-in can write a shop's books through: `public.show_agreement_link()` and `public.sign_agreement_link()`, which also ask for our server's secret.
+- **One way of signing.** The link is a second door to `sign_agreement_core()`; that and `agreement_offer_core()` are unchanged. "Given by" is whoever made the link.
+- **How long a link is good** is said by `platform_private.agreement_link_state()` alone. It ends with a signature, at pickup, after 7 days, when it is withdrawn or replaced, when something newer was signed or the order canceled; and, more than the plan asked: after 10 refused signatures, when the order goes to another customer (a merge doesn't end it), when its maker can't give agreements any more.
+- **Withdraw and erase** (`platform.withdraw_agreement()`): owners and managers, only what was signed by link; asked a second time, in stronger words, while a bike of the order is out. It takes the name too, and that agreement counts no more.
+- **Off without `AGREEMENT_DB_SECRET`** (and `MW_SITE_URL`): no button, and `/agreement`, `/agreement/read`, `/agreement/sign` answer "not found". To switch a site on: the setting, and its SHA-256 as a row `agreement` in `platform_private.server_secrets`, as file storage's.
+- **Differs from the plan:** a chat's link preview sees "Rental agreement" and not the shop's name, because the server doesn't know the shop before the part after the # arrives. Tries by network address are kept as a keyed hash and go after 2 days, as every try (`clear_old_tries()`), not after one.
+- **The name in red** forgives capitals, spaces, marks on letters (Müller, Muller) and the last name first, nothing else; ø and ł are other letters. An order without a name is said in red too.
+- **100 working links a shop** (migration `20270101004060_platform_agreement_link_count.sql`): one that is over in any way isn't counted.
+- **Another secret in the database than on the server:** before a link is made the server asks the database once (`secretProblem()`); if they differ none is made, staff read "This isn't set up yet", and the log names the setting.
+- **No shop can have the address "agreement"** (`tenants_slug_not_agreement_check`).
+- **Not here:** photos through the link (E2), the passport number, the copy in Drive, emails.
+
+## 26 Dec 2026: Undo a payment (branch `platform/undo-payment`, not merged; stands on `platform/third-join-4`)
+
+Part 2.2 of `documents-and-emails.md`. Migration `20270101004090`.
+
+- **What it does:** an owner or a manager takes back a payment or a deposit that staff typed wrong, whole, on its own business day at its place and before that place's cash close. Balances, drawer, Sales and the deposit's sum are as before it; its paper is canceled, with no credit note, and its number stays used. "Undo" stands on the payment's own row (a deposit's in the Security deposit card), then one question. History says who and when.
+- **`platform.undo_payment()`** writes one row (a refund or a deposit given back, `typed_wrong`), under the order's row and then the place's row, which the cash close takes too. **`platform_private.undo_refusal()`** is the one place that says whether an entry may be undone; `platform.undoable_payments()` asks it for the page.
+- **Refused:** staff; another day; counted by a close (a transfer or a card typed before that day's close as well); refunded, kept or charged back; a kept deposit and what was made from it; a provider's or the server's; money that pays for something else now; an archived order; a refund.
+- **Also refused:** a deposit while a newer one stands on the order ("Undo the newer deposit first."). What a deposit covers is stored when it is taken, so the right one, typed after the wrong one, would cover too little. One that was given back whole does not stand in the way. The page still offers Undo there, so that the press says what to do first.
+- **Credit card:** undone in our books only; the window says "Cancel it on the bank's terminal too." With a live paper it says "Its paper is canceled. Take back a printed one."
+- **"Withholds tax" after an undo:** open again. `order_took_money()` leaves out an undone entry, and the new `order_has_papers()` its papers. A real payment beside it still locks. The others that ask `order_took_money()`: `clear_order_buyer()` (another customer on the order then clears the whole row, as before any payment) and `unit_blocks_remember()` (keeps a hold's plates only where money stands; no live paper needs them then).
+- **The undo has a name of its own**, "Payment undone" and "Deposit undone", in the Sales figures, list and CSV, on the Cash page, in the close form and in a stored close; never "Refund". In Sales it counts under who typed the entry, so a person's sales are as if it had never been typed; History says who undid it. What a close stores is as before (`cash_refunds`, `deposit_cash_out`, their rows): only the screens take the undone rows out and name them.
+- **`record_reversal()`** refuses the row that undoes an entry (`invalid_payment`).
+- **At a join:** another branch makes `order_deposits()` again too. This one's change there is one marked condition (five lines and a comment).
+- **Sales:** "Orders that paid" leaves out a payment that was undone (`sales_summary()`, re-created); an order with a good payment beside it counts once. No amount changes. The number of rows, the list and the CSV keep both rows, the payment and its undo.
+- **Known limits:** a deposit slip printed for a later deposit, or a return slip made before the undo, keeps its sums ("taken", "held after"), which still hold the undone one. The note "money came in after the hold ran out" stays on the order after an undo. Removing a line still opens the window that says money was taken. Two deposits typed at the very same moment may be told apart the wrong way round: the other one is then to be undone first.
 
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
@@ -139,6 +256,27 @@ Staff take the rental and the deposit in one window and one press, through `plat
 - **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
 - **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
 - **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
+
+## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-2`)
+
+Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101004020`, and `supabase/neon-only/20270101004025` for its grant.
+
+- **The price of a bike or gear line of a reserved or running order** can be typed on the order page, paid or not. Nothing is priced again: `changeLinePrice()` (`apps/platform/lib/line-price-change.ts`) works the line out from the price typed and what is stored; every other line, the coupon's part, the seasons and the deposit stay. A charge with no money is written again, any other stays with a difference beside it.
+- **`platform.change_line_price()`** stores it; `store_charges()` is as it was. The page's figures are compared before the store (`total_changed`), every live charge and its money under the lock (`charges_changed`).
+- **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried; the list price typed for the last month alone leaves "From now on" in force). With a pencil on it the page shows such a rental's months one by one.
+- **The part on the line** is `components/order/line-price-saved.tsx`, for the order sheet too.
+- **A line written again at the price it had** keeps the name of who typed it (trigger `order_lines_once`). **The swap window** names the new vehicle's list price only when the choice charges it.
+- **Known limits.** Someone without the permission to change prices can't change the dates of another bike on a charge that also holds a month with a price of its own (`price_change_not_allowed`). A rental whose own dates change takes the rental's price, not a one-month price. No pencil on services, fees, a late charge or a single future month.
+
+## 25 Dec 2026: Prices typed by staff (branch `platform/typed-prices`, not merged; stands on `18e852f`)
+
+Pieces G0 and G1 of `one-order-page.md` (sections 14.9 and 14.5). G2, the pencil on a saved order, is the part above.
+
+- **A typed price ends with its vehicle** (`20270101004000`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
+- **A typed price may be higher than the list** (`20270101004010`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
+- **Decisions:** Prorated counts from the price before the typed one. No charge and Manual stay on what was charged. `laterDayOff()` doesn't carry a price above the list: a typed price is carried as the change in force, and a manual swap surcharge must not be.
+- **Deploy order:** each migration before the app. Between `4000` and the app, a swap of a typed price to another model is refused and writes nothing.
+- **Tests:** `typed-price-swap.test.ts`, `typed-price-higher.test.ts` (helpers in `typed-prices.ts`).
 
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 

@@ -12,7 +12,7 @@ import type { Language, LanguageTexts } from "./form";
 import type { Offer } from "./offer";
 import { strokesProblem, type Strokes } from "./strokes";
 
-type End = Extract<SignAnswer, { kind: "signed" | "order_changed" | "hold_expired" | "key_used" }>;
+type End = Extract<SignAnswer, { kind: "signed" | "order_changed" | "hold_expired" | "key_used" | "over" }>;
 export type Said = Exclude<SignAnswer["kind"], End["kind"]>;
 
 export type PageState = {
@@ -92,8 +92,8 @@ export function needs(state: PageState): Need[] {
   return found;
 }
 
-export const requestOf = (state: PageState, orderId: string, key: string) => ({
-  order_id: orderId,
+/** What is on the page, as Sign sends it. */
+export const signedPart = (state: PageState, key: string) => ({
   key,
   version: state.offer.terms.version,
   language: state.language,
@@ -104,12 +104,18 @@ export const requestOf = (state: PageState, orderId: string, key: string) => ({
   strokes: state.strokes,
 });
 
+export const requestOf = (state: PageState, orderId: string, key: string) => ({
+  order_id: orderId,
+  ...signedPart(state, key),
+});
+
 function answered(state: PageState, answer: SignAnswer): PageState {
   switch (answer.kind) {
     case "signed":
     case "order_changed":
     case "hold_expired":
     case "key_used":
+    case "over":
       return { ...openPage(state.offer, {}), language: state.language, phase: "done", end: answer };
     case "terms_changed":
       return {

@@ -16,7 +16,7 @@ import {
   listed,
   outbox,
   outOrder,
-  queueDue,
+  queueAndPress as queueDue,
   setShop,
   ts,
 } from "./order-jobs";

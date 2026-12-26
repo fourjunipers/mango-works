@@ -54,6 +54,9 @@ export const refusalReasons = [
   // Status
   "blocked",
   "before_pickup_time",
+  // Handed over before its start, with another booking or a repair in between
+  // (pick_up(), 20270101004030)
+  "busy_before_start",
   "nothing_to_pick_up",
   "location_needed",
   "location_not_found",
@@ -84,6 +87,8 @@ export const refusalReasons = [
   "rental_canceled",
   "not_canceled",
   "not_restorable",
+  // Canceled before it was ever paid or confirmed (restore_order(), 20270101004030)
+  "never_confirmed",
   "picked_up",
   "pickup_moved",
   // Rental changes
@@ -122,6 +127,18 @@ export const refusalReasons = [
   // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
   "keep_changed",
   "credit_refunded",
+  // "Undo" on a payment or a deposit (undo_payment(), 20270101004090)
+  "undo_not_possible",
+  "undo_provider",
+  "undo_from_deposit",
+  "undo_already",
+  "undo_has_refund",
+  "undo_deposit_used",
+  "undo_credit_used",
+  "undo_day_over",
+  "undo_cash_closed",
+  "undo_newer_deposit",
+  "undo_vat_mismatch",
   // A refund that would take more off paid charges than the dialog warned
   // of: the credit went down since the page was read (issue 130,
   // 20261231000100)
@@ -141,6 +158,8 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // A price more than eleven times what the line comes to (one-order-page plan, 14.5)
+  "price_over_limit",
   // The price typed was per day and the line is priced per month now, or
   // the other way round (New order's pencil; nothing sent)
   "price_unit_changed",
@@ -185,6 +204,7 @@ export const refusalReasons = [
   "nothing_to_send",
   "no_email",
   "may_have_been_sent",
+  "too_many_today",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",
@@ -267,6 +287,7 @@ export function refusalWords(
     if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
       values[key] = format.money(Number(v));
   }
+  if (typeof answer.product_name === "string") values.name = answer.product_name;
   if (typeof answer.order_number === "number")
     values.number = answer.order_number;
   return { key: reason, values };
@@ -279,6 +300,8 @@ export type RefusalContext = {
   /** The action refused, where it has words of its own (issue 233). */
   action?:
     | "cancel_rental"
+    // An online booking brought back (restore_order())
+    | "restore"
     | "swap_coupon"
     | "change_dates"
     // Extra charges: on the order page, taken off there, and by the vehicle alone
@@ -313,6 +336,16 @@ export function isOnlineChannel(channel: string): boolean {
 export const isOnlineHold = (order: { channel: string; status: string }) =>
   order.channel === "booking_page" && order.status === "held";
 
+/** The deposit's pencil: not on a canceled or archived order, nor while a booking of the shop's own page isn't paid. */
+export const mayEditDeposit = (order: { channel: string; status: string }) =>
+  order.status !== "canceled" && order.status !== "archived" && !isOnlineHold(order);
+
+/**
+ * Restore reserves a booking of the shop's own page again at once; any other
+ * order comes back as a draft (platform.restore_order()).
+ */
+export const reservedAgain = (order: { channel: string }) => order.channel === "booking_page";
+
 /**
  * The message key a refusal is shown under: its reason's own, or the one for
  * what really happened to this order after this action (issue 233). Display
@@ -332,6 +365,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // restore_order() names the bike that is missing ("product_name").
+  if (reason === "unavailable" && action === "restore") return "unavailable_restore";
   // Cancel order answers it too, and keeps the reason's own words.
   if (reason === "not_cancellable" && action === "cancel_rental") return "not_cancellable_line";
   // Its figures hold what is owed too: a payment moves them, not only a price.

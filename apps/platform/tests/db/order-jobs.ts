@@ -298,3 +298,32 @@ export const stockPicture = (orderId: string) =>
     select coalesce(string_agg(r.id || ':' || r.state || ':' || r.updated_at || ':' ||
       (select count(*) from platform.unit_blocks b where b.reservation_id = r.id), ',' order by r.id), '')
     from platform.reservations r where r.booking_id = '${orderId}';`).out;
+
+/**
+ * The queue job, and then Send pressed for every late rental there is at
+ * `now` whose customer has an address: what the job itself did until
+ * 20270101004070. For tests of the outbox that need a customer's message at a
+ * time of their own; a real press is in order-mails.test.ts.
+ */
+export async function queueAndPress(
+  tenant: TestTenant,
+  now: Date,
+): Promise<QueueAnswer> {
+  const done = await queueDue(tenant, now);
+  if (!done.ran) return done;
+  const pressed = json<Pick<QueueAnswer, "end_of_rental" | "overdue_customer">>(`
+    with pressed as (
+      insert into platform.notification_outbox
+        (tenant_id, kind, dedupe_key, payload, recipient, customer_id, due_at, stale_after)
+      select '${tenant.id}', l.kind, l.key, l.payload, 'customer', c.id, ${ts(now)}, l.stale_after
+      from platform_private.late_mails_core('${tenant.id}', null, ${ts(now)}) l
+      join platform.orders o on o.id = l.order_id
+      join platform.customers c on c.id = o.customer_id
+      where c.email is not null and c.archived_at is null
+      order by l.order_id, l.key
+      on conflict (tenant_id, dedupe_key) do nothing
+      returning kind)
+    select json_build_object('end_of_rental', count(*) filter (where kind = 'end_of_rental'),
+      'overdue_customer', count(*) filter (where kind = 'overdue_customer')) from pressed;`);
+  return { ...done, ...pressed };
+}

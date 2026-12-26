@@ -253,9 +253,13 @@ test("a held order says until when and what comes after", async ({ page }) => {
     await page.setViewportSize({ width, height: 812 });
     await look(page, "held");
   }
+  await expect(page.getByTestId("deposit-pencil")).toBeVisible();
   await rows("update platform.orders set channel = 'booking_page' where id = $1", [order]);
   await page.reload();
   await expect(page.getByTestId("held-until")).toContainText("this order is canceled.");
+  // Not paid yet: its deposit is the customer's to pay as the page showed it.
+  await expect(page.getByTestId("deposit-sum")).toBeVisible();
+  await expect(page.getByTestId("deposit-pencil")).toHaveCount(0);
   await expect(page.getByTestId("order-code")).toBeVisible();
 });
 

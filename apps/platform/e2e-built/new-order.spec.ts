@@ -8,6 +8,7 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import { takeMoney } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -370,7 +371,7 @@ test("overbooking on: Reserve says 1 short; the red line stays on the order unti
   }
 });
 
-test("the pencil: Enter saves, Esc undoes, a higher price is refused at the field, the price stays when the dates change", async ({
+test("the pencil: Enter saves, Esc undoes, a higher price is taken, one over eleven times is refused at the field, the price stays when the dates change", async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -389,10 +390,15 @@ test("the pencil: Enter saves, Esc undoes, a higher price is refused at the fiel
   await expect(price).toBeFocused();
 
   await price.click();
-  await field.fill("280");
+  await field.fill("300");
+  await field.press("Enter");
+  await expect(amount).toContainText("900.00");
+  await expect(line(page, 0)).toContainText(/List price .*250\.00 a day/);
+  await price.click();
+  await field.fill("2800");
   await field.press("Enter");
   await expect(line(page, 0).getByRole("alert")).toHaveText(
-    /^The price can only go down here: .*250\.00 a day at most\.$/,
+    /^That is more than eleven times the price\. At most .*2,750\.00 a day\.$/,
   );
   await expect(button(page, "reserve")).toBeDisabled();
   await look(page, "7-higher-refused");
@@ -429,7 +435,7 @@ test("a refused price holds Reserve back for its own line; a price that no longe
   await start(page, CLICK, 90, 93);
   const price = page.getByTestId("new-line-0-price");
   await price.click();
-  await page.getByLabel("Price a day").fill("280");
+  await page.getByLabel("Price a day").fill("2800");
   await page.keyboard.press("Enter");
   await expect(line(page, 0).getByRole("alert")).toBeVisible();
   await add(page, NMAX);
@@ -448,11 +454,11 @@ test("a refused price holds Reserve back for its own line; a price that no longe
       period,
     ]);
   try {
-    await priced(22500, "day");
+    await priced(2000, "day");
     await dates(page, 90, 94);
     const refused = page.getByTestId("price-refused");
     await expect(refused).toHaveText(
-      /^Line 1, Honda Click 125: The price can only go down here: .*225\.00 a day at most\.$/,
+      /^Line 1, Honda Click 125: That is more than eleven times the price\. At most .*220\.00 a day\.$/,
     );
     await look(page, "11-price-no-longer-fits");
     await priced(600000, "month");
@@ -502,6 +508,64 @@ test("the pencil on a monthly rental asks for the price a month; without the rig
   } finally {
     await role("owner");
   }
+});
+
+// The pencil on a saved order (one-order-page.md, 14.4).
+const saved = (page: Page) => page.locator('[data-testid^="pencil-line-"]').first();
+const says = (page: Page) => page.getByTestId("pencil-says");
+
+test("a saved order: the sentence before Enter, Esc undoes, lower and higher, and what is paid too much", async ({ page }) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, CLICK, 110, 113);
+  await save(page, "reserve");
+  await saved(page).click();
+  const field = page.getByLabel("Price a day");
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("250.00");
+  await field.fill("220");
+  await expect(says(page)).toHaveText(/^.*90\.00 less to pay$/);
+  await look(page, "11-saved-typing");
+  await field.press("Escape");
+  await expect(saved(page)).toContainText("250.00");
+  await saved(page).click();
+  await field.fill("220");
+  // Enter stores what the sentence says, so it is there first.
+  await expect(says(page)).toHaveText(/^.*90\.00 less to pay$/);
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("220.00", { timeout: 20_000 });
+  await expect(page.getByText(/List price .*250\.00 a day/).first()).toBeVisible();
+
+  // Paid ฿660: ฿300 a day is ฿240 more, ฿200 a day is ฿60 too much.
+  await takeMoney(page, [{ rental: 660 }]);
+  await saved(page).click();
+  await field.fill("300");
+  await expect(says(page)).toHaveText(/^.*240\.00 more to pay$/);
+  await field.fill("200");
+  await expect(says(page)).toHaveText(/^.*60\.00 too much paid$/);
+  await look(page, "12-saved-paid");
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("200.00", { timeout: 20_000 });
+  await expect(page.getByTestId("history")).toContainText("Price of Honda Click 125");
+  await look(page, "13-saved-after");
+});
+
+test("a saved monthly rental: From now on, or This month alone", async ({ page }) => {
+  test.setTimeout(150_000);
+  await signIn(page);
+  await start(page, NMAX, 120, 215);
+  await save(page, "reserve");
+  await saved(page).click();
+  const field = page.getByLabel("Price a month");
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByRole("radio", { name: "From now on" })).toBeChecked();
+  await page.getByRole("radio", { name: "This month" }).check();
+  await field.fill("5500");
+  await expect(says(page)).toHaveText(/^.*500\.00 less to pay$/);
+  await look(page, "14-saved-month");
+  await field.press("Enter");
+  await expect(saved(page)).toContainText("5,500.00", { timeout: 20_000 });
+  await expect(page.getByTestId("history")).toContainText("for this month only");
 });
 
 test("in Thai", async ({ page, baseURL }) => {

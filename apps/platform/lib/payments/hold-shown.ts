@@ -42,12 +42,15 @@ export type StepAsked =
         | "not_in_books"
         /** A payment page of this order is open: it asks for the same money. */
         | "page_open"
+        /** As page_open, and it was opened from the order's payment link: `linkId`. */
+        | "link_page_open"
         /** Something else was asked for and isn't answered: `what`, `amount`. */
         | "step_open"
         /** The window's numbers are no longer true: `held`, `open`. */
         | "order_changed"
         | "deposit_exceeded"
         | "overpayment";
+      linkId?: string;
       what?: "keep" | "let_go";
       amount?: number;
       held?: number;

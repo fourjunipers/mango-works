@@ -37,6 +37,23 @@ import th from "../messages/th.json";
 const fmt = { time: (iso: string) => `T(${iso})`, money: (m: number) => `M(${m})` };
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
+describe("restore of an online booking (20270101004030)", () => {
+  const f = { time: (s: string) => s, money: (n: number) => String(n) };
+  it("names the bike that is missing", () => {
+    const words = refusalWords(
+      { ok: false, reason: "unavailable", rental_id: "r1", product_name: "Honda Click" },
+      f,
+    );
+    expect(words).toEqual({ key: "unavailable", values: { name: "Honda Click" } });
+    expect(refusalMessageKey("unavailable", { action: "restore" })).toBe("unavailable_restore");
+    expect(refusalMessageKey("unavailable")).toBe("unavailable");
+  });
+  it("its other refusals are known by name", () => {
+    for (const reason of ["not_restorable", "never_confirmed", "not_canceled", "busy_before_start"])
+      expect(isKnownRefusal(reason), reason).toBe(true);
+  });
+});
+
 describe("refusals in words", () => {
   it("has English and Thai words for every reason the functions answer", () => {
     for (const reason of refusalReasons) {

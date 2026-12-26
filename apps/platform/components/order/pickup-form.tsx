@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { useOrderFormat } from "@/components/order/format";
 import { Footer } from "@/components/order/dialog-bits";
@@ -115,6 +115,56 @@ export function PickUpForm({
       )}
       <Footer pending={pending} onClose={onClose} confirm={toPay > 0 ? t("confirmUnpaid", { amount: f.money(toPay) }) : t("confirm")} disabled={!ready} />
     </form>
+  );
+}
+
+/**
+ * More than an hour before the start, asked once in place of the form. The
+ * price and the booked dates stay; Change dates is for a shop that wants to
+ * charge the hours before.
+ */
+export function EarlyPickUp({
+  startsAt,
+  order,
+  now,
+  pending,
+  onChangeDates,
+  onConfirm,
+}: {
+  startsAt: string;
+  order: Pick<OrderView, "currency" | "timeZone">;
+  now: Date;
+  pending: boolean;
+  onChangeDates?: () => void;
+  onConfirm: () => void;
+}) {
+  const t = useTranslations("OrderActions.pickUp");
+  const f = useOrderFormat(order.currency, order.timeZone);
+  const question = useRef<HTMLParagraphElement>(null);
+  useEffect(() => question.current?.focus(), []);
+  const today = f.date(startsAt) === f.date(now.toISOString());
+  return (
+    <div data-testid="pickup-early">
+      <p ref={question} tabIndex={-1} role="alert" className="text-base outline-none">
+        {t("early", { time: today ? f.time(startsAt) : f.when(startsAt) })}
+      </p>
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {onChangeDates && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11 sm:h-9"
+            disabled={pending}
+            onClick={onChangeDates}
+          >
+            {t("changeDates")}
+          </Button>
+        )}
+        <Button type="button" className="h-11 sm:h-9" disabled={pending} onClick={onConfirm}>
+          {t("confirm")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

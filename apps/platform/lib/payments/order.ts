@@ -22,7 +22,12 @@ export async function readOrderPayments(
   }
   const answer = data as unknown as ({ ok: true } & OrderPayments) | { ok: false } | null;
   return answer?.ok
-    ? { order_status: answer.order_status, pages: answer.pages, red_lines: answer.red_lines, ask_manager: answer.ask_manager }
+    ? {
+        order_status: answer.order_status,
+        pages: answer.pages,
+        red_lines: answer.red_lines,
+        ask_manager: answer.ask_manager,
+      }
     : "not_allowed";
 }
 

@@ -613,12 +613,12 @@ describe("pickup blockers (§3.5)", () => {
     ]);
   });
 
-  it("a pickup before the booking's block has started is refused, before_pickup_time", async () => {
+  it("a pickup more than an hour before the start is asked about first, before_pickup_time", async () => {
     const bike = await vehicle(bangkok, 1, { before: 30 });
     const b = await order(bangkok, [
       {
         product: bike.id,
-        from: minutes(40),
+        from: minutes(100),
         to: minutes(200),
         unit: bike.units[0],
       },
@@ -628,17 +628,17 @@ describe("pickup blockers (§3.5)", () => {
       (await answer(pickUp(staff(bangkok), bangkok, b.orderId))).reason,
     ).toBe("before_pickup_time");
     expect(reservationStates(b.orderId)).toBe("reserved");
-    // Inside the before-buffer it may go.
-    const other = await vehicle(bangkok, 1, { before: 30 });
+    // Inside the before-buffer of an old booking it may go, unasked.
+    const other = await vehicle(bangkok, 1, { before: 90 });
     const soon = await order(bangkok, [
       {
         product: other.id,
-        from: minutes(20),
+        from: minutes(80),
         to: minutes(200),
         unit: other.units[0],
       },
     ]);
-    asBookedBefore(soon.orderId, { before: 30 });
+    asBookedBefore(soon.orderId, { before: 90 });
     expect(
       (await answer(pickUp(staff(bangkok), bangkok, soon.orderId))).ok,
     ).toBe(true);

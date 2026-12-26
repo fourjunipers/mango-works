@@ -170,6 +170,24 @@ describe("laterProductOf: the product later days are priced by", () => {
 // Issue 174 (Mark, 11 and 13 Dec 2026, decision B): a swap on the last
 // charged day (nothing left to charge) is no longer "same price": the usual
 // options, Manual left out, ฿0 now under each.
+// One-order-page plan, 14.9 (Mark: a typed price never moves to another model).
+describe("swapKindOf: a price typed by staff on the rental", () => {
+  const same = [{ old: thb(600), new: thb(600), oldList: thb(600), newList: thb(600) }];
+
+  it("another model at the same list price is priced: the typed price ends with the old bike", () => {
+    expect(swapKindOf({ periods: same, sameProduct: false, typedPrice: true })).toBe("priced");
+  });
+
+  it("another bike of the same model keeps it: only the vehicle changes", () => {
+    expect(swapKindOf({ periods: same, sameProduct: true, typedPrice: true })).toBe("same_price");
+  });
+
+  it("nothing left to charge on another model: still the last charged day", () => {
+    const none = [{ old: BigInt(0), new: BigInt(0), oldList: BigInt(0), newList: BigInt(0) }];
+    expect(swapKindOf({ periods: none, sameProduct: false, typedPrice: true })).toBe("last_charged_day");
+  });
+});
+
 describe("swapKindOf: same price, the last charged day, or priced", () => {
   // Since issue 288 (Mark, 17 Dec 2026): each billed period left, both bikes
   // priced after seasons at today's prices. Since issue 301 (Mark, 17 Dec

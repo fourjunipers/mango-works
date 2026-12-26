@@ -17,6 +17,9 @@ export const DEFAULT_WEIGHT = 30;
 export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/agreement-afterwards.test.ts": 12,
   "tests/db/agreement-details.test.ts": 29,
+  "tests/db/agreement-link-races.test.ts": 25,
+  "tests/db/agreement-link-withdraw.test.ts": 15,
+  "tests/db/agreement-link.test.ts": 30,
   "tests/db/agreement-offer.test.ts": 12,
   "tests/db/agreement-pdf.test.ts": 8,
   "tests/db/agreement-races.test.ts": 21,
@@ -261,6 +264,9 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/tenant-isolation.test.ts": 37,
   "tests/db/test-users.test.ts": 1,
   "tests/db/time-between.test.ts": 8,
+  "tests/db/undo-payment-day.test.ts": 8,
+  "tests/db/undo-payment-races.test.ts": 25,
+  "tests/db/undo-payment.test.ts": 25,
   "tests/db/unit-choices.test.ts": 8,
   "tests/db/unit-lock-rules.test.ts": 225,
   "tests/db/unused-day-prices.test.ts": 25,
@@ -268,6 +274,7 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/users-table.test.ts": 13,
   // The booking mails: timed locally only (20 s on Mark's laptop, 16 tests).
   "tests/db/booking-mails.test.ts": 20,
+  "tests/db/order-mails.test.ts": 50,
   "tests/db/booking-page-book.test.ts": 78,
   "tests/db/booking-page-doors.test.ts": 14,
   // Paying when booking: a first guess beside the page's own files.
@@ -281,9 +288,21 @@ export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/payment-engine-look.test.ts": 41,
   "tests/db/payment-engine-open.test.ts": 11,
   "tests/db/payment-engine-timer.test.ts": 24,
+  "tests/db/payment-link-races.test.ts": 9,
+  "tests/db/payment-link.test.ts": 9,
   // Card hold: timed locally beside payment-books (24, 14, engine-hold 21 s : 68 s), scaled to its 26.
   "tests/db/card-hold-races.test.ts": 5,
   "tests/db/card-hold.test.ts": 9,
   // Payment engine: timed locally beside payment-books and payment-books-back (look 85, open 24, timer 49 s : 157 s), scaled to their 76.
   "tests/db/payment-engine-hold.test.ts": 8,
+  // The fifth join: timed on a computer (all 284 files, one after another), scaled by the 275 files with both times.
+  "tests/db/early-pickup.test.ts": 5,
+  "tests/db/money-together.test.ts": 4,
+  "tests/db/payment-engine-deposit.test.ts": 2,
+  "tests/db/restore-money.test.ts": 5,
+  "tests/db/restore-online-races.test.ts": 19,
+  "tests/db/restore-online.test.ts": 8,
+  "tests/db/saved-price.test.ts": 68,
+  "tests/db/typed-price-higher.test.ts": 38,
+  "tests/db/typed-price-swap.test.ts": 16,
 };

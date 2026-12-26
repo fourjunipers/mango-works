@@ -7,6 +7,7 @@ import {
   type Overlap,
   type RefusalAnswer,
 } from "./order-refusals";
+import { closeStaleSoon } from "./payments/stale-soon";
 import { isOrderTryAgain } from "./try-again";
 
 /**
@@ -35,6 +36,7 @@ export type OrderFunction =
   | "confirm_order"
   | "cancel_order"
   | "send_booking_canceled"
+  | "send_order_mail"
   | "assign_order_units"
   | "pick_up"
   | "revert_pickup"
@@ -45,6 +47,7 @@ export type OrderFunction =
   | "unarchive_order"
   | "save_order"
   | "change_rental_dates"
+  | "change_line_price"
   | "add_to_order"
   | "unreserve_order"
   | "cancel_rental"
@@ -64,13 +67,36 @@ export type OrderFunction =
   | "record_refund"
   | "record_deposit"
   | "write_off_credit"
+  | "undo_payment"
   | "save_customer";
 
 export type Answer = ({ ok: true } & Record<string, unknown>) | RefusalAnswer;
 
 export type Db = Awaited<ReturnType<typeof createClient>>;
 
+/**
+ * What is done to an order may change what its payment link asks for: once
+ * the answer has gone, a page that asks for something else is closed.
+ */
 export async function orderCall(
+  db: Db,
+  fn: OrderFunction,
+  args: Record<string, unknown>,
+): Promise<Answer> {
+  const answer = await callIt(db, fn, args);
+  const orderId = answer.ok && orderOf(args, answer);
+  if (orderId && typeof args.p_tenant_id === "string") closeStaleSoon(args.p_tenant_id, orderId);
+  return answer;
+}
+
+/** The order a call was about: named by itself, in its request, or in the answer. */
+function orderOf(args: Record<string, unknown>, answer: Answer): string | null {
+  const named = [args.p_order_id, ...Object.values(args).map((v) => (v as { order_id?: unknown } | null)?.order_id)];
+  const id = [...named, (answer as Record<string, unknown>).order_id].find((v) => typeof v === "string");
+  return typeof id === "string" ? id : null;
+}
+
+async function callIt(
   db: Db,
   fn: OrderFunction,
   args: Record<string, unknown>,

@@ -4,7 +4,7 @@ summary: Choose the time step for pickup and return times, overdue alerts, when 
 roles: [owner, manager]
 keywords: [order settings, settings orders, time step, overdue alert, overdue reminder, end of rental email, archive after days, swap options, leftover, staff permissions, staff can refund, staff can change price, ตั้งค่าออเดอร์, ช่วงเวลา, แจ้งเตือนเกินกำหนด, เก็บเข้าคลัง, เปลี่ยนรถ, สิทธิ์ของพนักงาน]
 screens: [/[tenant]/settings/orders]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Set up how orders run (Settings › Orders)
@@ -28,8 +28,10 @@ The grace time for late returns is not here: it is on the **Charge rules** card 
 A vehicle not back on time is on the Dashboard at once. Alerts then repeat on the days you choose, counted from the end of the grace time.
 
 - **Alert the shop after (days)**: days overdue, separated by commas, for example `1, 3, 15, 30` (the starting value). Up to 10 days, each 1 to 365. Blank: no repeat alerts.
-- **Remind the customer after (days)**: optional, typed the same way. Blank: customers get no overdue reminders.
-- **Email the customer when a rental ends and the vehicle is not back**: sent to customers with an email address, in their language.
+- **Remind staff to email the customer after (days)**: optional, typed the same way. Blank: no reminders to email.
+- **Remind staff to send an email when a rental ends and the vehicle is not back**: for one day after the booked end.
+
+These two send nothing by themselves. An email to a customer goes only when someone presses **Send**, on the order or on the Dashboard under **Late**.
 
 Emails are not sent yet: until they are switched on in a later update, alerts show on the Dashboard only.
 

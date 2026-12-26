@@ -104,6 +104,7 @@ const ORDER_FUNCTIONS = Object.keys({
   confirm_order: 1,
   cancel_order: 1,
   send_booking_canceled: 1,
+  send_order_mail: 1,
   assign_order_units: 1,
   pick_up: 1,
   revert_pickup: 1,
@@ -114,6 +115,7 @@ const ORDER_FUNCTIONS = Object.keys({
   unarchive_order: 1,
   save_order: 1,
   change_rental_dates: 1,
+  change_line_price: 1,
   add_to_order: 1,
   unreserve_order: 1,
   cancel_rental: 1,
@@ -133,6 +135,7 @@ const ORDER_FUNCTIONS = Object.keys({
   record_refund: 1,
   record_deposit: 1,
   write_off_credit: 1,
+  undo_payment: 1,
   save_customer: 1,
 } satisfies Record<OrderFunction, 1>) as OrderFunction[];
 

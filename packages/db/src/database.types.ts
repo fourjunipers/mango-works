@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"agreements": {
                   Row: {
-                    "address": string | null,"answer": string,"checked_at": string | null,"checked_by": string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email": string | null,"erased_at": string | null,"given_by": string,"id": string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone": string | null,"random": string | null,"signed_at": string,"strokes": Json | null,"tenant_id": string,"version_id": string,"way": string
+                    "address": string | null,"answer": string,"checked_at": string | null,"checked_by": string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email": string | null,"erased_at": string | null,"given_by": string,"id": string,"language": string,"name": string | null,"nationality": string | null,"order_id": string,"page_key": string,"personal_hash": string,"phone": string | null,"random": string | null,"signed_at": string,"strokes": Json | null,"tenant_id": string,"version_id": string,"way": string,"withdrawn_at": string | null,"withdrawn_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"answer": string,"checked_at"?: string | null,"checked_by"?: string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email"?: string | null,"erased_at"?: string | null,"given_by": string,"id"?: string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone"?: string | null,"random"?: string | null,"signed_at": string,"strokes"?: Json | null,"tenant_id": string,"version_id": string,"way": string
+                    "address"?: string | null,"answer": string,"checked_at"?: string | null,"checked_by"?: string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email"?: string | null,"erased_at"?: string | null,"given_by": string,"id"?: string,"language": string,"name"?: string | null,"nationality"?: string | null,"order_id": string,"page_key": string,"personal_hash": string,"phone"?: string | null,"random"?: string | null,"signed_at": string,"strokes"?: Json | null,"tenant_id": string,"version_id": string,"way": string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"answer"?: string,"checked_at"?: string | null,"checked_by"?: string | null,"content"?: NonNullable<Json>,"content_hash"?: string,"customer_id"?: string,"differs"?: (string)[],"drawing"?: number,"email"?: string | null,"erased_at"?: string | null,"given_by"?: string,"id"?: string,"language"?: string,"name"?: string,"nationality"?: string,"order_id"?: string,"page_key"?: string,"personal_hash"?: string,"phone"?: string | null,"random"?: string | null,"signed_at"?: string,"strokes"?: Json | null,"tenant_id"?: string,"version_id"?: string,"way"?: string
+                    "address"?: string | null,"answer"?: string,"checked_at"?: string | null,"checked_by"?: string | null,"content"?: NonNullable<Json>,"content_hash"?: string,"customer_id"?: string,"differs"?: (string)[],"drawing"?: number,"email"?: string | null,"erased_at"?: string | null,"given_by"?: string,"id"?: string,"language"?: string,"name"?: string | null,"nationality"?: string | null,"order_id"?: string,"page_key"?: string,"personal_hash"?: string,"phone"?: string | null,"random"?: string | null,"signed_at"?: string,"strokes"?: Json | null,"tenant_id"?: string,"version_id"?: string,"way"?: string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -91,6 +91,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "agreement_versions"
       referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "agreements_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     }
                   ]
                 },"audit_events": {
@@ -877,14 +883,14 @@ isOneToOne: false
                   ]
                 },"notification_outbox": {
                   Row: {
-                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"due_at": string,"expired_at": string | null,"failed_at": string | null,"first_tried_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"sent_at": string | null,"stale_after": string | null,"status": string,"tenant_id": string,"tried_address": string | null,"tried_customer_id": string | null,"tried_payload": Json | null,"tries": number,"words": Json | null
+                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"delivered_at": string | null,"due_at": string,"expired_at": string | null,"failed_at": string | null,"first_tried_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"returned_at": string | null,"returned_why": string | null,"sent_at": string | null,"shown_address": string | null,"stale_after": string | null,"status": string,"tenant_id": string,"tried_address": string | null,"tried_customer_id": string | null,"tried_payload": Json | null,"tries": number,"words": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"delivered_at"?: string | null,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"returned_at"?: string | null,"returned_why"?: string | null,"sent_at"?: string | null,"shown_address"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Update: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"delivered_at"?: string | null,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"returned_at"?: string | null,"returned_why"?: string | null,"sent_at"?: string | null,"shown_address"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Relationships: [
                     {
@@ -1051,14 +1057,14 @@ isOneToOne: true
                   ]
                 },"order_lines": {
                   Row: {
-                    "amount": number,"charge_id": string,"charged_quantity": number | null,"closed_at": string | null,"created_at": string,"currency": string,"deposit": number,"discount_total": number | null,"id": string,"included_quantity": number | null,"kind": string,"list_price": number | null,"note": string | null,"order_id": string,"override_by": string | null,"override_reason": string | null,"period_end": string | null,"period_start": string | null,"position": number,"price_change_carried": boolean,"price_change_den": number | null,"price_change_num": number | null,"product_id": string | null,"product_type": string | null,"quantity": number,"rental_id": string | null,"season_total": number | null,"snapshot": Json | null,"tax_amount": number,"tax_inclusive": boolean | null,"tax_profile_id": string | null,"tax_profile_name": string | null,"tax_rate_bp": number | null,"tenant_id": string,"updated_at": string
+                    "amount": number,"charge_id": string,"charged_quantity": number | null,"closed_at": string | null,"created_at": string,"currency": string,"deposit": number,"discount_total": number | null,"id": string,"included_quantity": number | null,"kind": string,"list_price": number | null,"note": string | null,"order_id": string,"override_by": string | null,"override_reason": string | null,"period_end": string | null,"period_start": string | null,"position": number,"price_change_carried": boolean,"price_change_den": number | null,"price_change_num": number | null,"price_change_once": boolean,"product_id": string | null,"product_type": string | null,"quantity": number,"rental_id": string | null,"season_total": number | null,"snapshot": Json | null,"tax_amount": number,"tax_inclusive": boolean | null,"tax_profile_id": string | null,"tax_profile_name": string | null,"tax_rate_bp": number | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"charge_id": string,"charged_quantity"?: number | null,"closed_at"?: string | null,"created_at"?: string,"currency": string,"deposit"?: number,"discount_total"?: number | null,"id"?: string,"included_quantity"?: number | null,"kind": string,"list_price"?: number | null,"note"?: string | null,"order_id": string,"override_by"?: string | null,"override_reason"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"position": number,"price_change_carried"?: boolean,"price_change_den"?: number | null,"price_change_num"?: number | null,"product_id"?: string | null,"product_type"?: string | null,"quantity"?: number,"rental_id"?: string | null,"season_total"?: number | null,"snapshot"?: Json | null,"tax_amount"?: number,"tax_inclusive"?: boolean | null,"tax_profile_id"?: string | null,"tax_profile_name"?: string | null,"tax_rate_bp"?: number | null,"tenant_id": string,"updated_at"?: string
+                    "amount": number,"charge_id": string,"charged_quantity"?: number | null,"closed_at"?: string | null,"created_at"?: string,"currency": string,"deposit"?: number,"discount_total"?: number | null,"id"?: string,"included_quantity"?: number | null,"kind": string,"list_price"?: number | null,"note"?: string | null,"order_id": string,"override_by"?: string | null,"override_reason"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"position": number,"price_change_carried"?: boolean,"price_change_den"?: number | null,"price_change_num"?: number | null,"price_change_once"?: boolean,"product_id"?: string | null,"product_type"?: string | null,"quantity"?: number,"rental_id"?: string | null,"season_total"?: number | null,"snapshot"?: Json | null,"tax_amount"?: number,"tax_inclusive"?: boolean | null,"tax_profile_id"?: string | null,"tax_profile_name"?: string | null,"tax_rate_bp"?: number | null,"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "amount"?: number,"charge_id"?: string,"charged_quantity"?: number | null,"closed_at"?: string | null,"created_at"?: string,"currency"?: string,"deposit"?: number,"discount_total"?: number | null,"id"?: string,"included_quantity"?: number | null,"kind"?: string,"list_price"?: number | null,"note"?: string | null,"order_id"?: string,"override_by"?: string | null,"override_reason"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"position"?: number,"price_change_carried"?: boolean,"price_change_den"?: number | null,"price_change_num"?: number | null,"product_id"?: string | null,"product_type"?: string | null,"quantity"?: number,"rental_id"?: string | null,"season_total"?: number | null,"snapshot"?: Json | null,"tax_amount"?: number,"tax_inclusive"?: boolean | null,"tax_profile_id"?: string | null,"tax_profile_name"?: string | null,"tax_rate_bp"?: number | null,"tenant_id"?: string,"updated_at"?: string
+                    "amount"?: number,"charge_id"?: string,"charged_quantity"?: number | null,"closed_at"?: string | null,"created_at"?: string,"currency"?: string,"deposit"?: number,"discount_total"?: number | null,"id"?: string,"included_quantity"?: number | null,"kind"?: string,"list_price"?: number | null,"note"?: string | null,"order_id"?: string,"override_by"?: string | null,"override_reason"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"position"?: number,"price_change_carried"?: boolean,"price_change_den"?: number | null,"price_change_num"?: number | null,"price_change_once"?: boolean,"product_id"?: string | null,"product_type"?: string | null,"quantity"?: number,"rental_id"?: string | null,"season_total"?: number | null,"snapshot"?: Json | null,"tax_amount"?: number,"tax_inclusive"?: boolean | null,"tax_profile_id"?: string | null,"tax_profile_name"?: string | null,"tax_rate_bp"?: number | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2153,6 +2159,9 @@ isOneToOne: false
 "add_unit_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"agreement_for_mail":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "agreement_offer":
 { Args: { "p_language"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2217,6 +2226,9 @@ isOneToOne: false
                            },
 "change_late_charge":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"change_line_price":
+{ Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "change_listing_entry":
 { Args: { "p_catalog_id": string,"p_product_id": string }; Returns: Json
@@ -2320,14 +2332,29 @@ isOneToOne: false
 "keep_outbox_words":
 { Args: { "p_attempt": number,"p_id": number,"p_now"?: string,"p_words": Json }; Returns: Json
                            },
+"late_mails":
+{ Args: { "p_tenant_id": string }; Returns: Json
+                           },
 "list_team_invitations":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },
+"mail_arrived":
+{ Args: { "p_id": number }; Returns: Json
+                           },
+"mail_came_back":
+{ Args: { "p_id": number,"p_lasting": boolean,"p_to": Json,"p_why": string }; Returns: Json
+                           },
+"make_agreement_link":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"make_payment_link":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
 "mark_agreement_checked":
 { Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
@@ -2380,6 +2407,9 @@ isOneToOne: false
 "order_list":
 { Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
                            },
+"order_mails":
+{ Args: { "p_order_id": string,"p_since"?: string,"p_tenant_id": string }; Returns: Json
+                           },
 "order_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2394,6 +2424,9 @@ isOneToOne: false
                            },
 "papers_list":
 { Args: { "p_filters": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"payment_link":
+{ Args: { "p_link_id"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "pick_up":
 { Args: { "p_order_id": string,"p_request"?: Json,"p_tenant_id": string }; Returns: Json
@@ -2600,6 +2633,9 @@ isOneToOne: false
 "send_booking_canceled":
 { Args: { "p_again"?: boolean,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"send_order_mail":
+{ Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
@@ -2620,6 +2656,9 @@ isOneToOne: false
                            },
 "settle_payment_red_line":
 { Args: { "p_id": string,"p_note"?: string,"p_tenant_id": string }; Returns: Json
+                           },
+"shop_mail_returned":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "sign_agreement":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
@@ -2665,6 +2704,12 @@ isOneToOne: false
 "unarchive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"undo_payment":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"undoable_payments":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "unit_charge_target":
 { Args: { "p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },
@@ -2691,6 +2736,15 @@ isOneToOne: false
                            },
 "void_staff_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement_link":
+{ Args: { "p_link_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_payment_link":
+{ Args: { "p_link_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json
@@ -3353,6 +3407,12 @@ isOneToOne: true
 "payment_changes_heard":
 { Args: { "p_account_id": string,"p_refs": (string)[],"p_secret": string,"p_then"?: string,"p_until"?: string }; Returns: Json
                            },
+"payment_link_look":
+{ Args: { "p_address": string,"p_link_secret": string,"p_secret": string,"p_what": string }; Returns: Json
+                           },
+"payment_links_stale":
+{ Args: { "p_limit"?: number,"p_order_id"?: string,"p_secret": string,"p_tenant_id"?: string }; Returns: Json
+                           },
 "payment_look":
 { Args: { "p_page_id": string,"p_secret": string }; Returns: Json
                            },
@@ -3418,8 +3478,14 @@ isOneToOne: true
               "cancellation_rate": number,"rating": number,"response_rate": number,"review_count": number
             }[]
                            },
+"show_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_secret": string }; Returns: Json
+                           },
 "show_booking_page":
 { Args: { "p_ask": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"sign_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_request": Json,"p_secret": string }; Returns: Json
                            },
 "slugify":
 { Args: { "value": string }; Returns: string

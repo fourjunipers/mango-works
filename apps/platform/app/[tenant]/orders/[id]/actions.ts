@@ -85,18 +85,25 @@ export async function confirmOrder(base: Base) {
   return run(base, "confirm_order", { p_order_id: base.orderId });
 }
 
-/** `checks`: each vehicle's odometer and fuel (check-out PR 2); null: no vehicle to read. */
+/**
+ * `checks`: each vehicle's odometer and fuel (check-out PR 2); null: no vehicle to read.
+ * `early`: staff said yes to handing over more than an hour before the start.
+ */
 export async function pickUp(
   base: Base,
   rentalIds: string[] | null,
   checks: SentCheck[] | null,
+  early = false,
 ) {
   const asked = ids(rentalIds);
   const built =
     checks === null ? [] : Array.isArray(checks) ? checks.map((c) => checkRequest(c, true)) : [null];
   if ((checks !== null && built.length === 0) || built.includes(null))
     return refused({ ok: false, reason: "invalid_request" });
-  const rentals = asked ? { rental_ids: asked } : null;
+  const rentals =
+    asked || early === true
+      ? { ...(asked && { rental_ids: asked }), ...(early === true && { early: true }) }
+      : null;
   if (!checks)
     return run(base, "pick_up", { p_order_id: base.orderId, p_request: rentals });
   return run(base, "pick_up", { p_order_id: base.orderId }, (call) =>
@@ -345,6 +352,15 @@ export async function writeOffCredit(base: Base, shown: number, note: string | n
         call,
       ),
   );
+}
+
+/** Takes a payment or a deposit back that was typed wrong; the database judges whether it still may be. */
+export async function undoPayment(base: Base, paymentId: string, idempotencyKey: string) {
+  if (!UUID.test(paymentId) || !UUID.test(idempotencyKey))
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "undo_payment", {
+    p_request: { payment_id: paymentId, idempotency_key: idempotencyKey },
+  });
 }
 
 /**

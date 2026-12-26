@@ -1231,7 +1231,9 @@ describe("review of PR 100", () => {
     expect(unitsOf(c.reservationIds[1])).toBe(bike.units[0]);
   });
 
-  it("fix 6: restore_order of an online order by a member is not_allowed; the server may", async () => {
+  // The shop's own page's bookings come back since 20270101004030
+  // (restore-online.test.ts); this is what is left of the rule.
+  it("fix 6: restore_order of an api order by a member is not_allowed; the server may", async () => {
     const bike = await vehicle(shop);
     const made = await orderWithRental(
       shop.id,
@@ -1241,7 +1243,7 @@ describe("review of PR 100", () => {
         starts_at: day(240).toISOString(),
         ends_at: day(241).toISOString(),
       },
-      { channel: "booking_page", mode: "instant" },
+      { channel: "api", mode: "instant" },
     );
     expect(
       await answer(cancel(shop.members.staff.db, shop, made.orderId, "shop", "shop_request")),

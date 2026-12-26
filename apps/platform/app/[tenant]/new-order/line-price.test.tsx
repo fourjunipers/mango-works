@@ -100,10 +100,10 @@ describe("a refused price", () => {
     expect(html).toContain('data-testid="new-line-0-price"');
     expect(html).toContain('data-testid="new-line-0-price-undo"');
   });
-  it("above what the line comes to now (a discount came on): how much at most", () => {
+  it("more than eleven times what the line comes to now: how much at most", () => {
     expect(
-      say(<RefusedLine index={0} name="Honda Click" reason="price_too_high" price={{ each: 24_000, per: "day" }} unit={{ ...day, before: 67_500 }} currency="THB" />),
-    ).toBe("Line 1, Honda Click: The price can only go down here: THB 225.00 a day at most.");
+      say(<RefusedLine index={0} name="Honda Click" reason="price_over_limit" price={{ each: 300_000, per: "day" }} unit={{ ...day, before: 67_500 }} currency="THB" />),
+    ).toBe("Line 1, Honda Click: That is more than eleven times the price. At most THB 2,475.00 a day.");
   });
   it("every unit has its words, in Thai too; another refusal, or a line without a price: nothing", () => {
     for (const per of ["hour", "day", "week", "month", "rental"] as const)
@@ -123,14 +123,16 @@ describe("a refused price", () => {
 });
 
 describe("what was typed", () => {
-  it("lower is a change; the same, or nothing, is none", () => {
+  it("lower or higher is a change; the same, or nothing, is none", () => {
     expect(readTyped("220", "THB", day)).toEqual({ ok: true, price: { each: 22_000, per: "day" } });
     expect(readTyped("0", "THB", day)).toEqual({ ok: true, price: { each: 0, per: "day" } });
+    expect(readTyped("300", "THB", day)).toEqual({ ok: true, price: { each: 30_000, per: "day" } });
+    expect(readTyped("2750", "THB", day)).toEqual({ ok: true, price: { each: 275_000, per: "day" } });
     expect(readTyped("250", "THB", day)).toEqual({ ok: true, price: null });
     expect(readTyped("  ", "THB", day)).toEqual({ ok: true, price: null });
   });
-  it("higher, or no number: refused at the field", () => {
-    expect(readTyped("250.01", "THB", day)).toEqual({ ok: false, why: "higher" });
+  it("more than eleven times the price, or no number: refused at the field", () => {
+    expect(readTyped("2750.01", "THB", day)).toEqual({ ok: false, why: "tooMuch" });
     expect(readTyped("abc", "THB", day)).toEqual({ ok: false, why: "invalid" });
     expect(readTyped("-5", "THB", day)).toEqual({ ok: false, why: "invalid" });
   });

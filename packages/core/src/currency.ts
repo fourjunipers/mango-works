@@ -89,6 +89,16 @@ export function fromMinorUnits(minor: number, currency: string): number {
   return minor / per;
 }
 
+/**
+ * A share of an amount in basis points, rounded half up to whole major units:
+ * 12.5% of 1,305.00 THB is 163.00. As open_payment_page() and
+ * make_payment_link() round it in the database, whose own number counts.
+ */
+export function wholeShareOf(minor: number, bp: number, currency: string): number {
+  const per = minorPerMajor(currency);
+  return Math.round((minor * bp) / (10_000 * per)) * per;
+}
+
 const wholeFormats = new Map<string, Intl.NumberFormat>();
 
 /**

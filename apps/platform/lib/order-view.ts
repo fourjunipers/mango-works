@@ -1,3 +1,4 @@
+import type { SavedPencil } from "./line-price-words";
 import type { FullChargeRules } from "@mango/core/rental-days";
 import type { DepositNumbers, DepositWord } from "./deposit-rule";
 /**
@@ -226,6 +227,8 @@ export type LineView = {
    * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
    */
   lateHours?: LateHours | null;
+  /** Its price can be changed here (the pencil on a saved order). */
+  pencil?: SavedPencil;
   /** An extra that can be taken off by itself: on its first line that counts. */
   remove?: RemoveTarget;
 };
@@ -314,6 +317,8 @@ export type PaymentEntry = {
   recordedBy: string | null;
   /** The VAT on this payment's own tax invoice (`rate_groups`), if any. */
   vat: number | null;
+  /** Typed wrong and taken back (lib/undo-payment.ts). */
+  undone?: boolean;
 };
 
 /** Paid, due now, due later and credit: shown once, in Payments (§9.2 › Layout). */
@@ -467,6 +472,11 @@ export type CancelView = {
   recordedBy: string | null;
   /** What was paid and stays on the order as credit. */
   credit: number;
+  /**
+   * What the shop kept after this cancel ("Keep the money"): a restore counts
+   * it as paid again (restore_money(), 20270101004040).
+   */
+  kept: number;
 };
 
 // ------------------------------------------------------------ the product's other orders

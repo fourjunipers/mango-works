@@ -3,7 +3,7 @@ import type { OpenPage, PaymentAccount, Standing } from "@mango/payments";
 import { isOrderTryAgain } from "../try-again";
 
 /**
- * The database's doors for the payment engine (20270101003760, 3950 and 3960), one
+ * The database's doors for the payment engine (20270101003760, 3950, 3960 and 4080), one
  * function each, called as our server: the anon token and the secret. What a
  * door answers is read here and nowhere else. A door that breaks is a
  * `DoorError` with a code only, never the database's text.
@@ -66,6 +66,8 @@ export type PageRow = {
 export type Ask =
   | { kind: "payment"; part: "open" }
   | { kind: "payment"; part: "share"; share_bp: number }
+  /** How much is the link's, worked out anew (lib/payments/link.ts). */
+  | { kind: "payment"; part: "link"; link_id: string }
   | { kind: "hold"; part: "deposit" };
 
 export type OpenRefusal =
@@ -75,8 +77,12 @@ export type OpenRefusal =
   | "no_account"
   | "hold_too_short"
   | "nothing_to_pay"
+  /** Paid, withdrawn, replaced, or its 30 days are over. */
+  | "link_over"
   /** A payment page, while a "Keep" from a card hold has no answer: it may have taken the same money. */
-  | "keep_open";
+  | "keep_open"
+  /** For a payment link: the card page of a deposit is open, and is not closed for it. */
+  | "hold_page_open";
 
 export type OpenStep =
   | { ok: true; step: "new" | "use" | "close"; page: PageRow }
@@ -94,6 +100,24 @@ export type Levelled =
       written?: boolean;
     }
   | { ok: false; reason: "not_found" | "try_again" };
+
+/** What is true of a payment link now. The ids are for the server alone. */
+export type LinkRow = {
+  link_id: string;
+  tenant_id: string;
+  order_id: string;
+  state: "pay" | "checking" | "paid" | "nothing" | "over";
+  shop: string;
+  amount: number | null;
+  currency: string | null;
+  /** With `pay`: something was paid from it already, and this is the rest. */
+  part_paid: boolean;
+  /** Its pages at the provider on which something can still happen. */
+  pages: string[];
+};
+
+/** `open`, `pay`: counted, by who asks. `again`: our own next look, or the shop's; not counted. */
+export type LinkLook = "open" | "pay" | "again";
 
 /** How a step of a hold ended: done, given up (it never got there), or the provider's refusal. */
 export type StepEnd =
@@ -180,6 +204,21 @@ export function doorsOf(db: PaymentsDb, secret: string) {
         p_asked_at: askedAt,
         p_never_opened: neverOpened,
       }),
+    /** `address`: a keyed hash (visitor.ts), null with `again`. `wait`: too often in this minute. */
+    link: (secret: string, what: LinkLook, address: string | null) =>
+      call<({ ok: true } & LinkRow) | { ok: false; reason: "not_found" | "wait" }>("payment_link_look", {
+        p_link_secret: secret,
+        p_what: what,
+        p_address: address,
+      }),
+    /** Pages opened from a link that could take more than a living link asks for; of every shop without `order`. */
+    staleLinkPages: async (order: { tenantId: string; orderId: string } | null) =>
+      (
+        await call<{ ok: true; pages: string[] }>("payment_links_stale", {
+          p_tenant_id: order?.tenantId ?? null,
+          p_order_id: order?.orderId ?? null,
+        })
+      ).pages,
     /** `send`: right before it is sent. Else it is only read. */
     holdStep: (stepId: string, send: boolean) =>
       call<({ ok: true } & HoldStep) | { ok: false; reason: "not_found" }>("hold_step", {
