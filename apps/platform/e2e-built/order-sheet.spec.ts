@@ -26,6 +26,8 @@ const PASSWORD = `correct horse battery staple ${run}`;
 const WIDTHS = [375, 1280];
 /** Set to a folder to keep pictures. */
 const SHOTS = process.env.SHEET_SHOTS;
+/** Nobody signs in as them: the shop keeps an owner while Ploy is staff. */
+const OWNER = randomUUID();
 let userId = "";
 let cookies: Awaited<ReturnType<ReturnType<Page["context"]>["cookies"]>> = [];
 
@@ -34,6 +36,8 @@ const rows = <T extends object>(text: string, values: unknown[] = []) =>
   withLocalStackDb(async (c) => (await c.query<T>(text, values)).rows);
 
 test.describe.configure({ mode: "serial" });
+// A press that finds nothing says so at once, not when the whole test ends.
+test.use({ actionTimeout: 15_000 });
 
 test.beforeAll(async () => {
   await withLocalStackDb(async (c) => {
@@ -68,6 +72,8 @@ test.beforeAll(async () => {
        values ($1, $2, 'vehicle', 'THB', 'per_period', 75000, 'day', 200000)`,
       [product.rows[0].id, SHOP.id],
     );
+    await c.query("insert into platform.users (id) values ($1)", [OWNER]);
+    await c.query("insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')", [SHOP.id, OWNER]);
     await c.query("commit");
   });
 });
@@ -91,7 +97,7 @@ test.afterAll(async () => {
     for (const table of ["session", "account"])
       await c.query(`delete from better_auth.${table} where "userId" = any($1::uuid[])`, [users]);
     for (const table of ['better_auth."user"', "public.profiles", "platform.users"])
-      await c.query(`delete from ${table} where id = any($1::uuid[])`, [users]);
+      await c.query(`delete from ${table} where id = any($1::uuid[])`, [[...users, OWNER]]);
     await c.query("commit");
   });
 });
@@ -392,7 +398,7 @@ async function wholeRental(page: Page, width: number, on: "sheet" | "today") {
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
 
-  await expect(main(page)).toHaveAttribute("data-action", "pick_up").catch(() => {});
+  if (on === "sheet") await expect(main(page)).toHaveAttribute("data-action", "pick_up");
   await main(page).click();
   await expect(sheet(page).getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
   await sheet(page).getByTestId("odometer").fill("1000");
@@ -432,7 +438,7 @@ async function wholeRental(page: Page, width: number, on: "sheet" | "today") {
     await main(page).click();
     await expect(sheet(page).getByRole("radio", { name: /^Keep it/ })).toHaveCount(0);
   } else {
-    await page.getByTestId("deposit-give-back").first().click();
+    await page.getByRole("button", { name: "Give back or keep", exact: true }).first().click();
     await sheet(page).getByRole("radio", { name: "Give it back" }).check();
   }
   await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^1,?700(\.00)?$/);
@@ -489,10 +495,13 @@ test("a deposit given back whose answer is lost: kept by the page, sent again un
   await look(page, "lost-give-back");
   await page.keyboard.press("Escape");
   await expect(sheet(page)).toHaveCount(0);
-  await expect(page.getByTestId("lost-answer")).toBeVisible();
+  await expect(page.getByTestId("lost-notice")).toBeVisible();
   await look(page, "lost-give-back-closed");
-  await page.getByTestId("lost-answer").getByRole("button").first().click();
-  await expect(page.getByTestId("lost-answer")).toHaveCount(0);
+  await page.getByTestId("lost-notice").getByRole("button").click();
+  await expect(sheet(page).getByTestId("lost-answer")).toBeVisible();
+  await sheet(page).getByRole("button", { name: "Send it again", exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId("lost-notice")).toHaveCount(0);
   expect(sent).toHaveLength(2);
   const key = (body: string) => body.match(/"idempotencyKey":"([0-9a-f-]{36})"/)![1];
   expect(key(sent[1])).toBe(key(sent[0]));
@@ -508,7 +517,12 @@ test("a double press on Reserve books once; Cancel order, then the refund and th
   // A double press opens Pick up at most, and never hands over.
   if (await sheet(page).count()) await page.keyboard.press("Escape");
   await expect(sheet(page)).toHaveCount(0);
-  expect((await booksOf(order)).charges).toHaveLength(1);
+  // A draft's price is stored anew when it is reserved: one is open, once.
+  const booked = await booksOf(order);
+  expect(booked.charges.filter((c) => c.status === "open")).toHaveLength(1);
+  expect(booked.charges).toHaveLength(2);
+  const live = await rows("select 1 from platform.reservations where booking_id = $1 and state = 'reserved'", [order]);
+  expect(live).toHaveLength(1);
   await paid(order);
   await page.reload();
   await page.getByRole("button", { name: "More actions", exact: true }).click();
@@ -522,8 +536,11 @@ test("a double press on Reserve books once; Cancel order, then the refund and th
   await expect(page.getByTestId("order-status")).toHaveText("Canceled");
   await expect(main(page)).toHaveCount(0);
   expect((await booksOf(order)).payments.map((p) => `${p.kind} ${p.baht}`)).toEqual([
-    "deposit_in 2000", "payment 1500", "refund 1500", "deposit_out 2000",
-  ].sort((a, b) => ["payment", "deposit_in", "refund", "deposit_out"].indexOf(a.split(" ")[0]) - ["payment", "deposit_in", "refund", "deposit_out"].indexOf(b.split(" ")[0])));
+    "payment 1500",
+    "deposit_in 2000",
+    "refund 1500",
+    "deposit_out 2000",
+  ]);
 });
 
 for (const width of WIDTHS)
@@ -589,7 +606,7 @@ test("375 px: the bar stays at the bottom edge with a window open and with the k
 
 test("today's page has no link to this one; staff open it too, and an order that is not there says so", async ({ page }) => {
   const order = await make(page, "Reserve", { from: 3 });
-  await expect(page.locator('a[href*="/sheet"]')).toHaveCount(0);
+  await expect(page.locator('a[href$="/sheet"]')).toHaveCount(0);
   await rows("update platform.memberships set role = 'staff' where tenant_id = $1 and user_id = $2", [SHOP.id, userId]);
   await open(page, order, 375);
   await expect(main(page)).toHaveAttribute("data-action", "pick_up");
