@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priceChangeOff, spreadPriceChange } from "./price-change";
+import { partOfPrice, priceBeforeChange, priceChangeOff, spreadPriceChange } from "./price-change";
 
 const b = (n: number) => BigInt(n);
 
@@ -51,5 +51,47 @@ describe("spreadPriceChange (decision 1: the same percentage off each month)", (
     expect(offs.reduce((s, o) => s + o, b(0))).toBe(off);
     // 22.22% paid each month, rounded half up: 206,667 / 206,667 / the rest.
     expect(prices.map((p, i) => p - offs[i])).toEqual([b(206_667), b(206_667), b(86_666)]);
+  });
+});
+
+describe("priceBeforeChange and partOfPrice", () => {
+  it("turns a change round: ฿660 after 90/750 was ฿750; all of it can't be turned round", () => {
+    expect(priceBeforeChange(b(66_000), { num: b(9_000), den: b(75_000) })).toBe(b(75_000));
+    expect(priceBeforeChange(b(0), { num: b(1), den: b(1) })).toBeNull();
+  });
+
+  it("one of two pieces, half up; no pieces told: the whole", () => {
+    expect(partOfPrice(b(135_001), b(1), b(2))).toBe(b(67_501));
+    expect(partOfPrice(b(135_001), b(1), b(0))).toBe(b(135_001));
+  });
+});
+
+// One-order-page plan, 14.5: a price typed above the list is a change with a
+// minus: ฿250 a day typed ฿300 "took off" −50 of 250.
+describe("a price above the list", () => {
+  const up = { num: b(-15_000), den: b(75_000) };
+
+  it("adds the same ratio to a new price, half up on what is added", () => {
+    expect(priceChangeOff(b(75_000), up)).toBe(b(-15_000));
+    expect(priceChangeOff(b(50_000), up)).toBe(b(-10_000));
+    expect(priceChangeOff(b(101), { num: b(-1), den: b(2) })).toBe(b(-51));
+    expect(priceChangeOff(b(100), { num: b(-1), den: b(3) })).toBe(b(-33));
+    expect(priceChangeOff(b(0), up)).toBe(b(0));
+  });
+
+  it("at most eleven times the price: ten times added, and nothing over it", () => {
+    expect(priceChangeOff(b(100), { num: b(-10), den: b(1) })).toBe(b(-1_000));
+    expect(() => priceChangeOff(b(100), { num: b(-11), den: b(1) })).toThrow(RangeError);
+    expect(() => spreadPriceChange([b(100)], b(-1_001))).toThrow(RangeError);
+  });
+
+  it("over months: the same ratio on each, the last takes what rounding leaves", () => {
+    const offs = spreadPriceChange([b(100_000), b(100_000), b(33_333)], b(-50_000));
+    expect(offs).toEqual([b(-21_429), b(-21_429), b(-7_142)]);
+    expect(offs.reduce((x, y) => x + y, b(0))).toBe(b(-50_000));
+  });
+
+  it("turned round: ฿900 was ฿750", () => {
+    expect(priceBeforeChange(b(90_000), up)).toBe(b(75_000));
   });
 });

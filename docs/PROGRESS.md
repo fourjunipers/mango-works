@@ -140,6 +140,27 @@ Staff take the rental and the deposit in one window and one press, through `plat
 - **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
 - **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
 
+## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-2`)
+
+Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, and `supabase/neon-only/20270101003795` for its grant.
+
+- **The price of a bike or gear line of a reserved or running order** can be typed on the order page, paid or not. Nothing is priced again: `changeLinePrice()` (`apps/platform/lib/line-price-change.ts`) works the line out from the price typed and what is stored; every other line, the coupon's part, the seasons and the deposit stay. A charge with no money is written again, any other stays with a difference beside it.
+- **`platform.change_line_price()`** stores it; `store_charges()` is as it was. The page's figures are compared before the store (`total_changed`), every live charge and its money under the lock (`charges_changed`).
+- **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried; the list price typed for the last month alone leaves "From now on" in force). With a pencil on it the page shows such a rental's months one by one.
+- **The part on the line** is `components/order/line-price-saved.tsx`, for the order sheet too.
+- **A line written again at the price it had** keeps the name of who typed it (trigger `order_lines_once`). **The swap window** names the new vehicle's list price only when the choice charges it.
+- **Known limits.** Someone without the permission to change prices can't change the dates of another bike on a charge that also holds a month with a price of its own (`price_change_not_allowed`). A rental whose own dates change takes the rental's price, not a one-month price. No pencil on services, fees, a late charge or a single future month.
+
+## 25 Dec 2026: Prices typed by staff (branch `platform/typed-prices`, not merged; stands on `18e852f`)
+
+Pieces G0 and G1 of `one-order-page.md` (sections 14.9 and 14.5). G2, the pencil on a saved order, is the part above.
+
+- **A typed price ends with its vehicle** (`20270101003770`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
+- **A typed price may be higher than the list** (`20270101003780`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
+- **Decisions:** Prorated counts from the price before the typed one. No charge and Manual stay on what was charged. `laterDayOff()` doesn't carry a price above the list: a typed price is carried as the change in force, and a manual swap surcharge must not be.
+- **Deploy order:** each migration before the app. Between `3770` and the app, a swap of a typed price to another model is refused and writes nothing.
+- **Tests:** `typed-price-swap.test.ts`, `typed-price-higher.test.ts` (helpers in `typed-prices.ts`).
+
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 
 Seven finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) the refund in one step (`ea401b0`, refund-4, `20270101003750`) and the payment window (`50123c8`, pay-window-4).

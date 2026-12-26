@@ -1,5 +1,6 @@
 "use client";
 
+import type { SavedPencil } from "@/lib/line-price-words";
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
@@ -144,6 +145,7 @@ export function OrderPageView({
   depositPapers,
   mailNotice,
   removal,
+  linePrice,
   linesNote,
 }: {
   order: OrderView;
@@ -176,6 +178,8 @@ export function OrderPageView({
   mailNotice?: ReactNode;
   /** The X at the end of the lines; none without it. */
   removal?: LineRemoval;
+  /** The price of a line with a pencil. */
+  linePrice?: (pencil: SavedPencil) => ReactNode;
   /** Under the lines: what was just removed. */
   linesNote?: ReactNode;
 }) {
@@ -234,6 +238,7 @@ export function OrderPageView({
             order={order}
             rentalBelow={rentalBelow}
             removal={removal}
+            linePrice={linePrice}
             note={linesNote}
             dateEdit={
               dateEdit

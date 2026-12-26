@@ -122,6 +122,7 @@ English (`en/`) for every article. Thai (`th/`, same paths) starts with the Phas
 - [Show, print or make a payment's paper](en/orders/papers.md): Paper missing
 - [See all papers and send them to the bookkeeper](en/orders/see-all-papers.md)
 - [Refund what was paid too much, or keep it](en/orders/refund-or-write-off-credit.md)
+- [Change the price on a saved order](en/orders/change-a-price.md): the pencil on a line, paid or not, one month or from now on
 - [Change a late charge](en/orders/change-a-late-charge.md): lower it or waive it, the return time stays
 - [Add an extra charge](en/orders/add-an-extra-charge.md): damage, a lost item, fuel, cleaning
 

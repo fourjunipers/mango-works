@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chargeDifference, type DifferenceCharge } from "@mango/core/charge-difference";
-import { changesToCarry, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
+import { changesToCarry, markOwn, ownRatios, chargedBeforeTyped, isTakenBack, markCarried, type ChangedLine } from "./price-change-carry";
 
 // The change in force, as the app reads it (review of PR 110 at c1d3396, S1;
 // Mark, 4 Dec 2026): a rental's most recently written period line on a live
@@ -45,6 +45,28 @@ describe("changesToCarry", () => {
       changed({ charge_id: "c2", id: "b", created_at: "2026-12-02T10:00:00Z", price_change_num: 1, price_change_den: 4 }),
     ];
     expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(4) });
+  });
+
+  // One order page, 14.4: "This month" is that month's price alone.
+  it("a price typed for one month alone is never carried: the one before it is in force", () => {
+    const month = { period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" };
+    expect(carryOf([changed({ price_change_once: true })]).size).toBe(0);
+    const lines = [changed({}), changed({ ...month, charge_id: "c2", id: "b", price_change_den: 9, price_change_once: true })];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
+  it("one month back at the list doesn't end the price typed from now on", () => {
+    const month = { period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" };
+    const lines = [changed({}), line({ ...month, charge_id: "c2", id: "b", price_change_once: true })];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
+  it("the rental's last period says the price in force, not an earlier one that was written again since", () => {
+    const lines = [
+      changed({ charge_id: "c1", period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" }),
+      line({ charge_id: "c2", id: "b", created_at: "2026-12-09T10:00:00Z" }),
+    ];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
   });
 
   it("a later line taken back whole by a live credit is left out: the change before it is in force again", () => {
@@ -272,4 +294,102 @@ describe("issue 139: one call writing two differences", () => {
         den: BigInt(2),
       });
     });
+});
+
+// One-order-page plan, 14.9: a typed price never moves to another model, so
+// a ratio read from its line ("keep the customer's discount") is taken from
+// what the line was charged BEFORE the typed price came off.
+describe("chargedBeforeTyped: what a line came to before its typed price", () => {
+  const typed = {
+    amount: 66_000,
+    quantity: 1,
+    list_price: 75_000,
+    season_total: 0,
+    price_change_num: 9_000,
+    price_change_den: 75_000,
+    snapshot: null as unknown,
+  };
+  const snapshot = (amount: number, off: number, over: Record<string, unknown> = {}) => ({
+    amount: String(amount),
+    quantity: 1,
+    discounts: [
+      { discount_id: "coupon", amount: "7500" },
+      { discount_id: "price_change_0", amount: String(off) },
+    ],
+    ...over,
+  });
+
+  it("no typed price: the line's own amount", () => {
+    expect(chargedBeforeTyped({ ...typed, price_change_num: null, price_change_den: null })).toBe(BigInt(66_000));
+  });
+
+  it("฿250 to ฿220 for 3 days: ฿750 (the fraction turned round)", () => {
+    expect(chargedBeforeTyped(typed)).toBe(BigInt(75_000));
+  });
+
+  it("the line's own record goes first, to the satang; the coupon in it stays off", () => {
+    expect(chargedBeforeTyped({ ...typed, amount: 60_000, snapshot: snapshot(60_000, 7_501) })).toBe(BigInt(67_501));
+  });
+
+  it("a kept typed price is found too (price_change_kept_<line>)", () => {
+    const kept = { amount: "60000", quantity: 1, discounts: [{ discount_id: "price_change_kept_0", amount: "7500" }] };
+    expect(chargedBeforeTyped({ ...typed, amount: 60_000, snapshot: kept })).toBe(BigInt(67_500));
+  });
+
+  it("one of two bikes booked on one line: its share", () => {
+    expect(chargedBeforeTyped({ ...typed, snapshot: snapshot(132_000, 18_000, { quantity: 2 }) })).toBe(BigInt(75_000));
+  });
+
+  it("typed down to ฿0: from the record, else the list price with its season", () => {
+    const free = { ...typed, amount: 0, price_change_num: 1, price_change_den: 1 };
+    expect(chargedBeforeTyped({ ...free, snapshot: snapshot(0, 135_000, { quantity: 2 }) })).toBe(BigInt(67_500));
+    expect(chargedBeforeTyped({ ...free, season_total: 5_000 })).toBe(BigInt(80_000));
+  });
+});
+
+describe("a rental whose dates stay keeps each month's own price", () => {
+  const at = (n: number) => new Date(Date.UTC(2026, n, 1));
+  const month = (n: number, num: number | null) => ({
+    period_start: at(n).toISOString(), period_end: at(n + 1).toISOString(), price_change_num: num, price_change_den: num === null ? null : 12, override_reason: "regular",
+  });
+  // March alone at a price of its own, April and later at another, February at the list.
+  const own = new Map([["0", [month(1, null), month(2, 1), month(3, 3)]]]);
+  const carry = new Map([["0", { num: BigInt(3), den: BigInt(12) }], ["1", { num: BigInt(1), den: BigInt(2) }]]);
+  const quoted = (id: string, n: number) => ({ id, span: { start: at(n), end: at(n + 1) } });
+
+  it("by the month a line bills; another rental's as it is in force", () => {
+    expect(ownRatios([quoted("0", 1), quoted("1", 1)], own, carry)).toEqual(new Map([["1", { num: BigInt(1), den: BigInt(2) }]]));
+    expect(ownRatios([quoted("0", 2)], own, carry).get("0")).toEqual({ num: BigInt(1), den: BigInt(12) });
+  });
+
+  it("the marks the database reads: none, its own, and the one in force carried", () => {
+    const built = [1, 2, 3].map((n): Record<string, unknown> => ({
+      kind: "period", period_start: at(n).toISOString(), period_end: at(n + 1).toISOString(), snapshot: { id: "0" },
+      ...(n === 1 ? {} : { price_change_carried: true, price_change_off: "5" }),
+    }));
+    markOwn(built, own, carry);
+    expect(built[0]).toMatchObject({ price_change_dropped: true });
+    expect(built[1]).toMatchObject({ price_changed: true, price_change_num: "1", price_change_den: "12", override_reason: "regular" });
+    expect(built[1]).not.toHaveProperty("price_change_carried");
+    expect(built[2]).toMatchObject({ price_change_carried: true, price_change_off: "5" });
+  });
+});
+
+describe("a price typed above the list (one-order-page plan, 14.5)", () => {
+  it("reads as what the line came to before it: ฿900 was ฿750, by its record or by its fraction", () => {
+    const line = {
+      amount: 90_000,
+      list_price: 75_000,
+      season_total: 0,
+      price_change_num: -15_000,
+      price_change_den: 75_000,
+    };
+    expect(chargedBeforeTyped(line)).toBe(BigInt(75_000));
+    expect(
+      chargedBeforeTyped({
+        ...line,
+        snapshot: { amount: "90000", quantity: 1, discounts: [{ discount_id: "price_change_0", amount: "-15000" }] },
+      }),
+    ).toBe(BigInt(75_000));
+  });
 });

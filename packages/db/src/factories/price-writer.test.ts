@@ -243,7 +243,7 @@ describe("the switch on: the fetch refuses anything but POST /rpc/<one of the 14
   it("lets each of the 14 through by POST on platform", async () => {
     const f = await guard();
     for (const fn of PRICE_WRITERS) await f(`${BASE}/rpc/${fn}`, POST());
-    expect(asked).toBe(16);
+    expect(asked).toBe(17);
   });
 
   it.each([

@@ -15,6 +15,7 @@ import { readBookedMailFailed, readCanceledMail } from "@/lib/booking-mail-data"
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
+import { withLinePencils } from "@/lib/line-price-saved";
 import { mayCorrectReading } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
@@ -73,7 +74,7 @@ export default async function OrderPage({
   if (read.order.status === "canceled")
     read.order.cancel_note = await readCancelNote(tenantId, id);
   const now = new Date();
-  const order = orderViewFrom(read, now);
+  const order = orderViewFrom(await withLinePencils(tenantId, read, now), now);
   // Tax and insurance of the vehicles still to be handed over, for the
   // pickup dialog's warnings (a warning only, never a block).
   const unitIds = [

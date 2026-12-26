@@ -114,6 +114,7 @@ const ORDER_FUNCTIONS = Object.keys({
   unarchive_order: 1,
   save_order: 1,
   change_rental_dates: 1,
+  change_line_price: 1,
   add_to_order: 1,
   unreserve_order: 1,
   cancel_rental: 1,

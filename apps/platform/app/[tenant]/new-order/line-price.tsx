@@ -6,7 +6,7 @@ import { Pencil } from "lucide-react";
 import { inputClass } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import type { DraftLine } from "@/lib/new-order-draft";
-import { eachNow, listEach, typedChange, type LineUnit } from "@mango/core/line-price";
+import { eachAtMost, eachNow, listEach, typedChange, type LineUnit } from "@mango/core/line-price";
 import { formatMoney, moneyInputValue, parseMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -33,12 +33,12 @@ export function readTyped(
   text: string,
   currency: string,
   unit: LineUnit,
-): { ok: true; price: Price | null } | { ok: false; why: "invalid" | "higher" } {
+): { ok: true; price: Price | null } | { ok: false; why: "invalid" | "tooMuch" } {
   if (text.trim() === "") return { ok: true, price: null };
   const each = parseMoney(text, currency);
   if (each === null) return { ok: false, why: "invalid" };
   const what = typedChange(each, unit);
-  if (what === "higher") return { ok: false, why: what };
+  if (what === "tooMuch") return { ok: false, why: what };
   return { ok: true, price: what === "same" ? null : { each, per: unit.per } };
 }
 
@@ -49,8 +49,8 @@ export function withUnread(lines: readonly number[], index: number, unread: bool
 }
 
 /**
- * A price typed that no longer fits: the line now comes to less (a discount
- * came on), or is priced for another time (3 days became a month). Names
+ * A price typed that no longer fits: more than eleven times what the line now
+ * comes to, or the line is priced for another time (3 days became a month). Names
  * its line; anything else refused is not said here.
  */
 export function RefusedLine({
@@ -74,9 +74,9 @@ export function RefusedLine({
   const why =
     reason === "price_unit_changed"
       ? t("unitChanged", { was: t(`per.${price.per}`), now: t(`per.${unit.per}`) })
-      : reason === "price_too_high"
-        ? t("higher", {
-            price: t(`each.${unit.per}`, { price: formatMoney(eachNow(unit), currency, locale) }),
+      : reason === "price_over_limit"
+        ? t("tooMuch", {
+            price: t(`each.${unit.per}`, { price: formatMoney(eachAtMost(unit), currency, locale) }),
           })
         : null;
   if (why === null) return null;
@@ -94,8 +94,9 @@ export function RefusedLine({
 /**
  * A line's price, "3 days × ฿250", with a pencil (one-order-page.md, part
  * F): a click makes it a field on the spot. Enter saves, Esc undoes, leaving
- * the field saves too; the list price stays in view. Only lower prices: a
- * higher one is refused here in one sentence (and by the server).
+ * the field saves too; the list price stays in view. Lower or higher
+ * than the list; more than eleven times the price is refused here in one
+ * sentence (and by the server).
  */
 export function LinePrice({
   index,
@@ -113,7 +114,7 @@ export function LinePrice({
   const [text, setText] = useState<string | null>(
     startOpen && unit ? moneyInputValue(eachNow(unit), currency) : null,
   );
-  const [why, setWhy] = useState<"invalid" | "higher" | null>(null);
+  const [why, setWhy] = useState<"invalid" | "tooMuch" | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const open = text !== null && unit !== null && mayChange;
@@ -176,7 +177,7 @@ export function LinePrice({
           <p id={`line-${index}-price-why`} role="alert" className="basis-full text-destructive">
             {why === "invalid"
               ? t("invalid")
-              : t("higher", { price: t(`each.${unit.per}`, { price: money(eachNow(unit)) }) })}
+              : t("tooMuch", { price: t(`each.${unit.per}`, { price: money(eachAtMost(unit)) }) })}
           </p>
         )}
       </div>

@@ -33,7 +33,7 @@ The price is worked out for you, and again each time something changes. Each lin
 
 New order doesn't use the shop's booking rules (opening hours, notice or minimum days), so any dates can be booked.
 
-Staff who may change a price (owners and managers always, staff when the shop allows it) can press the price under a line, for example **3 days × 250**, or the pencil beside it (**Change price**). Type the price for one day, or for one month on a monthly rental, and press Enter: the line's total is worked out from it. Esc leaves the price as it was. **List price {price}** stays beside it, and **Undo the change** takes the new price off. The price typed stays when you change the dates. Only a lower price is taken: **"The price can only go down here: {price} at most."**
+Staff who may change a price (owners and managers always, staff when the shop allows it) can press the price under a line, for example **3 days × 250**, or the pencil beside it (**Change price**). Type the price for one day, or for one month on a monthly rental, and press Enter: the line's total is worked out from it. Esc leaves the price as it was. **List price {price}** stays beside it, and **Undo the change** takes the new price off. The price typed stays when you change the dates. The price may be lower or higher than the list price. Only a slip of the finger is stopped: **"That is more than eleven times the price. At most {price}."**
 
 A price that doesn't divide evenly is shown rounded: 700 for 3 days shows 233.33 a day, and the line stays 700 until you type another price. Type 233 and the line is 699.
 
@@ -66,7 +66,7 @@ After saving, the order page opens. See [Take a payment on an order](take-a-paym
 - **"Each return must be after its pickup."**
 - **"A pickup or return time isn't on the shop's time step. Pick it again from the list."**
 - **"A product on this order has no price yet. Set its price first."** Ask an owner or manager.
-- **"A price can only be lowered here: type no more than the line comes to now."**
+- **"That is more than eleven times the price. Check the number."**
 - **"This price was {was}; the rental is now {now}."** You typed a price per day and the new dates make it a monthly rental, or the other way round. The message names the line: press its price to type the new one, or press **Undo the change**.
 - **"Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager."**
 - **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."** The price is worked out again: check it, then press the button again.

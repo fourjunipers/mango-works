@@ -1204,6 +1204,8 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_charges order_charges_guard platform_private.order_charges_guard",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
+      // The pencil on a saved order (20270101003790): "This month" on a line.
+      "order_lines order_lines_once platform_private.order_lines_once",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
       // The booking mails (20270101003910): "Booked" and the shop's, queued
@@ -2468,6 +2470,30 @@ describe("the bike list (20270101003710)", () => {
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
       'platform.unit_choices false true false false | true s search_path=""',
+    ]);
+  });
+});
+
+describe("the pencil on a saved order (20270101003790)", () => {
+  it("change_line_price() is members' only (through platform_server on the new stack), never the service role's; its two helpers are nobody's", () => {
+    expect(
+      lines(`
+        select n.nspname || '.' || p.proname || ' '
+          || has_function_privilege('anon', p.oid, 'execute') || ' '
+          || has_function_privilege('authenticated', p.oid, 'execute') || ' '
+          || has_function_privilege('service_role', p.oid, 'execute') || ' '
+          || coalesce((select bool_or(a.grantee = 0) from aclexplode(p.proacl) a), p.proacl is null)
+          || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
+          || coalesce(array_to_string(p.proconfig, ','), 'none')
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.proname in ('change_line_price', 'line_price_rest', 'order_lines_once')
+        order by 1;
+      `),
+    ).toEqual([
+      // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      `platform.change_line_price false ${priceWriterMember} false false | true v search_path="",lock_timeout=6s`,
+      'platform_private.line_price_rest false false false false | false s search_path=""',
+      'platform_private.order_lines_once false false false false | true v search_path=""',
     ]);
   });
 });

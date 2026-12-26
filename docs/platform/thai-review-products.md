@@ -3721,7 +3721,6 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. Numbe
 | `NewOrderForm.price.monthsAndDays` | {months}, {days}: {price} | {months} {days}: {price} |
 | `NewOrderForm.price.list` | List price {price} | ราคาปกติ {price} |
 | `NewOrderForm.price.undo` | Undo the change | ยกเลิกการเปลี่ยนราคา |
-| `NewOrderForm.price.higher` | The price can only go down here: {price} at most. | ที่นี่ลดราคาได้อย่างเดียว: ไม่เกิน {price} |
 | `NewOrderForm.price.refusedLine` | Line {n}, {name}: {why} | รายการที่ {n} {name}: {why} |
 | `NewOrderForm.price.unitChanged` | This price was {was}; the rental is now {now}. | ราคานี้เป็นราคา{was} แต่ตอนนี้การเช่าคิด{now} |
 | `NewOrderForm.price.per.hour` | per hour | ต่อชั่วโมง |
@@ -4524,3 +4523,61 @@ Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pi
 | `Book.pay.changed` | The shop has changed this booking. If you have a question, write to us on WhatsApp. | ทางร้านเปลี่ยนแปลงการจองนี้แล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
 | `Book.pay.canceledTitle` | Canceled | ยกเลิกแล้ว |
 | `Book.pay.canceled` | This booking was canceled. If you have a question, write to us on WhatsApp. | การจองนี้ถูกยกเลิกแล้ว หากมีคำถาม กรุณาติดต่อเราทาง WhatsApp |
+
+**A typed price ends with its own vehicle on a swap to another model (one-order-page plan, 14.9; 25 Dec 2026).** One line in the swap window, made of two sentences; the prices read as on New order ("฿220 ต่อวัน"). With "ไม่คิดเพิ่ม" or "ระบุจำนวนเอง" only the first sentence stands (26 Dec 2026); the help says so in one more sentence, and `orders/change-a-price.md` has "แม้จะพิมพ์ราคาปกติ" ("also when you type the list price").
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderChanges.swap.typedPrice.notCarried` | The price typed for the {name}, {price}, is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} ({price}) จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.notCarriedPlain` | The price typed for the {name} is not carried. | ราคาที่ร้านกำหนดเองสำหรับ {name} จะไม่ใช้กับรถคันใหม่ |
+| `OrderChanges.swap.typedPrice.newPrice` | {name}: list price {price}. | {name}: ราคาปกติ {price} |
+| `OrderChanges.swap.typedPrice.newPricePlain` | The {name} takes its list price. | {name} คิดตามราคาปกติ |
+
+Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed price and another model).
+
+**The pencil on a saved order (one-order-page plan, 14.4; 26 Dec 2026).** The price of a line of a reserved or running order, on the spot; under the field one sentence says what it does to the money. The words for the price itself are New order's.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.linePrice.scopeLabel` | Which months | เดือนที่ใช้ราคานี้ |
+| `OrderPage.linePrice.scope.from` | From now on | ตั้งแต่นี้ไป |
+| `OrderPage.linePrice.scope.month` | This month | เฉพาะเดือนนี้ |
+| `OrderPage.linePrice.says.toPay` | {amount} more to pay | ต้องชำระเพิ่ม {amount} |
+| `OrderPage.linePrice.says.tooMuch` | {amount} too much paid | ชำระเกินมา {amount} |
+| `OrderPage.linePrice.says.lessToPay` | {amount} less to pay | ยอดที่ต้องชำระลดลง {amount} |
+| `OrderPage.linePrice.says.covered` | {amount} more, already paid | เพิ่มขึ้น {amount} ชำระไว้แล้ว |
+| `OrderPage.linePrice.says.moreThen` | {amount} more: {balance} to pay | เพิ่มขึ้น {amount}: ต้องชำระ {balance} |
+| `OrderPage.linePrice.says.lessThen` | {amount} less: {balance} too much paid | ลดลง {amount}: ชำระเกินมา {balance} |
+| `OrderPage.linePrice.working` | Working it out… | กำลังคำนวณ… |
+| `OrderPage.linePrice.save` | Save price | บันทึกราคา |
+| `OrderPage.linePrice.cancel` | Cancel | ยกเลิก |
+| `OrderPage.linePrice.refusal.price_over_limit` | That is more than eleven times the price. Check the number. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ โปรดตรวจสอบตัวเลข |
+| `OrderPage.linePrice.refusal.nothing_changed` | That is the price it has. | ราคานี้เป็นราคาปัจจุบันอยู่แล้ว |
+| `OrderPage.linePrice.refusal.price_change_not_allowed` | Changing the price needs the permission to change prices. Ask a manager. | การเปลี่ยนราคาต้องมีสิทธิ์เปลี่ยนราคา กรุณาติดต่อผู้จัดการ |
+| `OrderPage.linePrice.refusal.charges_changed` | This order just changed. Check the line and type the price again. | คำสั่งซื้อนี้เพิ่งมีการเปลี่ยนแปลง กรุณาตรวจสอบรายการแล้วพิมพ์ราคาอีกครั้ง |
+| `OrderPage.linePrice.refusal.total_changed` | The figures just changed. Check the new ones, then save. | ยอดเงินเพิ่งเปลี่ยน กรุณาตรวจสอบยอดใหม่แล้วบันทึก |
+| `OrderPage.linePrice.refusal.not_editable` | This order can’t be changed any more. | แก้ไขคำสั่งซื้อนี้ไม่ได้แล้ว |
+| `OrderPage.linePrice.refusal.rental_not_open` | This is back or canceled: its price can’t be changed any more. | รายการนี้คืนหรือยกเลิกแล้ว จึงเปลี่ยนราคาไม่ได้ |
+| `OrderPage.linePrice.refusal.no_answer` | No answer came back. Check the price on the line before you try again. | ไม่ได้รับคำตอบกลับ กรุณาตรวจสอบราคาในรายการก่อนลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.try_again` | Somebody else is working on this order. Try again. | มีคนอื่นกำลังแก้ไขคำสั่งซื้อนี้ กรุณาลองอีกครั้ง |
+| `OrderPage.linePrice.refusal.other` | The price was not saved. Reload the page and try again. | ยังไม่ได้บันทึกราคา กรุณาโหลดหน้านี้ใหม่แล้วลองอีกครั้ง |
+| `OrderActions.history.linePrice` | Price of {name}: {price} | ราคาของ {name}: {price} |
+| `OrderActions.history.underList` | {percent} under the list | ต่ำกว่าราคาปกติ {percent} |
+| `OrderActions.history.overList` | {percent} over | สูงกว่าราคาปกติ {percent} |
+| `OrderActions.history.thisMonthOnly` | for this month only | เฉพาะเดือนนี้ |
+| `OrderActions.history.linePriceBack` | Price of {name} set back to the list price | เปลี่ยนราคาของ {name} กลับเป็นราคาปกติ |
+| `OrderActions.history.event.change_line_price` | Price changed | เปลี่ยนราคา |
+
+**A typed price may be higher than the list (one-order-page plan, 14.5; 25 Dec 2026).** `NewOrderForm.price.higher` is gone: a higher price is taken now.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `NewOrderForm.price.tooMuch` | That is more than eleven times the price. At most {price}. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ ใส่ได้ไม่เกิน {price} |
+| `OrderActions.refusal.price_over_limit` | That is more than eleven times the price. Check the number. | ราคานี้มากกว่าสิบเอ็ดเท่าของราคาตอนนี้ โปรดตรวจสอบตัวเลข |
+| `OrderChanges.special.introOver` | This rental has a price above the list ({amount} for {days} days, {percent} over). | รายการเช่านี้มีราคาสูงกว่าราคาปกติ ({amount} สำหรับ {days} วัน สูงกว่า {percent}) |
+| `OrderChanges.special.keepOver` | Keep this price (the same % over) for the days used | คงราคานี้ (สูงกว่าราคาปกติเท่าเดิม) สำหรับวันที่ใช้จริง |
+| `OrderChanges.special.keepOverNote` | The days used keep the same percentage over the list. | วันที่ใช้จริงคิดสูงกว่าราคาปกติในสัดส่วนเท่าเดิม |
+| `OrderChanges.special.recalculateOverNote` | The days used are charged at the standard price, which is lower. | วันที่ใช้จริงคิดตามราคาปกติ ซึ่งต่ำกว่า |
+| `OrderActions.history.priceChangeKeptOver` | Price change kept ({percent} over the list) | คงการเปลี่ยนราคาไว้ (สูงกว่าราคาปกติ {percent}) |
+
+Help, `docs/help/th/`: a sentence or a paragraph in `orders/create-an-order.md`, `orders/return-early.md`, `orders/change-rental-dates.md` and `orders/extend-a-rental.md`.

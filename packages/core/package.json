@@ -31,6 +31,7 @@
     "./season": "./src/season.ts",
     "./service-state": "./src/service-state.ts",
     "./service-state.cases": "./src/service-state.cases.ts",
+    "./stored-line-unit": "./src/stored-line-unit.ts",
     "./time": "./src/time.ts",
     "./zoned": "./src/zoned.ts"
   },

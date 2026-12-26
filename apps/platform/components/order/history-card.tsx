@@ -57,6 +57,7 @@ export const historyEvents = [
   "deposit_hold",
   "deposit_release",
   "deposit_capture",
+  "change_line_price",
   "price_changed",
   "price_change_kept",
   "price_change_dropped",
@@ -67,6 +68,8 @@ type HistoryEvent = (typeof historyEvents)[number];
 
 /** payments_method_check's ways of paying; a row with another says none. */
 const ways = ["cash", "transfer", "card", "promptpay", "terminal", "deposit", "other"] as const;
+
+const pers = ["hour", "day", "week", "month", "rental"] as const;
 
 const isEvent = (e: string): e is HistoryEvent =>
   (historyEvents as readonly string[]).includes(e);
@@ -108,6 +111,7 @@ export function HistoryCard({
 }) {
   const t = useTranslations("OrderActions.history");
   const tWay = useTranslations("OrderPage.payments.method");
+  const tPrice = useTranslations("NewOrderForm.price");
   const tStaff = useTranslations("StaffCharges");
   const f = useOrderFormat(currency, timeZone);
   const personName = usePersonName();
@@ -134,6 +138,21 @@ export function HistoryCard({
         {t(e.event === "swap" ? "recordedSwap" : "recordedReturn", { time, confirmed })}
       </span>
     );
+  };
+  /** "Honda Click 125i: ฿220 a day (12% under the list), this month only". */
+  const linePriceWords = (d: HistoryEntry["detail"]) => {
+    const name = text(d.product_name) ?? "";
+    if (d.back_to_list === true) return t("linePriceBack", { name });
+    const per = pers.find((p) => p === d.per);
+    if (!per || typeof d.each !== "number") return t("event.change_line_price");
+    const bp = typeof d.percent_bp === "number" ? d.percent_bp : 0;
+    return [
+      t("linePrice", { name, price: tPrice(`each.${per}`, { price: f.money(d.each) }) }),
+      bp !== 0 && ` (${t(bp < 0 ? "underList" : "overList", { percent: f.percent(Math.abs(bp)) })})`,
+      d.scope === "month" && `, ${t("thisMonthOnly")}`,
+    ]
+      .filter(Boolean)
+      .join("");
   };
   // The whole order's cancel says who; a single rental's does not.
   const lastCancel = events.findLast(
@@ -171,6 +190,8 @@ export function HistoryCard({
                       e.detail.deposit_mode === "none" || amount === null
                       ? t("depositSetNone")
                       : t("depositSet", { amount: f.money(amount) })
+                    : e.event === "change_line_price"
+                      ? linePriceWords(e.detail)
                     : e.event === "return" &&
                   e.detail.late === true &&
                   e.detail.free_booking === true
@@ -189,8 +210,8 @@ export function HistoryCard({
                         : e.event === "price_change_kept" &&
                             typeof e.detail.percent_bp === "number"
                           ? // A change a re-price carried (review of PR 110, S1).
-                            t("priceChangeKept", {
-                              percent: f.percent(e.detail.percent_bp),
+                            t(e.detail.percent_bp < 0 ? "priceChangeKeptOver" : "priceChangeKept", {
+                              percent: f.percent(Math.abs(e.detail.percent_bp)),
                             })
                           : e.event === "reserve" && e.detail.hold === true
                             ? // A hold records the action "reserve" too

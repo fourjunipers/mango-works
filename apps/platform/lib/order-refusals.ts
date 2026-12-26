@@ -141,6 +141,8 @@ export const refusalReasons = [
   "price_change_not_allowed",
   // A staff price change on New order (20261208000100)
   "price_too_high",
+  // A price more than eleven times what the line comes to (one-order-page plan, 14.5)
+  "price_over_limit",
   // The price typed was per day and the line is priced per month now, or
   // the other way round (New order's pencil; nothing sent)
   "price_unit_changed",

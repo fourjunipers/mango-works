@@ -71,6 +71,7 @@ const REVIEWED: Record<string, Reviewed> = {
     how: "held",
     callers: [
       "platform.cancel_rental",
+      "platform.change_line_price",
       "platform.change_rental_dates",
       "platform.extend_rental",
       "platform.pick_up",
@@ -117,6 +118,7 @@ const REVIEWED: Record<string, Reviewed> = {
     how: "held",
     callers: [
       "platform.cancel_rental",
+      "platform.change_line_price",
       "platform.change_rental_dates",
       "platform.extend_rental",
       "platform.refund_order",
@@ -135,12 +137,13 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003750) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; change_line_price() (20270101003790), as save_order(), the charges of a price typed on a saved line; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003750) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
   },
   "platform_private.replace_charges": {
     how: "held",
     callers: [
       "platform.cancel_rental",
+      "platform.change_line_price",
       "platform.change_rental_dates",
       "platform.save_order",
       "platform.swap_order_coupon",

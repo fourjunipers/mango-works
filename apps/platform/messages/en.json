@@ -2999,6 +2999,36 @@
       "keep": "Keep the money",
       "askManager": "Ask a manager to refund it."
     },
+    "linePrice": {
+      "scopeLabel": "Which months",
+      "scope": {
+        "from": "From now on",
+        "month": "This month"
+      },
+      "says": {
+        "toPay": "{amount} more to pay",
+        "tooMuch": "{amount} too much paid",
+        "lessToPay": "{amount} less to pay",
+        "covered": "{amount} more, already paid",
+        "moreThen": "{amount} more: {balance} to pay",
+        "lessThen": "{amount} less: {balance} too much paid"
+      },
+      "working": "Working it out…",
+      "save": "Save price",
+      "cancel": "Cancel",
+      "refusal": {
+        "price_over_limit": "That is more than eleven times the price. Check the number.",
+        "nothing_changed": "That is the price it has.",
+        "price_change_not_allowed": "Changing the price needs the permission to change prices. Ask a manager.",
+        "charges_changed": "This order just changed. Check the line and type the price again.",
+        "total_changed": "The figures just changed. Check the new ones, then save.",
+        "not_editable": "This order can’t be changed any more.",
+        "rental_not_open": "This is back or canceled: its price can’t be changed any more.",
+        "no_answer": "No answer came back. Check the price on the line before you try again.",
+        "try_again": "Somebody else is working on this order. Try again.",
+        "other": "The price was not saved. Reload the page and try again."
+      }
+    },
     "bookedMailFailed": "The booking email could not be sent."
   },
   "Emails": {
@@ -3196,6 +3226,7 @@
       "off_step": "A pickup or return time isn't on the shop's time step. Pick it again from the list.",
       "price_change_not_allowed": "Changing the price needs the permission to change prices. Choose one of the shop's options, or ask a manager.",
       "price_too_high": "A price can only be lowered here: type no more than the line comes to now.",
+      "price_over_limit": "That is more than eleven times the price. Check the number.",
       "price_unit_changed": "This price no longer fits: the rental is priced another way now. Type it again, or undo the change.",
       "credit_exceeds_base": "This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help.",
       "charge_rules_changed": "The shop's charge settings changed while this was being priced. Nothing was saved: try again to price it by the new settings.",
@@ -3412,17 +3443,24 @@
         "price_change_kept": "Price change kept",
         "price_change_dropped": "Special price dropped: standard price",
         "price_change_restored": "Special price restored (early return undone)",
-        "set_deposit": "Deposit changed"
+        "set_deposit": "Deposit changed",
+        "change_line_price": "Price changed"
       },
       "returnedLateNothingToPay": "Returned late, nothing to pay",
       "priceChangeKept": "Price change kept ({percent} off)",
+      "priceChangeKeptOver": "Price change kept ({percent} over the list)",
       "returnedLateFreeBooking": "Returned late, no late charge: carried from the free booking",
       "returnedLateWaived": "Returned late, late charge waived",
       "recordedReturn": "Returned at {time}, confirmed at {confirmed}",
       "recordedSwap": "Swapped at {time}, confirmed at {confirmed}",
       "customerAdded": "Customer added",
       "depositSet": "Deposit set to {amount}",
-      "depositSetNone": "Deposit set to: no deposit"
+      "depositSetNone": "Deposit set to: no deposit",
+      "linePrice": "Price of {name}: {price}",
+      "underList": "{percent} under the list",
+      "overList": "{percent} over",
+      "thisMonthOnly": "for this month only",
+      "linePriceBack": "Price of {name} set back to the list price"
     }
   },
   "NewOrderForm": {
@@ -3501,7 +3539,7 @@
       "list": "List price {price}",
       "undo": "Undo the change",
       "invalid": "Type the price as a number, e.g. 450 or 450.50.",
-      "higher": "The price can only go down here: {price} at most.",
+      "tooMuch": "That is more than eleven times the price. At most {price}.",
       "refusedLine": "Line {n}, {name}: {why}",
       "unitChanged": "This price was {was}; the rental is now {now}.",
       "per": {
@@ -3586,7 +3624,13 @@
       "samePrice": "Same price: only the vehicle changes. Nothing is charged or credited.",
       "lastChargedDay": "Nothing is left to charge on this rental: the swap costs nothing now, whichever option you choose. The option sets what later days cost.",
       "laterDays": "A later day for the vehicle (Extend, or a day late):",
-      "laterDay": "{option}: {amount} a day"
+      "laterDay": "{option}: {amount} a day",
+      "typedPrice": {
+        "notCarried": "The price typed for the {name}, {price}, is not carried.",
+        "notCarriedPlain": "The price typed for the {name} is not carried.",
+        "newPrice": "{name}: list price {price}.",
+        "newPricePlain": "The {name} takes its list price."
+      }
     },
     "early": {
       "title": "Return {name} early",
@@ -3696,13 +3740,17 @@
     },
     "special": {
       "intro": "This rental has a special price ({amount} for {days} days, {percent} off).",
+      "introOver": "This rental has a price above the list ({amount} for {days} days, {percent} over).",
       "recalculate": "Recalculate at the standard price for the days used",
       "keep": "Keep the special price (the same % off) for the days used",
+      "keepOver": "Keep this price (the same % over) for the days used",
       "new": "Set a new price",
       "amount": "New price for the days used",
       "reason": "Why (optional)",
       "recalculateNote": "The special price was for the longer rental: the days used are charged at the standard price.",
+      "recalculateOverNote": "The days used are charged at the standard price, which is lower.",
       "keepNote": "The days used keep the same percentage off.",
+      "keepOverNote": "The days used keep the same percentage over the list.",
       "newNote": "A new price for the days used, kept with your name in History.",
       "difference": "For the days used"
     }
