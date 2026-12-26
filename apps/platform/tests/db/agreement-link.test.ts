@@ -219,7 +219,7 @@ describe("guessing and flooding", () => {
       run(`begin; set local session_replication_role = replica;
         create temporary table more on commit drop as select gen_random_uuid() id, n from generate_series(1, 99) n;
         insert into platform.orders select (jsonb_populate_record(o, jsonb_build_object(
-          'id', m.id, 'number', o.number + 1000 + m.n, 'code', null, 'idempotency_key', null))).*
+          'id', m.id, 'number', o.number + 1000 + m.n, 'code', 'T' || translate(lpad(m.n::text, 5, '0'), '01', 'XY'), 'idempotency_key', null))).*
         from platform.orders o, more m where o.id = '${s.orderId}';
         insert into platform_private.agreement_links (tenant_id, order_id, customer_id, secret_hash, created_by, created_at)
         select '${mine.id}', m.id, '${s.customer}', sha256(m.id::text::bytea), '${mine.members.staff.id}', now()
