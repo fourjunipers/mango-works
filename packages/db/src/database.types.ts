@@ -2341,14 +2341,14 @@ isOneToOne: false
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },
-"make_agreement_link":
-{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
-                           },
 "mail_arrived":
 { Args: { "p_id": number }; Returns: Json
                            },
 "mail_came_back":
 { Args: { "p_id": number,"p_lasting": boolean,"p_to": Json,"p_why": string }; Returns: Json
+                           },
+"make_agreement_link":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
