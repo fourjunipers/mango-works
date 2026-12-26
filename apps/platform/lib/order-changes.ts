@@ -66,6 +66,7 @@ import {
 } from "@mango/booking/coupons";
 import { editCharges, type SentCharge, type StoredCharge } from "@mango/booking/order-edits";
 import {
+  type EarlyDrop,
   earlyReturnChargeOf,
   extensionChargesOf,
   lateChargeOf,
@@ -1381,6 +1382,12 @@ export type EarlyPreview = {
   /** The credit (the unused part), minor units, 0 or more. */
   credit: number;
   leftover: LeftoverChoice;
+  /**
+   * "No charge": what is no longer owed (months not begun that nobody paid),
+   * what is paid and stays with the shop, and what stays owed because a price
+   * was changed after a payment (0: nothing to say). Minor units.
+   */
+  noCharge?: { dropped: number; paid: number; stays: number };
   options: LeftoverChoice[];
   /** The rental's special price, when it has a staff price change (decision 2). */
   special?: SpecialPrice;
@@ -1388,12 +1395,29 @@ export type EarlyPreview = {
   difference?: number;
 };
 
+/** early_return_drops(): what "No charge" would drop, worked out in the database alone. */
+type EarlyDrops =
+  | { ok: false; reason: string }
+  | { ok: true; lines: EarlyDrop[]; changed: boolean; open: string; paid: string };
+async function readEarlyDrops(ctx: ChangeContext, rentalId: string, at: Date): Promise<EarlyDrops> {
+  const { data, error } = await ctx.db.rpc("early_return_drops", {
+    p_tenant_id: ctx.tenantId,
+    p_order_id: ctx.orderId,
+    p_rental_id: rentalId,
+    p_at: at.toISOString(),
+  });
+  if (error) throw new Error(error.message);
+  return data as unknown as EarlyDrops;
+}
+
 /**
  * return_early()'s charge (§6.3): each billed period of the rental and its
  * extras that are out, left unused by a return at `at`, credited: a period
  * the return falls in for its unused part (earlyReturn(): charged × the
  * unused share of each day's real price, list + season: issue 220), a
- * period that starts after it whole.
+ * period that starts after it whole. With "no charge" the charge holds only
+ * what early_return_drops() says; the credits here then serve the days used
+ * of a special price alone.
  */
 export async function earlyReturnFor(
   ctx: ChangeContext,
@@ -1474,11 +1498,14 @@ export async function earlyReturnFor(
       taxRateBp: l.tax_rate_bp,
     });
   }
+  const drops = leftover === "no_charge" ? await readEarlyDrops(ctx, main.id, at) : null;
+  if (drops && !drops.ok) return { ok: false, reason: drops.reason };
   const charge = earlyReturnChargeOf({
     pricedAt: ctx.now.toISOString(),
     taxInclusive: pricing.settings?.tax_inclusive ?? true,
     leftover,
     credits,
+    drops: drops?.lines,
     // The order's own rules (orders.charge_rules), as store_charges() checks them (issue 252).
     chargeRules: storedRules(ctx.rules),
     inputs: {
@@ -1499,6 +1526,14 @@ export async function earlyReturnFor(
     charges?: RentalChargeRequest[];
   } = { returned_at: at.toISOString(), charge };
   const preview: Omit<EarlyPreview, "options"> = { credit: Number(credit), leftover };
+  if (drops) {
+    const dropped = drops.lines.reduce((s, l) => s + Number(l.gross), 0);
+    preview.noCharge = {
+      dropped,
+      paid: Number(drops.paid),
+      stays: drops.changed ? Number(drops.open) - dropped : 0,
+    };
+  }
 
   // A special price (a staff price change) is conditional on the rental
   // staying long (Mark, 4 Dec 2026, decision 2). Returned early, staff

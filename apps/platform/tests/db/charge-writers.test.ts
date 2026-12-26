@@ -386,6 +386,9 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform.refund_order",
       "platform_private.apply_order_credit",
       "platform_private.keep_written_off_credit",
+      // Return early with "No charge" (20270101003860): credit_applied rows,
+      // which set its charge against the very months it drops.
+      "platform_private.place_early_drops",
       "platform_private.record_chargeback",
       "platform_private.record_deposit",
       "platform_private.record_payment",
@@ -420,13 +423,13 @@ describe("the writers of platform.order_charges (static)", () => {
       select n.nspname || '.' || p.proname || ' ' || coalesce(array_to_string(p.proconfig, ','), '')
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where (n.nspname = 'platform_private' and p.proname in (
-          'apply_order_credit', 'record_chargeback', 'record_deposit', 'record_payment',
+          'apply_order_credit', 'place_early_drops', 'record_chargeback', 'record_deposit', 'record_payment',
           'record_refund', 'record_reversal', 'restore_money', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
           'record_reversal', 'refund_order', 'take_order_money', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(16);
+    expect(timeouts).toHaveLength(17);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 
