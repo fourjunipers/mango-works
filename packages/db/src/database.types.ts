@@ -2256,6 +2256,9 @@ isOneToOne: false
 "import_fleet":
 { Args: { "p_models": Json,"p_tenant_id": string,"p_units": Json }; Returns: Json
                            },
+"issue_invoice":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "keep_outbox_words":
 { Args: { "p_attempt": number,"p_id": number,"p_now"?: string,"p_words": Json }; Returns: Json
                            },
@@ -2316,10 +2319,16 @@ isOneToOne: false
 "order_history":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"order_invoices":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "order_list":
 { Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
                            },
 "order_money":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"order_summary":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "order_view":

@@ -165,6 +165,15 @@ const REVIEWED: Record<string, string> = {
   "platform.reissue_document":
     "Locks the papers' payments; the figures are the old paper's own. No sum.",
 
+  // The invoice (part 2.4, 20270101003820). A bill is no sale: none of the
+  // three is read by a report.
+  "platform_private.bill_content":
+    "Puts one order's own figures on a bill, as order_money_core() gives them; adds up the charges, no payment, and refuses a bill that disagrees with the ledger. invoice.test.ts holds it to order_money().",
+  "platform_private.bill_refusal":
+    "Whether anything is open on one order, by order_money_core(). Yes or no.",
+  "platform.order_invoices":
+    "Compares an invoice's figures with order_money_core()'s. No sum.",
+
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
   "platform.take_order_money":
