@@ -56,7 +56,7 @@ const READERS = `
 const REVIEWED: Record<string, string> = {
   // The reports.
   "platform.sales_summary":
-    "Adds up sales_moves() and nothing else; the ledger itself only says which payment was undone (typed_wrong), for the count \"Orders that paid\", in no amount. undo-payment-day.test.ts.",
+    'Adds up sales_moves() and nothing else; the ledger itself only says which payment was undone (typed_wrong), for the count "Orders that paid", in no amount. undo-payment-day.test.ts.',
   "platform.sales_rows":
     "Hands on sales_moves()'s rows, a page at a time; the ledger itself only says where the next row can be, and the allocations only what extra charge a row's money went to: a name, in no figure. sales-rows.test.ts, sales-staff-charges.test.ts.",
   "platform.sales_cash_check":
@@ -205,7 +205,8 @@ const REVIEWED: Record<string, string> = {
     "Asks payment_money() what one payment has left, and reads one chargeback's own amount.",
   "platform_private.level_arrivals":
     "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
-  "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
+  "platform_private.level_reversal":
+    "Reads the amount of the one row it undoes. No sum.",
   "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
 
   // Order calls: one order's figures, to decide or to answer.

@@ -79,14 +79,26 @@ describe("one day by hand", () => {
 
       // Before: the drawer should hold 1,000 + 1,200 + 5,000 + 20,000.
       expect((await day.preview()).drawer_now).toBe(thb(27_200));
-      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(7000), deposits: thb(20_000) });
+      expect(await salesOn(day, "2038-01-05")).toEqual({
+        sales: thb(7000),
+        deposits: thb(20_000),
+      });
 
       await day.clock(jan(5, "14:05"));
-      expect(await undoOn(day, wrong)).toMatchObject({ ok: true, amount: thb(5000) });
-      expect(await undoOn(day, wrongDeposit, "manager")).toMatchObject({ ok: true, amount: thb(20_000) });
+      expect(await undoOn(day, wrong)).toMatchObject({
+        ok: true,
+        amount: thb(5000),
+      });
+      expect(await undoOn(day, wrongDeposit, "manager")).toMatchObject({
+        ok: true,
+        amount: thb(20_000),
+      });
       // As if never typed: 1,000 + 1,200.
       expect((await day.preview()).drawer_now).toBe(thb(2200));
-      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(2000), deposits: 0 });
+      expect(await salesOn(day, "2038-01-05")).toEqual({
+        sales: thb(2000),
+        deposits: 0,
+      });
 
       await day.paid(thb(500), jan(5, "14:06"));
       await day.depositIn(thb(2000), jan(5, "14:06"));
@@ -98,11 +110,18 @@ describe("one day by hand", () => {
         deposit_cash_in: thb(22_000),
         deposit_cash_out: thb(20_000),
       });
-      expect(await salesOn(day, "2038-01-05")).toEqual({ sales: thb(2500), deposits: thb(2000) });
+      expect(await salesOn(day, "2038-01-05")).toEqual({
+        sales: thb(2500),
+        deposits: thb(2000),
+      });
       // Staff count 4,700 and the close finds no difference.
       await day.clock(jan(5, "20:00"));
       const { answer } = await day.close(thb(4700));
-      expect(answer).toMatchObject({ ok: true, expected_cash: thb(4700), difference: 0 });
+      expect(answer).toMatchObject({
+        ok: true,
+        expected_cash: thb(4700),
+        difference: 0,
+      });
     });
   });
 });
@@ -115,12 +134,23 @@ describe("Orders that paid, in Sales", () => {
       await undoOn(day, wrong);
 
       const undone = await report(day);
-      expect(undone.totals).toMatchObject({ orders_paid: 0, sales: 0, vat: 0, rows: 2 });
-      expect(undone.compare).toMatchObject({ orders_paid: 0, sales: 0, rows: 2 });
+      expect(undone.totals).toMatchObject({
+        orders_paid: 0,
+        sales: 0,
+        vat: 0,
+        rows: 2,
+      });
+      expect(undone.compare).toMatchObject({
+        orders_paid: 0,
+        sales: 0,
+        rows: 2,
+      });
       expect(undone.by_method).toEqual([
         { method: "cash", received: thb(5000), refunded: thb(5000), net: 0 },
       ]);
-      expect((await report(day, { method: "cash" })).totals.orders_paid).toBe(0);
+      expect((await report(day, { method: "cash" })).totals.orders_paid).toBe(
+        0,
+      );
 
       // The right one, on the same order.
       const order_id = await day.run(
@@ -128,7 +158,11 @@ describe("Orders that paid, in Sales", () => {
       );
       await day.paid(thb(500), jan(5, "09:10"), "cash", { order_id });
       const right = await report(day);
-      expect(right.totals).toMatchObject({ orders_paid: 1, sales: thb(500), rows: 3 });
+      expect(right.totals).toMatchObject({
+        orders_paid: 1,
+        sales: thb(500),
+        rows: 3,
+      });
       expect(right.compare).toMatchObject({ orders_paid: 1, sales: thb(500) });
     });
   });
@@ -136,10 +170,10 @@ describe("Orders that paid, in Sales", () => {
   it("the other counts: an undone payment and an undone deposit leave no order in Money owed, and the list and its file have every row", async () => {
     await onFixedDay(shop, jan(5, "09:00"), async (day) => {
       const owed = async () => {
-        const { answer, raised } = await day.call<{ ok: boolean; counts: object }>(
-          "owner",
-          `platform.money_owed('${shop.id}', '{}'::jsonb)`,
-        );
+        const { answer, raised } = await day.call<{
+          ok: boolean;
+          counts: object;
+        }>("owner", `platform.money_owed('${shop.id}', '{}'::jsonb)`);
         if (raised) throw new Error(`${raised.code} ${raised.message}`);
         return answer!;
       };
@@ -163,7 +197,10 @@ describe("Orders that paid, in Sales", () => {
     await onFixedDay(shop, jan(5, "09:00"), async (day) => {
       const paid = await day.paid(thb(5000), jan(5, "09:00"));
       await day.refunded(paid, thb(5000), jan(5, "09:05"));
-      expect((await report(day)).totals).toMatchObject({ orders_paid: 1, sales: 0 });
+      expect((await report(day)).totals).toMatchObject({
+        orders_paid: 1,
+        sales: 0,
+      });
     });
   });
 });
@@ -194,7 +231,9 @@ describe("its own business day, at its place", () => {
 
   it("a payment dated the day before is of the day before", async () => {
     await onFixedDay(shop, jan(5, "09:00"), async (day) => {
-      const late = await day.paid(thb(5000), jan(4, "18:00"), "cash", { created_at: jan(5, "08:59") });
+      const late = await day.paid(thb(5000), jan(4, "18:00"), "cash", {
+        created_at: jan(5, "08:59"),
+      });
       expect(await undoOn(day, late)).toEqual(REFUSED("undo_day_over"));
     });
   });
@@ -223,7 +262,9 @@ describe("before the cash close", () => {
       expect(await undoOn(day, card)).toEqual(REFUSED("undo_cash_closed"));
       await day.clock(jan(4, "19:00"));
       const at = jan(4, "18:30");
-      const later = await day.paid(thb(5000), at, "transfer", { created_at: at });
+      const later = await day.paid(thb(5000), at, "transfer", {
+        created_at: at,
+      });
       const cash = await day.paid(thb(300), at, "cash", { created_at: at });
       expect(await undoOn(day, later)).toMatchObject({ ok: true });
       // Cash typed after the close is counted by no close: the next one
