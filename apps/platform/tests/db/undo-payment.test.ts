@@ -60,6 +60,8 @@ let shop: TestTenant;
 let other: TestTenant;
 /** Papers are on here. */
 let papered: TestTenant;
+/** Here too; its customers withhold tax, so its payments may have no paper. */
+let withheld: TestTenant;
 let staff: Db;
 let owner: Db;
 let manager: Db;
@@ -69,12 +71,14 @@ const thb = (baht: number) => baht * 100;
 beforeAll(async () => {
   // About midday at each shop, so no test here runs near its midnight.
   const midday = { ...BANGKOK, timezone: middayZone() };
-  [shop, other, papered] = await Promise.all([
+  [shop, other, papered, withheld] = await Promise.all([
     createTenant("undo", midday),
     createTenant("undo-b", midday),
     createTenant("undo-papers", midday),
+    createTenant("undo-withheld", midday),
   ]);
   await switchOn(papered);
+  await switchOn(withheld);
   staff = shop.members.staff.db;
   owner = shop.members.owner.db;
   manager = shop.members.manager.db;
@@ -82,11 +86,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   try {
-    for (const tenant of [shop, other, papered])
+    for (const tenant of [shop, other, papered, withheld])
       if (tenant) expect(brokenInvariants(tenant)).toEqual([]);
     if (papered) expect(brokenChecks(papered)).toEqual([]);
   } finally {
-    await Promise.all([shop, other, papered].map((t) => deleteTenant(t)));
+    await Promise.all([shop, other, papered, withheld].map((t) => deleteTenant(t)));
   }
 }, 180_000);
 
@@ -612,59 +616,64 @@ describe("the same press again", () => {
 
 describe('"This customer withholds tax" after an undo', () => {
   const tick = async (order: string, withholds_tax: boolean) =>
-    (await saveBuyer(papered.members.staff.db, papered, order, { ...COMPANY, withholds_tax })).data;
+    (await saveBuyer(withheld.members.staff.db, withheld, order, { ...COMPANY, withholds_tax })).data;
   const buyer = async (order: string) =>
-    (await orderBuyer(papered.members.staff.db, papered, order)).data;
+    (await orderBuyer(withheld.members.staff.db, withheld, order)).data;
 
   it("a payment, and a deposit, with their papers: once undone it can be ticked, and unticked; the right payment then gets no paper", async () => {
-    const { order } = await owing(thb(5000), thb(2000), papered);
+    const { order } = await owing(thb(5000), thb(2000), withheld);
     for (const type of [
-      () => pays(order, thb(5000), {}, papered),
-      () => deposits(order, thb(9000), papered),
+      () => pays(order, thb(5000), {}, withheld),
+      () => deposits(order, thb(9000), withheld),
     ]) {
       const wrong = await type();
       expect(await buyer(order)).toMatchObject({ may_withhold: false, may_stop_withholding: false });
       expect(await tick(order, true)).toMatchObject({ ok: false, reason: "has_papers" });
-      taken(await undo(papered.members.owner.db, papered, wrong));
+      taken(await undo(withheld.members.owner.db, withheld, wrong));
       expect(await buyer(order)).toMatchObject({ may_withhold: true, may_stop_withholding: true });
     }
     expect(await tick(order, true)).toMatchObject({ ok: true, withholds_tax: true });
     expect(await tick(order, false)).toMatchObject({ ok: true });
     expect(await tick(order, true)).toMatchObject({ ok: true });
-    const right = await pays(order, thb(500), {}, papered);
+    const right = await pays(order, thb(500), {}, withheld);
     expect(await papersOf(right)).toEqual([]);
     expect(await buyer(order)).toMatchObject({ withholds_tax: true, may_stop_withholding: false });
     expect(await tick(order, false)).toMatchObject({ ok: false, reason: "money_taken" });
-    expect((await papersList(papered.members.owner.db, papered)).missing).toEqual([]);
+    expect((await papersList(withheld.members.owner.db, withheld)).missing).toEqual([]);
   });
 
   it("a real payment beside the undone one still locks it, with its paper and without", async () => {
-    const { order } = await owing(thb(5000), 0, papered);
-    const wrong = await pays(order, thb(4000), {}, papered);
-    const right = await pays(order, thb(500), {}, papered);
-    taken(await undo(papered.members.owner.db, papered, wrong));
+    const { order } = await owing(thb(5000), 0, withheld);
+    const wrong = await pays(order, thb(4000), {}, withheld);
+    const right = await pays(order, thb(500), {}, withheld);
+    taken(await undo(withheld.members.owner.db, withheld, wrong));
     expect(await buyer(order)).toMatchObject({ may_withhold: false, may_stop_withholding: false });
     expect(await tick(order, true)).toMatchObject({ ok: false, reason: "has_papers" });
-    // Its paper alone would lock it, and so would the payment alone.
-    sql(`delete from platform.documents where payment_id = '${right}';`);
-    expect(await buyer(order)).toMatchObject({ may_withhold: false });
-    expect(await tick(order, true)).toMatchObject({ ok: false, reason: "money_taken" });
+    expect(await papersOf(right)).toHaveLength(1);
+    // Ticked first, neither has a paper: the payment alone locks it.
+    const bare = (await owing(thb(5000), 0, withheld)).order;
+    expect(await tick(bare, true)).toMatchObject({ ok: true });
+    const typed = await pays(bare, thb(4000), {}, withheld);
+    expect(await papersOf(await pays(bare, thb(500), {}, withheld))).toEqual([]);
+    taken(await undo(withheld.members.owner.db, withheld, typed));
+    expect(await buyer(bare)).toMatchObject({ may_stop_withholding: false });
+    expect(await tick(bare, false)).toMatchObject({ ok: false, reason: "money_taken" });
   });
 
   it("ticked before the payment that was undone: another customer on the order clears it whole, as before any payment", async () => {
-    const [anna, ben] = [await person(papered), await person(papered, { full_name: "Ben Example" })];
-    const { order } = await owing(thb(5000), 0, papered);
+    const [anna, ben] = [await person(withheld), await person(withheld, { full_name: "Ben Example" })];
+    const { order } = await owing(thb(5000), 0, withheld);
     giveOrder(order, anna);
     expect(await tick(order, true)).toMatchObject({ ok: true });
-    const wrong = await pays(order, thb(5000), {}, papered);
-    taken(await undo(papered.members.owner.db, papered, wrong));
+    const wrong = await pays(order, thb(5000), {}, withheld);
+    taken(await undo(withheld.members.owner.db, withheld, wrong));
     giveOrder(order, ben);
     expect(buyerRow(order)).toBe("");
     // With money really taken the tick stays.
-    const other = (await owing(thb(5000), 0, papered)).order;
+    const other = (await owing(thb(5000), 0, withheld)).order;
     giveOrder(other, anna);
     expect(await tick(other, true)).toMatchObject({ ok: true });
-    await pays(other, thb(5000), {}, papered);
+    await pays(other, thb(5000), {}, withheld);
     giveOrder(other, ben);
     expect(buyerRow(other)).toMatch(/\|t\|/);
   });
