@@ -13,7 +13,11 @@ import { address, ownClientAddress } from "./steps";
 const expect = baseExpect.configure({ timeout: 15_000 });
 
 const run = randomUUID().slice(0, 8);
-const SHOP = { id: randomUUID(), name: `Restore ${run}`, slug: `restore-${run}` };
+const SHOP = {
+  id: randomUUID(),
+  name: `Restore ${run}`,
+  slug: `restore-${run}`,
+};
 const BIKE = `Restore bike ${run}`;
 const EMAIL = address("restore");
 const PASSWORD = `correct horse battery staple ${run}`;
@@ -74,21 +78,38 @@ test.afterAll(async () => {
     await c.query("set local lock_timeout = '5s'");
     // Audit rows refuse a delete (append-only); a test's own shop may go.
     await c.query("set local session_replication_role = replica");
-    await c.query("delete from platform.audit_events where tenant_id = $1", [SHOP.id]);
+    await c.query("delete from platform.audit_events where tenant_id = $1", [
+      SHOP.id,
+    ]);
     await c.query("set local session_replication_role = origin");
     await c.query("delete from platform.tenants where id = $1", [SHOP.id]);
     const users = (
-      await c.query<{ id: string }>(`select id from better_auth."user" where email = $1`, [EMAIL])
+      await c.query<{ id: string }>(
+        `select id from better_auth."user" where email = $1`,
+        [EMAIL],
+      )
     ).rows.map((r) => r.id);
     await c.query(
       `delete from better_auth.verification where identifier like '%' || $1 || '%' or value like '%' || $1 || '%'`,
       [EMAIL],
     );
-    await c.query(`delete from better_auth.session where "userId" = any($1::uuid[])`, [users]);
-    await c.query(`delete from better_auth.account where "userId" = any($1::uuid[])`, [users]);
-    await c.query(`delete from better_auth."user" where id = any($1::uuid[])`, [users]);
-    await c.query("delete from public.profiles where id = any($1::uuid[])", [users]);
-    await c.query("delete from platform.users where id = any($1::uuid[])", [users]);
+    await c.query(
+      `delete from better_auth.session where "userId" = any($1::uuid[])`,
+      [users],
+    );
+    await c.query(
+      `delete from better_auth.account where "userId" = any($1::uuid[])`,
+      [users],
+    );
+    await c.query(`delete from better_auth."user" where id = any($1::uuid[])`, [
+      users,
+    ]);
+    await c.query("delete from public.profiles where id = any($1::uuid[])", [
+      users,
+    ]);
+    await c.query("delete from platform.users where id = any($1::uuid[])", [
+      users,
+    ]);
     await c.query("commit");
   });
 });
@@ -101,30 +122,43 @@ async function signIn(page: Page) {
     return;
   }
   await page.goto("/login");
-  await addPasswordUser({ email: EMAIL, password: PASSWORD, name: "Rita Staff" });
+  await addPasswordUser({
+    email: EMAIL,
+    password: PASSWORD,
+    name: "Rita Staff",
+  });
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "You're not in a shop yet" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "You're not in a shop yet" }),
+  ).toBeVisible();
   [{ id: userId }] = await rows<{ id: string }>(
     `select id from better_auth."user" where email = $1`,
     [EMAIL],
   );
-  await rows("insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')", [
-    SHOP.id,
-    userId,
-  ]);
+  await rows(
+    "insert into platform.memberships (tenant_id, user_id, role) values ($1, $2, 'owner')",
+    [SHOP.id, userId],
+  );
   cookies = await page.context().cookies();
 }
 
 /** A call of a database function, as the server or as this shop's owner. */
-const call = <T,>(as: "server" | "owner", text: string, values: unknown[]) =>
+const call = <T>(as: "server" | "owner", text: string, values: unknown[]) =>
   db(async (c) => {
     await c.query("begin");
     await c.query("select set_config('request.jwt.claims', $1, true)", [
-      JSON.stringify(as === "server" ? { role: "service_role" } : { sub: userId, role: "authenticated" }),
+      JSON.stringify(
+        as === "server"
+          ? { role: "service_role" }
+          : { sub: userId, role: "authenticated" },
+      ),
     ]);
-    const { rows: answered } = await c.query<{ a: T & { ok: boolean } }>(text, values);
+    const { rows: answered } = await c.query<{ a: T & { ok: boolean } }>(
+      text,
+      values,
+    );
     if (!answered[0].a.ok) throw new Error(JSON.stringify(answered[0].a));
     await c.query("commit");
     return answered[0].a;
@@ -192,8 +226,12 @@ async function booked(
   return made.order_id;
 }
 const status = async (orderId: string) =>
-  (await rows<{ status: string }>("select status from platform.orders where id = $1", [orderId]))[0]
-    .status;
+  (
+    await rows<{ status: string }>(
+      "select status from platform.orders where id = $1",
+      [orderId],
+    )
+  )[0].status;
 const cancel = (orderId: string) =>
   call("owner", "select platform.cancel_order($1, $2) a", [SHOP.id, orderId]);
 
@@ -233,7 +271,9 @@ async function look(page: Page, name: string) {
 async function inThai(page: Page, name: string) {
   const { hostname } = new URL(page.url());
   const language = (value: string) =>
-    page.context().addCookies([{ name: localeCookie, value, domain: hostname, path: "/" }]);
+    page
+      .context()
+      .addCookies([{ name: localeCookie, value, domain: hostname, path: "/" }]);
   await language("th");
   await page.reload();
   await page.getByTestId("main-action").click();
@@ -263,15 +303,20 @@ test("a canceled online booking: Restore reserves it again; when no bike is free
     }),
   ]);
   await cancel(orderId);
-  await call("owner", "select platform.write_off_credit($1, $2) a", [SHOP.id, orderId]);
+  await call("owner", "select platform.write_off_credit($1, $2) a", [
+    SHOP.id,
+    orderId,
+  ]);
   await page.goto(`/${SHOP.slug}/orders/${orderId}`);
   await expect(page.getByTestId("main-action")).toHaveText("Restore");
   await inThai(page, "1-restore");
   await page.getByTestId("main-action").click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("The bikes are reserved again, at the same price.");
+  await expect(dialog).toContainText(
+    "The bikes are reserved again, at the same price.",
+  );
   await expect(dialog.getByTestId("restore-kept")).toHaveText(
-    /^The \S*1,000\S* you kept counts as paid again\.$/,
+    /^The SGD\s1,000\.00 you kept counts as paid again\.$/,
   );
   await look(page, "1-restore");
   await page.setViewportSize(PHONE);
@@ -292,7 +337,9 @@ test("a canceled online booking: Restore reserves it again; when no bike is free
   await expect(dialog.getByTestId("restore-kept")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(
-    page.getByText(`${BIKE} isn't free for these dates any more. Nothing was changed.`),
+    page.getByText(
+      `${BIKE} isn't free for these dates any more. Nothing was changed.`,
+    ),
   ).toBeVisible();
   await look(page, "2-not-free");
   expect(await status(orderId)).toBe("canceled");
@@ -307,7 +354,10 @@ test("a customer who comes early: asked once more than an hour before, with the 
   const fill = async () => {
     await page.getByTestId("main-action").click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
+    await expect(dialog.getByTestId("handover-check")).toHaveAttribute(
+      "data-phase",
+      "ready",
+    );
     await dialog.getByTestId("no-reading").check();
     await dialog.getByTestId("no-reading-reason").fill("odometer broken");
     await dialog.locator('button[type="submit"]').click();
@@ -318,7 +368,9 @@ test("a customer who comes early: asked once more than an hour before, with the 
   await page.goto(`/${SHOP.slug}/orders/${later}`);
   let dialog = await fill();
   const question = dialog.getByTestId("pickup-early");
-  await expect(question).toContainText(/The rental starts at .+\. Pick up now\?/);
+  await expect(question).toContainText(
+    /The rental starts at .+\. Pick up now\?/,
+  );
   await look(page, "3-early");
   await page.setViewportSize(PHONE);
   await question.getByRole("button", { name: "Change dates" }).click();
