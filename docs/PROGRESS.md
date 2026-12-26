@@ -86,6 +86,18 @@ Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101004080`
 - **Joined with the card hold** (card-hold-4). It was built on engine-4, so its migration `20270101003960` is rewritten here on engine-5's texts: `open_payment_page()` keeps the account's row `for share`, `order_payment_pages()` keeps `payment_page_shown()` and `ask_manager`, and its guard names engine-5's bodies. Nothing else in it changed. While a "Keep" has no answer, a press of a link says "try again" and opens nothing.
 - **Known:** "Pay" closes a payment page that was opened at the counter, as the engine does. An open page of a link also keeps the shop's payment account from being changed until it is over (31 minutes at most). A link over a fixed amount or a percentage asks for less by what was noted on the order since it was made.
 
+## 26 Dec 2026: the fifth join, money and links (branch `platform/fifth-join`, not merged)
+
+On `dcbdb82` (fourth-join-16), with `main` (`f1a3e23`, the same tree) tied in. Backup refs `refs/backup/2026-12-26/fifth-join-1` and up. One merge commit per part: saved-price-3, restore-early-4, agreement-link-6, email-papers-4, payment-link-4, undo-payment-4.
+
+- **New numbers**, because staging's newest is `20270101003970`: 3770 is `20270101004000`, 3780 is 4010, 3790 is 4020 (neon-only 3795 is 4025), 3800 is 4030, 3830 is 4040, 3840 is 4050, 3845 is 4060, 3930 is 4070, 3980 is 4080, 3810 is 4090. The old numbers above 3970 are in the parts' history only.
+- **Functions made again by two parts:** `order_history()` (4020, then 4090) and `order_deposits()` (4040, marked RESTORE, then 4090). The body in 4090 has both changes, its guard the fingerprint of the earlier part's body. `tests/db/money-together.test.ts` tests the two on one order.
+- **New here: `20270101004100`**, one change to `order_mails()`: Messages say of a signed agreement that was emailed and withdrawn afterwards "Withdrawn since.", as they say "Canceled since." of a paper. One that waits isn't sent (4070 did that already; now tested).
+- **Today's order page shows no pencil on the deposit of an online booking that isn't paid yet** (`mayEditDeposit()`). `set_order_deposit()` itself doesn't refuse it. Open: whether it should.
+- **Tested together:** the pencil on a paid line while a link's page is open (down: the page is closed; up: it stays); a payment that came by a link can't be undone; canceled with an open link and the money kept, then restored (the money counts, the link stays ended, no email); a month's own price through a cancel and Restore.
+- **Expectations and set-ups changed:** `charge-writers.test.ts` (17 reviewed writers; two came), `order-display-333.test.ts` G1 (4020 and 4090 define `order_history()`), `swap-follow-ups.test.ts` 288k (the typed price's months, read with `dueOf()`), `order-calls.test.ts` (`take_order_money` in place of `record_payment`), `undo-payment.test.tsx` (the payment window's sum in the set-up), `e2e/fleet.spec.ts` ("94000" exactly).
+- **CI:** see `PWTEST_SHARD_WEIGHTS` and `shard-weights.ts`, both counted again.
+
 ## 26 Dec 2026: the fourth join, everything for paying and booking online (branch `platform/fourth-join`, not merged)
 
 On `18e852f` (third-join-2). Backup refs `refs/backup/2026-12-25/fourth-join-1` and up, one after each part; no PR. One merge commit per part: stripe-3, engine-4 and -5, booking-page-4 and -5, booking-photo-3 and -4, booking-mail-4 and -5, card-hold-4, book-pay-5, and third-join-3 to -5 (refund-4, the payment window, deposit-5).
