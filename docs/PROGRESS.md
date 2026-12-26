@@ -45,6 +45,26 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 26 Dec 2026: Hand-over and changes (branch `platform/handover-fixes`, not merged; stands on `platform/restore-early`)
+
+Migrations `20270101003860` (pickup, return, return early, cancel, restore, stock) and `20270101003870` (Add products).
+
+| Case | Now |
+| --- | --- |
+| A return priced before the end and confirmed more than 10 minutes later, when it is late | priced again first (`stale_price`, "why": `late_now`) |
+| Undo of a return whose bike or helmet has gone out again | `bike_out_since`, with that order's number; also when the new return time would reach into it |
+| Pickup of a booking whose time is over | `rental_over`: extend it or cancel it. Was the customer given the bike after all: ticked, it is recorded as out ("already_out", in History), unless the bike has been elsewhere since (`bike_elsewhere`) |
+| Cancel of a rental while items for sale handed over with it are still out | `sold_items_out` |
+| Gear counted down or reported while a piece is with a customer | that piece isn't counted as free |
+| Restore as a draft of an order whose customer was deleted or merged | `customer_anonymised`, `customer_merged` |
+| Return early with "No charge" | the months not begun are dropped as far as they are unpaid; what is paid stays; the window shows both |
+| Very long notes, photo lists, snapshots | a limit on six columns; an import takes 1,000 products and 1,000 units, a season 5,000 products |
+| "Add products" pressed again after a lost answer | the same press adds once ("repeat"); its lines stay locked in the window until a sure answer |
+
+- **Return early**: a charge with a `difference` beside it is not dropped, it stays as it is. Later months are one charge for each bike and month (`planBookedCharges()`).
+- **Tests about late returns** hand over through `pickUpEnded()` (`tests/db/order-status.ts`), browser tests through `withEndAhead()` (`e2e/orders.ts`), the demo seed's overdue order likewise.
+- **At the join**: `order_history()` is changed in few lines, marked HANDOVER.
+
 ## 26 Dec 2026: Restore an online booking, and a pickup before the start (branch `platform/restore-early`, not merged; stands on `platform/third-join`)
 
 Migration `20270101003800` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
