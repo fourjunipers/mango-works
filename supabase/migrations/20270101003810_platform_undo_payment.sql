@@ -814,7 +814,11 @@ begin
   return jsonb_build_object('ok', true, 'payments', coalesce((
     select jsonb_agg(jsonb_build_object(
         'payment_id', p.id, 'kind', p.kind, 'method', p.method, 'amount', p.amount,
-        'received_at', p.received_at)
+        'received_at', p.received_at,
+        -- Its live paper, which the undo cancels: a printed one is taken back.
+        'has_paper', exists (
+          select 1 from platform.documents d
+          where d.tenant_id = p_tenant_id and d.payment_id = p.id and d.status = 'issued'))
       order by p.received_at, p.created_at, p.id)
     from platform.payments p
     where p.tenant_id = p_tenant_id and p.order_id = p_order_id

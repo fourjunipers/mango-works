@@ -3322,6 +3322,8 @@
       "askDeposit": "Take back the deposit {amount}, {way}, {time}?",
       "what": "Undo payment",
       "whatDeposit": "Undo deposit",
+      "bank": "Cancel it on the bank's terminal too.",
+      "paper": "Its paper is canceled. Take back a printed one.",
       "way": {
         "cash": "cash",
         "transfer": "transfer",

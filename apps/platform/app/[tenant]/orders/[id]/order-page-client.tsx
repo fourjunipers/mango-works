@@ -944,10 +944,10 @@ function dialogOf(sent: MoneySent): Dialog {
     case "deposit_settle":
       return { kind: "deposit_settle", rentalId: "" };
     case "undo_payment": {
-      const { paymentId, deposit, amount, method, receivedAt } = sent.money;
+      const { paymentId, deposit, amount, method, receivedAt, hasPaper } = sent.money;
       return {
         kind: "undo_payment",
-        payment: { id: paymentId, kind: deposit ? "deposit_in" : "payment", amount, method, receivedAt },
+        payment: { id: paymentId, kind: deposit ? "deposit_in" : "payment", amount, method, receivedAt, hasPaper },
       };
     }
   }

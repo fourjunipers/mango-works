@@ -8,6 +8,8 @@ export type Undoable = {
   method: PaymentMethod;
   amount: number;
   receivedAt: string;
+  /** It has a live paper, which the undo cancels. */
+  hasPaper: boolean;
 };
 
 type Listed = {
@@ -16,6 +18,7 @@ type Listed = {
   method: PaymentMethod;
   amount: number;
   received_at: string;
+  has_paper: boolean;
 };
 
 /** platform.undoable_payments()'s answer; a refusal offers nothing. */
@@ -28,6 +31,7 @@ export function undoableFrom(answer: unknown): Undoable[] {
     method: p.method,
     amount: p.amount,
     receivedAt: p.received_at,
+    hasPaper: p.has_paper,
   }));
 }
 

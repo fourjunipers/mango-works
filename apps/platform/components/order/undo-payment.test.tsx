@@ -35,8 +35,8 @@ const html = (node: ReactNode, locale: "en" | "th" = "en") =>
 const text = (page: string) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 const money = { currency: "THB", timeZone: "Asia/Bangkok" };
 const AT = "2026-12-25T07:02:00Z"; // 14:02 in Bangkok
-const cash: Undoable = { id: "p1", kind: "payment", method: "cash", amount: 500_000, receivedAt: AT };
-const deposit: Undoable = { id: "d1", kind: "deposit_in", method: "transfer", amount: 200_000, receivedAt: AT };
+const cash: Undoable = { id: "p1", kind: "payment", method: "cash", amount: 500_000, receivedAt: AT, hasPaper: false };
+const deposit: Undoable = { id: "d1", kind: "deposit_in", method: "transfer", amount: 200_000, receivedAt: AT, hasPaper: false };
 const entry = (id: string, more: Partial<PaymentEntry> = {}): PaymentEntry => ({
   id, kind: "payment", method: "cash", amount: 500_000, receivedAt: AT, recordedBy: "", vat: null, ...more,
 });
@@ -82,14 +82,35 @@ describe("the one question", () => {
     expect(ask(deposit)).toBe("Take back the deposit THB 2,000.00, transfer, 14:02? Close Back Undo");
     expect(ask({ ...cash, method: "terminal" })).toContain("credit card, 14:02?");
   });
+  const BANK = "Cancel it on the bank's terminal too.";
+  const PAPER = "Its paper is canceled. Take back a printed one.";
+  it("a credit card payment: it must be canceled on the bank's terminal too", () => {
+    expect(ask({ ...cash, method: "terminal" })).toBe(
+      `Take back THB 5,000.00, credit card, 14:02? Close ${BANK} Back Undo`.replaceAll("'", "&#x27;"),
+    );
+  });
+  it("one with a paper: it is canceled, and a printed one is taken back; a deposit's too", () => {
+    expect(ask({ ...cash, hasPaper: true })).toBe(
+      `Take back THB 5,000.00, cash, 14:02? Close ${PAPER} Back Undo`,
+    );
+    expect(ask({ ...deposit, hasPaper: true })).toContain(PAPER);
+  });
+  it("both, where both are so", () => {
+    expect(ask({ ...cash, method: "terminal", hasPaper: true })).toContain(
+      `${BANK} ${PAPER}`.replaceAll("'", "&#x27;"),
+    );
+  });
   it("in Thai too", () => {
     expect(ask(cash, "th")).toContain("เงินสด");
+    const page = ask({ ...cash, method: "terminal", hasPaper: true }, "th");
+    expect(page).toContain(th.OrderActions.undo.bank);
+    expect(page).toContain(th.OrderActions.undo.paper);
   });
 });
 
 it("an answer that got lost: what it was, with the press that sends the very same", () => {
   const sent: UndoMoney = {
-    paymentId: "p1", deposit: false, amount: 500_000, method: "cash", receivedAt: AT, note: null, idempotencyKey: "k",
+    paymentId: "p1", deposit: false, amount: 500_000, method: "cash", receivedAt: AT, hasPaper: false, note: null, idempotencyKey: "k",
   };
   const page = text(
     html(

@@ -4189,6 +4189,8 @@ New Thai in `apps/platform/messages/th.json`, a draft for Korn: "Undo" on a paym
 | `OrderActions.undo.askDeposit` | Take back the deposit {amount}, {way}, {time}? | ย้อนรายการเงินมัดจำ {amount} {way} เวลา {time} ใช่ไหม |
 | `OrderActions.undo.what` | Undo payment | ย้อนรายการชำระเงิน |
 | `OrderActions.undo.whatDeposit` | Undo deposit | ย้อนรายการรับเงินมัดจำ |
+| `OrderActions.undo.bank` | Cancel it on the bank's terminal too. | ให้ยกเลิกรายการที่เครื่องรูดบัตรของธนาคารด้วย |
+| `OrderActions.undo.paper` | Its paper is canceled. Take back a printed one. | เอกสารของรายการนี้จะถูกยกเลิก หากพิมพ์ให้ลูกค้าแล้ว ให้ขอคืน |
 | `OrderActions.undo.way.cash` | cash | เงินสด |
 | `OrderActions.undo.way.transfer` | transfer | โอนเงิน |
 | `OrderActions.undo.way.card` | card (online) | บัตร (ออนไลน์) |

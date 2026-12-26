@@ -16,6 +16,7 @@ export type UndoMoney = {
   amount: number;
   method: PaymentMethod;
   receivedAt: string;
+  hasPaper: boolean;
   note: null;
   idempotencyKey: string;
 };
@@ -44,7 +45,10 @@ type Props = {
   onConfirm: (sent: UndoMoney) => void;
 };
 
-/** "Take back ฿5,000, cash, 14:02?": the question is the window's title. */
+/**
+ * "Take back ฿5,000, cash, 14:02?": the question is the window's title. Under
+ * it only what staff must still do by hand: the bank's terminal, a printed paper.
+ */
 export function UndoPaymentDialog({ payment, ...rest }: Props & { payment: Undoable }) {
   const t = useTranslations("OrderActions.undo");
   const f = useOrderFormat(rest.currency, rest.timeZone);
@@ -68,21 +72,26 @@ function Ask({ payment, pending, onClose, onConfirm }: Props & { payment: Undoab
   // One key for as long as the window is open: a second press is the same undo.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
   return (
-    <Footer
-      pending={pending}
-      onClose={onClose}
-      confirm={t("undo")}
-      onConfirm={() =>
-        onConfirm({
-          paymentId: payment.id,
-          deposit: payment.kind === "deposit_in",
-          amount: payment.amount,
-          method: payment.method,
-          receivedAt: payment.receivedAt,
-          note: null,
-          idempotencyKey,
-        })
-      }
-    />
+    <>
+      {payment.method === "terminal" && <p className="mb-2">{t("bank")}</p>}
+      {payment.hasPaper && <p className="mb-2">{t("paper")}</p>}
+      <Footer
+        pending={pending}
+        onClose={onClose}
+        confirm={t("undo")}
+        onConfirm={() =>
+          onConfirm({
+            paymentId: payment.id,
+            deposit: payment.kind === "deposit_in",
+            amount: payment.amount,
+            method: payment.method,
+            receivedAt: payment.receivedAt,
+            hasPaper: payment.hasPaper,
+            note: null,
+            idempotencyKey,
+          })
+        }
+      />
+    </>
   );
 }

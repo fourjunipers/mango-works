@@ -52,7 +52,7 @@ An owner or a manager can take it back on the same day, before the cash close.
 2. The window asks, for example, **"Take back {amount}, {way}, {time}?"** Press **Undo**.
 3. Record the right amount with **Take payment**.
 
-The payment stays in the list, crossed out and marked **Undone**, and the **History** says who undid it and when. The order, the cash drawer and the sales of the day are as if it had never been typed. Its receipt or tax invoice is canceled.
+The payment stays in the list, crossed out and marked **Undone**, and the **History** says who undid it and when. The order, the cash drawer and the sales of the day are as if it had never been typed. Its receipt or tax invoice is canceled: if you printed it, take it back from the customer.
 
 Rental and deposit taken in one press are undone one by one. For a **Credit card** payment, cancel it on the bank's terminal as well.
 

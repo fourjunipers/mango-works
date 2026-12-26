@@ -37,9 +37,9 @@ describe("undoableFrom()", () => {
     expect(
       undoableFrom({
         ok: true,
-        payments: [{ payment_id: "p1", kind: "deposit_in", method: "transfer", amount: 200_000, received_at: at }],
+        payments: [{ payment_id: "p1", kind: "deposit_in", method: "transfer", amount: 200_000, received_at: at, has_paper: true }],
       }),
-    ).toEqual([{ id: "p1", kind: "deposit_in", method: "transfer", amount: 200_000, receivedAt: at }]);
+    ).toEqual([{ id: "p1", kind: "deposit_in", method: "transfer", amount: 200_000, receivedAt: at, hasPaper: true }]);
   });
   it("a refusal or nothing: none", () => {
     expect(undoableFrom({ ok: false, reason: "not_allowed" })).toEqual([]);
