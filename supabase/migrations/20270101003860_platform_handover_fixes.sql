@@ -17,6 +17,10 @@
 -- The undo of a return: revert_return() answers bike_out_since, with
 --   "order_id" and "order_number", when one of its bikes or extras has gone
 --   out again since.
+-- cancel_order(), the whole order: sold_items_out while items for sale are
+--   handed over; undoing the pickup puts them back.
+-- report_gear_problem(), set_stock_quantity(): a piece that is out with a
+--   customer is not free, also when its booked time is over.
 --
 -- Bodies alone, each behind a guard, and the same order of locks. One lock is
 -- new: restore_order() takes the customer's row for key share, in its place
@@ -40,7 +44,13 @@ begin
     ('platform.return_early(uuid,uuid,uuid,jsonb)',
       '20d22159d5735077e35361d040e34830'),
     ('platform.revert_return(uuid,uuid,uuid)',
-      '3d2c8a59c95740159d9eb8d68b8eddf1')) f(name, body)
+      '3d2c8a59c95740159d9eb8d68b8eddf1'),
+    ('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)',
+      '708b6eb578717cd06f8a37fc87fb143c'),
+    ('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)',
+      '368bfc8239e2011e41370f8d6d4dcb89'),
+    ('platform.set_stock_quantity(uuid,uuid,integer)',
+      '49c4c9b6f9e318588a5299d3cf991c93')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -58,7 +68,10 @@ where p.oid = any (array[
   to_regprocedure('platform.order_history(uuid,uuid)'),
   to_regprocedure('platform.return_rental(uuid,uuid,uuid,jsonb)'),
   to_regprocedure('platform.return_early(uuid,uuid,uuid,jsonb)'),
-  to_regprocedure('platform.revert_return(uuid,uuid,uuid)')]);
+  to_regprocedure('platform.revert_return(uuid,uuid,uuid)'),
+  to_regprocedure('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)'),
+  to_regprocedure('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)'),
+  to_regprocedure('platform.set_stock_quantity(uuid,uuid,integer)')]);
 
 -- When each of these units was really with a customer -------------------------------------------
 -- One row for each hand-over: from the rental's pickup or the start of that
@@ -1965,6 +1978,468 @@ exception
 end;
 $function$;
 
+-- cancel_reservation(): not while sold items are handed over --------------------------------------
+create or replace function platform_private.cancel_reservation(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_reservation_id uuid,
+  p_cancelled_by text,
+  p_cancel_reason text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_whole boolean := p_reservation_id is null;
+  v_status text;
+  v_ids uuid[];
+  v_product_ids uuid[];
+  v_location_ids uuid[];
+  v_cancelled uuid[];
+  v_lines jsonb;
+  v_lock_ids uuid[];
+  v_lock_products uuid[];
+  v_lock_locations uuid[];
+begin
+  if p_order_id is null
+    or p_cancelled_by is null or p_cancelled_by not in ('customer', 'shop', 'system')
+    or p_cancel_reason is null
+    or p_cancel_reason not in ('expired', 'customer_request', 'shop_request', 'no_show', 'other')
+  then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  -- Not found, or another shop's: the same answer.
+  if not exists (
+    select 1 from platform.orders o where o.id = p_order_id and o.tenant_id = p_tenant_id
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  select coalesce(array_agg(r.id), '{}'), coalesce(array_agg(r.product_id), '{}'),
+    coalesce(array_agg(r.location_id), '{}')
+  into v_ids, v_product_ids, v_location_ids
+  from platform.reservations r
+  where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+    and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id);
+  if not v_whole and cardinality(v_ids) = 0 then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+
+  -- Product locks, then unit locks, then rows. For one row too, the locks
+  -- of every live reservation of the order: a hold that has run out is
+  -- settled below for the whole order, each reservation under its own
+  -- product's lock.
+  if not v_whole then
+    select v_ids || coalesce(array_agg(r.id), '{}'),
+      v_product_ids || coalesce(array_agg(r.product_id), '{}'),
+      v_location_ids || coalesce(array_agg(r.location_id), '{}')
+    into v_lock_ids, v_lock_products, v_lock_locations
+    from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_ids);
+  else
+    v_lock_ids := v_ids;
+    v_lock_products := v_product_ids;
+    v_lock_locations := v_location_ids;
+  end if;
+  perform platform_private.lock_products_stock(v_lock_products, v_lock_locations);
+  -- The locks were chosen from what the rows named a moment ago. If a unit
+  -- was moved meanwhile (move_unit) a row names another product or place
+  -- now, or the order has a new row: these are not the right locks.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id
+        or r.state in ('held', 'reserved', 'out'))
+      and not exists (
+        select 1 from unnest(v_lock_ids, v_lock_products, v_lock_locations)
+          t(id, product_id, location_id)
+        where t.id = r.id and t.product_id = r.product_id and t.location_id = r.location_id
+      )
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  perform platform_private.lock_units(array(
+    select b.unit_id from platform.unit_blocks b where b.reservation_id = any (v_ids)
+  ));
+
+  -- The order's row, first of the rows.
+  perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  -- The coupon's row, before the reservations: the use is given back
+  -- under it.
+  perform 1 from platform.coupons c
+  where c.id in (
+    select x.coupon_id from platform.coupon_redemptions x
+    where x.tenant_id = p_tenant_id and x.booking_id = p_order_id
+      and x.released_at is null
+  )
+  order by c.id
+  for update;
+  perform 1 from platform.reservations r
+  where r.id = any (v_ids)
+  order by r.id
+  for update;
+
+  -- A hold that has run out is settled first; the cancel carries on.
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+
+  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  if v_status = 'archived' then
+    return jsonb_build_object('ok', false, 'reason', 'not_cancellable');
+  end if;
+  if v_whole and v_status = 'canceled' then
+    return jsonb_build_object('ok', true, 'order_id', p_order_id, 'reservation_ids', '[]'::jsonb);
+  end if;
+  -- Read again, under the order's row.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and (v_whole or r.id = p_reservation_id or r.parent_id = p_reservation_id)
+      and r.id <> all (v_ids)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if exists (
+    select 1 from platform.reservations r
+    where r.id = any (v_ids) and r.state in ('out', 'returned')
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'not_cancellable');
+  end if;
+  -- Items for sale that the customer has: the pickup is undone first, which
+  -- puts them back in stock.
+  if v_whole and exists (
+    select 1 from platform.stock_movements m
+    join platform.order_lines l on l.id = m.order_line_id
+    where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+      and m.kind in ('sold', 'returned')
+    group by l.id
+    having sum(m.quantity) < 0
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'sold_items_out');
+  end if;
+
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_cancelled
+  from platform.reservations r
+  where r.id = any (v_ids) and r.state in ('held', 'reserved');
+
+  if cardinality(v_cancelled) > 0 then
+    -- The units each row held, before its blocks go.
+    select jsonb_agg(
+      jsonb_build_object(
+        'reservation_id', i.id,
+        'unit_ids', coalesce((
+          select jsonb_agg(b.unit_id order by hashtext(b.unit_id::text), b.unit_id)
+          from platform.unit_blocks b
+          where b.reservation_id = i.id
+        ), '[]'::jsonb))
+      order by i.id)
+    into v_lines
+    from unnest(v_cancelled) i(id);
+
+    delete from platform.unit_blocks b
+    where b.reservation_id = any (v_cancelled) and lower(b.period) >= now();
+    update platform.unit_blocks b
+    set period = tstzrange(lower(b.period), now(), '[)')
+    where b.reservation_id = any (v_cancelled)
+      and (upper_inf(b.period) or upper(b.period) > now());
+    update platform.reservations r
+    set state = 'cancelled', hold_expires_at = null
+    where r.id = any (v_cancelled);
+    -- The coupon's use is given back once nothing of the booking is left.
+    perform platform_private.release_coupon_use(p_tenant_id, p_order_id);
+  end if;
+
+  if v_whole then
+    update platform.rentals n set status = 'canceled'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status <> 'canceled';
+    -- The whole order's charges go, a refunded or written-off credit charge
+    -- with them; a write-off is kept on the money it kept (Mark, 1 Dec 2026).
+    perform platform_private.void_order_charges(p_tenant_id, p_order_id);
+    update platform.orders o
+    set status = 'canceled', hold_expires_at = null, cancelled_by = p_cancelled_by,
+      cancel_reason = p_cancel_reason, no_show = (p_cancel_reason = 'no_show'),
+      canceled_at = now()
+    where o.id = p_order_id;
+  else
+    -- A rental with nothing live left.
+    update platform.rentals n set status = 'canceled'
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id
+      and n.id in (select r.rental_id from platform.reservations r where r.id = any (v_cancelled))
+      and not exists (
+        select 1 from platform.reservations r
+        where r.rental_id = n.id and r.state in ('held', 'reserved', 'out')
+      );
+  end if;
+
+  if v_whole or cardinality(v_cancelled) > 0 then
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'cancel', null,
+      jsonb_build_object('reservation_ids', to_jsonb(v_cancelled), 'lines', v_lines)
+      || case when v_whole then jsonb_build_object(
+        'cancelled_by', p_cancelled_by, 'cancel_reason', p_cancel_reason)
+        else '{}'::jsonb end);
+  end if;
+
+  return jsonb_build_object(
+    'ok', true, 'order_id', p_order_id, 'reservation_ids', to_jsonb(v_cancelled));
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
+-- report_gear_problem(): what is out is not free --------------------------------------------------
+create or replace function platform.report_gear_problem(
+  p_product_id uuid,
+  p_location_id uuid,
+  p_kind text,
+  p_quantity integer default null,
+  p_unit_ids uuid[] default null,
+  p_happened_on date default null,
+  p_expected_back date default null,
+  p_notes text default null
+)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_product platform.products;
+  v_today date;
+  v_on date;
+  v_notes text := nullif(btrim(p_notes), '');
+  v_from timestamptz := date_trunc('minute', now());
+  v_ids uuid[];
+  v_free uuid[];
+  v_units uuid[];
+  v_labels jsonb;
+begin
+  if p_kind is null or p_kind not in ('repair', 'lost', 'damaged') then
+    raise exception 'invalid_kind' using errcode = 'P0001';
+  end if;
+  v_product := platform_private.stock_product(
+    p_product_id, p_location_id,
+    platform_private.gear_roles(case p_kind
+      when 'repair' then 'mark_repair'
+      when 'lost' then 'mark_lost'
+      else 'write_off'
+    end),
+    '{gear}');
+
+  v_today := platform_private.location_today(p_location_id);
+  v_on := coalesce(p_happened_on, v_today);
+  if v_on > v_today then
+    raise exception 'date_in_future' using errcode = 'P0001';
+  end if;
+  if p_expected_back is not null and (p_kind <> 'repair' or p_expected_back < v_on) then
+    raise exception 'expected_before_happened' using errcode = 'P0001';
+  end if;
+  if length(v_notes) > 500 then
+    raise exception 'notes_too_long' using errcode = 'P0001';
+  end if;
+
+  select array_agg(distinct u) into v_ids from unnest(p_unit_ids) u where u is not null;
+  if v_ids is null and (p_quantity is null or p_quantity < 1 or p_quantity > 1000) then
+    raise exception 'quantity_out_of_range' using errcode = 'P0001';
+  end if;
+  if v_ids is not null and p_quantity is not null and p_quantity <> cardinality(v_ids) then
+    raise exception 'quantity_out_of_range' using errcode = 'P0001';
+  end if;
+
+  perform platform_private.lock_product_stock(p_product_id, array[p_location_id]);
+  perform platform_private.lock_units(array(
+    select id from platform.units
+    where product_id = p_product_id and location_id = p_location_id
+      and status in ('active', 'maintenance')
+  ));
+
+  -- In use and free: unlabelled ones first, the newest of those first.
+  select coalesce(array_agg(u.id order by (u.label is not null), u.created_at desc, u.id), '{}')
+  into v_free
+  from platform.units u
+  where u.product_id = p_product_id and u.location_id = p_location_id
+    and u.status = 'active'
+    and not exists (
+      select 1 from platform.unit_blocks b
+      where b.unit_id = u.id and (upper_inf(b.period) or upper(b.period) > now())
+    )
+    -- Still with a customer after its booked time.
+    and not exists (
+      select 1 from platform.unit_blocks b
+      join platform.reservations r on r.id = b.reservation_id
+      where b.unit_id = u.id and r.state = 'out'
+    );
+
+  if v_ids is not null then
+    if exists (
+      select 1 from unnest(v_ids) i
+      where not exists (
+        select 1 from platform.units u
+        where u.id = i and u.product_id = p_product_id and u.location_id = p_location_id
+      )
+    ) then
+      raise exception 'unit_not_found' using errcode = 'P0001';
+    end if;
+    if not v_ids <@ v_free then
+      raise exception 'unit_not_free' using errcode = 'P0001';
+    end if;
+    v_units := v_ids;
+  else
+    if cardinality(v_free) < p_quantity then
+      raise exception 'not_enough_free'
+        using errcode = 'P0001', detail = cardinality(v_free)::text;
+    end if;
+    v_units := v_free[1:p_quantity];
+  end if;
+
+  select jsonb_agg(u.label order by u.label) filter (where u.label is not null)
+  into v_labels
+  from platform.units u
+  where u.id = any (v_units);
+
+  if p_kind = 'repair' then
+    insert into platform.unit_blocks (tenant_id, unit_id, kind, period)
+    select v_product.tenant_id, u, 'downtime', tstzrange(v_from, null, '[)')
+    from unnest(v_units) u;
+    update platform.units
+    set problem_on = v_on, expected_back = p_expected_back, problem_notes = v_notes
+    where id = any (v_units);
+  elsif p_kind = 'lost' then
+    update platform.units
+    set status = 'lost', problem_on = v_on, expected_back = null, problem_notes = v_notes
+    where id = any (v_units);
+  else
+    -- Damaged for good. A unit with bookings on record is retired, not
+    -- deleted, so its history stays.
+    delete from platform.units u
+    where u.id = any (v_units)
+      and not exists (
+        select 1 from platform.unit_blocks b
+        where b.unit_id = u.id and b.kind <> 'downtime'
+      );
+    update platform.units set status = 'retired'
+    where id = any (v_units);
+  end if;
+
+  perform platform_private.audit(
+    v_product.tenant_id, 'products', p_product_id::text,
+    case p_kind
+      when 'repair' then 'units_in_repair'
+      when 'lost' then 'units_lost'
+      else 'units_written_off'
+    end,
+    null,
+    jsonb_strip_nulls(jsonb_build_object(
+      'quantity', cardinality(v_units),
+      'location_id', p_location_id,
+      'reason', case when p_kind = 'damaged' then 'damaged' end,
+      'happened_on', v_on,
+      'expected_back', p_expected_back,
+      'notes', v_notes,
+      'labels', v_labels)));
+  return jsonb_build_object('quantity', cardinality(v_units));
+end;
+$$;
+
+-- set_stock_quantity(): what is out is not free ---------------------------------------------------
+create or replace function platform.set_stock_quantity(p_product_id uuid, p_location_id uuid, p_quantity integer)
+returns jsonb
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_product platform.products;
+  v_current integer;
+  v_max integer := 100000;
+  v_free uuid[];
+  v_remove uuid[];
+begin
+  v_product := platform_private.stock_product(
+    p_product_id, p_location_id, '{owner,manager}', '{gear,sale_item}');
+  -- At most 1,000 units of gear in one place: a typo can't make a million rows.
+  if v_product.type = 'gear' then
+    v_max := 1000;
+  end if;
+  if p_quantity is null or p_quantity < 0 or p_quantity > v_max then
+    raise exception 'quantity_out_of_range' using errcode = 'P0001';
+  end if;
+  perform platform_private.lock_product_stock(p_product_id, array[p_location_id]);
+
+  if v_product.type = 'sale_item' then
+    select coalesce(sum(quantity), 0) into v_current
+    from platform.stock_movements
+    where product_id = p_product_id and location_id = p_location_id;
+    if p_quantity <> v_current then
+      insert into platform.stock_movements (tenant_id, product_id, location_id, kind, quantity)
+      values (
+        v_product.tenant_id, p_product_id, p_location_id,
+        case when exists (
+          select 1 from platform.stock_movements
+          where product_id = p_product_id and location_id = p_location_id
+        ) then 'adjusted' else 'received' end,
+        p_quantity - v_current
+      );
+    end if;
+  else
+    perform platform_private.lock_units(array(
+      select id from platform.units
+      where product_id = p_product_id and location_id = p_location_id
+        and status in ('active', 'maintenance')
+    ));
+    select count(*) into v_current
+    from platform.units
+    where product_id = p_product_id and location_id = p_location_id
+      and status in ('active', 'maintenance');
+
+    if p_quantity > v_current then
+      insert into platform.units (tenant_id, product_id, product_type, location_id)
+      select v_product.tenant_id, p_product_id, 'gear', p_location_id
+      from generate_series(1, p_quantity - v_current);
+    elsif p_quantity < v_current then
+      select coalesce(array_agg(u.id order by (u.label is not null), u.created_at desc, u.id), '{}')
+      into v_free
+      from platform.units u
+      where u.product_id = p_product_id and u.location_id = p_location_id
+        and u.status in ('active', 'maintenance')
+        and not exists (
+          select 1 from platform.unit_blocks b
+          where b.unit_id = u.id and (upper_inf(b.period) or upper(b.period) > now())
+        )
+        -- Still with a customer after its booked time.
+        and not exists (
+          select 1 from platform.unit_blocks b
+          join platform.reservations r on r.id = b.reservation_id
+          where b.unit_id = u.id and r.state = 'out'
+        );
+      if cardinality(v_free) < v_current - p_quantity then
+        raise exception 'units_blocked'
+          using errcode = 'P0001', detail = (v_current - cardinality(v_free))::text;
+      end if;
+      v_remove := v_free[1:v_current - p_quantity];
+      delete from platform.units u
+      where u.id = any (v_remove)
+        and not exists (
+          select 1 from platform.unit_blocks b
+          where b.unit_id = u.id and b.kind <> 'downtime'
+        );
+      update platform.units set status = 'retired'
+      where id = any (v_remove);
+    end if;
+  end if;
+
+  if p_quantity <> v_current then
+    perform platform_private.audit(
+      v_product.tenant_id, 'products', p_product_id::text, 'stock_adjust',
+      jsonb_build_object('quantity', v_current, 'location_id', p_location_id),
+      jsonb_build_object('quantity', p_quantity, 'location_id', p_location_id));
+  end if;
+  return jsonb_build_object('from', v_current, 'to', p_quantity);
+end;
+$$;
+
 -- The end check -----------------------------------------------------------------------------------
 do $check$
 declare
@@ -1981,6 +2456,12 @@ begin
       '54f02992ebabe21731968a62c651e809'),
     ('platform.revert_return(uuid,uuid,uuid)',
       '6554b45cfeae589f292e0879b2ff7342'),
+    ('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)',
+      '8f2cd469069096bb8143b0fc0c06e8e3'),
+    ('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)',
+      '069674c3769c067e8388b516dfb4ec2a'),
+    ('platform.set_stock_quantity(uuid,uuid,integer)',
+      'e52318f884ed20800d2ba184ad9b7362'),
     ('platform_private.unit_uses(uuid,uuid[])',
       '38a15b2e8ddcb71945f1b3acdc5619e9')) f(name, body)
   loop
@@ -1992,7 +2473,7 @@ begin
     end if;
   end loop;
   -- The same owner, rights and settings as before, for every role.
-  if (select count(*) from handover_before) <> 5 or exists (
+  if (select count(*) from handover_before) <> 8 or exists (
     select 1 from handover_before b
     left join pg_proc p on p.oid = b.oid
     where (p.prosecdef, p.provolatile, p.proowner, p.proacl::text, p.proconfig)
