@@ -419,7 +419,7 @@ begin
   v_buyer := platform_private.paper_buyer(p_tenant_id, p_order_id);
   -- Only a footer our server has measured, and none that names another paper.
   v_footer := case when v_set.footer_measured
-      and v_set.footer !~* 'receipt|tax\s*invoice|ใบเสร็จ|ใบกำกับ'
+      and v_set.footer !~* 'receipt|tax[ \t\n\u00a0-]*invoice|ใบเสร็จ|ใบกำกับ'
     then platform_private.paper_text(v_set.footer, 500, 'paper_text_unprintable') end;
 
   return jsonb_build_object(

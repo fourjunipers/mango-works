@@ -315,6 +315,7 @@ describe("the footer", () => {
     try {
       await switchOn(own);
       const footers: [string, boolean][] = [
+        ["Tax\nInvoice on request", false],
         ["Thank you!", true], ["Keep this RECEIPT.", false], ["ใบเสร็จรับเงินฉบับนี้", false],
         ["Your tax  invoice is valid.", false], ["ใบกำกับภาษีฉบับนี้", false],
       ];
