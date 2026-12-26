@@ -35,7 +35,7 @@ What was paid stays as it is; the difference is stored beside it.
 Choose what the price is for:
 
 - **From now on**: this month and every later one. A month you add later has this price too.
-- **This month**: this month alone. The next months, and a month you add later, keep the price they had.
+- **This month**: this month alone, also when you type the list price. The next months, and a month you add later, keep the price they had.
 
 A month that is over and paid has no pencil.
 

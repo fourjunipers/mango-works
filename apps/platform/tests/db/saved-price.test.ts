@@ -25,7 +25,7 @@ import { confirmLinePrice, linePriceFor, withLinePencils } from "@/lib/line-pric
 import type { ShownPrice } from "@/lib/line-price-words";
 import { readOrderHistory } from "@/lib/order-data";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
-import { createTenant, deleteTenant, sql, sqlValue, type Db, type TestTenant } from "./helpers";
+import { closedGate, createTenant, deleteTenant, seenWaitingForLock, sql, sqlBackground, sqlValue, type Db, type TestTenant } from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
 import { brokenChecks, papers, switchOn, vatOf } from "./papers";
 
@@ -137,15 +137,15 @@ const pencilsOf = async (orderId: string, rental: string) => {
   return (read.pencils ?? []).filter((p) => p.rentalId === rental);
 };
 /** Types a price as the page does: its pencil, the figures it shows, then Enter. */
-async function type(orderId: string, rental: string, baht: number, scope?: PriceScope): Promise<ShownPrice> {
+async function type(orderId: string, rental: string, baht: number, scope?: PriceScope, db: Db = staff()): Promise<ShownPrice> {
   const pencil = (await pencilsOf(orderId, rental)).at(-1);
   if (!pencil) throw new Error("no pencil");
   const sent = { rentalId: rental, lineId: pencil.lineId, scope: scope ?? pencil.scopes[0], each: thb(baht) };
-  const seen = await linePriceFor(await ctxOf(orderId), sent);
+  const seen = await linePriceFor(await ctxOf(orderId, db), sent);
   if (!seen.ok) throw new Error(seen.reason);
   const before = money(orderId);
-  const { answer } = await confirmLinePrice(await ctxOf(orderId), sent, seen.shown, (fn, args) =>
-    call(fn, Object.fromEntries(Object.entries(args).filter(([k]) => k !== "p_tenant_id"))) as never,
+  const { answer } = await confirmLinePrice(await ctxOf(orderId, db), sent, seen.shown, (fn, args) =>
+    call(fn, Object.fromEntries(Object.entries(args).filter(([k]) => k !== "p_tenant_id")), db) as never,
   );
   expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   const after = money(orderId);
@@ -188,6 +188,13 @@ const live = (orderId: string) =>
     sqlValue(`select json_agg(c.kind || ' ' || c.total / 100 order by c.created_at, c.due_at) from platform.order_charges c where c.order_id = '${orderId}' and c.status <> 'void';`),
   ) as string[];
 
+const refund = async (orderId: string, baht: number) => {
+  const paid = sqlValue(`select id from platform.payments where order_id = '${orderId}' and kind = 'payment' order by created_at limit 1;`);
+  const answer = await call("record_refund", {
+    p_refund: { order_id: orderId, amount: thb(baht), method: "cash", payment_id: paid, idempotency_key: randomUUID() },
+  }, owner());
+  expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+};
 /** A Click of 3 days, booked for later. */
 async function click(opts: { paid?: number; units?: number; out?: boolean; couponCode?: string } = {}) {
   const bike = await bikeAt(250, opts.units ?? 1);
@@ -198,8 +205,8 @@ async function click(opts: { paid?: number; units?: number; out?: boolean; coupo
   return { ...o, ...span, bike, rental: o.rentals[0] };
 }
 const addMonths = (d: Date, n: number) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()));
-/** An ADV rented for `n` months, `ago` of them over; the first `paid` paid. */
-async function adv(n: number, ago: number, paid: number) {
+/** An ADV rented for `n` months, `ago` of them over; the first `paid` paid. `ahead`: done before it is picked up. */
+async function adv(n: number, ago: number, paid: number, ahead?: (orderId: string, rental: string) => Promise<unknown>) {
   const bike = await bikeAt(6_000, 1, "month");
   const base = new Date();
   // The 5th, so that every month has the day.
@@ -208,10 +215,11 @@ async function adv(n: number, ago: number, paid: number) {
   const end = addMonths(start, n);
   // Booked ahead, then moved back as if it had been picked up on its day.
   const o = await book([{ product: bike.id, start, end }]);
-  await pickUp(o.orderId);
   // Money goes to the oldest charge first; the first month's was made on its day.
   sql(`update platform.order_charges set created_at = '${start.toISOString()}' where order_id = '${o.orderId}' and due_at is null;`);
   if (paid) await pay(o.orderId, paid * 6_000);
+  await ahead?.(o.orderId, o.rentals[0]);
+  await pickUp(o.orderId);
   return { ...o, start, end, rental: o.rentals[0] };
 }
 async function extendTo(orderId: string, rental: string, end: Date) {
@@ -221,9 +229,9 @@ async function extendTo(orderId: string, rental: string, end: Date) {
   expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   return linesOf(rental, "extension").reduce((s, l) => s + l.amount, 0) / 100;
 }
-async function datesTo(o: { orderId: string; rental: string; start: Date }, days: number, choice?: PriceChoice) {
+async function datesTo(o: { orderId: string; rental: string; start: Date }, days: number, choice?: PriceChoice, db: Db = staff()) {
   const end = new Date(o.start.getTime() + days * DAY);
-  const built = await repriceBooking(await ctxOf(o.orderId), {
+  const built = await repriceBooking(await ctxOf(o.orderId, db), {
     dates: new Map([[o.rental, { start: o.start, end }]]),
     ...(choice ? { priceChoice: new Map([[o.rental, choice]]) } : {}),
   });
@@ -236,7 +244,7 @@ async function datesTo(o: { orderId: string; rental: string; start: Date }, days
       priced_as: built.repriced.pricedAs,
       charges: built.repriced.charges,
     },
-  });
+  }, db);
   expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
   return money(o.orderId).total / 100;
 }
@@ -543,13 +551,6 @@ describe("the papers (rows 6 and 7)", () => {
     as.db = staff();
     expect(broken).toEqual([]);
   });
-  const refund = async (orderId: string, baht: number) => {
-    const paid = sqlValue(`select id from platform.payments where order_id = '${orderId}' and kind = 'payment' order by created_at limit 1;`);
-    const answer = await call("record_refund", {
-      p_refund: { order_id: orderId, amount: thb(baht), method: "cash", payment_id: paid, idempotency_key: randomUUID() },
-    }, owner());
-    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
-  };
   it("row 6: the invoice stays; the refund's credit note is ฿90, for a price changed", async () => {
     const o = await click({ paid: 750 });
     const invoice = (await papers(o.orderId))[0];
@@ -702,5 +703,228 @@ describe("what change_line_price() refuses, with nothing written", () => {
     const o = await ready();
     await call("cancel_order", { p_order_id: o.orderId, p_cancel_reason: "customer_request" });
     expect((await o.send()).ok).toBe(false);
+  });
+});
+
+/** An ADV for 3 months and a Click for 3 days on one charge, booked for later. */
+async function advAndClick(paid?: number) {
+  const [a, c] = [await bikeAt(6_000, 1, "month"), await bikeAt(250)];
+  let { start } = later();
+  // A day that every month has.
+  while (start.getUTCDate() > 27) start = new Date(start.getTime() + DAY);
+  const o = await book([
+    { product: a.id, start, end: addMonths(start, 3) },
+    { product: c.id, start, end: new Date(start.getTime() + 3 * DAY) },
+  ]);
+  if (paid) await pay(o.orderId, paid);
+  return { orderId: o.orderId, start, adv: o.rentals[0], click: { orderId: o.orderId, rental: o.rentals[1], start } };
+}
+/** Who typed each price in force of a rental, by period. */
+const typedBy = (rental: string) =>
+  JSON.parse(
+    sqlValue(`
+      select json_agg(l.override_by order by l.period_start) from platform.order_lines l
+      join platform.order_charges c on c.id = l.charge_id and c.status <> 'void'
+      where l.rental_id = '${rental}' and l.kind = 'period' and not platform_private.line_taken_back(l.id);`),
+  ) as (string | null)[];
+const withoutPriceRight = async (run: () => Promise<unknown>) => {
+  sql(`update platform.tenants set staff_can_change_price = false where id = '${shop.id}';`);
+  try {
+    await run();
+  } finally {
+    sql(`update platform.tenants set staff_can_change_price = true where id = '${shop.id}';`);
+  }
+};
+
+/**
+ * Not so yet: store_charges() knows one typed price for a whole rental and asks
+ * for the permission on a month with another one. When it can, these four go
+ * red: take ".fails" off.
+ */
+describe("a member who may not change prices moves another bike's return", () => {
+  const moved = async (o: Awaited<ReturnType<typeof advAndClick>>, advMonths: number[]) => {
+    expect(months(o.adv)).toEqual(advMonths);
+    await withoutPriceRight(() => datesTo(o.click, 4));
+    expect(months(o.adv)).toEqual(advMonths);
+    expect(months(o.click.rental).reduce((sum, x) => sum + x, 0)).toBe(1_000);
+  };
+  it.fails("a This month price on the same open charge", async () => {
+    const o = await advAndClick();
+    await type(o.orderId, o.adv, 5_500, "month");
+    await moved(o, [5500, 6000, 6000]);
+    expect(linesOf(o.adv)[0]).toMatchObject({ once: true });
+  });
+  it.fails("a This month price on the same paid charge", async () => {
+    const o = await advAndClick();
+    await type(o.orderId, o.adv, 5_500, "month");
+    await pay(o.orderId, 6_250);
+    await moved(o, [5500, 6000, 6000]);
+  });
+  it.fails("a This month price typed beside a charge that was paid", async () => {
+    const o = await advAndClick(6_750);
+    await type(o.orderId, o.adv, 5_500, "month");
+    await moved(o, [5500, 6000, 6000]);
+  });
+  it.fails("a month at the list before From now on", async () => {
+    const o = await advAndClick();
+    await type(o.orderId, o.adv, 5_500, "from");
+    await type(o.orderId, o.adv, 6_000, "month");
+    await moved(o, [6000, 5500, 5500]);
+  });
+});
+
+describe("This month back at the list, on the last month", () => {
+  const extended = (o: { orderId: string; rental: string; start: Date }) => extendTo(o.orderId, o.rental, addMonths(o.start, 4));
+  it("From now on ฿5,500, the last month ฿6,000: a month more is ฿5,500", async () => {
+    const o = await adv(3, 2, 0, (id, rental) => type(id, rental, 5_500, "from"));
+    await type(o.orderId, o.rental, 6_000, "month");
+    expect(months(o.rental)).toEqual([5500, 5500, 6000]);
+    expect(await extended(o)).toBe(5_500);
+  });
+  it("the same, the last month paid at ฿5,500", async () => {
+    const o = await adv(3, 2, 0, async (id, rental) => {
+      await type(id, rental, 5_500, "from");
+      await pay(id, 16_500);
+    });
+    expect((await type(o.orderId, o.rental, 6_000, "month")).difference).toBe(thb(500));
+    expect(await extended(o)).toBe(5_500);
+  });
+  it("the same, paid at ฿6,000 before: nothing new is charged, and a month more is ฿5,500", async () => {
+    const o = await adv(3, 2, 3, (id, rental) => type(id, rental, 5_500, "from"));
+    await type(o.orderId, o.rental, 6_000, "month");
+    expect(months(o.rental)).toEqual([5500, 5500, 6000]);
+    expect(await extended(o)).toBe(5_500);
+  });
+  it("This month ฿5,500 and back to ฿6,000, nothing typed for later: a month more is ฿6,000", async () => {
+    const o = await adv(3, 2, 2);
+    await type(o.orderId, o.rental, 5_500, "month");
+    await type(o.orderId, o.rental, 6_000, "month");
+    expect(await extended(o)).toBe(6_000);
+  });
+  it("another model after it: a month more is that model's list price", async () => {
+    const o = await adv(3, 2, 0, (id, rental) => type(id, rental, 5_500, "from"));
+    await type(o.orderId, o.rental, 6_000, "month");
+    const other = await bikeAt(9_000, 1, "month");
+    const built = await swapFor(await ctxOf(o.orderId), o.rental, nowSent(), {
+      unitId: other.units[0], option: "remainder", leftover: "credit", repair: false,
+    });
+    if (!built.ok) throw new Error(JSON.stringify(built));
+    const answer = await call("swap_rental_unit", { p_order_id: o.orderId, p_rental_id: o.rental, p_request: built.request });
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(await extended(o)).toBe(9_000);
+  });
+});
+
+describe("a line that is only written again", () => {
+  const [ploy, nok] = [() => shop.members.staff.id, () => shop.members.owner.id];
+  it("keeps the name of who typed its price, and History says nothing new of it", async () => {
+    const [a, b] = [await bikeAt(1_100), await bikeAt(250)];
+    const span = later();
+    const o = await book([{ product: a.id, ...span }, { product: b.id, ...span }]);
+    await type(o.orderId, o.rentals[0], 1_000);
+    await type(o.orderId, o.rentals[1], 220, undefined, owner());
+    expect(typedBy(o.rentals[0])).toEqual([ploy()]);
+    expect(typedBy(o.rentals[1])).toEqual([nok()]);
+    // A price typed by somebody else is theirs, also one it had before.
+    await type(o.orderId, o.rentals[0], 900, undefined, owner());
+    expect(typedBy(o.rentals[0])).toEqual([nok()]);
+    await type(o.orderId, o.rentals[0], 1_000, undefined, owner());
+    expect(typedBy(o.rentals[0])).toEqual([nok()]);
+    const events = (await readOrderHistory(shop.id, o.orderId)).filter((e) => e.event.includes("price"));
+    expect(events.map((e) => e.event)).toEqual(Array(4).fill("change_line_price"));
+  });
+  it("also when a manager moves another bike's return", async () => {
+    const o = await advAndClick();
+    await type(o.orderId, o.adv, 5_500, "month");
+    await datesTo(o.click, 4, undefined, owner());
+    expect(typedBy(o.adv)).toEqual([ploy(), null, null]);
+    expect(linesOf(o.adv)[0]).toMatchObject({ once: true });
+  });
+});
+
+describe("one change after another", () => {
+  it("a paid line lower, then back to the list: the charge as it was, and an added day at the list", async () => {
+    const o = await click({ paid: 750, out: true });
+    await type(o.orderId, o.rental, 220);
+    expect(await type(o.orderId, o.rental, 250)).toEqual({ difference: thb(90), balance: 0 });
+    expect(live(o.orderId)).toEqual(["booking 750"]);
+    expect(await extendTo(o.orderId, o.rental, new Date(o.end.getTime() + DAY))).toBe(250);
+  });
+  it("฿90 given back, then ฿240 a day, then ฿200: each against what the line is now", async () => {
+    const o = await click({ paid: 750 });
+    await type(o.orderId, o.rental, 220);
+    await refund(o.orderId, 90);
+    expect(money(o.orderId).balance).toBe(0);
+    expect(await type(o.orderId, o.rental, 240)).toEqual({ difference: thb(60), balance: thb(60) });
+    expect(await type(o.orderId, o.rental, 200)).toEqual({ difference: thb(-120), balance: thb(-60) });
+    expect(months(o.rental)).toEqual([600]);
+  });
+  it("a line paid by the credit of a lower price", async () => {
+    const o = await click({ paid: 750, out: true });
+    await type(o.orderId, o.rental, 220);
+    // ฿90 too much goes to the added day: ฿130 of its ฿220 is left.
+    await extendTo(o.orderId, o.rental, new Date(o.end.getTime() + DAY));
+    expect(money(o.orderId).balance).toBe(thb(130));
+    expect(await type(o.orderId, o.rental, 200)).toEqual({ difference: thb(-20), balance: thb(110) });
+    expect(months(o.rental)).toEqual([660, 200]);
+    // And the first line once more, whose credit the added day used.
+    const [first] = await pencilsOf(o.orderId, o.rental);
+    const sent = { rentalId: o.rental, lineId: first.lineId, scope: "line" as const, each: thb(250) };
+    const seen = await linePriceFor(await ctxOf(o.orderId), sent);
+    if (!seen.ok) throw new Error(seen.reason);
+    expect(seen.shown).toEqual({ difference: thb(90), balance: thb(200) });
+    const { answer } = await confirmLinePrice(await ctxOf(o.orderId), sent, seen.shown, (fn, args) =>
+      call(fn, { p_order_id: o.orderId, p_request: args.p_request }) as never,
+    );
+    expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
+    expect(money(o.orderId)).toEqual({ total: thb(950), balance: thb(200) });
+    expect(months(o.rental)).toEqual([750, 200]);
+  });
+});
+
+describe("requests made by hand, and two people at once", () => {
+  const requestOf = async (orderId: string, rental: string, baht: number, scope: PriceScope, db: Db = staff()) => {
+    const pencil = (await pencilsOf(orderId, rental)).at(-1)!;
+    const sent = { rentalId: rental, lineId: pencil.lineId, scope, each: thb(baht) };
+    const seen = await linePriceFor(await ctxOf(orderId, db), sent);
+    if (!seen.ok) throw new Error(seen.reason);
+    let request: Record<string, unknown> = {};
+    await confirmLinePrice(await ctxOf(orderId, db), sent, seen.shown, async (_fn, args) => {
+      request = args.p_request as Record<string, unknown>;
+      return { ok: true };
+    });
+    return request;
+  };
+  it("This month with another month changed too: refused, nothing written", async () => {
+    const o = await adv(4, 2, 2);
+    const request = await requestOf(o.orderId, o.rental, 5_500, "from");
+    const before = live(o.orderId);
+    await expect(call("change_line_price", { p_order_id: o.orderId, p_request: { ...request, scope: "month" } })).rejects.toThrow("22023");
+    expect(live(o.orderId)).toEqual(before);
+    expect(months(o.rental)).toEqual([6000, 6000, 6000, 6000]);
+  });
+  it.each(["the same bike", "two bikes of one charge"])("two people at once, %s: one is stored, the other is told", async (which) => {
+    const [a, b] = [await bikeAt(250), await bikeAt(250)];
+    const span = later();
+    const o = await book([{ product: a.id, ...span }, { product: b.id, ...span }]);
+    const second = which === "the same bike" ? o.rentals[0] : o.rentals[1];
+    const requests = [
+      { db: staff(), request: await requestOf(o.orderId, o.rentals[0], 220, "line") },
+      { db: owner(), request: await requestOf(o.orderId, second, 240, "line", owner()) },
+    ];
+    // Both wait for the order's row, held here, and go on when it is let go.
+    const gate = await closedGate();
+    const marker = `pencil-${randomUUID().slice(0, 8)}`;
+    const held = sqlBackground(`begin; select 1 from platform.orders where id = '${o.orderId}' for update; ${gate.wait(marker)} commit;`);
+    await vi.waitFor(() => expect(sqlValue(`select count(*) from pg_stat_activity where query like '%${marker}%' and pid <> pg_backend_pid();`)).not.toBe("0"), 10_000);
+    const answers = requests.map(({ db, request }) => call("change_line_price", { p_order_id: o.orderId, p_request: request }, db));
+    await seenWaitingForLock("change_line_price");
+    await gate.open();
+    expect((await held).failed).toBe("");
+    const done = await Promise.all(answers);
+    expect(done.filter((x) => x.ok)).toHaveLength(1);
+    expect(["charges_changed", "try_again"]).toContain(done.find((x) => !x.ok)?.reason);
+    expect(money(o.orderId).total).toBe(done[0].ok ? thb(1_410) : thb(1_470));
+    expect(live(o.orderId)).toHaveLength(1);
   });
 });

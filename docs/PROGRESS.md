@@ -38,8 +38,9 @@ Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, 
 
 - **The price of a bike or gear line of a reserved or running order** can be typed on the order page, paid or not. Nothing is priced again: `changeLinePrice()` (`apps/platform/lib/line-price-change.ts`) works the line out from the price typed and what is stored; every other line, the coupon's part, the seasons and the deposit stay. A charge with no money is written again, any other stays with a difference beside it.
 - **`platform.change_line_price()`** stores it; `store_charges()` is as it was. The page's figures are compared before the store (`total_changed`), every live charge and its money under the lock (`charges_changed`).
-- **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried). With a pencil on it the page shows such a rental's months one by one.
+- **A monthly rental**: "From now on" (carried to months added later) or "This month" (`order_lines.price_change_once`, never carried; the list price typed for the last month alone leaves "From now on" in force). With a pencil on it the page shows such a rental's months one by one.
 - **The part on the line** is `components/order/line-price-saved.tsx`, for the order sheet too.
+- **A line written again at the price it had** keeps the name of who typed it (trigger `order_lines_once`). **The swap window** names the new vehicle's list price only when the choice charges it.
 - **Known limits.** Someone without the permission to change prices can't change the dates of another bike on a charge that also holds a month with a price of its own (`price_change_not_allowed`). A rental whose own dates change takes the rental's price, not a one-month price. No pencil on services, fees, a late charge or a single future month.
 
 ## 25 Dec 2026: Prices typed by staff (branch `platform/typed-prices`, not merged; stands on `18e852f`)

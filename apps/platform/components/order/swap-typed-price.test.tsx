@@ -37,7 +37,7 @@ const both = {
 
 describe("the typed price a swap leaves behind", () => {
   it("names both bikes and both prices", () => {
-    expect(text(<SwapTypedPrice dropped={both} money={money} />)).toBe(
+    expect(text(<SwapTypedPrice dropped={both} option="remainder" money={money} />)).toBe(
       "The price typed for the Honda Click, ฿220 a day, is not carried. Honda CB500X: list price ฿1,100 a day.",
     );
   });
@@ -47,18 +47,26 @@ describe("the typed price a swap leaves behind", () => {
       text(
         <SwapTypedPrice
           dropped={{ from: { ...both.from, price: null }, to: { ...both.to, price: null } }}
+          option="prorated"
           money={money}
         />,
       ),
     ).toBe("The price typed for the Honda Click is not carried. The Honda CB500X takes its list price.");
   });
 
+  it.each(["no_charge", "manual"] as const)("%s: the list price isn't charged, so it isn't named", (option) => {
+    expect(text(<SwapTypedPrice dropped={both} option={option} money={money} />)).toBe(
+      "The price typed for the Honda Click, ฿220 a day, is not carried.",
+    );
+    expect(text(<SwapTypedPrice dropped={both} option={option} money={money} />, "th")).not.toContain("Honda CB500X");
+  });
+
   it("nothing typed: no line", () => {
-    expect(text(<SwapTypedPrice dropped={undefined} money={money} />)).toBe("");
+    expect(text(<SwapTypedPrice dropped={undefined} option="remainder" money={money} />)).toBe("");
   });
 
   it("in Thai, with the same names and amounts", () => {
-    const words = text(<SwapTypedPrice dropped={both} money={money} />, "th");
+    const words = text(<SwapTypedPrice dropped={both} option="remainder" money={money} />, "th");
     for (const part of ["Honda Click", "฿220", "Honda CB500X", "฿1,100"]) expect(words).toContain(part);
   });
 });

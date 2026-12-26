@@ -1106,7 +1106,7 @@ function SwapBody(p: Inner & { rental: RentalView }) {
               {t("swap.lastChargedDay")}
             </p>
           )}
-          <SwapTypedPrice dropped={x.typedPriceDropped} money={p.f.money} />
+          <SwapTypedPrice dropped={x.typedPriceDropped} option={x.option} money={p.f.money} />
           <Row label={t("swap.newPeriod")} value={p.f.money(x.newCharged)} />
           <Row label={t("swap.unused")} value={p.f.money(-x.unusedCredit)} />
           <Row testId="swap-charge" label={t("swap.total")} value={p.f.money(x.total)} strong={x.laterMonths === 0} />

@@ -34,7 +34,7 @@ If a reading is lower than that vehicle's current one, the dialog asks **"Are yo
 
 The swap is made at the moment the price was worked out, which is now. If you confirm more than 30 minutes later, the dialog asks you to press **Price again** first. The ways the shop offers, and the one picked first, are set in Shop settings › Orders under **Swapping a vehicle mid-rental**.
 
-**A price you typed stays with its own vehicle.** If somebody typed a price for the old vehicle and the new one is another model, the new vehicle takes its list price, and the dialog says so: "The price typed for the Honda Click, ฿220 a day, is not carried. Honda CB500X: list price ฿1,100 a day." A coupon or the returning-customer discount goes on as your shop has set it. Another vehicle of the same model keeps the typed price.
+**A price you typed stays with its own vehicle.** If somebody typed a price for the old vehicle and the new one is another model, the new vehicle takes its list price, and the dialog says so: "The price typed for the Honda Click, ฿220 a day, is not carried. Honda CB500X: list price ฿1,100 a day." With **No extra charge** or **Manual amount** it says only that the typed price is not carried. A coupon or the returning-customer discount goes on as your shop has set it. Another vehicle of the same model keeps the typed price.
 
 When the new vehicle costs the same, the dialog says **"Same price: only the vehicle changes. Nothing is charged or credited."** When nothing is left to charge on the rental, it says that the swap costs nothing now and that the option sets what later days cost.
 

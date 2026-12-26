@@ -203,6 +203,32 @@ describe("the seven of the plan (14.9)", () => {
 
 // ================================================================= around them
 
+describe("a swap after another change", () => {
+  it("to another model and back: the typed price has ended, the Click is at its list price", async () => {
+    const o = await click(220, { units: 2 });
+    const big = await bikeAt(1_100);
+    await swap(o.orderId, o.rental, big.units[0]);
+    const { preview } = await swap(o.orderId, o.rental, o.bike.units[0]);
+    expect(preview.typedPriceDropped).toBeUndefined();
+    expect(preview).toMatchObject({ unusedCredit: thb(2_200), newCharged: thb(500) });
+    expect(linesOf(o.rental, "swap").at(-1)).toEqual(atList(500));
+    expect(await lateDay(o.orderId, o.rental, o.end)).toBe(thb(250));
+    expect(await extend(o.orderId, o.rental, o.end, 1)).toBe(thb(250));
+  });
+
+  it("2 days added at ฿220, then another model: every day left is ฿1,100, and so is a day after them", async () => {
+    const o = await click(220);
+    expect(await extend(o.orderId, o.rental, o.end, 2)).toBe(thb(440));
+    const big = await bikeAt(1_100);
+    const { preview } = await swap(o.orderId, o.rental, big.units[0]);
+    expect(preview.typedPriceDropped).toMatchObject({ to: { price: { each: thb(1_100), per: "day" } } });
+    // Days 2 to 5: ฿880 back, ฿4,400 for the new bike.
+    expect(preview.total + (preview.laterTotal ?? 0)).toBe(thb(3_520));
+    const end = new Date(o.end.getTime() + 2 * DAY);
+    expect(await extend(o.orderId, o.rental, end, 1)).toBe(thb(1_100));
+  });
+});
+
 describe("the other ways to charge the swap", () => {
   it("Prorated: the unused part before the typed price and the difference of the lists (฿250 + ฿850): ฿1,100 a day; the credit is what was charged", async () => {
     const o = await click(220);

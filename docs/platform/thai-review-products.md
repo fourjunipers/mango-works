@@ -4140,7 +4140,7 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The l
 
 Help, `docs/help/th/`: `orders/swap-a-vehicle.md` (the part before pickup, rewritten), and a sentence or two in `orders/create-an-order.md`, `orders/pick-up-a-rental.md` and `calendar/vehicle-timeline.md`.
 
-**A typed price ends with its own vehicle on a swap to another model (one-order-page plan, 14.9; 25 Dec 2026).** One line in the swap window, made of two sentences; the prices read as on New order ("฿220 ต่อวัน").
+**A typed price ends with its own vehicle on a swap to another model (one-order-page plan, 14.9; 25 Dec 2026).** One line in the swap window, made of two sentences; the prices read as on New order ("฿220 ต่อวัน"). With "ไม่คิดเพิ่ม" or "ระบุจำนวนเอง" only the first sentence stands (26 Dec 2026); the help says so in one more sentence, and `orders/change-a-price.md` has "แม้จะพิมพ์ราคาปกติ" ("also when you type the list price").
 
 | Key | English | Thai |
 | --- | --- | --- |

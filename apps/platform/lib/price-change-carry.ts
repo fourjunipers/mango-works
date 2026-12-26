@@ -33,7 +33,7 @@ export type ChangedLine = {
   amount: number;
   price_change_num: number | null;
   price_change_den: number | null;
-  /** The price is this month's alone ("This month" at the pencil): never carried. */
+  /** The price, typed or the list's, is this month's alone ("This month" at the pencil): never the rental's. */
   price_change_once?: boolean;
   created_at: string;
   id: string;
@@ -48,7 +48,8 @@ export type ChangedLine = {
  * the order's live ones), leaving out a line a later credit line took back
  * whole (the same period, minus the same amount, on a charge written by a
  * later call than the line's: a re-price beside a paid charge, or a revert;
- * isTakenBack()) and a price typed for one month alone (price_change_once).
+ * isTakenBack()) and a price of one month alone (price_change_once), typed or
+ * back at the list.
  * If that line has no change, the rental has none:
  * a change dropped stays dropped (review of PR 110, S1; Mark, 4 Dec 2026).
  * As the database reads it (price_change_rules_for()).

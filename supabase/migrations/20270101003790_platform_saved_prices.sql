@@ -4,10 +4,11 @@
 --
 --   1. platform.order_lines.price_change_once: the price is one month's alone
 --      ("This month"). It is never carried to another period.
+--      A list price can be one month's alone too: it leaves "From now on" in
+--      force. change_line_price() says it of the months it changes.
 --   2. platform_private.order_lines_once(), before an insert into order_lines:
---      says it. change_line_price() names the rental and the choice in a
---      transaction-local setting; a month that another call writes again at
---      the same price keeps what it had.
+--      a line written again at the price it already had keeps this mark, and
+--      who typed the price.
 --   3. platform_private.price_change_rules_for(): leaves such a line out, and
 --      reads the price in force from the rental's latest period. Twin of
 --      changesToCarry() (apps/platform/lib/price-change-carry.ts).
@@ -55,12 +56,11 @@ where p.oid in (
 
 -- 1. The column --------------------------------------------------------------------------------------
 alter table platform.order_lines
-  add column price_change_once boolean not null default false,
-  add constraint order_lines_once_is_a_change check (not price_change_once or price_change_num is not null);
+  add column price_change_once boolean not null default false;
 comment on column platform.order_lines.price_change_once is
-  'The price staff typed is this period''s alone ("This month"): never carried to another period (price_change_rules_for()).';
+  'The price is this period''s alone ("This month"), typed or back at the list: it says nothing of another period (price_change_rules_for()).';
 
--- 2. Who says it -------------------------------------------------------------------------------------
+-- 2. A line written again ----------------------------------------------------------------------------
 create function platform_private.order_lines_once()
 returns trigger
 language plpgsql
@@ -68,25 +68,31 @@ security definer
 set search_path = ''
 as $function$
 declare
-  -- "<rental>:once" or "<rental>:always", set by change_line_price() around its store.
-  v_said text := coalesce(current_setting('platform.price_change_once', true), '');
+  v_was record;
 begin
   new.price_change_once := false;
-  if new.price_change_num is null or new.rental_id is null or new.kind not in ('period', 'extra') then
+  if new.rental_id is null or new.kind not in ('period', 'extra') then
     return new;
   end if;
-  if split_part(v_said, ':', 1) = new.rental_id::text then
-    new.price_change_once := split_part(v_said, ':', 2) = 'once';
-    return new;
+  -- The line this one takes the place of: the same bike and period, in force
+  -- until this call (its charge may have been voided by it).
+  select l.price_change_num, l.price_change_den, l.price_change_once, l.override_by into v_was
+  from platform.order_lines l
+  join platform.order_charges c on c.id = l.charge_id
+  where l.tenant_id = new.tenant_id and l.order_id = new.order_id and l.rental_id = new.rental_id
+    and l.kind = new.kind and l.product_id = new.product_id
+    and l.period_start = new.period_start and l.period_end = new.period_end
+    and l.created_at < now()
+    and (c.status <> 'void' or c.voided_at = now())
+    and not platform_private.line_taken_back(l.id)
+  order by l.created_at desc, l.id desc
+  limit 1;
+  if found and v_was.price_change_num is not distinct from new.price_change_num
+    and v_was.price_change_den is not distinct from new.price_change_den
+  then
+    new.price_change_once := v_was.price_change_once;
+    new.override_by := v_was.override_by;
   end if;
-  new.price_change_once := coalesce((
-    select l.price_change_once and l.price_change_num = new.price_change_num
-      and l.price_change_den = new.price_change_den
-    from platform.order_lines l
-    where l.tenant_id = new.tenant_id and l.order_id = new.order_id and l.rental_id = new.rental_id
-      and l.kind = new.kind and l.period_start = new.period_start and l.period_end = new.period_end
-    order by l.created_at desc, l.id desc
-    limit 1), false);
   return new;
 end;
 $function$;
@@ -128,7 +134,7 @@ begin
       -- with swap_rental_unit(); issue 139: one call's two differences
       -- never take back each other's lines).
       and not platform_private.line_taken_back(l.id)
-      -- A price typed for one month alone is that month's, never the rental's.
+      -- One month's own price, or its list price, is never the rental's.
       and not l.price_change_once
     -- The rental's latest period says the price in force, then the latest
     -- written (two changes on one period: the later; a change dropped later:
@@ -180,6 +186,7 @@ declare
   v_reason text;
   v_was jsonb;
   v_now jsonb;
+  v_changed text[];
   v_line record;
 begin
   if p_order_id is null or p_request is null or jsonb_typeof(p_request) <> 'object' then
@@ -283,19 +290,31 @@ begin
   begin
     v_was := platform_private.line_price_rest(p_tenant_id, p_order_id, v_rental);
     perform platform_private.replace_charges(p_tenant_id, p_order_id, p_request -> 'replace', true, true);
-    perform set_config('platform.price_change_once',
-      v_rental::text || case when v_scope = 'month' then ':once' else ':always' end, true);
     perform platform_private.store_charges(
       p_tenant_id, p_order_id, v_currency, p_request -> 'charges',
       platform_private.order_rental_ids(p_tenant_id, p_order_id),
       cardinality(platform_private.order_rental_ids(p_tenant_id, p_order_id)), true, v_kinds);
-    perform set_config('platform.price_change_once', '', true);
     -- This price and nothing else: every other bike, the deposit asked and the
-    -- days this one is billed for come to what they were.
+    -- days this one is billed for come to what they were; for "This month" its
+    -- other months too.
     v_now := platform_private.line_price_rest(p_tenant_id, p_order_id, v_rental);
-    if v_now is distinct from v_was then
+    select coalesce(array_agg(m.key), '{}') into v_changed
+    from jsonb_each(v_now -> 'months') m
+    where m.value is distinct from v_was -> 'months' -> m.key;
+    if v_now - 'months' is distinct from v_was - 'months'
+      or (v_scope = 'month' and cardinality(v_changed) <> 1)
+    then
       raise exception 'invalid_charge' using errcode = '22023';
     end if;
+    -- "This month" is said of the month's line in force, at the list too: a
+    -- price typed "From now on" stays in force after it.
+    update platform.order_lines l set price_change_once = (v_scope = 'month')
+    from platform.order_charges c
+    where c.id = l.charge_id and c.status <> 'void'
+      and l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = v_rental
+      and l.kind in ('period', 'extra') and not platform_private.line_taken_back(l.id)
+      and coalesce(l.period_start::text, '') || '/' || coalesce(l.period_end::text, '') = any (v_changed)
+      and l.price_change_once is distinct from (v_scope = 'month');
     -- For History: the line's price beside its list price with the season.
     select l.amount, l.list_price + coalesce(l.season_total, 0) as list, pr.name into v_line
     from platform.order_lines l
@@ -328,8 +347,9 @@ revoke all on function platform.change_line_price(uuid, uuid, jsonb) from public
 grant execute on function platform.change_line_price(uuid, uuid, jsonb) to authenticated;
 
 -- What a price change must leave as it is: what every other rental (and what
--- names none) comes to, the deposit asked, and the periods this rental is
--- billed for.
+-- names none) comes to and the prices typed on it, the deposit asked, and the
+-- periods this rental is billed for. "months": what each of those comes to,
+-- its VAT and its typed price.
 create function platform_private.line_price_rest(p_tenant_id uuid, p_order_id uuid, p_rental_id uuid)
 returns jsonb
 language sql
@@ -344,6 +364,25 @@ as $function$
         join platform.order_charges c on c.id = l.charge_id and c.status <> 'void'
         where l.tenant_id = p_tenant_id and l.order_id = p_order_id
           and l.rental_id is distinct from p_rental_id
+        group by 1) x),
+    'typed', (
+      select jsonb_agg(jsonb_build_array(l.rental_id, l.kind, l.period_start, l.period_end,
+          l.price_change_num, l.price_change_den)
+        order by l.rental_id, l.kind, l.period_start, l.period_end, l.price_change_num, l.price_change_den)
+      from platform.order_lines l
+      join platform.order_charges c on c.id = l.charge_id and c.status <> 'void'
+      where l.tenant_id = p_tenant_id and l.order_id = p_order_id
+        and l.rental_id is distinct from p_rental_id and l.price_change_num is not null
+        and l.kind in ('period', 'extra') and not platform_private.line_taken_back(l.id)),
+    'months', (
+      select jsonb_object_agg(x.period, jsonb_build_array(x.amount, x.tax, x.typed)) from (
+        select coalesce(l.period_start::text, '') || '/' || coalesce(l.period_end::text, '') as period,
+          sum(l.amount) as amount, sum(l.tax_amount) as tax,
+          string_agg(l.price_change_num || '/' || l.price_change_den, ',' order by l.id)
+            filter (where l.kind in ('period', 'extra') and not platform_private.line_taken_back(l.id)) as typed
+        from platform.order_lines l
+        join platform.order_charges c on c.id = l.charge_id and c.status <> 'void'
+        where l.tenant_id = p_tenant_id and l.order_id = p_order_id and l.rental_id = p_rental_id
         group by 1) x),
     'deposit', (
       select coalesce(sum(c.deposit), 0) from platform.order_charges c

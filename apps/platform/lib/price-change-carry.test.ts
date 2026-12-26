@@ -55,6 +55,12 @@ describe("changesToCarry", () => {
     expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
   });
 
+  it("one month back at the list doesn't end the price typed from now on", () => {
+    const month = { period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" };
+    const lines = [changed({}), line({ ...month, charge_id: "c2", id: "b", price_change_once: true })];
+    expect(carryOf(lines).get("line-r1")).toEqual({ num: BigInt(1), den: BigInt(2) });
+  });
+
   it("the rental's last period says the price in force, not an earlier one that was written again since", () => {
     const lines = [
       changed({ charge_id: "c1", period_start: "2026-12-05T00:00:00Z", period_end: "2027-01-05T00:00:00Z" }),
