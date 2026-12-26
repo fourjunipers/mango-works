@@ -37,7 +37,7 @@ describe("an order's invoices", () => {
   });
   it("one that fits: its number, amount, Show and Print; no button, since it would make the same one", () => {
     const html = draw(ready({ mayMake: false, whyNot: "same", invoices: [invoice()] }));
-    expect(text(html)).toMatch(/^Invoice INV-2026-00002 .?1,500\.00 Show Print Order summary$/);
+    expect(text(html)).toMatch(/^Invoice INV-2026-00002 THB.1,500\.00 Show Print Order summary$/);
     expect(html).toContain('href="/bsr/papers/d2/pdf"');
   });
   it("the order changed: it says so beside the number, and a new one can be made", () => {

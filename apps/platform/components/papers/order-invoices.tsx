@@ -2,15 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { FileText } from "lucide-react";
 import { makeInvoiceAction } from "@/app/[tenant]/papers/actions";
 import { FocusedAlert } from "@/components/focused-alert";
+import { useOrderFormat } from "@/components/order/format";
 import { Button } from "@/components/ui/button";
 import type { InvoiceAnswer, OrderInvoice, OrderInvoices as Read } from "@/lib/invoices-data";
 import { answered } from "@/lib/no-answer";
 import type { PapersRead } from "@/lib/papers-data";
-import { reportMoney } from "@/lib/report-format";
 import { PaperLinks } from "./paper-links";
 
 /**
@@ -49,7 +49,7 @@ export function OrderInvoices({
         <div data-testid="newest-invoice">
           <Line slug={slug} invoice={newest} name={tPapers("kind.INV")} />
           {(newest.state === "changed" || newest.state === "settled") && (
-            <p className={newest.state === "changed" ? "font-medium" : "text-muted-foreground"}>
+            <p className={newest.state === "changed" ? "mb-1.5 font-medium" : "mb-1.5 text-muted-foreground"}>
               {t(newest.state)}
             </p>
           )}
@@ -122,13 +122,14 @@ export function OrderInvoices({
 
 /** The number and the amount on one line, Show and Print beside or under them. */
 function Line({ slug, invoice, name }: { slug: string; invoice: OrderInvoice; name?: string }) {
-  const locale = useLocale();
+  // As every amount on the order; only the money is used of it, so any zone does.
+  const { money } = useOrderFormat(invoice.currency, "UTC");
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3">
       <span>
         {name && <b className="font-semibold">{name}</b>}{" "}
         <span className="tabular-nums">{invoice.code}</span>{" "}
-        <span className="tabular-nums">{reportMoney(invoice.total, invoice.currency, locale)}</span>
+        <span className="tabular-nums">{money(invoice.total)}</span>
       </span>{" "}
       <span className="-ml-2">
         <PaperLinks slug={slug} id={invoice.id} code={invoice.code} />
