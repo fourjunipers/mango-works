@@ -1,0 +1,797 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useTranslations } from "next-intl";
+import {
+  AgreementCard,
+  PickupAgreement,
+  type OrderAgreementProps,
+} from "@/components/agreement/order-agreement";
+import { AddCustomerSheet, type AddCustomerFrom } from "@/components/order/add-customer";
+import {
+  ChangeDialogs,
+  type ChangeOpen,
+} from "@/components/order/change-dialogs";
+import type { CustomerCardProfile } from "@/components/order/customer-card";
+import {
+  HistoryCard,
+  type HistoryEntry,
+} from "@/components/order/history-card";
+import { AddChargeDialog, RemoveChargeDialog } from "@/components/order/staff-charge";
+import type { CancelChoice } from "@/components/order/cancel-dialog";
+import { RemovedNote, useLineRemoval } from "@/components/order/line-remove";
+import { CorrectReadingDialog } from "@/components/order/correct-reading";
+import { HandoverBlock, type Correcting } from "@/components/order/handover-block";
+import { RefundSheet, type RefundKept } from "@/components/order/refund-form";
+import { RefusalMessage } from "@/components/order/refusal";
+import { PapersOnTop, type OrderPapers } from "@/components/papers/order-papers";
+import { DraftNote, RentalCounts } from "@/components/order/rental-count";
+import type { SavedCount } from "@/lib/saved-counts-data";
+import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
+import { PickUpDialog, type Kept } from "@/components/order/pickup-dialog";
+import { RevertDialog } from "@/components/order/revert-dialog";
+import { StepDialog } from "@/components/order/step-dialog";
+import { DepositPencilDialog } from "@/components/order/deposit-pencil";
+import { SettleDepositDialog } from "@/components/order/settle-deposit";
+import { TakeMoneySheet, TakeNotice } from "@/components/order/take-money";
+import { nextAfterCancel, type AfterCancel } from "@/lib/after-cancel";
+import type { Renewal } from "@/lib/renewals";
+import type { HandoverLine } from "@/lib/handover-checks";
+import {
+  isLost,
+  refusedWith,
+  sending,
+  settled,
+  shownIn,
+  stillInDoubt,
+  type Unanswered,
+} from "@/lib/lost-answer";
+import type { ActionResult } from "@/lib/order-calls";
+import { mayAddCustomer } from "@/lib/order-customer";
+import { oneAtATime } from "@/lib/one-at-a-time";
+import { removeAtOnce } from "@/lib/remove-line";
+import { reserveAtOnce } from "@/lib/reserve-at-once";
+import { seenOf } from "@/lib/reserve-seen";
+import { useReadAgain } from "@/lib/use-read-again";
+import {
+  holdRanOut,
+  moneyAfterHold,
+  type DepositSource,
+} from "@/lib/order-page";
+import {
+  isOnlineChannel,
+  type RefusalAnswer,
+  type RefusalContext,
+  isOnlineHold,
+} from "@/lib/order-refusals";
+import type { ChargeView, OrderView, OtherOrderView, RemoveTarget, RentalView } from "@/lib/order-view";
+import type { OrderViewRead } from "@/lib/order-view-read";
+import type { RefundablePayment } from "@/lib/refund-way";
+import { answered, NO_ANSWER } from "@/lib/no-answer";
+import type { ChargeBike } from "@/lib/staff-charges";
+import { nothingLeft, pickupSoon, takeSumOf } from "@/lib/take-money";
+import {
+  addStaffCharge,
+  archiveOrder,
+  cancelOrder,
+  confirmOrder,
+  correctReading,
+  otherOrders,
+  pickUp,
+  recordDeposit,
+  readRefundSum,
+  refundOrder,
+  restoreOrder,
+  revertPickup,
+  revertReturn,
+  unarchiveOrder,
+  unreserveOrder,
+  voidStaffCharge,
+  writeOffCredit,
+} from "./actions";
+import { cancelRental, previewCancelRental, previewReserve, reserveOrHold } from "./change-actions";
+import { depositPencil, setOrderDeposit } from "./deposit-actions";
+import { correctSetup, handoverSetup } from "./handover-actions";
+import { useTakeMoney } from "./use-take-money";
+
+type Failed = Extract<ActionResult, { ok: false }> & {
+  action?: RefusalContext["action"];
+  /** It came after its dialog was closed: it stays until this is sent again. */
+  late?: string;
+};
+
+type Dialog =
+  | { kind: "pick_up"; rentalId: string | null }
+  | { kind: "refund" }
+  | { kind: "write_off" }
+  /** `keep`: the extra charge it was opened from, to keep what is open on it. */
+  | { kind: "deposit_settle"; rentalId: string; keep?: ChargeView }
+  | { kind: "deposit_pencil" }
+  | { kind: "add_charge" }
+  | { kind: "remove_charge"; chargeId: string }
+  | { kind: "revert" }
+  | ({ kind: "correct" } & { record: Correcting })
+  | { kind: "confirm"; step: "archive" | "unarchive" | "unreserve" | "restore" };
+
+/** The action a dialog sends, for a late refusal: the same one sent again takes it away. */
+const sends = (d: Dialog | ChangeOpen) =>
+  [d.kind, "step" in d && d.step, "chargeId" in d && d.chargeId, "record" in d && d.record.inspectionId, "rentalId" in d && d.rentalId]
+    .filter(Boolean)
+    .join(":");
+
+/** What the page reads for an order; today's page and the new one are given the same (lib/order-page-data.ts). */
+export type OrderPageProps = {
+  slug: string;
+  read: OrderViewRead;
+  order: OrderView;
+  /** The vehicles an extra charge can be about; none: no "Add a charge". */
+  chargeBikes: ChargeBike[];
+  /** An archived order: after how many days a settled one is archived by itself. */
+  archiveDays: number | null;
+  /** What is free now for a draft's lines, and for what an order saved short waits for. */
+  savedCounts: SavedCount[];
+  /** The signed agreements; null when the shop has no terms. */
+  agreements: OrderAgreementProps["agreements"];
+  /** The customer's profile and "Do not rent"; null when it can't be read. */
+  customerProfile: CustomerCardProfile | null;
+  /** Tax and insurance of the vehicles to hand over (pickup dialog warnings). */
+  renewals: Renewal[];
+  /** The Check-out / Check-in block's lines, of every rental. */
+  handovers: HandoverLine[];
+  /** An owner or a manager: "Correct reading" under each record. */
+  mayCorrect: boolean;
+  history: HistoryEntry[];
+  nowIso: string;
+  depositSources: DepositSource[];
+  payments: RefundablePayment[];
+  papers: OrderPapers;
+  /** New order has just reserved it: a walk-in pays now. */
+  justReserved?: boolean;
+};
+
+/**
+ * What an order page does around its windows, once for today's page
+ * (order-page-client.tsx) and the new one (sheet/order-sheet-client.tsx):
+ * one press at a time, each action sent to the database through the server
+ * actions, the refusal said in words when one comes back, an answer that got
+ * lost kept and sent again unchanged, and the order read again after anything
+ * the database took. It draws the windows and the notes above the order; the
+ * page lays out the order and opens them.
+ */
+export function useOrderPage({
+  slug,
+  read,
+  order,
+  chargeBikes,
+  archiveDays,
+  savedCounts,
+  agreements,
+  renewals,
+  handovers,
+  mayCorrect,
+  history,
+  nowIso,
+  depositSources,
+  payments,
+  papers,
+  justReserved = false,
+}: OrderPageProps) {
+  const t = useTranslations("OrderActions");
+  const readAgain = useReadAgain();
+  const [pending, start] = useTransition();
+  const [failed, setFailed] = useState<Failed[]>([]);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [change, setChange] = useState<ChangeOpen | null>(null);
+  const [others, setOthers] = useState<Record<string, OtherOrderView[] | undefined>>({});
+  const [adding, setAdding] = useState<AddCustomerFrom | null>(null);
+  // What opens by itself once the canceled order was read again.
+  const [next, setNext] = useState<AfterCancel[]>([]);
+  const base = { slug, orderId: order.id };
+  const depositHeld = depositSources.reduce((sum, d) => sum + d.left, 0);
+  // Set below: the payment window is not one of the dialogs, and can lie over one.
+  const [taking, setTaking] = useState(false);
+  const following =
+    dialog === null && change === null && !taking
+      ? nextAfterCancel(next, {
+          canceled: order.status === "canceled",
+          credit: order.payments.credit,
+          deposit: depositHeld,
+        })
+      : null;
+  if (following) {
+    setNext(following.rest);
+    if (following.open)
+      setDialog(
+        following.open === "refund"
+          ? { kind: "refund" }
+          : { kind: "deposit_settle", rentalId: "" },
+      );
+  }
+  const timeStep = read.settings.time_step_minutes;
+
+  // The shop's clock, ticking so a hold that runs out while the page is
+  // open is said at once (the server settles it on the next call).
+  const [now, setNow] = useState(() => new Date(nowIso));
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(id);
+  }, []);
+  const ranOut = holdRanOut(order, now);
+  const pickedUp = order.rentals.some((r) => r.stage === "out" || r.stage === "returned");
+  const agreement = { slug, orderId: order.id, timeZone: order.timeZone, agreements, pickedUp };
+  const addable = mayAddCustomer(order) && !pickedUp;
+
+  // The dialog open now, for an answer that comes after its own was closed.
+  const openNow = useRef(dialog);
+  useEffect(() => {
+    openNow.current = dialog;
+  });
+  // Money sent and not surely answered (lib/lost-answer.ts).
+  const [waiting, setWaiting] = useState<Unanswered<MoneySent, Dialog>[]>([]);
+  const waitingShown = shownIn(waiting, dialog);
+  const changeNow = useRef(change);
+  const shownNow = useRef(waitingShown);
+  useEffect(() => {
+    changeNow.current = change;
+    shownNow.current = waitingShown;
+  });
+  // A sheet that got a refusal or no answer is closed: the order is read again.
+  const sheetOpen = dialog !== null || change !== null || taking;
+  useEffect(() => {
+    if (!sheetOpen) readAgain.ifOld();
+  }, [sheetOpen, readAgain]);
+  // Once a charge is removed its button goes, and its line takes the focus:
+  // here, after the sheet has given it back to that button.
+  const focusNext = useRef<string | null>(null);
+  useEffect(() => {
+    if (dialog !== null || focusNext.current === null) return;
+    document.getElementById(focusNext.current)?.focus();
+    focusNext.current = null;
+  }, [dialog]);
+  /** An action is sent: the refusals go, but for the late ones of other actions. */
+  const clearFor = (action: string | null) =>
+    setFailed((all) => all.filter((f) => f.late && f.late !== action));
+
+  /** Pick up; without a customer the database refuses it, so that comes first. */
+  const openPickUp = (rentalId: string | null) =>
+    mayAddCustomer(order) ? setAdding("pickup") : setDialog({ kind: "pick_up", rentalId });
+
+  // Two quick taps on a Confirm send it once.
+  const [gate] = useState(oneAtATime);
+  const send = (
+    call: () => Promise<ActionResult>,
+    after?: () => void,
+    action?: RefusalContext["action"],
+    /** Does the dialog show this refusal itself, and stay open? */
+    kept?: Kept,
+    /** The dialog that sends it; its answer closes no other. */
+    sentFrom: Dialog | null = dialog,
+  ): boolean => {
+    // False: another call is on its way, and nothing was sent.
+    if (!gate.take()) return false;
+    const sent = sentFrom && sends(sentFrom);
+    const closeIt = () => setDialog((now) => (now === sentFrom ? null : now));
+    clearFor(sent);
+    start(async () => {
+      const answer = await answered(call, NO_ANSWER);
+      gate.release();
+      if (answer.ok) {
+        closeIt();
+        after?.();
+      } else {
+        if (!kept?.(answer.refusal).stays) {
+          const refused: Failed = {
+            ...answer,
+            action,
+            late: sent && openNow.current !== sentFrom ? sent : undefined,
+          };
+          setFailed((all) => [...all, refused]);
+          // The refusal is read first: no window opens over it.
+          setNext([]);
+          closeIt();
+        }
+      }
+      // No answer: the page keeps what was sent, so it isn't read again
+      // until the next answer comes or the sheet is closed.
+      if (answer.ok || answer.refusal.reason !== "no_answer") return readAgain.now();
+      readAgain.later();
+      if (openNow.current === null && changeNow.current === null) readAgain.ifOld();
+    });
+    return true;
+  };
+
+  // The payment window: rental and deposit in one press.
+  const take = useTakeMoney({
+    slug,
+    order,
+    now,
+    turn: (call) => {
+      if (!gate.take()) return false;
+      clearFor(null);
+      start(async () => {
+        await call();
+        gate.release();
+      });
+      return true;
+    },
+    onStored: readAgain.now,
+    onUnsure: () => {
+      readAgain.later();
+      if (!shownTaking.current) readAgain.ifOld();
+    },
+    onRefused: (answer, closed) => {
+      if (closed) {
+        setFailed((all) => [...all, { ...answer, action: "take_money", late: "take_money" }]);
+        setNext([]);
+      }
+      readAgain.now();
+    },
+  });
+  if (taking !== take.state.open) setTaking(take.state.open);
+  const shownTaking = useRef(taking);
+  useEffect(() => {
+    shownTaking.current = taking;
+  });
+  // A canceled or an archived order takes no money, and a booking of the
+  // shop's own page is paid there.
+  const mayTake =
+    order.status !== "canceled" && order.status !== "archived" && !isOnlineHold(order);
+  const openTake = mayTake ? () => take.open() : undefined;
+  // A walk-in whose pickup is now pays at once: the window opens by itself.
+  const payAtCounter = () => {
+    if (mayTake && pickupSoon(order, now) && !nothingLeft(takeSumOf(order, now))) take.open();
+  };
+  const [arriving, setArriving] = useState(justReserved);
+  if (arriving) {
+    setArriving(false);
+    payAtCounter();
+  }
+  useEffect(() => {
+    // The address goes back to the order's own, once the window is there: a
+    // reload opens none.
+    if (justReserved) window.history.replaceState(null, "", window.location.pathname);
+  }, [justReserved]);
+
+  /** Reserve of a draft: at once, or its window when the price changed. */
+  const reserve = () => {
+    const shown = { total: order.totals.total, seen: seenOf(read) };
+    let ask = false;
+    send(
+      async () => {
+        const answer = await reserveAtOnce(
+          shown,
+          () => previewReserve(slug, order.id),
+          (pricedAs, figures) => reserveOrHold(slug, order.id, "reserve", pricedAs, figures),
+        );
+        ask = answer.ok && answer.ask === true;
+        return answer;
+      },
+      () => {
+        if (ask) setChange({ kind: "reserve", rentalId: null, initial: { shown } });
+        else payAtCounter();
+      },
+      undefined,
+      undefined,
+      null,
+    );
+  };
+
+  // The X at the end of a line: at once, or its window when there is something to say.
+  const line = useLineRemoval(order);
+  const removeLine = (target: RemoveTarget) => {
+    let ask = false;
+    const went = send(
+      async () => {
+        const answer = await answered(
+          () =>
+            removeAtOnce(
+              () => previewCancelRental(slug, order.id, target.rentalId),
+              (shown) => cancelRental(slug, order.id, target.rentalId, shown, true),
+            ),
+          NO_ANSWER,
+        );
+        ask = answer.ok && answer.ask === true;
+        if (answer.ok && !ask) line.gone();
+        else line.stays();
+        return answer;
+      },
+      () => {
+        if (ask) setChange({ kind: "cancel_rental", rentalId: target.rentalId, initial: { line: target } });
+      },
+      "cancel_rental",
+      undefined,
+      null,
+    );
+    if (went) line.sent(target);
+  };
+
+  /** Cancel order, then what was chosen for the money: calls of their own. */
+  const cancel = ({ money, giveBack, note }: CancelChoice) => {
+    const shown = order.payments.paid;
+    const deposit: AfterCancel[] = giveBack ? ["deposit"] : [];
+    setNext([]);
+    return send(
+      () => cancelOrder(base, note),
+      () => {
+        if (money === "keep")
+          send(() => writeOffCredit(base, shown, null), () => setNext(deposit), undefined, undefined, null);
+        else setNext(money === "refund" ? ["refund", ...deposit] : deposit);
+      },
+    );
+  };
+
+  /**
+   * A refund, or a deposit given back or kept. Until a sure answer comes the
+   * page keeps it: its dialog then shows it in place of the form, and the
+   * next press sends the very same.
+   */
+  const sendMoney = (sent: MoneySent, kept?: RefundKept) => {
+    const from = dialog;
+    if (!from) return;
+    const key = sent.money.idempotencyKey;
+    const lostBefore = isLost(waiting, key);
+    // Closed and opened again meanwhile, a dialog that shows this very one goes too.
+    const closeAgain = () => {
+      const here = openNow.current;
+      if (shownNow.current?.sent.money.idempotencyKey === key)
+        setDialog((now) => (now === here ? null : now));
+    };
+    const went = send(
+      () => sentAs(base, sent),
+      () => {
+        closeAgain();
+        setWaiting((all) => settled(all, key));
+      },
+      "money",
+      (refusal) => {
+        const { reason } = refusal;
+        // The refund's form stays open and says it. Closed meanwhile, or sent
+        // again after a lost answer (no form with what was typed is there any
+        // more), the page says the refusal instead.
+        const says = !lostBefore && openNow.current === from && kept?.(refusal).stays === true;
+        const stays = says || stillInDoubt(reason, lostBefore);
+        setWaiting((all) => refusedWith(all, key, reason));
+        if (!stays) closeAgain();
+        return { stays };
+      },
+      from,
+    );
+    if (went) setWaiting((all) => sending(all, sent, from));
+  };
+  const lostAnswer = waitingShown && (waitingShown.lost || waitingShown.reopened) && (
+    <LostAnswer
+      waiting={waitingShown}
+      payments={payments}
+      currency={order.currency}
+      timeZone={order.timeZone}
+      pending={pending}
+      onClose={() => setDialog(null)}
+      onAgain={() => sendMoney(waitingShown.sent)}
+      onNew={() => setWaiting((all) => settled(all, waitingShown.sent.money.idempotencyKey))}
+    />
+  );
+
+
+  /** Above the order: new papers, refusals, a lost answer, what a hold needs. */
+  const banner = (
+    <>
+      <PapersOnTop slug={slug} currency={order.currency} papers={papers} />
+      {failed.map((f, i) => (
+        <div key={f.late ?? i} className="mb-4">
+          <RefusalMessage
+            refusal={f.refusal}
+            overlap={f.overlap}
+            currency={order.currency}
+            timeZone={order.timeZone}
+            action={f.action}
+            closed
+            online={isOnlineChannel(order.channel)}
+          />
+        </div>
+      ))}
+      {waiting
+        .filter((w) => w.lost && w.sent !== waitingShown?.sent)
+        .map(({ sent }) => (
+          <LostNotice
+            key={sent.money.idempotencyKey}
+            sent={sent}
+            currency={order.currency}
+            timeZone={order.timeZone}
+            onOpen={() => setDialog(dialogOf(sent))}
+          />
+        ))}
+      {take.state.phase === "lost" && !taking && take.state.press && (
+        <TakeNotice
+          press={take.state.press}
+          currency={order.currency}
+          timeZone={order.timeZone}
+          onOpen={() => take.open()}
+        />
+      )}
+      {ranOut && (
+        <p
+          role="status"
+          data-testid="hold-ran-out"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("hold.ranOut")}
+        </p>
+      )}
+      {moneyAfterHold(order) && (
+        <p
+          role="status"
+          data-testid="money-after-hold"
+          className="mb-4 rounded-lg bg-highlight px-3 py-2.5 text-sm text-highlight-foreground"
+        >
+          {t("hold.moneyAfter")}
+        </p>
+      )}
+      {read.order.status === "draft" && <DraftNote />}
+      {pending && (
+        <p role="status" className="sr-only">
+          {t("working")}
+        </p>
+      )}
+    </>
+  );
+
+  const windows = (
+    <>
+      <AddCustomerSheet
+        open={adding}
+        slug={slug}
+        order={order}
+        onClose={() => setAdding(null)}
+      />
+      <PickUpDialog
+        open={dialog?.kind === "pick_up" ? dialog : null}
+        order={order}
+        renewals={renewals}
+        now={now}
+        pending={pending}
+        agreement={
+          <PickupAgreement
+            {...agreement}
+            onAddCustomer={
+              addable
+                ? () => {
+                    setDialog(null);
+                    setAdding("pickup");
+                  }
+                : undefined
+            }
+          />
+        }
+        loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
+        onTakePayment={mayTake ? () => take.open(true) : undefined}
+        onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
+        onConfirm={(rentalIds, checks, kept) =>
+          send(() => pickUp(base, rentalIds, checks), undefined, undefined, kept)
+        }
+      />
+      <CorrectReadingDialog
+        open={dialog?.kind === "correct" ? dialog.record : null}
+        at={
+          dialog?.kind === "correct"
+            ? (handovers
+                .flatMap((l) => [l.out, l.in])
+                .find((r) => r?.id === dialog.record.inspectionId)?.at ?? null)
+            : null
+        }
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        load={(inspectionId) => correctSetup(base, inspectionId)}
+        onClose={() => setDialog(null)}
+        onConfirm={(inspectionId, check, kept) =>
+          send(() => correctReading(base, inspectionId, check), undefined, undefined, kept)
+        }
+      />
+      <TakeMoneySheet
+        state={take.state}
+        order={order}
+        pending={pending}
+        onSend={take.send}
+        onClose={take.close}
+      />
+      <RefundSheet
+        open={dialog?.kind === "refund"}
+        order={order}
+        payments={payments}
+        read={() => readRefundSum(base)}
+        lost={lostAnswer || undefined}
+        pending={pending}
+        // The browser says "closed" a moment later: the deposit's window may be open by then.
+        onClose={() => setDialog((now) => (now?.kind === "refund" ? null : now))}
+        onSend={(money, kept) => sendMoney({ kind: "refund", money }, kept)}
+      />
+      <AddChargeDialog
+        open={dialog?.kind === "add_charge"}
+        bikes={chargeBikes}
+        lost={failed.some((f) => f.action === "add_charge" && f.refusal.reason === "no_answer")}
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(typed, kept) =>
+          send(() => addStaffCharge(base, typed), undefined, "add_charge", kept)
+        }
+      />
+      <RemoveChargeDialog
+        charge={
+          dialog?.kind === "remove_charge"
+            ? (order.charges.find((c) => c.id === dialog.chargeId) ?? null)
+            : null
+        }
+        currency={order.currency}
+        timeZone={order.timeZone}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(chargeId, why, kept) =>
+          send(
+            () => voidStaffCharge(base, chargeId, why),
+            () => {
+              focusNext.current = `charge-${chargeId}`;
+            },
+            "void_charge",
+            kept,
+          )
+        }
+      />
+      <DepositPencilDialog
+        open={dialog?.kind === "deposit_pencil"}
+        currency={order.currency}
+        timeZone={order.timeZone}
+        load={() => depositPencil(slug, order.id)}
+        save={(chosen) => setOrderDeposit(slug, order.id, chosen)}
+        onClose={() => setDialog(null)}
+        onSaved={() => void readAgain.now()}
+      />
+      <SettleDepositDialog
+        open={dialog?.kind === "deposit_settle"}
+        // The charge as the page has it now, not as it was at the tap.
+        keep={
+          dialog?.kind === "deposit_settle" && dialog.keep
+            ? (order.charges.find((c) => c.id === dialog.keep?.id) ?? dialog.keep)
+            : null
+        }
+        currency={order.currency}
+        timeZone={order.timeZone}
+        sources={depositSources}
+        lost={lostAnswer || undefined}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(money) => sendMoney({ kind: "deposit_settle", money })}
+      />
+      <RevertDialog
+        open={dialog?.kind === "revert"}
+        order={order}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(choice) =>
+          send(() =>
+            choice.step === "pickup"
+              ? revertPickup(base, [choice.rentalId])
+              : revertReturn(base, choice.rentalId),
+          )
+        }
+      />
+      <StepDialog
+        open={
+          dialog?.kind === "confirm"
+            ? dialog.step
+            : dialog?.kind === "write_off"
+              ? "write_off"
+              : null
+        }
+        order={order}
+        archiveDays={archiveDays}
+        pending={pending}
+        onClose={() => setDialog(null)}
+        onConfirm={(step, note) =>
+          send(() =>
+            step === "archive"
+              ? archiveOrder(base)
+              : step === "unarchive"
+                ? unarchiveOrder(base)
+                : step === "unreserve"
+                  ? unreserveOrder(base)
+                  : step === "restore"
+                    ? restoreOrder(base)
+                    : writeOffCredit(base, order.payments.credit, note),
+          )
+        }
+      />
+      <ChangeDialogs
+        open={change}
+        onClose={() => setChange(null)}
+        onSent={(sentFrom) => clearFor(sends(sentFrom))}
+        onDone={(sentFrom) => {
+          setChange((now) => (now === sentFrom ? null : now));
+          if (sentFrom.kind === "reserve") payAtCounter();
+          readAgain.now();
+        }}
+        onRefused={readAgain.later}
+        onRefusedClosed={(refused, sentFrom) => {
+          setFailed((all) => [...all, { ok: false, ...refused, late: sends(sentFrom) }]);
+          readAgain.ifOld();
+        }}
+        slug={slug}
+        order={order}
+        read={read}
+        timeStepMinutes={timeStep}
+        now={now}
+        pending={pending}
+      />
+    </>
+  );
+
+  return {
+    now,
+    pending,
+    timeStep,
+    depositHeld,
+    others,
+    readOthers: (rentalId: string) => {
+      if (others[rentalId]) return;
+      void answered(() => otherOrders(base, rentalId), []).then((rows) =>
+        setOthers((o) => ({ ...o, [rentalId]: rows })),
+      );
+    },
+    banner,
+    windows,
+    agreementCard: agreements && (
+      <AgreementCard {...agreement} onAddCustomer={addable ? () => setAdding("card") : undefined} />
+    ),
+    /** Under each rental: what is free, and its check-out and check-in. */
+    rentalBelow: (rental: RentalView) => (
+    <>
+      <RentalCounts counts={savedCounts} rentalId={rental.id} timeZone={order.timeZone} />
+      <HandoverBlock
+        lines={handovers.filter((l) => l.rentalId === rental.id)}
+        currency={order.currency}
+        timeZone={order.timeZone}
+        onCorrect={
+          // A canceled or an archived order is left as it is, as the database has it.
+          mayCorrect && read.order.status === "booked"
+            ? (record) => setDialog({ kind: "correct", record })
+            : undefined
+        }
+      />
+    </>
+    ),
+    history: (
+    <HistoryCard
+      cancelNote={order.cancel?.note}
+      events={history}
+      currency={order.currency}
+      timeZone={order.timeZone}
+    />
+    ),
+    removal: { onRemove: removeLine, leaving: line.leaving, pending },
+    linesNote: <RemovedNote name={line.removed} />,
+    /** A hold becomes an order; a walk-in then pays. */
+    confirm: () => void send(() => confirmOrder(base), payAtCounter),
+    reserve,
+    cancel,
+    openPickUp,
+    openTake,
+    openChange: setChange,
+    openDialog: (next: Dialog) => setDialog(next),
+    openAddCustomer: mayAddCustomer(order) ? () => setAdding("card") : undefined,
+  };
+}
+
+/** The action that takes this money. */
+function sentAs(base: { slug: string; orderId: string }, sent: MoneySent) {
+  switch (sent.kind) {
+    case "refund":
+      return refundOrder(base, sent.money);
+    case "deposit_settle":
+      return recordDeposit(base, sent.money);
+  }
+}
+
+/** The dialog of this money, opened again. */
+const dialogOf = ({ kind }: MoneySent): Dialog =>
+  kind === "deposit_settle" ? { kind, rentalId: "" } : { kind };
