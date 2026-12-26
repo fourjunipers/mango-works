@@ -323,6 +323,39 @@ describe.each([
     });
     expect([none.total, none.lines.length]).toEqual(["0", 0]);
   });
+
+  it("\"No charge\" with months not begun: what the database says is dropped, with the VAT it says", () => {
+    const month = (rental: number, amount: string, tax: string, rate: number | null) => ({
+      rental,
+      charge_id: "c",
+      product_id: "p",
+      product_type: "vehicle",
+      period_start: "2027-02-14T03:00:00.000Z",
+      period_end: "2027-03-16T03:00:00.000Z",
+      amount,
+      tax_rate_bp: rate,
+      tax_inclusive: true,
+      tax_amount: tax,
+      gross: amount,
+    });
+    const charge = earlyReturnChargeOf({
+      pricedAt: "2027-01-15T03:00:00.000Z",
+      taxInclusive: true,
+      leftover: "no_charge",
+      credits: [],
+      drops: [month(0, "600000", "39252", 700), month(1, "50000", "0", null)],
+      chargeRules: DEFAULT_STORED,
+    } as never);
+    linesAddUp(charge);
+    expect(charge).toMatchObject({
+      kind: "early_return",
+      total: "-650000",
+      tax_total: "-39252",
+      rate_groups: [{ rate_bp: 700, net: "-560748", vat: "-39252", gross: "-600000" }],
+      snapshot: { non_taxable: "-50000" },
+    });
+    expect(charge.lines.map((l) => l.amount)).toEqual(["-600000", "-50000"]);
+  });
 });
 
 it("a rental change never carries a deposit", () => {

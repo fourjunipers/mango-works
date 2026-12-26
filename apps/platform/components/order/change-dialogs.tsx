@@ -1280,7 +1280,7 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
           >
             {allowed.map((l) => (
               <option key={l} value={l}>
-                {t(`leftover.${l}`)}
+                {l === "no_charge" ? t("early.noCharge") : t(`leftover.${l}`)}
               </option>
             ))}
           </select>
@@ -1313,8 +1313,18 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
               <Row label={t("special.difference")} value={p.f.money(x.difference)} />
             )}
             <p className="mt-1 text-xs text-muted-foreground">
-              {t(`early.then.${chosen ?? "credit"}`)}
+              {chosen === "no_charge" && x.noCharge && x.noCharge.dropped > 0
+                ? t("early.dropped", {
+                    amount: p.f.money(x.noCharge.dropped),
+                    paid: p.f.money(x.noCharge.paid),
+                  })
+                : t(`early.then.${chosen ?? "credit"}`)}
             </p>
+            {chosen === "no_charge" && x.noCharge && x.noCharge.stays > 0 && (
+              <p className="mt-1 text-xs" data-testid="early-stays">
+                {t("early.stays", { amount: p.f.money(x.noCharge.stays) })}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -1346,6 +1356,9 @@ function EarlyBody(p: Inner & { rental: RentalView }) {
                     pricedAs: preview.value!.pricedAs,
                     credit: x.credit,
                     difference: x.difference ?? null,
+                    noCharge: x.noCharge
+                      ? { dropped: x.noCharge.dropped, stays: x.noCharge.stays }
+                      : null,
                   },
                   checksToSend(checks.state, readAt)?.[0] ?? null,
                 ),

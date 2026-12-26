@@ -236,7 +236,20 @@ function earlyShownOf(shown: unknown): ShownEarly | null {
   const pricedAs = shownAsOf(f.pricedAs);
   if (!pricedAs || !isFigure(f.credit)) return null;
   if (f.difference !== null && !isSigned(f.difference)) return null;
-  return { pricedAs, credit: f.credit, difference: f.difference };
+  // With "No charge": what is dropped and what stays owed (absent: neither).
+  const none = f.noCharge ?? null;
+  const noCharge = none === null ? null : fieldsOf(none);
+  if (none !== null && (!noCharge || !isFigure(noCharge.dropped) || !isFigure(noCharge.stays)))
+    return null;
+  return {
+    pricedAs,
+    credit: f.credit,
+    difference: f.difference,
+    noCharge: noCharge && {
+      dropped: noCharge.dropped as number,
+      stays: noCharge.stays as number,
+    },
+  };
 }
 
 function swapShownOf(shown: unknown): ShownSwap | null {
