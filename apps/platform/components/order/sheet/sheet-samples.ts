@@ -7,6 +7,7 @@ import { vatOfGross } from "@mango/core/payment-vat";
 import { DEFAULT_RULES } from "@mango/core/rental-days";
 import { depositToGiveBack, depositWord, type DepositMode } from "@/lib/deposit-rule";
 import type { SheetInput, SheetMay } from "@/lib/order-sheet";
+import { duesFrom } from "@/lib/order-view-fixtures";
 import type {
   ChargeView, DepositSumView, LineView, OrderView, PaymentEntry, RentalAction, RentalView,
 } from "@/lib/order-view";
@@ -83,13 +84,16 @@ function order(over: Partial<Omit<OrderView, "payments">> & { payments?: Partial
   const { payments, ...rest } = over;
   const charges = rest.charges ?? [charge()];
   const total = charges.reduce((sum, c) => sum + (c.status.kind === "void" ? 0 : c.total), 0);
+  const rentals = rest.rentals ?? [rental()];
+  const dues = duesFrom({ charges, rentals });
+  const open = dues.reduce((sum, d) => sum + d.open, 0);
   const vat = Number(vatOfGross(BigInt(total), 700));
   return {
     id: "o1", number: 1042, code: "K7QX4M", status: "reserved", stageCounts: { out: 0, reserved: 1, returned: 0 },
     channel: "walk_in", currency: "THB", timeZone: "Asia/Bangkok", locationName: "Old Town", returnLocationName: null,
     createdAt: at("2026-12-19 09:40"), createdBy: "Ploy", firstPickupAt: at(FROM), lastReturnAt: at(TO),
     holdExpiresAt: null, moneyAfterHoldAt: null, looseLines: [], deposits: [], cancel: null, chargeRules: DEFAULT_RULES,
-    main: null, more: [], notes: null, depositSum: sampleDeposit(2000, 0, 0, 2000), rentals: [rental()],
+    main: null, more: [], notes: null, depositSum: sampleDeposit(2000, 0, 0, 2000),
     customer: {
       id: "k1", name: "Anna Example", phone: "+49 151 0000 0000", email: "anna@example.com", countryCode: "DE",
       earlierOrders: 2, note: null, depositWaived: false,
@@ -100,16 +104,11 @@ function order(over: Partial<Omit<OrderView, "payments">> & { payments?: Partial
     },
     ...rest,
     charges,
-    payments: {
-      paid: 0, dueNow: 0, dueLater: 0, credit: 0, entries: [], dues: [],
-      // What is open, or below 0 what was paid too much.
-      balance: (payments?.dueNow ?? 0) + (payments?.dueLater ?? 0) - (payments?.credit ?? 0),
-      ...payments,
-    },
+    rentals,
+    payments: { paid: 0, credit: 0, entries: [], dues, balance: open - (payments?.credit ?? 0), ...payments },
   };
 }
 
-const open750 = { dueNow: baht(750) };
 const paid750 = { paid: baht(750), entries: [entry("pay1", 750, "2026-12-20 10:05")] };
 const paidCharge = charge({ status: paid });
 const out = (over: Partial<RentalView> = {}) =>
@@ -154,7 +153,7 @@ const monthly = order({
   ],
   depositSum: sampleDeposit(5000, 5000, 0, 0, { hold: true, at: "2026-10-12 10:05" }),
   payments: {
-    paid: baht(12000), dueNow: baht(6000), dueLater: baht(6000),
+    paid: baht(12000),
     entries: [entry("pay1", 6000, "2026-10-12 10:05"), entry("pay2", 6000, "2026-11-12 11:20", { method: "transfer" })],
   },
 });
@@ -166,24 +165,55 @@ const helmet = line({
 const remove = (r: RentalView) => ({ ...r, remove: { rentalId: r.id, name: r.productName, plate: r.plate } });
 
 const sample = (o: OrderView, depositHeld = 0, now = SAMPLE_NOW): SheetInput => ({ order: o, may, depositHeld: baht(depositHeld), now });
+/** 2,750 of rental ordered on the 24th for the 27th at 10:00; nothing is paid. */
+const ahead = order({
+  createdAt: at("2026-12-24 10:00"), firstPickupAt: at("2026-12-27 10:00"), lastReturnAt: at("2026-12-30 10:00"),
+  charges: [charge({ total: baht(2750), dueAt: at("2026-12-24 10:00") })],
+  rentals: [
+    rental({
+      pickupAt: at("2026-12-27 10:00"), returnAt: at("2026-12-30 10:00"),
+      lines: [period("l1", "2026-12-27 10:00", "2026-12-30 10:00", 2750)],
+    }),
+  ],
+});
+const monthDays = ["2026-09-15", "2026-10-15", "2026-11-15", "2026-12-15", "2027-01-15", "2027-02-15"].map((d) => `${d} 10:00`);
+/** Four months paid, the fifth starts on 15 January. */
+const monthsPaid = order({
+  number: 986, status: "picked_up", stageCounts: { out: 1, reserved: 0, returned: 0 },
+  createdAt: at("2026-09-14 09:40"), firstPickupAt: at(monthDays[0]), lastReturnAt: at(monthDays[5]),
+  rentals: [
+    out({
+      days: 153, pickupAt: at(monthDays[0]), returnAt: at(monthDays[5]), pickedUpAt: at(monthDays[0]),
+      lines: [1, 2, 3, 4, 5].flatMap((n) => month(n, monthDays[n - 1], monthDays[n])),
+    }),
+  ],
+  charges: [1, 2, 3, 4, 5].map((n) =>
+    monthCharge(n, monthDays[n - 1], n < 5 ? paid : { kind: "due", dueAt: at(monthDays[4]), when: "future", left: null }),
+  ),
+  depositSum: sampleDeposit(5000, 5000, 5000, 0, { at: monthDays[0] }),
+  payments: { paid: baht(24000), entries: [1, 2, 3, 4].map((n) => entry(`pay${n}`, 6000, monthDays[n - 1])) },
+});
 const later = new Date("2026-12-23T03:00:00Z");
 
 /** Each state by a short name: the pictures' file names too. */
 export const sheetSamples = {
   draft: sample(order({
-    number: null, status: "draft", stageCounts: { out: 0, reserved: 0, returned: 0 }, payments: open750,
+    number: null, status: "draft", stageCounts: { out: 0, reserved: 0, returned: 0 },
     rentals: [rental({ stage: "draft", plate: null, actions: steps("change_dates") })],
   })),
   held: sample(order({
-    status: "held", holdExpiresAt: at("2026-12-20 10:40"), payments: open750,
+    status: "held", holdExpiresAt: at("2026-12-20 10:40"),
     rentals: [rental({ stage: "held", actions: steps("assign_unit", "change_dates") })],
   })),
-  reserved: sample(order({ payments: open750 })),
+  reserved: sample(order({})),
+  reserved_later: sample(ahead, 0, new Date(at("2026-12-24 10:20"))),
+  /** An hour before the pickup: the rental counts as now. */
+  reserved_soon: sample(ahead, 0, new Date(at("2026-12-27 09:00"))),
   reserved_several: sample(order({
     charges: [charge({ total: baht(850) }), charge({ id: "c2", kind: "addition", name: { kind: "addition" }, total: baht(3300) })],
     rentals: [remove(rental({ lines: [period("l1", FROM, TO, 750), helmet] })), remove(dear({ plate: null, shortage: true }))],
     stageCounts: { out: 0, reserved: 2, returned: 0 },
-    depositSum: sampleDeposit(7000, 0, 0, 7000), payments: { dueNow: baht(4150) }, notes: "Wants the blue one if it is there.",
+    depositSum: sampleDeposit(7000, 0, 0, 7000), notes: "Wants the blue one if it is there.",
   })),
   reserved_paid: sample(order({
     charges: [paidCharge], depositSum: sampleDeposit(2000, 2000, 2000, 0), payments: paid750,
@@ -198,6 +228,7 @@ export const sheetSamples = {
     depositSum: sampleDeposit(2000, 2000, 2000, 0), payments: paid750,
   }), 2000, new Date("2026-12-23T05:00:00Z")),
   out_monthly: sample(monthly),
+  out_months_paid: sample(monthsPaid, 5000),
   /** The Click changed for the CB500X (picture 14). */
   out_dearer_bike: sample(order({
     status: "picked_up", stageCounts: { out: 1, reserved: 0, returned: 0 },
@@ -206,7 +237,7 @@ export const sheetSamples = {
       charge({ id: "c2", total: baht(3300), status: { kind: "due", dueAt: at("2026-12-20 12:00"), when: "past", left: baht(2550) } }),
     ],
     depositSum: sampleDeposit(5000, 2000, 2000, 3000, { moreFor: "Honda CB500X", at: "2026-12-20 10:05" }),
-    payments: { ...paid750, dueNow: baht(2550) },
+    payments: { ...paid750 },
   }), 2000),
   /** One out, one more added (picture 15). */
   mixed: sample(order({
@@ -214,7 +245,7 @@ export const sheetSamples = {
     rentals: [out(), remove(dear({ pickupAt: at("2026-12-21 10:00"), days: 2 }))],
     charges: [paidCharge, charge({ id: "c2", kind: "addition", name: { kind: "addition" }, total: baht(3300) })],
     depositSum: sampleDeposit(7000, 2000, 2000, 5000, { moreFor: "Honda CB500X", at: "2026-12-20 10:05" }),
-    payments: { ...paid750, dueNow: baht(3300) },
+    payments: { ...paid750 },
   }), 2000),
   returned_deposit: sample(order({
     status: "returned", stageCounts: { out: 0, reserved: 0, returned: 1 }, rentals: [back()],
@@ -226,7 +257,7 @@ export const sheetSamples = {
         staff: { reason: "damage", note: "Left mirror", plate: null, by: "Ploy", at: at("2026-12-23 09:50"), hasMoney: false, removed: null },
       }),
     ],
-    depositSum: sampleDeposit(0, 0, 2000, 0), payments: { ...paid750, dueNow: baht(500) },
+    depositSum: sampleDeposit(0, 0, 2000, 0), payments: { ...paid750 },
   }), 2000, later),
   returned_done: sample(order({
     status: "returned", stageCounts: { out: 0, reserved: 0, returned: 1 }, rentals: [back()], charges: [paidCharge],
@@ -240,7 +271,7 @@ export const sheetSamples = {
   canceled_paid: sample(canceled),
   canceled_done: sample({
     ...canceled, cancel: { ...canceled.cancel!, credit: 0 },
-    payments: { ...canceled.payments, paid: 0, credit: 0, entries: [...canceled.payments.entries, entry("ref1", 750, "2026-12-20 11:05", { kind: "refund" })] },
+    payments: { ...canceled.payments, balance: 0, paid: 0, credit: 0, entries: [...canceled.payments.entries, entry("ref1", 750, "2026-12-20 11:05", { kind: "refund" })] },
   }),
   archived: sample(order({
     status: "archived", stageCounts: { out: 0, reserved: 0, returned: 1 }, rentals: [back({ actions: [] })], charges: [paidCharge],

@@ -26,6 +26,29 @@ function bkk(local: string): string {
   return new Date(`${date}T${time}:00+07:00`).toISOString();
 }
 
+/**
+ * What is open on each charge, as the read gives it (lib/order-view-read.ts):
+ * the oldest first, each waiting for the first pickup of its own bikes.
+ */
+export function duesFrom({ charges, rentals }: Pick<OrderView, "charges" | "rentals">) {
+  const live = rentals.filter((r) => r.stage !== "canceled");
+  return charges
+    .filter((c) => c.status.kind !== "void" && c.total > 0)
+    .map((c) => {
+      const own = live.filter((r) => r.lines.some((l) => l.chargeId === c.id));
+      const bikes = own.length > 0 ? own : live;
+      const waits = bikes.every((r) => r.stage !== "out" && r.stage !== "returned");
+      return {
+        chargeId: c.id,
+        at: c.dueAt,
+        open: c.status.kind === "due" ? (c.status.left ?? c.total) : 0,
+        total: c.total,
+        pickupAt: waits ? (bikes.map((r) => r.pickupAt).sort()[0] ?? null) : null,
+      };
+    })
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
 const line = (l: Partial<LineView> & Pick<LineView, "id" | "chargeId">) =>
   ({
     kind: "extra",
@@ -358,8 +381,8 @@ export const longRentalOrder: OrderView = {
     credit: 0,
     balance: 760000,
     dues: [
-      { at: "2026-11-20T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
-      { at: "2099-01-01T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
+      { chargeId: "chg-1031-2", at: "2026-11-20T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
+      { chargeId: "chg-1031-3", at: "2099-01-01T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
     ],
     entries: [
       {
@@ -825,7 +848,7 @@ export const motoMangosOrder: OrderView = {
     taxInclusive: true,
     deposit: 300000,
   },
-  payments: { paid: 0, credit: 0, balance: 92000, dues: [{ at: "2026-11-20T03:00:00Z", open: 92000, total: 92000, pickupAt: null }], entries: [] },
+  payments: { paid: 0, credit: 0, balance: 92000, dues: [{ chargeId: "chg-1047-1", at: "2026-11-20T03:00:00Z", open: 92000, total: 92000, pickupAt: null }], entries: [] },
   deposits: [
     {
       rentalId: "ren-1047-1",

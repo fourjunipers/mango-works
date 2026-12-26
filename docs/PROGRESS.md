@@ -58,6 +58,19 @@ On top of the third join with the new order page's parts. Nothing links to it: `
 - **When the sheet takes New order's place**: the tests in `e2e/` that read an amount as "810.00" need the short amount ("฿810"), and those that press "Apply these dates to all", read "What is due when", or wait for the address `/new-order` need the sheet's way.
 - **Tests**: `new-order-sheet.test.tsx`, `lib/new-order-sheet.test.ts`; `e2e-built/new-order-sheet.spec.ts` has run nowhere yet (it needs a database): CI is its first run.
 
+## 25 Dec 2026: the new order page's parts (branch `platform/order-sheet`, not merged)
+
+On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees changes: no page uses the parts yet, only tests.
+
+- **`lib/order-sheet.ts`**: the one button, the dots, the sum, the lines and the dates for each state. The deposit's "to pay" is the database's `deposit_due`, passed on.
+- **`components/order/product-search.tsx`**: the one product search, lifted out of New order, which works as before.
+- **`components/order/sheet/`**: the sheet and its parts, with one invented order for each state (`sheet-samples.ts`). A press calls what is handed in; a word without its function isn't shown. The bar holds the page's only `main-action`: in the head from 1024 px, at the bottom edge below. It must stand in nothing that holds `fixed` (a transform, a container query).
+- **The page that uses them hands in** `may`, `depositHeld` and `now`, when a hold made now would end, and today's windows, the cancel window among them.
+- **What is due now and later** comes from `takeSumOf()` and `duesOf()` (`lib/take-money.ts`), nowhere else: a rental is due at its own bike's pickup. "Pick up" says what is due at that pickup, however long before it; "Paid" stands only when nothing of the rental is open. Each of `payments.dues` names its charge (`chargeId`).
+- **Money open after the return, a deposit in hand:** the button is "Keep ฿500 from the deposit", for the oldest open charge (the ledger pays that one first); "Give back" is offered only when nothing is open, in the dots neither. A canceled order the same. `may.keep_deposit` false: "Take payment".
+- **Amounts on the sheet** are written short (`formatMoneyShort()` in `lib/money.ts`: "฿2,750"); everywhere else as before.
+- **Left out until there is a function for it**: the pencil on a saved line's price, a held order back to draft, "Hold instead" and a discount on a reserved order.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
@@ -70,18 +83,6 @@ Staff take the rental and the deposit in one window and one press, through `plat
 - **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
 - **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
 - **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
-
-## 25 Dec 2026: the new order page's parts (branch `platform/order-sheet`, not merged)
-
-On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees changes: no page uses the parts yet, only tests.
-
-- **`lib/order-sheet.ts`**: the one button, the dots, the sum, the lines and the dates for each state. The deposit's "to pay" is the database's `deposit_due`, passed on.
-- **`components/order/product-search.tsx`**: the one product search, lifted out of New order, which works as before.
-- **`components/order/sheet/`**: the sheet and its parts, with one invented order for each state (`sheet-samples.ts`). A press calls what is handed in; a word without its function isn't shown. The bar holds the page's only `main-action`: in the head from 1024 px, at the bottom edge below. It must stand in nothing that holds `fixed` (a transform, a container query).
-- **The page that uses them hands in** `may`, `depositHeld` and `now`, when a hold made now would end, and today's windows, the cancel window among them.
-- **Money open after the return, a deposit in hand:** the button is "Keep ฿500 from the deposit", for the oldest open charge (the ledger pays that one first); "Give back" is in the dots until nothing is open. A canceled order the same. `may.keep_deposit` false: "Take payment".
-- **Amounts on the sheet** are written short (`formatMoneyShort()` in `lib/money.ts`: "฿2,750"); everywhere else as before.
-- **Left out until there is a function for it**: the pencil on a saved line's price, a held order back to draft, "Hold instead" and a discount on a reserved order.
 
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
 

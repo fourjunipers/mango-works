@@ -795,7 +795,13 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   };
   const dues = read.money.charges
     .filter((m) => m.status !== "void" && m.total > 0)
-    .map((m) => ({ at: m.due, open: m.open, total: m.total, pickupAt: pickupOf(m.charge_id) }));
+    .map((m) => ({
+      chargeId: m.charge_id,
+      at: m.due,
+      open: m.open,
+      total: m.total,
+      pickupAt: pickupOf(m.charge_id),
+    }));
   const entries: PaymentEntry[] = read.payments.map((p) => ({
     id: p.id,
     kind: p.kind,

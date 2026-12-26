@@ -323,12 +323,12 @@ export type PaymentsView = {
   /** What the order still owes in all; below 0 when too much was paid. */
   balance: number;
   /**
-   * Each charge: its open part of its total, when the database calls it due,
+   * Each charge, in the order money pays them: its open part of its total, when the database calls it due,
    * and the pickup it waits for (null: a bike of it went out, or it has
    * none). What is due now and later is worked out from these in one place,
    * takeSumOf() (lib/take-money.ts).
    */
-  dues: { at: string; open: number; total: number; pickupAt: string | null }[];
+  dues: { chargeId: string; at: string; open: number; total: number; pickupAt: string | null }[];
   entries: PaymentEntry[];
 };
 

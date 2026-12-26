@@ -2591,6 +2591,8 @@
     "inAll": "รวมทั้งหมด {amount}",
     "next": "ครั้งถัดไป {date}",
     "keepDeposit": "หัก {amount} จากเงินมัดจำ",
+    "onDay": "{amount} วันที่ {date}",
+    "nextOn": "ครั้งถัดไป {amount} วันที่ {date}",
     "toGiveBack": "ต้องคืนลูกค้า",
     "sumPaid": "ชำระแล้ว {amount}",
     "why": {

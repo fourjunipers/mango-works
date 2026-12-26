@@ -4,10 +4,10 @@
  * show. No screen and no words here; the parts in components/order/sheet say
  * them. Pure, so every row of the plan's table is a test.
  *
- * Money: every number is one the page's read already has. The rental's open
- * part is order_money's; the deposit's "to pay" is the database's `due`
- * (order_deposits(), passed on by order_money_core() as `deposit_due`).
- * Neither is worked out a second time; "To pay" is the two added up.
+ * Money: what is due now and what later is worked out in one place, takeSumOf()
+ * and duesOf() (lib/take-money.ts): a rental is due at its own bike's pickup.
+ * The deposit's "to pay" is the database's `due` (order_deposits(), passed on
+ * by order_money_core() as `deposit_due`). "To pay" is the two, toPayNow().
  *
  * What can be used: an item is in the menu only while the database would take
  * it. So a held order is never offered "Back to draft" (unreserve_order()
@@ -26,6 +26,7 @@ import type {
   RentalView,
 } from "./order-view";
 import { datesEditable } from "./order-view";
+import { duesOf, takeSumOf, toPayNow } from "./take-money";
 
 /** What this member may do (order_view()'s `may`; `keep_deposit`: whoever works with orders, as record_deposit() asks). */
 export type SheetMay = {
@@ -53,7 +54,7 @@ export type SheetMain =
   /** A draft; `confirm` is the same word on a hold, another function behind it. */
   | { action: "reserve" }
   | { action: "confirm" }
-  /** `notPaid`: rental and deposit still open, said on the button. */
+  /** `notPaid`: what is due at this bike's pickup and the deposit still open, however long before it. */
   | { action: "pick_up"; rentalId: string; productName: string | null; notPaid: number }
   | { action: "return"; rentalId: string; productName: string | null }
   | { action: "take_payment"; amount: number }
@@ -74,21 +75,23 @@ const closed = (order: OrderView) => ["canceled", "archived", "requested"].inclu
 const dueBack = (r: RentalView, { order, now }: SheetInput) =>
   dayIn(r.returnAt, order.timeZone) <= dayIn(now, order.timeZone);
 
-/** Rental open now and the deposit's "to pay": the page's largest number. */
-export const toPay = (order: OrderView) => order.payments.dueNow + (order.depositSum?.due ?? 0);
+/** What is due now and later, worked out in one place (lib/take-money.ts). */
+const sumNow = ({ order, now }: SheetInput) => takeSumOf(order, now);
 
-/** Deposit money that can go back now: never more than the shop has, or than is no longer asked. */
-const toGiveBack = ({ order, depositHeld }: SheetInput) =>
-  order.depositSum ? Math.min(depositHeld, order.depositSum.toGiveBack) : 0;
+const ends = (order: OrderView) => order.status === "returned" || order.status === "canceled";
 
 /**
- * The oldest charge with money open, a later day's too: a deposit isn't given
- * back over one. Oldest by the day it is due, as the ledger pays them.
+ * The first charge with money open, a later day's too: the one the ledger pays
+ * next (`dues` stand in its order).
  */
-const oldestOpen = (order: OrderView): ChargeView | null =>
-  order.charges
-    .filter((c) => leftOf(c) > 0)
-    .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))[0] ?? null;
+const oldestOpen = (order: OrderView) => order.payments.dues.find((d) => d.open > 0) ?? null;
+
+/**
+ * Deposit money that can go back now: never more than the shop has, or than is
+ * no longer asked. Once the rental is over: only when no charge is open.
+ */
+const toGiveBack = ({ order, depositHeld }: SheetInput) =>
+  !order.depositSum || (ends(order) && oldestOpen(order)) ? 0 : Math.min(depositHeld, order.depositSum.toGiveBack);
 
 /** With several bikes a step names the one it is about. */
 function named(order: OrderView, r: RentalView) {
@@ -99,35 +102,40 @@ export function sheetMain(input: SheetInput): SheetMain | null {
   const { order, may } = input;
   if (order.status === "archived" || order.status === "requested") return null;
   if (order.status === "draft") return { action: "reserve" };
-  // A customer's own unpaid hold: the payment confirms it, not the team.
-  if (order.status === "held") return isOnlineHold(order) ? null : { action: "confirm" };
+  // A customer's unpaid online hold: the payment confirms it, not the team.
+  if (order.status === "held") return isOnlineChannel(order.channel) ? null : { action: "confirm" };
 
   const refund: SheetMain | null =
     order.payments.credit > 0 && may.refund ? { action: "refund", amount: order.payments.credit } : null;
   const back = toGiveBack(input);
   const giveBack: SheetMain | null = back > 0 ? { action: "give_back", amount: back } : null;
-  if (order.status === "canceled" || order.status === "returned") {
+  const sum = sumNow(input);
+  if (ends(order)) {
     const charge = oldestOpen(order);
     if (charge && input.depositHeld > 0 && may.keep_deposit)
       return {
-        action: "keep_deposit", amount: Math.min(leftOf(charge), input.depositHeld), chargeId: charge.id,
+        action: "keep_deposit", amount: Math.min(charge.open, input.depositHeld), chargeId: charge.chargeId,
       };
-    const owed = toPay(order) || (back > 0 ? order.payments.dueLater : 0);
+    const owed = toPayNow(sum) || sum.rentalLater;
     if (owed > 0) return { action: "take_payment", amount: owed };
     return order.status === "canceled" ? (refund ?? giveBack) : (giveBack ?? refund);
   }
 
-  const open = toPay(order);
+  const open = toPayNow(sum);
   const pay: SheetMain | null = open > 0 ? { action: "take_payment", amount: open } : null;
 
   // The bike due back first; then money; then the next hand-over.
   const out = live(order)
     .filter((r) => r.stage === "out")
     .sort((a, b) => Date.parse(a.returnAt) - Date.parse(b.returnAt))[0];
-  const reserved = live(order).find((r) => r.stage === "reserved");
+  // The next pickup, the one takeSumOf() counts for a hand-over.
+  const reserved = live(order)
+    .filter((r) => r.stage === "reserved")
+    .sort((a, b) => Date.parse(a.pickupAt) - Date.parse(b.pickupAt))[0];
   if (out && dueBack(out, input)) return { action: "return", ...named(order, out) };
   if (out && pay) return pay;
-  if (reserved) return { action: "pick_up", ...named(order, reserved), notPaid: open };
+  if (reserved)
+    return { action: "pick_up", ...named(order, reserved), notPaid: toPayNow(takeSumOf(order, input.now, true)) };
   return out ? { action: "return", ...named(order, out) } : pay;
 }
 
@@ -147,11 +155,10 @@ export function sheetMenu(input: SheetInput): SheetMenuItem[] {
   const { order, may } = input;
   const main = sheetMain(input);
   const rentals = live(order);
-  const online = isOnlineHold(order);
   const items: SheetMenuItem[] = [];
 
   if (order.status === "draft") items.push({ action: "hold" });
-  if ((order.status === "draft" || (order.status === "held" && !online)) && !input.couponsHidden)
+  if ((order.status === "draft" || (order.status === "held" && !isOnlineChannel(order.channel))) && !input.couponsHidden)
     items.push({ action: "coupon" });
   if (order.status === "reserved" && !isOnlineChannel(order.channel)) items.push({ action: "unreserve" });
 
@@ -165,15 +172,16 @@ export function sheetMenu(input: SheetInput): SheetMenuItem[] {
     if (may.revert && (out || back))
       items.push({ action: "revert", step: out && back ? "both" : out ? "pickup" : "return" });
     // Nothing is open, so the sum doesn't offer it: a deposit by hand, or a hold again.
-    if (out && !takesPayment(order)) items.push({ action: "take_payment" });
+    if (out && !takesPayment(input)) items.push({ action: "take_payment" });
   }
-  // Without keeping any of it first: the button says Keep or Take payment.
+  // Nothing is open and a refund comes first: the button is that.
   const back = toGiveBack(input);
-  if ((order.status === "returned" || order.status === "canceled") && back > 0 && main?.action !== "give_back")
+  if (ends(order) && back > 0 && main?.action !== "give_back")
     items.push({ action: "give_back", amount: back });
   if (order.status === "returned" && may.archive && nothingLeft(input)) items.push({ action: "archive" });
   if (order.status === "archived" && may.archive) items.push({ action: "unarchive" });
-  if (order.status === "canceled" && !isOnlineChannel(order.channel)) items.push({ action: "restore" });
+  // restore_order() takes no online order, and none whose hold ran out.
+  if (order.status === "canceled" && !isOnlineChannel(order.channel) && order.cancel?.reason !== "expired") items.push({ action: "restore" });
   if (order.payments.paid > 0 && may.refund && order.status !== "archived" && main?.action !== "refund")
     items.push({ action: "refund" });
   if (!closed(order) && order.status !== "returned" && !rentals.some((r) => r.stage === "out"))
@@ -186,10 +194,11 @@ const canReturnEarly = (r: RentalView, input: SheetInput) =>
   r.actions.some((a) => a.action === "return_early" && !a.disabledReason) && !dueBack(r, input);
 
 /** archive_core(): no credit, nothing open, no deposit in hand and no card hold. */
-function nothingLeft({ order, depositHeld }: SheetInput) {
+function nothingLeft(input: SheetInput) {
+  const { order, depositHeld } = input;
   const p = order.payments;
   return (
-    p.credit === 0 && p.dueNow === 0 && p.dueLater === 0 &&
+    p.credit === 0 && sumNow(input).shown.rentalOpen === 0 &&
     depositHeld === 0 && (order.depositSum?.inHand ?? 0) === 0
   );
 }
@@ -237,22 +246,25 @@ export function unsavedSheet(form: UnsavedInput): { main: UnsavedMain; menu: She
 // ------------------------------------------------------------ the sum
 
 export type SheetSum = {
-  /** Null: no rental money on the order (a canceled one). */
+  /** Null: no rental money on the order (a canceled one). Paid: neither `open` nor `later`. */
   rental: {
-    /** What is open now; nothing open: the rental's whole price, shown grey. */
+    /** What is open now; nothing now: what is due later; nothing at all: the whole price. */
     amount: number;
+    /** Due now: counts in "To pay". */
     open: boolean;
-    /** Paid already of what is open; null: nothing. */
+    /** What was really paid of a rental that is still open; null: nothing. */
     paid: number | null;
+    /** Nothing is due now: the next sum with its day; `more`: others follow. */
+    later: { amount: number; at: string; more: boolean } | null;
     /** The one open charge, when it is a month or a change of its own. */
     name: ChargeName | null;
     /** A month whose day is past: since when. */
     since: string | null;
   } | null;
-  /** What staff typed (damage, fuel): each a row, open or paid. */
-  charges: { charge: ChargeView; amount: number; open: boolean }[];
-  /** Due on a later day: not in "To pay". */
-  later: { amount: number; at: string | null } | null;
+  /** What staff typed (damage, fuel): each a row. `dueAt`: open, but only then. */
+  charges: { charge: ChargeView; amount: number; open: boolean; dueAt: string | null }[];
+  /** Rental due on a later day, beside some that is due now: not in "To pay". */
+  later: { amount: number; at: string } | null;
   deposit: SheetDeposit | null;
   tooMuch: { amount: number; refund: boolean; keep: boolean } | null;
   /** The largest number on the page. */
@@ -275,40 +287,57 @@ export type SheetDeposit = {
 };
 
 /** Money the team can take: open now or on a later day. */
-const takesPayment = (order: OrderView) =>
-  (!closed(order) || order.status === "canceled") &&
-  !isOnlineHold(order) &&
-  (toPay(order) > 0 || order.payments.dueLater > 0);
+const takesPayment = (input: SheetInput) =>
+  (!closed(input.order) || input.order.status === "canceled") &&
+  !isOnlineHold(input.order) &&
+  (toPayNow(sumNow(input)) > 0 || sumNow(input).rentalLater > 0);
 
-const leftOf = (c: ChargeView) => (c.status.kind === "due" ? (c.status.left ?? c.total) : 0);
+const iso = (ms: number) => new Date(ms).toISOString();
 
 export function sheetSum(input: SheetInput): SheetSum {
   const { order, may, now } = input;
   const p = order.payments;
+  const sum = sumNow(input);
+  const dues = duesOf(order, now);
   const staff = order.charges.filter((c) => c.kind === "staff_charge" && c.status.kind !== "void");
   const charges = staff.map((charge) => {
-    const open = leftOf(charge);
-    return { charge, amount: open || charge.total, open: open > 0 };
+    const due = dues.find((d) => d.chargeId === charge.id && d.open > 0);
+    return {
+      charge,
+      amount: due?.open ?? charge.total,
+      open: due?.isNow ?? false,
+      dueAt: due && !due.isNow ? iso(due.at) : null,
+    };
   });
 
-  // Rental: what is open now, less what staff typed (it is due when typed).
-  const sumOf = (list: { amount: number; open: boolean }[]) =>
-    list.reduce((sum, c) => sum + (c.open ? c.amount : 0), 0);
-  const rentalOpen = Math.max(0, p.dueNow - sumOf(charges));
-  const whole = order.totals.total - staff.reduce((sum, c) => sum + c.total, 0);
-  const openNow = order.charges.filter(
-    (c) => c.kind !== "staff_charge" && c.status.kind === "due" && Date.parse(c.dueAt) <= now.getTime(),
-  );
-  const one = openNow.length === 1 ? openNow[0] : null;
-  const paid = openNow.reduce((sum, c) => sum + c.total - leftOf(c), 0);
+  // Rental: the order's sums, less what stands in a row of its own.
+  const added = (list: { amount: number }[]) => list.reduce((all, c) => all + c.amount, 0);
+  const typed = new Set(staff.map((c) => c.id));
+  const own = dues.filter((d) => !typed.has(d.chargeId));
+  const rentalNow = Math.max(0, sum.rentalNow - added(charges.filter((c) => c.open)));
+  const rentalLater = Math.max(0, sum.rentalLater - added(charges.filter((c) => c.dueAt)));
+  const whole = order.totals.total - staff.reduce((all, c) => all + c.total, 0);
+
+  // Money that came in, less what it settled of the rows above; never what a credit covered.
+  const settled = (list: { open: number; total: number }[]) => list.reduce((all, d) => all + d.total - d.open, 0);
+  const paid = Math.min(settled(own), sum.paid - settled(dues.filter((d) => typed.has(d.chargeId))));
+
+  const nameOf = (d: { chargeId: string }) => order.charges.find((c) => c.id === d.chargeId)?.name ?? null;
+  const openNow = own.filter((d) => d.isNow && d.open > 0);
+  const name = openNow.length === 1 ? nameOf(openNow[0]) : null;
   const late = openNow
-    .filter((c) => c.name.kind === "month" && c.status.kind === "due" && c.status.when === "past")
-    .map((c) => c.dueAt)
-    .sort()[0];
-  const next = order.charges
-    .filter((c) => c.status.kind === "due" && Date.parse(c.dueAt) > now.getTime())
-    .map((c) => c.dueAt)
-    .sort()[0];
+    .filter((d) => nameOf(d)?.kind === "month" && dayIn(iso(d.at), order.timeZone) < dayIn(now, order.timeZone))
+    .map((d) => d.at);
+  const waits = own.filter((d) => !d.isNow && d.open > 0);
+  const nextAt = Math.min(...waits.map((d) => d.at));
+  const next =
+    rentalLater > 0 && waits.length > 0
+      ? {
+          amount: Math.min(rentalLater, waits.reduce((all, d) => all + (d.at === nextAt ? d.open : 0), 0)),
+          at: iso(nextAt),
+          more: waits.some((d) => d.at !== nextAt),
+        }
+      : null;
 
   const giveBack = toGiveBack(input);
   const tooMuch =
@@ -319,23 +348,23 @@ export function sheetSum(input: SheetInput): SheetSum {
           keep: may.write_off_credit && order.status !== "archived",
         }
       : null;
-  const open = toPay(order);
-  const ends = order.status === "returned" || order.status === "canceled";
+  const open = toPayNow(sum);
   return {
     rental:
-      rentalOpen > 0
+      rentalNow > 0 || next
         ? {
-            amount: rentalOpen,
-            open: true,
+            amount: rentalNow || rentalLater,
+            open: rentalNow > 0,
             paid: paid > 0 ? paid : null,
-            name: one && one.name.kind !== "booking" ? one.name : null,
-            since: late ?? null,
+            later: rentalNow > 0 ? null : next,
+            name: rentalNow > 0 && name?.kind !== "booking" ? name : null,
+            since: late.length > 0 ? iso(Math.min(...late)) : null,
           }
         : whole !== 0
-          ? { amount: whole, open: false, paid: null, name: null, since: null }
+          ? { amount: whole, open: false, paid: null, later: null, name: null, since: null }
           : null,
     charges,
-    later: p.dueLater > 0 ? { amount: p.dueLater, at: next ?? null } : null,
+    later: rentalNow > 0 && next ? { amount: rentalLater, at: next.at } : null,
     deposit: depositRow(input, giveBack),
     tooMuch,
     total:
@@ -343,10 +372,10 @@ export function sheetSum(input: SheetInput): SheetSum {
         ? { kind: "to_pay", amount: open }
         : tooMuch
           ? { kind: "too_much", amount: tooMuch.amount }
-          : ends && giveBack > 0 && p.dueLater === 0
+          : ends(order) && giveBack > 0
             ? { kind: "to_give_back", amount: giveBack }
             : { kind: "to_pay", amount: 0 },
-    takePayment: takesPayment(order),
+    takePayment: takesPayment(input),
   };
 }
 
@@ -399,13 +428,16 @@ export function sheetLines(input: SheetInput): SheetLines {
   const shown = (l: LineView) => (canceled || !l.void) && !typed.has(l.chargeId);
   const rentals = canceled ? order.rentals : live(order);
   const main = sheetMain(input);
+  const later = new Set(
+    duesOf(order, input.now).filter((d) => !d.isNow && d.open === d.total).map((d) => d.chargeId),
+  );
   return {
     bikes: rentals.map((rental) => ({
       rental,
       ownDates:
         Date.parse(rental.pickupAt) !== Date.parse(order.firstPickupAt) ||
         Date.parse(rental.returnAt) !== Date.parse(order.lastReturnAt),
-      rows: rowsOf(rental.lines.filter(shown), order, input.now),
+      rows: rowsOf(rental.lines.filter(shown), order, later),
       words: wordsOf(rental, input, main, rentals.length > 1),
       assign: rental.actions.some((a) => a.action === "assign_unit"),
     })),
@@ -415,7 +447,7 @@ export function sheetLines(input: SheetInput): SheetLines {
   };
 }
 
-function rowsOf(lines: LineView[], order: OrderView, now: Date): SheetRow[] {
+function rowsOf(lines: LineView[], order: OrderView, later: ReadonlySet<string>): SheetRow[] {
   const charge = new Map(order.charges.map((c) => [c.id, c]));
   const months = { paid: new Map<number, number>(), later: new Map<number, number>() };
   const rows: SheetRow[] = [];
@@ -426,7 +458,7 @@ function rowsOf(lines: LineView[], order: OrderView, now: Date): SheetRow[] {
         ? null
         : c.status.kind === "paid"
           ? "paid"
-          : c.status.kind === "due" && c.status.left === null && Date.parse(c.dueAt) > now.getTime()
+          : later.has(c.id)
             ? "later"
             : null;
     // A line that can be taken off keeps its own row, with its X.
