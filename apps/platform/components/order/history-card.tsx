@@ -208,6 +208,11 @@ export function HistoryCard({
                               ? // The one save that carries a customer is
                                 // "Add customer" (none is ever changed).
                                 t("customerAdded")
+                            : e.event === "pick_up" &&
+                                Array.isArray(e.detail.already_out) &&
+                                e.detail.already_out.length > 0
+                              ? // Dated at the booked start, pressed later.
+                                t("pickedUpBefore")
                             : isEvent(e.event)
                               ? t(`event.${e.event}`)
                             : e.event}
