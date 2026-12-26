@@ -90,6 +90,8 @@ export const refusalReasons = [
   // Edits
   "not_editable",
   "not_cancellable",
+  // Cancel order while its items for sale are handed over (20270101003860)
+  "sold_items_out",
   "last_rental",
   // Cancel rental pressed again after its answer was lost: the app knows the
   // rental is canceled already, and nothing is sent

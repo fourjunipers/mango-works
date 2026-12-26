@@ -4,7 +4,7 @@ summary: Take one bike or helmet off an order, or cancel the whole order, before
 roles: [owner, manager, staff]
 keywords: [remove a bike, remove a line, remove a helmet, take off the order, delete a line, X, cancel rental, cancel order, cancel booking, no-show, customer cancelled, shop cancelled, keep the money, refund, deposit, ลบรถ, ลบรายการ, ลบหมวกกันน็อก, ยกเลิกการเช่า, ยกเลิกออเดอร์, ยกเลิกการจอง, ลูกค้าไม่มา, ลูกค้าขอยกเลิก, เก็บเงินไว้, คืนเงิน]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Remove a line or cancel an order
@@ -65,6 +65,7 @@ A cancelled order shows a line under its header with when and by whom, and the r
 
 - **"We couldn't tell whether it was saved: no answer came back. Look at the lines of the order."** The connection dropped. If the line is still there, press its X again: a line that was already removed simply goes.
 - **"This line can't be removed: it is out or returned, or the order is closed."** (for a whole order: **"This rental can't be canceled: it is out or returned, or the order is closed."**) Only what is not picked up can be removed or cancelled. A vehicle that is out is returned first: see [Return a rental](return-a-rental.md).
+- **"Undo the pickup first, then cancel."** Items for sale on this order were handed over already. Pick up what is still waiting, then use **Undo the last step**: the items go back in stock and the order can be cancelled.
 - **"It's the last rental on the order: cancel the order instead."**
 - **"The hold ran out, so nothing was removed. The order is a draft now: remove it again if you still want to."** Press the X once more.
 - **"The order's status changed (its hold may have run out), so nothing was removed. Check the order, then remove it again."**
