@@ -322,7 +322,7 @@ jobs:
           # Tests per shard, one number for each: the files' order cut by
           # the times of run 51803988401: handover.spec.ts, the longest at 5
           # minutes, has a shard of its own.
-          PWTEST_SHARD_WEIGHTS: "121:95:32:99:117"
+          PWTEST_SHARD_WEIGHTS: "123:95:32:99:117"
         run: >-
           npm run test:e2e:built -w @mango/platform --
           --shard=${{ matrix.shard }}/${{ matrix.of }} --reporter=github,list,json

@@ -333,3 +333,58 @@ test("the answer is lost: never called not signed, and sent again it is signed o
   await expect(end(page)).toContainText("Signed. Thank you");
   expect(await signedOn(id)).toBe(1);
 });
+
+test("a bike is out, handed over after the page was opened: erasing is asked a second time, and Back keeps everything", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const id = await newOrder();
+  await openOrder(id);
+  const page = await phone(browser);
+  await open(page, await send());
+  await read(page);
+  await fill(page, "Example Anna");
+  await press(page);
+  await expect(end(page)).toContainText("Signed. Thank you");
+  await openOrder(id);
+  // The last name first is the same name.
+  await expect(card().getByTestId("signed-by")).toHaveText("Signed by Example Anna To check");
+  await withLocalStackDb(async (c) => {
+    await c.query("begin");
+    await c.query("set local session_replication_role = replica");
+    await c.query("update platform.rentals set status = 'picked_up', picked_up_at = now() where order_id = $1", [id]);
+    await c.query("commit");
+  });
+  const asks = card().locator("[data-asks]");
+  const erase = async () => {
+    await card().getByRole("button", { name: "Withdraw and erase" }).click();
+    await asks.getByRole("button", { name: "Erase", exact: true }).click();
+    await expect(asks).toHaveAttribute("data-asks", "bikeOut");
+    await expect(asks).toContainText("A bike is out on this agreement. The signature and the name are gone for good. Erase it?");
+  };
+  const erased = async () => (await rows<{ e: boolean }>("select erased_at is not null e from platform.agreements where order_id = $1", [id]))[0].e;
+  await erase();
+  await shot(staff, "11-erase-bike-out");
+  await asks.getByRole("button", { name: "Back" }).click();
+  await expect(asks).toHaveCount(0);
+  expect(await erased()).toBe(false);
+  await erase();
+  await asks.getByRole("button", { name: "Erase", exact: true }).click();
+  await expect(card()).toContainText(/Withdrawn .* by Somchai/);
+  expect(await erased()).toBe(true);
+});
+
+test("the database knows another secret: no link is made, and staff read that it isn't set up yet", async () => {
+  const id = await newOrder();
+  await openOrder(id);
+  const hash = (text: string) =>
+    rows("update platform_private.server_secrets set secret_hash = extensions.digest($1::text, 'sha256') where name = 'agreement' and slot = 2", [text]);
+  await hash("another");
+  try {
+    await card().getByTestId("send-agreement").click();
+    await expect(card()).toContainText("This isn't set up yet");
+    await shot(staff, "12-not-set-up");
+    expect(await rows("select 1 from platform_private.agreement_links where order_id = $1", [id])).toEqual([]);
+  } finally {
+    await hash(process.env.AGREEMENT_DB_SECRET!);
+  }
+  await send();
+});
