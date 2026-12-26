@@ -24,10 +24,14 @@ import type { PriceScope } from "@/lib/line-price-change";
 import { confirmLinePrice, linePriceFor, withLinePencils } from "@/lib/line-price-saved";
 import type { ShownPrice } from "@/lib/line-price-words";
 import { readOrderHistory } from "@/lib/order-data";
+import { backFromLink, closeStalePages, readLink } from "@/lib/payments/link";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { closedGate, createTenant, deleteTenant, seenWaitingForLock, sql, sqlBackground, sqlValue, type Db, type TestTenant } from "./helpers";
 import { customer, minutes, name, vehicle } from "./order-status";
 import { brokenChecks, papers, switchOn, vatOf } from "./papers";
+import { openAccount, withPaymentsSecret } from "./payment-books";
+import { engineOn, newWorld, pagesOf, refOf } from "./payment-engine";
+import { link, payable, press, visitor } from "./payment-link";
 
 vi.setConfig({ testTimeout: 90_000 });
 const as = vi.hoisted(() => ({ db: null as unknown }));
@@ -36,6 +40,7 @@ vi.mock("@mango/db/platform-server", () => ({ createClient: async () => as.db })
 const DAY = 86_400_000;
 const thb = (baht: number) => Math.round(baht * 100);
 
+withPaymentsSecret();
 let shop: TestTenant;
 const staff = () => shop.members.staff.db;
 const owner = () => shop.members.owner.db;
@@ -386,6 +391,76 @@ describe("a rental billed by the month (rows 13, 14, 15, 25, 26)", () => {
     expect(months(o.rentals[0])).toEqual([5500, 6000, 6000]);
     expect(linesOf(o.rentals[0])[0]).toMatchObject({ once: true });
     expect(await extendTo(o.orderId, o.rentals[0], addMonths(start, 4))).toBe(6_000);
+  });
+});
+
+describe("a month's own price, and Restore", () => {
+  /** An ADV for three months from now on, the first month's price typed. */
+  const typed = async () => {
+    const bike = await bikeAt(6_000, 1, "month");
+    const start = minutes(10);
+    const o = await book([{ product: bike.id, start, end: addMonths(start, 3) }]);
+    const rental = o.rentals[0];
+    await type(o.orderId, rental, 5_500, "month");
+    expect(months(rental)).toEqual([5500, 6000, 6000]);
+    return { ...o, start, rental };
+  };
+  const cancels = (orderId: string) => call("cancel_order", { p_order_id: orderId });
+  /** Its lines and charges, every number and mark. */
+  const whole = (o: { orderId: string; rental: string }) => ({
+    lines: linesOf(o.rental), months: months(o.rental), charges: live(o.orderId), money: money(o.orderId),
+  });
+
+  it.each(["booking_page", "walk_in"])("This month on a booking that comes back by Restore (%s): the same prices, the same months", async (channel) => {
+    const o = await typed();
+    sql(`update platform.orders set channel = '${channel}' where id = '${o.orderId}';`);
+    const before = whole(o);
+    expect(await cancels(o.orderId)).toMatchObject({ ok: true });
+    expect(await call("restore_order", { p_order_id: o.orderId })).toMatchObject({
+      ok: true, status: channel === "booking_page" ? "booked" : "draft",
+    });
+    expect(whole(o)).toEqual(before);
+    if (channel === "walk_in") return;
+    // And the month after the last one is at the list price still.
+    await pickUp(o.orderId);
+    expect(await extendTo(o.orderId, o.rental, addMonths(o.start, 4))).toBe(6_000);
+  });
+});
+
+describe("a payment link whose page is open while the price of a paid line changes", () => {
+  beforeAll(() => void openAccount(shop));
+  /** ฿750, ฿250 of it paid at the counter; the link's page asks for the other ฿500. */
+  const pageOpen = async () => {
+    const engine = engineOn(newWorld());
+    const o = await click({ paid: 250 });
+    const { secret } = await link(shop, o.orderId);
+    await press(engine, secret);
+    expect(payable(o.orderId)).toEqual([thb(500)]);
+    return { ...o, engine, secret, stale: () => closeStalePages(engine, { tenantId: shop.id, orderId: o.orderId }) };
+  };
+
+  it("down: closed, it could take too much; the link then asks for less", async () => {
+    const o = await pageOpen();
+    expect((await type(o.orderId, o.rental, 200)).difference).toBe(thb(-150));
+    expect(await o.stale()).toBe(1);
+    expect(payable(o.orderId)).toEqual([]);
+    expect(await readLink(o.engine, o.secret, visitor())).toMatchObject({ state: "pay", amount: thb(350) });
+    await press(o.engine, o.secret);
+    expect(payable(o.orderId)).toEqual([thb(350)]);
+  });
+
+  it("up: it stays, and once it is paid the link asks for the rest", async () => {
+    const world = newWorld();
+    const engine = engineOn(world);
+    const o = await click({ paid: 250 });
+    const { secret } = await link(shop, o.orderId);
+    await press(engine, secret);
+    expect((await type(o.orderId, o.rental, 300)).difference).toBe(thb(150));
+    expect(await closeStalePages(engine, { tenantId: shop.id, orderId: o.orderId })).toBe(0);
+    expect(payable(o.orderId)).toEqual([thb(500)]);
+    world.customer.pays(refOf(pagesOf(o.orderId)[0].id), { method: "promptpay" });
+    expect(await backFromLink(engine, secret, visitor())).toMatchObject({ state: "pay", amount: thb(150) });
+    expect(money(o.orderId).balance).toBe(thb(150));
   });
 });
 
