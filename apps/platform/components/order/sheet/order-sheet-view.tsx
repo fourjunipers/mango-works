@@ -23,7 +23,8 @@ import { SheetWho, WhoCustomer, WhoDates } from "./sheet-who";
 /**
  * The sheet: one white surface, divided by thin lines and space. A saved
  * order and one not saved yet are put on the same one. Below 1024 px it is
- * one column and leaves room for SheetBar at the bottom edge.
+ * one column and leaves room for SheetBar at the bottom edge; what takes the
+ * focus there stops above the bar, also with a phone's keyboard up.
  */
 export function SheetFrame({
   head, note, who, lines, sum, side,
@@ -37,7 +38,7 @@ export function SheetFrame({
   side?: ReactNode;
 }) {
   return (
-    <div data-testid="order-sheet" className="rounded-lg bg-card px-4 py-4 max-lg:-mx-4 max-lg:mb-8 max-lg:rounded-none lg:px-7 lg:py-6">
+    <div data-testid="order-sheet" className="rounded-lg bg-card px-4 py-4 max-lg:-mx-4 max-lg:mb-8 max-lg:rounded-none max-lg:[&_:is(a,button,input)]:scroll-mb-36 lg:px-7 lg:py-6">
       {head}
       {note && <div className="mt-3 flex flex-col gap-2 text-sm empty:hidden">{note}</div>}
       <div className="mt-4 border-t pt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:gap-x-8">

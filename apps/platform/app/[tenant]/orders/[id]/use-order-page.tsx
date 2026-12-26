@@ -60,7 +60,6 @@ import {
 } from "@/lib/order-page";
 import {
   isOnlineChannel,
-  type RefusalAnswer,
   type RefusalContext,
   isOnlineHold,
 } from "@/lib/order-refusals";
