@@ -83,7 +83,7 @@ describe("before the press", () => {
 });
 
 it("every refusal of send_order_mail() has words of its own, in both languages", () => {
-  const sql = readFileSync(join(process.cwd(), "../../supabase/migrations/20270101003930_platform_order_mails.sql"), "utf8");
+  const sql = readFileSync(join(process.cwd(), "../../supabase/migrations/20270101004070_platform_order_mails.sql"), "utf8");
   const body = sql.split("create function platform.send_order_mail(")[1]!.split("$function$;")[0]!;
   const reasons = new Set([...body.matchAll(/'reason', '(\w+)'/g)].map((m) => m[1]!));
   for (const reason of ["other_customer", "to_check", "no_reply_address", "no_email", "too_many_today"]) reasons.add(reason);

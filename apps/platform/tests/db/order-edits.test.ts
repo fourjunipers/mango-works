@@ -1231,7 +1231,7 @@ describe("review of PR 100", () => {
     expect(unitsOf(c.reservationIds[1])).toBe(bike.units[0]);
   });
 
-  // The shop's own page's bookings come back since 20270101003800
+  // The shop's own page's bookings come back since 20270101004030
   // (restore-online.test.ts); this is what is left of the rule.
   it("fix 6: restore_order of an api order by a member is not_allowed; the server may", async () => {
     const bike = await vehicle(shop);

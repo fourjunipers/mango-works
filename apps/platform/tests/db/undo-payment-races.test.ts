@@ -1,5 +1,5 @@
 /**
- * platform.undo_payment() (20270101003810) and another call at the same
+ * platform.undo_payment() (20270101004090) and another call at the same
  * moment: a cash close, both ways round; the day ending while it waits; two
  * undos; a refund. MONEY. Each outcome is forced: one session is held at a
  * gate with its work done and not committed, the undo is seen waiting for

@@ -9,7 +9,7 @@
  *     refused charges_changed, in the app and in the database.
  *  2. A special price, a re-price, then a swap: the dry run and the write
  *     read the same price-change rules, the rental's and its extras'. Since
- *     20270101003770 (one-order-page plan, 14.9) the rental's own ends with a
+ *     20270101004000 (one-order-page plan, 14.9) the rental's own ends with a
  *     swap to another model: 2a, 2b and 288h have the new bike's list price.
  *  3. Mixed later months (one priced the same): later_periods_needed,
  *     nothing written, until issue 265 let it through (its own block).

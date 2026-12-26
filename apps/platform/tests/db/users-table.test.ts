@@ -283,7 +283,7 @@ const USER_KEYS = [
   // Signed agreements (20270101003720): who gave it, who checked it.
   "platform.agreements.checked_by no action",
   "platform.agreements.given_by no action",
-  // The agreement by link (20270101003840): who withdrew it.
+  // The agreement by link (20270101004050): who withdrew it.
   "platform.agreements.withdrawn_by no action",
   "platform.audit_events.actor no action",
   "platform.cash_closes.closed_by no action",
@@ -332,7 +332,7 @@ const USER_KEYS = [
   "platform.team_invitations.withdrawn_by no action",
   "platform.unit_blocks.created_by no action",
   "platform.unit_renewals.recorded_by no action",
-  // The agreement by link (20270101003840): who made it, who ended it.
+  // The agreement by link (20270101004050): who made it, who ended it.
   "platform_private.agreement_links.created_by no action",
   "platform_private.agreement_links.ended_by no action",
   // File storage, part 1 (20270101003600): a one-time state goes with its

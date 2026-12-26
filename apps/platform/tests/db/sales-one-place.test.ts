@@ -92,7 +92,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.agreements_to_clean":
     "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
 
-  // Restore of an online booking (20270101003800).
+  // Restore of an online booking (20270101004030).
   "platform.restore_order":
     "Asks only whether the order has a payment row at all, to tell a booking from a hold that was never paid. Adds up nothing. restore-online.test.ts.",
   "platform_private.restore_money":
@@ -128,7 +128,7 @@ const REVIEWED: Record<string, string> = {
     "Refuses a change of a charge that holds money.",
   "platform_private.replace_charges":
     "Asks whether a charge holds money; since 20270101002950 it refuses to replace a staff charge. Writes no ledger row.",
-  // The pencil on a saved order (20270101003790).
+  // The pencil on a saved order (20270101004020).
   "platform.change_line_price":
     "Compares what is placed on each live charge with what the app priced from, to refuse a price worked out from older figures. In no figure; writes no ledger row. saved-price.test.ts.",
   // Extra charges typed by staff (20270101002950). Each writes or asks about
@@ -233,7 +233,7 @@ const REVIEWED: Record<string, string> = {
   // Paying when booking (20270101003970).
   "public.booking_page_standing":
     "What one booking's customer has paid: its payments added up, or order_money_core()'s paid and deposit_due, for that customer's own screen. No report.",
-  // The payment link (20270101003980): what a link asks for.
+  // The payment link (20270101004080): what a link asks for.
   "platform_private.payment_link_amount":
     "One order's open amount and paid money, from order_money_core(): what its link asks for now. In no figure.",
   "platform.payment_link":
@@ -435,7 +435,7 @@ const CHECKS: Record<string, string> = {
   // payment or refund by it moves money as any other way does.
   payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
   // The mark "typed wrong", only on a refund's or a deposit_out's row, which
-  // counts as any other does. undo_payment() (20270101003810) writes it.
+  // counts as any other does. undo_payment() (20270101004090) writes it.
   payments_typed_wrong_check: "79c12593921548b463a14aa71afe600d",
 };
 
@@ -613,7 +613,7 @@ describe("every kind of ledger row is decided", () => {
     ).toEqual([
       // A refund in one step (20270101003750): credit_applied rows only.
       "platform.refund_order",
-      // A payment or deposit typed wrong (20270101003810): refund, deposit_out.
+      // A payment or deposit typed wrong (20270101004090): refund, deposit_out.
       "platform.undo_payment",
       ...[
         "apply_order_credit",
@@ -623,7 +623,7 @@ describe("every kind of ledger row is decided", () => {
         "record_payment",
         "record_refund",
         "record_reversal",
-        // A restore (20270101003830): the reversal of a credit_write_off, a
+        // A restore (20270101004040): the reversal of a credit_write_off, a
         // pair keep_written_off_credit() writes already.
         "restore_money",
         "write_off_credit",

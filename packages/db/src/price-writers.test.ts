@@ -19,9 +19,9 @@ const STAFF_CHARGE_GRANTS = new URL(
   import.meta.url,
 );
 const STAFF_CHARGE_WRITERS = ["add_staff_charge", "add_unit_charge"];
-/** The pencil on a saved line (20270101003790): its own grant file. */
+/** The pencil on a saved line (20270101004020): its own grant file. */
 const SAVED_PRICE_GRANTS = new URL(
-  "../../../supabase/neon-only/20270101003795_platform_saved_price_grants.sql",
+  "../../../supabase/neon-only/20270101004025_platform_saved_price_grants.sql",
   import.meta.url,
 );
 const SAVED_PRICE_WRITERS = ["change_line_price"];

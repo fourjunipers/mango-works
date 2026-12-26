@@ -169,7 +169,7 @@ as $function$
   asked as (
     select platform_private.deposits_required(p_tenant_id, p_order_id) as j
   ),
-  -- RESTORE (20270101003830), begin: when the order was last brought back
+  -- RESTORE (20270101004040), begin: when the order was last brought back
   -- after a cancel. What had left an entry before that (let go, run out, kept,
   -- given back) covers nothing any more: the entry covers no more than what
   -- was in hand of it then. Never restored: every number as it was.
@@ -287,7 +287,7 @@ as $function$
   from asked a, sums t;
 $function$;
 
--- 3. restore_order(): as 20270101003800 left it, with the two calls --------------------------------
+-- 3. restore_order(): as 20270101004030 left it, with the two calls --------------------------------
 create or replace function platform.restore_order(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language plpgsql
@@ -461,7 +461,7 @@ declare
   v record;
 begin
   for v in select * from (values
-    ('platform_private.order_deposits(uuid,uuid)', 'f97f3b74fb2b7a4f4cfecc097f593d13'),
+    ('platform_private.order_deposits(uuid,uuid)', '2f373b097d376b64000ffef96ba0221a'),
     ('platform.restore_order(uuid,uuid)', '08f309023a34d415330b05db1f5d8ba9'),
     ('platform_private.restore_money(uuid,uuid,timestamp with time zone)',
       'a87391c7abd746aad891eae65f818be4')) f(name, body)

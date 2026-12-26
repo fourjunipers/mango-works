@@ -1231,7 +1231,7 @@ describe("dates changed after the deposit was taken", () => {
 
 // ------------------------------------------------------------------ what an entry covers
 
-// 20270101003830: what ended, or was kept, before the order's last restore
+// 20270101004040: what ended, or was kept, before the order's last restore
 // covers its bikes no more. Beside each, the same on an order that was never
 // canceled: nothing is asked twice there.
 describe.each([

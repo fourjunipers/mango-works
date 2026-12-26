@@ -1,5 +1,5 @@
 /**
- * platform.undo_payment(), the day and the cash close (20270101003810).
+ * platform.undo_payment(), the day and the cash close (20270101004090).
  * MONEY. "Its own business day at its place" and "before the cash close", on
  * fixed days in one transaction that is rolled back (cash-clock.ts), with the
  * real close_cash(). The first test is one day of a shop worked out by hand.

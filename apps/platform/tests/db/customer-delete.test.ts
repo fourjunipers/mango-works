@@ -451,7 +451,7 @@ describe("what goes and what stays", () => {
 // ================================================================ the email
 
 // The delete ends every message to that customer that still waits
-// (20270101003930). A return undone after it (a known limit) brings none back.
+// (20270101004070). A return undone after it (a known limit) brings none back.
 it.each([
   ["the rental is back", false],
   ["the return is undone after the delete", true],

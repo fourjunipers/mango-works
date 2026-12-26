@@ -1,5 +1,5 @@
 /**
- * The payment link (migration 20270101003980, lib/payments/link.ts): an
+ * The payment link (migration 20270101004080, lib/payments/link.ts): an
  * address of ours that lives until it is paid, at most 30 days, and opens a
  * fresh page of the provider with each press. Every press reads the order
  * anew; one living link for each order; never two payable pages.

@@ -1,4 +1,4 @@
-// Point 7's newest Neon-only step (supabase/neon-only/20270101003795_platform_saved_price_grants.sql,
+// Point 7's newest Neon-only step (supabase/neon-only/20270101004025_platform_saved_price_grants.sql,
 // after 20270101002960, whose end check it restates): its end check
 // refuses any grant to platform_server beyond the 17 price writers.
 // Each case runs in a transaction that is rolled back.
@@ -10,7 +10,7 @@ import { migrate, stackUrl, withClient } from "./helpers.mts";
 const FILE = readFileSync(
   join(
     import.meta.dirname,
-    "../../../supabase/neon-only/20270101003795_platform_saved_price_grants.sql",
+    "../../../supabase/neon-only/20270101004025_platform_saved_price_grants.sql",
   ),
   "utf8",
 );

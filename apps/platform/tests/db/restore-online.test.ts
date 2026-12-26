@@ -1,5 +1,5 @@
 /**
- * Restore of a booking of the shop's own page (20270101003800; Mark, 25 Dec
+ * Restore of a booking of the shop's own page (20270101004030; Mark, 25 Dec
  * 2026): reserved again at once when its bikes are free, at the prices it
  * had, with its money and deposit as they stand; else it says which bike is
  * missing and nothing is changed.

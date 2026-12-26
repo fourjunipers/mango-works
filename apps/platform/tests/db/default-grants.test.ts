@@ -1204,7 +1204,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       "order_charges order_charges_guard platform_private.order_charges_guard",
       "order_charges order_charges_set_updated_at platform_private.set_updated_at",
       "order_lines order_lines_audit platform_private.audit_row",
-      // The pencil on a saved order (20270101003790): "This month" on a line.
+      // The pencil on a saved order (20270101004020): "This month" on a line.
       "order_lines order_lines_once platform_private.order_lines_once",
       "order_lines order_lines_set_updated_at platform_private.set_updated_at",
       "orders orders_audit platform_private.audit_row",
@@ -1226,7 +1226,7 @@ describe("orders, stage 2a: the six tables, their functions and the shop's order
       // Stage 8 (20261205000100, Mark, 2 Dec 2026): when an order left
       // `archived`, so the archive job counts its days from then.
       "orders orders_unarchived_at platform_private.orders_unarchived_at",
-      // The payment link (20270101003980): it ends with its order.
+      // The payment link (20270101004080): it ends with its order.
       "orders payment_links_order_closed platform_private.end_links_of_closed_order",
       "rentals rentals_audit platform_private.audit_row",
       // Stage 5: when a rental was canceled (restore_order()).
@@ -2366,7 +2366,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730), the link's as well (20270101003840); the inner parts, rules and guards are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730), the link's as well (20270101004050); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2382,7 +2382,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
-      // The sender's, which draws the PDF for an email (20270101003930): the server's alone.
+      // The sender's, which draws the PDF for an email (20270101004070): the server's alone.
       'platform.agreement_for_mail false false true false | true s search_path="",lock_timeout=6s',
       'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
@@ -2414,7 +2414,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("the link's two doors (20270101003840) are anon's alone, and refuse without our server's secret; nobody reads or writes the links", () => {
+  it("the link's two doors (20270101004050) are anon's alone, and refuse without our server's secret; nobody reads or writes the links", () => {
     expect(
       lines(`
         select p.proname || ' ' || has_function_privilege('anon', p.oid, 'execute') || ' '
@@ -2484,7 +2484,7 @@ describe("the rental and its deposit in one call (20270101003690)", () => {
   });
 });
 
-describe("undo a payment (20270101003810)", () => {
+describe("undo a payment (20270101004090)", () => {
   it("undo_payment() and undoable_payments() are signed-in members' only (each checks for an owner or a manager itself), never the server's, a visitor's or PUBLIC's; the rule behind them is nobody's", () => {
     expect(
       lines(`
@@ -2530,7 +2530,7 @@ describe("the bike list (20270101003710)", () => {
   });
 });
 
-describe("the pencil on a saved order (20270101003790)", () => {
+describe("the pencil on a saved order (20270101004020)", () => {
   it("change_line_price() is members' only (through platform_server on the new stack), never the service role's; its two helpers are nobody's", () => {
     expect(
       lines(`

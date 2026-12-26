@@ -55,7 +55,7 @@ export const refusalReasons = [
   "blocked",
   "before_pickup_time",
   // Handed over before its start, with another booking or a repair in between
-  // (pick_up(), 20270101003800)
+  // (pick_up(), 20270101004030)
   "busy_before_start",
   "nothing_to_pick_up",
   "location_needed",
@@ -87,7 +87,7 @@ export const refusalReasons = [
   "rental_canceled",
   "not_canceled",
   "not_restorable",
-  // Canceled before it was ever paid or confirmed (restore_order(), 20270101003800)
+  // Canceled before it was ever paid or confirmed (restore_order(), 20270101004030)
   "never_confirmed",
   "picked_up",
   "pickup_moved",
@@ -127,7 +127,7 @@ export const refusalReasons = [
   // Keep the money: another amount than the screen said (lib/keep-the-money.ts)
   "keep_changed",
   "credit_refunded",
-  // "Undo" on a payment or a deposit (undo_payment(), 20270101003810)
+  // "Undo" on a payment or a deposit (undo_payment(), 20270101004090)
   "undo_not_possible",
   "undo_provider",
   "undo_from_deposit",

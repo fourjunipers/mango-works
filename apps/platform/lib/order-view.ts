@@ -474,7 +474,7 @@ export type CancelView = {
   credit: number;
   /**
    * What the shop kept after this cancel ("Keep the money"): a restore counts
-   * it as paid again (restore_money(), 20270101003830).
+   * it as paid again (restore_money(), 20270101004040).
    */
   kept: number;
 };

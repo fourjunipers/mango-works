@@ -840,7 +840,7 @@ describe("the right person", () => {
       asOwner(
         `update platform.reservations set state = 'out' where rental_id = '${rental}';`,
       );
-      // The delete ended it (20270101003930): the sender finds nothing to try.
+      // The delete ended it (20270101004070): the sender finds nothing to try.
       expect(await send(fake, plus(due, 5 * MINUTE))).toMatchObject({
         sent: 0,
         canceled: 0,

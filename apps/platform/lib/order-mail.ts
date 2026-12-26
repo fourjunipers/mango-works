@@ -1,6 +1,6 @@
 /**
  * The emails of an order as the screens get them (platform.order_mails(),
- * late_mails(); migration 20270101003930). Pure, for screens too.
+ * late_mails(); migration 20270101004070). Pure, for screens too.
  */
 import type { PaperKindCode } from "./papers-kinds";
 

@@ -1,5 +1,5 @@
 /**
- * Pick up before the booked start (20270101003800; Mark, 25 Dec 2026): from
+ * Pick up before the booked start (20270101004030; Mark, 25 Dec 2026): from
  * 60 minutes before it simply works, earlier it asks once, and never when
  * the bike is with somebody else, booked in between or in repair. The price
  * and the booked dates stay; the bike is taken from now on.

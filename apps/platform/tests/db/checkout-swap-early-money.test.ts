@@ -434,7 +434,7 @@ describe("a swap: the same money by the function of before, the one in force, an
     expect(billed(left, "swap")).toBe(thb(extra));
   });
 
-  // Not here: a price of staff's own. Since 20270101003770 it ends with the old
+  // Not here: a price of staff's own. Since 20270101004000 it ends with the old
   // bike on a swap to another model, so the function of before refuses the
   // app's request (typed-price-swap.test.ts has it).
   it("a coupon of 10%, a helmet beside the bike, and a part of the price by the day", async () => {

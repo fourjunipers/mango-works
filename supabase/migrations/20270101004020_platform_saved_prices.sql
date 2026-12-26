@@ -22,7 +22,7 @@
 -- 6-second lock timeout; callers answer try_again for 55P03, 57014, 40P01.
 --
 -- Deploy order: this first, then the app. Written once for Supabase and Neon;
--- the new stack's grant is supabase/neon-only/20270101003795.
+-- the new stack's grant is supabase/neon-only/20270101004025.
 
 do $$
 begin

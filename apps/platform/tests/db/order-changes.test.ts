@@ -3039,7 +3039,7 @@ describe("a price change kept through a re-price (S1)", () => {
     // 75 days at ฿300 (฿22,500) changed to ฿5,000: ฿17,500 off, more than
     // the first month holds, so a later month holds part of the change
     // (an amount change is placed month by month, as on New order). Until
-    // 20270101003770 a swap to another model carried it: 7/9 off.
+    // 20270101004000 a swap to another model carried it: 7/9 off.
     const o = await bookChangedByOwner([{ product: bike.id, start, end }], {
       line: 0,
       amount: thb(5_000),

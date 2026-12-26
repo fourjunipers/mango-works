@@ -14,7 +14,7 @@ type PaperMailKind = "paper" | "agreement";
 export const isPaperMail = <T extends { kind: string }>(message: T): message is T & { kind: PaperMailKind } =>
   message.kind === "paper" || message.kind === "agreement";
 
-/** What outbox_facts() answers of a paper (migration 20270101003930). */
+/** What outbox_facts() answers of a paper (migration 20270101004070). */
 type PaperFacts = {
   order_number: number;
   paper: PaperKindCode;

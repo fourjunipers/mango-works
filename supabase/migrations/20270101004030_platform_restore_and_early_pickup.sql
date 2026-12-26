@@ -184,7 +184,7 @@ declare
   v_rank_now text;
   v_ranked uuid[];
   -- A canceled booking of the shop's own page brought back ("restore",
-  -- 20270101003800): its canceled reservations, the bikes they held (flat,
+  -- 20270101004030): its canceled reservations, the bikes they held (flat,
   -- as v_named_unit), and the charges that open again.
   v_restore boolean := false;
   v_was_ids uuid[] := '{}';
@@ -1698,7 +1698,7 @@ declare
   v_unit uuid;
   v_lower record;
   v_written jsonb;
-  -- Before the booked start (20270101003800).
+  -- Before the booked start (20270101004030).
   v_early boolean := false;
   v_soon record;
   v_busy record;
@@ -2276,11 +2276,11 @@ declare
 begin
   for v in select * from (values
     ('platform_private.reserve_core(uuid,jsonb,jsonb,jsonb)',
-      'e10f1622a4dc85bc0bad13b9604420f4', false, false),
+      '647d1f335e581a88b727e750affe716b', false, false),
     ('platform.restore_order(uuid,uuid)',
       '4c8d53a0e81ca3dcfb89ba2c39dc7b4d', true, true),
     ('platform.pick_up(uuid,uuid,jsonb)',
-      '8acc1e4eddfffbdf3c8c00e172c22da6', true, true),
+      '9fb15585f8e5cb5318ae90db811d9b52', true, true),
     ('platform.revert_pickup(uuid,uuid,uuid[])',
       'aad3b3dc9978a83bba22e1fe55a09f11', true, false)) f(name, body, member, server)
   loop

@@ -5,7 +5,7 @@ import { again, lookAtPage } from "./look";
 import { closeOrderPage, openPaymentPage } from "./open";
 
 /**
- * THE PAYMENT LINK (20270101003980): an address of ours, /pay/link/<secret>,
+ * THE PAYMENT LINK (20270101004080): an address of ours, /pay/link/<secret>,
  * that lives until all it asks for is paid, at most 30 days, and opens a page
  * of the provider with each press. The database says what is true now, with every
  * look and under the order's row with every press. Opening the address alone

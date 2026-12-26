@@ -3,7 +3,7 @@ import type { OpenPage, PaymentAccount, Standing } from "@mango/payments";
 import { isOrderTryAgain } from "../try-again";
 
 /**
- * The database's doors for the payment engine (20270101003760, 3950, 3960 and 3980), one
+ * The database's doors for the payment engine (20270101003760, 3950, 3960 and 4080), one
  * function each, called as our server: the anon token and the secret. What a
  * door answers is read here and nowhere else. A door that breaks is a
  * `DoorError` with a code only, never the database's text.

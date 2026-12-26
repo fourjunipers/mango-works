@@ -137,7 +137,7 @@ const REVIEWED: Record<string, Reviewed> = {
     notACall:
       /platform_private\.store_charges\([^;]*?, false(, [a-z_]+|, array\['[a-z_]+'\])?\)/g,
     reason:
-      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; change_line_price() (20270101003790), as save_order(), the charges of a price typed on a saved line; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003750) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
+      "Inserts charges. reserve_core() stores a new order's after it has inserted the order (a row no other transaction can see or wait for), and an addition's, and a draft's priced again at Reserve or Hold (issue 119, 20270101000500), under the order's row taken in its attempt; return_rental() stores a late charge, and the stage 5 edits (save_order, change_rental_dates, cancel_rental, swap_order_coupon) their charges, under the order's row, which each took first; change_line_price() (20270101004020), as save_order(), the charges of a price typed on a saved line; add_staff_charge_core() (20270101002950) the one charge a person typed, under the row it took first of all; refund_order() (20270101003750) the one credit charge of a refund that lowers the order, under the order's row, its first and only lock.",
   },
   "platform_private.replace_charges": {
     how: "held",
@@ -164,12 +164,12 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.restore_order": {
     how: "takes",
     reason:
-      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101003800: a booking of the shop's own page goes to reserve_core() instead, with no lock held. In 20270101003830 it ends by calling restore_money(), under that row.",
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101004030: a booking of the shop's own page goes to reserve_core() instead, with no lock held. In 20270101004040 it ends by calling restore_money(), under that row.",
   },
   "platform_private.reserve_core": {
     how: "takes",
     reason:
-      "Restore of a booking of the shop's own page (20270101003800): opens the charges its cancel voided again, in one statement, under the order's row, which the attempt takes `for no key update` after its unit locks. Every other charge it writes goes through store_charges() and replace_charges() (above).",
+      "Restore of a booking of the shop's own page (20270101004030): opens the charges its cancel voided again, in one statement, under the order's row, which the attempt takes `for no key update` after its unit locks. Every other charge it writes goes through store_charges() and replace_charges() (above).",
   },
 };
 
@@ -387,7 +387,7 @@ describe("the writers of platform.order_charges (static)", () => {
       // it writes credit_applied rows, which set its own credit charge
       // against the very charges the refund opened.
       "platform.refund_order",
-      // A payment typed wrong, taken back (20270101003810).
+      // A payment typed wrong, taken back (20270101004090).
       "platform.undo_payment",
       "platform_private.apply_order_credit",
       "platform_private.keep_written_off_credit",
@@ -396,7 +396,7 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform_private.record_payment",
       "platform_private.record_refund",
       "platform_private.record_reversal",
-      // What was kept at a cancel, taken back by the restore (20270101003830).
+      // What was kept at a cancel, taken back by the restore (20270101004040).
       "platform_private.restore_money",
       "platform_private.write_off_credit",
     ]);
@@ -459,7 +459,7 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform.revert_return",
       // The rental and its deposit in one call (20270101003690).
       "platform.take_order_money",
-      // Takes no amount: the payment it names, whole (20270101003810).
+      // Takes no amount: the payment it names, whole (20270101004090).
       "platform.undo_payment",
       // Takes no amount (20270101002950).
       "platform.void_staff_charge",

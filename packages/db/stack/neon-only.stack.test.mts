@@ -87,7 +87,7 @@ describe("the Neon-only step on a fresh database", () => {
     );
   });
 
-  it("leaves the two that type an extra charge (20270101002960) and the pencil on a saved line (20270101003795) executable by platform_server alone; their void by authenticated", async () => {
+  it("leaves the two that type an extra charge (20270101002960) and the pencil on a saved line (20270101004025) executable by platform_server alone; their void by authenticated", async () => {
     const rows = await query<{ line: string }>(
       db.url,
       `select p.proname || ' ' || (

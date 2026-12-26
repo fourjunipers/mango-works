@@ -352,7 +352,7 @@ describe("M10: the email queue, the sender and the archive job", () => {
   beforeAll(() => {
     sqlValue(`update platform.locations set email = 'shop@example.test' where tenant_id = '${shop.id}';`);
   });
-  /** Send pressed for a late rental, with the address on the screen (20270101003930). */
+  /** Send pressed for a late rental, with the address on the screen (20270101004070). */
   const press = (id: string, email: string) => {
     const key = sqlValue(`select key from platform_private.late_mails_core('${shop.id}', '${id}', now());`);
     return `platform.send_order_mail('${shop.id}', '${id}', '${JSON.stringify({ key, email, last: null })}'::jsonb)`;

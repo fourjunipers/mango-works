@@ -1,6 +1,6 @@
 /**
  * "Withdraw and erase" of an agreement signed by link (migration
- * 20270101003840), and what "Delete customer", a merge and the shop's delete
+ * 20270101004050), and what "Delete customer", a merge and the shop's delete
  * do with links. MARKED words stand for what a stranger typed.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

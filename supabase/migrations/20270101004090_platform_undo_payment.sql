@@ -70,8 +70,8 @@ declare
 begin
   for v in select * from (values
     ('platform_private.paper_due(uuid,uuid)', 'd93e6b5220893a54b71da14d42ac1b6b'),
-    ('platform_private.order_deposits(uuid,uuid)', '40aa15de8bfc24066a35fea909d84b17'),
-    ('platform.order_history(uuid,uuid)', '7bfc723ec6177866448ed6ae547f994c'),
+    ('platform_private.order_deposits(uuid,uuid)', '2f373b097d376b64000ffef96ba0221a'),
+    ('platform.order_history(uuid,uuid)', 'edaf5a1fac2a8830998233008df1829d'),
     ('platform.sales_summary(uuid,jsonb)', 'f9113970878a390e6fce1f6e005c4d08'),
     ('platform_private.order_took_money(uuid,uuid)', '7b7efb247f68622716e186053126944b'),
     ('platform.order_buyer(uuid,uuid)', 'b0636b90775340de2f87d0016fcbe22b'),
@@ -224,7 +224,7 @@ begin
 end;
 $function$;
 
--- order_deposits(): as it stood (20270101003740), less what was undone.
+-- order_deposits(): as it stood (20270101004040, with its RESTORE), less what was undone.
 create or replace function platform_private.order_deposits(p_tenant_id uuid, p_order_id uuid)
 returns jsonb
 language sql
@@ -245,7 +245,7 @@ as $function$
     where d.tenant_id = p_tenant_id and d.order_id = p_order_id
       and d.kind in ('deposit_in', 'deposit_hold')
       and d.id not in (select u.id from undone u where u.id is not null)
-      -- 003810, the one change to this body (these five lines): typed wrong
+      -- 004090, the one change to this body (these five lines): typed wrong
       -- and undone (undo_payment()), it was never taken.
       and not exists (
         select 1 from platform.payments w
@@ -274,17 +274,38 @@ as $function$
   asked as (
     select platform_private.deposits_required(p_tenant_id, p_order_id) as j
   ),
+  -- RESTORE (20270101004040), begin: when the order was last brought back
+  -- after a cancel. What had left an entry before that (let go, run out, kept,
+  -- given back) covers nothing any more: the entry covers no more than what
+  -- was in hand of it then. Never restored: every number as it was.
+  restored as (
+    select max(a.at) as at
+    from platform.audit_events a
+    where a.tenant_id = p_tenant_id and a.entity = 'bookings'
+      and a.entity_id = p_order_id::text and a.action = 'restore'
+  ),
+  since as (
+    select s.id, s.kind, s.created_at, s.left_now,
+      least(s.covers, s.amount - coalesce((
+        select sum(e.amount) from events e, restored r
+        where e.source_id = s.id and e.kind is not null
+          and least(e.at, e.created_at) < r.at), 0))::bigint as covers
+    from sources s
+  ),
+  -- RESTORE, end. The next reads "since" in place of "sources".
   -- Each entry's covers, split: still in hand; kept; and, of a hold, ended.
   -- Money given back is in none of them.
   split as (
     select s.id, s.kind, s.created_at, s.covers,
       least(s.covers, s.left_now) as firm,
       least(s.covers, s.left_now + coalesce((
-        select sum(e.amount) from events e
-        where e.source_id = s.id and e.kind = 'deposit_capture'), 0)) as firm_and_kept,
+        select sum(e.amount) from events e, restored r
+        where e.source_id = s.id and e.kind = 'deposit_capture'
+          -- RESTORE: only what was kept after it.
+          and (least(e.at, e.created_at) < r.at) is not true), 0)) as firm_and_kept,
       (select max(e.created_at) from events e
         where e.source_id = s.id and e.kind = 'deposit_release') as ended_at
-    from sources s
+    from since s
   ),
   limited as (
     select s.id, 'kept' as part, s.firm_and_kept - s.firm as amount, s.created_at as at,
@@ -371,7 +392,7 @@ as $function$
   from asked a, sums t;
 $function$;
 
--- order_history(): as it stood (20270101003740), and "typed_wrong".
+-- order_history(): as it stood (20270101004020, with the pencil), and "typed_wrong".
 create or replace function platform.order_history(p_tenant_id uuid, p_order_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -462,7 +483,15 @@ begin
           'repair', case when a.action = 'swap' then a.after -> 'repair' end,
           -- What became of a staff price change, by whoever made the call
           -- (Mark, 4 Dec 2026): kept at its percentage, or dropped.
-          'percent_bp', case when a.action = 'price_change_kept' then a.after -> 'percent_bp' end,
+          'percent_bp', case when a.action in ('price_change_kept', 'change_line_price')
+            then a.after -> 'percent_bp' end,
+          -- The pencil on a line: the price typed, for one day (hour, week,
+          -- month), for which months, and whether it is the list's again.
+          'product_name', case when a.action = 'change_line_price' then a.after ->> 'product_name' end,
+          'each', case when a.action = 'change_line_price' then a.after -> 'each' end,
+          'per', case when a.action = 'change_line_price' then a.after ->> 'per' end,
+          'scope', case when a.action = 'change_line_price' then a.after ->> 'scope' end,
+          'back_to_list', case when a.action = 'change_line_price' then a.after -> 'back_to_list' end,
           'price_change', case when a.action = 'return_early' then a.after ->> 'price_change' end))
           as detail
       from platform.audit_events a
@@ -475,7 +504,13 @@ begin
           'return_early', 'edit_return_time', 'change_late_charge', 'archive', 'unarchive',
           'hold_expired',
           'add_staff_charge', 'void_staff_charge', 'set_deposit',
+          'change_line_price',
           'expire', 'price_change_kept', 'price_change_dropped', 'price_change_restored')
+        -- What store_charges() says of the same call is said by the pencil's own line.
+        and not (a.action in ('price_change_kept', 'price_change_dropped') and exists (
+          select 1 from platform.audit_events p
+          where p.tenant_id = p_tenant_id and p.entity = 'bookings'
+            and p.entity_id = p_order_id::text and p.action = 'change_line_price' and p.at = a.at))
       union all
       select p.created_at, 2, p.id::text, p.recorded_by, p.kind,
         jsonb_strip_nulls(jsonb_build_object(
@@ -501,6 +536,19 @@ begin
       left join platform.products pr on pr.id = l.product_id and pr.tenant_id = p_tenant_id
       where l.tenant_id = p_tenant_id and l.order_id = p_order_id
         and l.override_by is not null and not l.price_change_carried
+        -- The pencil says its own; and a month written again at the price it
+        -- had (another bike's change) is no new change.
+        and not exists (
+          select 1 from platform.audit_events p
+          where p.tenant_id = p_tenant_id and p.entity = 'bookings'
+            and p.entity_id = p_order_id::text and p.action = 'change_line_price' and p.at = l.created_at)
+        and not exists (
+          select 1 from platform.order_lines w
+          where w.tenant_id = l.tenant_id and w.order_id = l.order_id and w.rental_id = l.rental_id
+            and w.kind = l.kind and w.created_at < l.created_at
+            and w.period_start is not distinct from l.period_start
+            and w.period_end is not distinct from l.period_end
+            and w.price_change_num = l.price_change_num and w.price_change_den = l.price_change_den)
       group by l.rental_id, l.created_at, l.override_by
     ) e), '[]'::jsonb));
 end;

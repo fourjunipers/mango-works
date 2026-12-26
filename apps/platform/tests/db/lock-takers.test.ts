@@ -42,16 +42,16 @@ const REVIEWED: Record<string, string> = {
   "platform_private.settle_order_hold": `${ROOT}: a run-out hold, under the order's row its caller holds.`,
   "platform_private.void_order_charges": `${ROOT}: the whole-order void, under the order's row.`,
   "platform_private.keep_written_off_credit": `${ROOT}: ledger rows under the order's row.`,
-  "platform_private.restore_money": `${ROOT}: a restore's ledger rows, then the warning's row, under the order's row restore_order() holds (20270101003830).`,
+  "platform_private.restore_money": `${ROOT}: a restore's ledger rows, then the warning's row, under the order's row restore_order() holds (20270101004040).`,
   "platform.save_order": `${ROOT}: the order edits (stage 5).`,
   "platform.change_rental_dates": `${ROOT}: the order edits (stage 5).`,
-  "platform.change_line_price": `${ROOT}: as save_order(), the pencil on a saved line (20270101003790); no unit, product, coupon or customer row.`,
+  "platform.change_line_price": `${ROOT}: as save_order(), the pencil on a saved line (20270101004020); no unit, product, coupon or customer row.`,
   "platform.cancel_rental": `${ROOT}: the order edits (stage 5).`,
   "platform.unreserve_order": `${ROOT}: the order edits (stage 5).`,
   "platform.restore_order": `${ROOT}: the order edits (stage 5).`,
   "platform.swap_order_coupon": `${ROOT}: both coupon rows in id order (stage 5).`,
   "platform.pick_up": `${ROOT}: the six status functions (stage 4); the row of a unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
-  "platform.revert_pickup": `${ROOT}: the six status functions (stage 4); the units' locks after the product locks, for the block an early pickup opened (20270101003800).`,
+  "platform.revert_pickup": `${ROOT}: the six status functions (stage 4); the units' locks after the product locks, for the block an early pickup opened (20270101004030).`,
   "platform.return_rental": `${ROOT}: the six status functions (stage 4); the row of the unit that gets a reading for no key update nowait, every other for key share, one pass in id order (check-out PR 1).`,
   "platform.revert_return": `${ROOT}: the six status functions (stage 4).`,
   "platform.unarchive_order": `${ROOT}: the six status functions (stage 4).`,
@@ -79,7 +79,7 @@ const REVIEWED: Record<string, string> = {
   // ---- Signed agreements (20270101003720).
   "platform_private.sign_agreement_core":
     "The order's row `for no key update` first, with nothing in hand (class 3.1), then its customer's row `for key share` (3.6), read again; then the agreement's insert, after all of today's classes, whose keys take the shop's, the order's, the version's and the user's rows for key share. No advisory lock. platform.sign_agreement() takes none itself and answers try_again (root CLAUDE.md, Signed agreements).",
-  // ---- The agreement by link (20270101003840): the link's row straight after its order's.
+  // ---- The agreement by link (20270101004050): the link's row straight after its order's.
   "platform.make_agreement_link":
     "The order's row `for no key update` first, with nothing in hand; then that order's open link, by the update that replaces it; then the new link's insert and its history line. No advisory lock.",
   "platform.withdraw_agreement_link":
@@ -94,7 +94,7 @@ const REVIEWED: Record<string, string> = {
   "platform.set_order_deposit":
     "The order's row `for no key update` first, with nothing in hand; then the order's own update and its rentals (3.7). No advisory lock: no block and no money moves.",
 
-  // ---- The payment link (20270101003980).
+  // ---- The payment link (20270101004080).
   "platform.make_payment_link":
     "The order's row `for no key update` first, with nothing in hand; then the link's rows (the old one's update, the new one's insert). No advisory lock and no page's row. payment-link-races.test.ts.",
   "platform.withdraw_payment_link":
@@ -114,7 +114,7 @@ const REVIEWED: Record<string, string> = {
   "platform.take_order_money":
     "The rental and its deposit in one call (20270101003690): the order's row `for no key update`, first, with nothing in hand and outside the block that undoes a refused call; then record_payment() and record_deposit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
   "platform.undo_payment":
-    "A payment or deposit typed wrong, taken back (20270101003810): the order's row `for no key update`, first, with nothing in hand; then the row of the order's place `for no key update`, the cash close's own turnstile, so that an undo and a close of one place take turns. Nothing that holds a place's row waits for an order's. No advisory lock.",
+    "A payment or deposit typed wrong, taken back (20270101004090): the order's row `for no key update`, first, with nothing in hand; then the row of the order's place `for no key update`, the cash close's own turnstile, so that an undo and a close of one place take turns. Nothing that holds a place's row waits for an order's. No advisory lock.",
   "platform_private.record_reversal":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.write_off_credit":
@@ -245,7 +245,7 @@ const REVIEWED: Record<string, string> = {
     "The trigger of the customer's delete, which holds the customer's row `for update`: then outbox rows alone, in id order. The sender takes customers before outbox rows and never waits for either (root CLAUDE.md, the booking mails).",
   "platform.send_booking_canceled":
     "The shop's lock for presses (`1a05`), first, with nothing in hand; the order's row `for no key update`; then the insert of one outbox row (3.9).",
-  // ---- The order's mails (20270101003930).
+  // ---- The order's mails (20270101004070).
   "platform_private.one_press_at_a_time":
     "The shop's lock for presses of Send (`1a05`, before class 1): only send_order_mail() and send_booking_canceled() call it, first, so nothing that holds another lock waits for it. Root CLAUDE.md, the order's mails.",
   "platform.send_order_mail":
@@ -388,7 +388,7 @@ const REVIEWED_PUBLIC: Record<string, string> = {
 
   // ---- The payment engine (20270101003950). No provider is asked under a lock.
   "public.open_payment_page":
-    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update; for a payment link last the line that says which link it was opened from (20270101003980). No advisory lock and no other row. payment-engine-open.test.ts.",
+    "The order's row for no key update, then the shop's account's row for share (whoever ends an account holds that row and waits for no other), then start_payment_page() (above), which takes the order's again and inserts the page's row, then that row's one update; for a payment link last the line that says which link it was opened from (20270101004080). No advisory lock and no other row. payment-engine-open.test.ts.",
   "public.payment_pages_to_look_at":
     "Page rows only, for no key update skip locked, with nothing else in hand: it never waits, and two timers never get the same page. payment-engine-timer.test.ts.",
   "public.payment_accounts_to_ask":
@@ -398,7 +398,7 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   "public.payment_changes_heard":
     "One account's page rows for no key update, in id order, then the account's row by its update. level_payment() holds one page's row and takes no other page's and no account's after it, so the two only take turns. No order's row.",
 
-  // ---- The agreement by link (20270101003840).
+  // ---- The agreement by link (20270101004050).
   "public.sign_agreement_link":
     "The order's row `for no key update` first, with nothing in hand; then the link's row the same way, read again; then what platform_private.sign_agreement_core() takes (the order's row again, its customer's `for key share`, the agreement's insert); last the link's update. An unknown link takes only the rows of take_try() and clear_old_tries().",
 };

@@ -1,6 +1,6 @@
 /**
  * Shared by the agreement link's tests (migration
- * 20270101003840_platform_agreement_link): our server's secret, the two
+ * 20270101004050_platform_agreement_link): our server's secret, the two
  * doors as our server calls them, and staff's three functions.
  */
 import { randomBytes } from "node:crypto";

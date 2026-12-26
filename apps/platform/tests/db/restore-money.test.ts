@@ -1,6 +1,6 @@
 /**
  * An order that was canceled and restored comes back with its money
- * (20270101003830): what was kept at the cancel counts as paid again, in the
+ * (20270101004040): what was kept at the cancel counts as paid again, in the
  * ledger's own way (a "reversal" of each write-off), nothing is deleted; a
  * refund that was given stays given. The deposit's side is in
  * deposit-rule.test.ts.

@@ -1,6 +1,6 @@
 /**
  * Restore and an early pickup against other calls at the same instant
- * (20270101003800): one of the two wins, nothing is half-written, a bike is
+ * (20270101004030): one of the two wins, nothing is half-written, a bike is
  * never on two orders, and no deadlock.
  */
 import { randomUUID } from "node:crypto";

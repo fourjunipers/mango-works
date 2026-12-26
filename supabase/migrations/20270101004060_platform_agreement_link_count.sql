@@ -1,7 +1,7 @@
 -- The rental agreement by link: a shop's limit of 100 links counts the links
 -- that still work, as agreement_link_state() says, and no others.
 --
--- Created again, from 20270101003840 (checksum below), with that one line
+-- Created again, from 20270101004050 (checksum below), with that one line
 -- more: platform.make_agreement_link(). Its owner, grants and settings stay.
 --
 -- LOCKS: as before (root CLAUDE.md, The agreement by link). The count reads

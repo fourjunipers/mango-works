@@ -1,5 +1,5 @@
 /**
- * The payment link when two things happen at once (migration 20270101003980):
+ * The payment link when two things happen at once (migration 20270101004080):
  * two tablets make one, two people press one, and a press meets the counter.
  * Everything takes the order's row first, so they take turns there.
  */

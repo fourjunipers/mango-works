@@ -1,5 +1,5 @@
 // Restore of a booking of the shop's page, and a pickup before the booked
-// start (20270101003800), in a browser against the built app on the new
+// start (20270101004030), in a browser against the built app on the new
 // stack: on a phone (375) and a desktop, in English and in Thai. The shop is
 // made here and taken away after.
 import { randomUUID } from "node:crypto";

@@ -1,6 +1,6 @@
 /**
  * A price typed by staff belongs to one line and never moves to another model
- * (one-order-page plan, 14.9; Mark, 25 Dec 2026; migration 20270101003770).
+ * (one-order-page plan, 14.9; Mark, 25 Dec 2026; migration 20270101004000).
  *
  * A swap to another model takes the new bike's list price, with the coupon
  * and the returning-customer discount as before; a swap within the model
@@ -308,7 +308,7 @@ describe("what the database refuses", () => {
 describe("the function", () => {
   const file = readFileSync(
     fileURLToPath(
-      new URL("../../../../supabase/migrations/20270101003770_platform_typed_price_swap.sql", import.meta.url),
+      new URL("../../../../supabase/migrations/20270101004000_platform_typed_price_swap.sql", import.meta.url),
     ),
     "utf8",
   ).replace(/\r\n/g, "\n");

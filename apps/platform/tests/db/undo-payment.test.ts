@@ -1,5 +1,5 @@
 /**
- * platform.undo_payment() (20270101003810): staff typed 5,000 instead of 500
+ * platform.undo_payment() (20270101004090): staff typed 5,000 instead of 500
  * and take it back, so that the books are as if it had never been typed.
  * MONEY. documents-and-emails.md, part 2.2; each line of its "Allowed only
  * if" has its own test here, but for the cash close and the day, which are in

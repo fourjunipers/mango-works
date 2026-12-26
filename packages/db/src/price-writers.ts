@@ -9,8 +9,8 @@
  * type an extra charge (20270101002950) are revoked by
  * supabase/neon-only/20270101002960_platform_staff_charge_grants.sql, and were
  * never the service role's: a charge typed by a person has their name. The
- * same goes for the pencil on a saved line (20270101003790, revoked by
- * supabase/neon-only/20270101003795_platform_saved_price_grants.sql).
+ * same goes for the pencil on a saved line (20270101004020, revoked by
+ * supabase/neon-only/20270101004025_platform_saved_price_grants.sql).
  *
  * The one list (row 5.3): the app's factory (@mango/db/price-writer), its
  * callers, the database tests (through @mango/db/testing) and a check that

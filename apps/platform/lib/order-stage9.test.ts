@@ -37,7 +37,7 @@ import th from "../messages/th.json";
 const fmt = { time: (iso: string) => `T(${iso})`, money: (m: number) => `M(${m})` };
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-describe("restore of an online booking (20270101003800)", () => {
+describe("restore of an online booking (20270101004030)", () => {
   const f = { time: (s: string) => s, money: (n: number) => String(n) };
   it("names the bike that is missing", () => {
     const words = refusalWords(

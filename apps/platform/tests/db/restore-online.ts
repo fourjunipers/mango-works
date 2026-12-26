@@ -1,5 +1,5 @@
 /**
- * Shared by the restore tests (20270101003800): a booking of the shop's own
+ * Shared by the restore tests (20270101004030): a booking of the shop's own
  * page, made and confirmed by the server as the page does it.
  */
 import type { TestTenant } from "./helpers";

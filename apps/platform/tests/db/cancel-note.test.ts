@@ -115,7 +115,7 @@ describe("the reason of a cancel, in the shop's own words", () => {
       sqlValue(`select string_agg(p.proname, ',' order by p.proname) from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('platform', 'platform_private', 'public') and p.prosrc like '%cancel_note%';`),
-    // reserve_core() empties it when it restores a booking (20270101003800).
+    // reserve_core() empties it when it restores a booking (20270101004030).
     ).toBe("cancel_order,reserve_core,restore_order");
   });
 });

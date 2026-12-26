@@ -1,6 +1,6 @@
 /**
  * The rental agreement by link (migration
- * 20270101003840_platform_agreement_link): making a link, what stands behind
+ * 20270101004050_platform_agreement_link): making a link, what stands behind
  * it, how long it is good, signing with it, and the limits. The rows of the
  * plan's table "The secret" and of "Guessing and flooding" (customer-page.md,
  * chapter 8) each have a test named after them. Shops and people are made up.

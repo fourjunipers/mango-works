@@ -28,7 +28,7 @@ Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the windo
 
 ## Papers and late rentals by email, Messages on the order (branch `platform/email-papers`, 26 Dec 2026)
 
-Part 3.2 of the plan for documents and emails. One migration, `20270101003930_platform_order_mails.sql`. **Sending is off everywhere, and while it is off none of this shows.**
+Part 3.2 of the plan for documents and emails. One migration, `20270101004070_platform_order_mails.sql`. **Sending is off everywhere, and while it is off none of this shows.**
 
 - **"Send by email"** on a paper (after Print) and on a signed agreement (after "Show PDF"): the window shows the address large, one press sends one email with the PDF. The PDF is drawn at the send and stored nowhere; the outbox keeps its name and SHA-256. A paper by email always says COPY until the accountant has answered (Korn 23).
 - **It goes to the address that was on the screen, of the customer the paper was made for, or nowhere.** Asked at the press and again just before the send. An agreement whose details differ from the record goes only after "checked".
@@ -66,7 +66,7 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 
 ## 26 Dec 2026: Payment link (branch `platform/payment-link`, not merged)
 
-Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101003980` (its number may change at the join). Pretend provider only; without payment settings or a payment account for the shop nothing shows.
+Part 6b of card payments, on `4f48e74` with engine-5. Migration `20270101004080` (its number may change at the join). Pretend provider only; without payment settings or a payment account for the shop nothing shows.
 
 - **For staff:** "Payment link" under "Take payment" on a booked order: everything open, a percentage of the order, or an amount of their own, never above what is open and never the deposit. The window shows the QR code, "Copy link", "Send", until when it lives and "Withdraw", and turns green when it is paid. Opened again it shows the same link.
 - **How long:** until all it asks for is paid, at most 30 days (Mark, 25 Dec 2026). Withdrawn, or the order no longer reserved (canceled, archived, a draft again): it ends at once and for good. One living link for each order; a new one ends the old one. An order reserved again needs a new link.
@@ -171,7 +171,7 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 
 ## 26 Dec 2026: Restore an online booking, and a pickup before the start (branch `platform/restore-early`, not merged; stands on `platform/third-join`)
 
-Migration `20270101003800` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
+Migration `20270101004030` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
 
 What happened before:
 
@@ -188,17 +188,17 @@ What happened before:
 - **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
 - **At the join with the booking mails** (`20270101003910`): its trigger queues nothing for an order that goes from `canceled` to `booked`, so a restore still sends no mail.
 - **Browser tests**: `e2e-built/restore-early.spec.ts`; the split in `ci.yml` counts its 2 tests (462 in all).
-- **Its money** (Mark, 26 Dec 2026; `20270101003830`, which makes `order_deposits()` and `restore_order()` again and adds `platform_private.restore_money()`):
+- **Its money** (Mark, 26 Dec 2026; `20270101004040`, which makes `order_deposits()` and `restore_order()` again and adds `platform_private.restore_money()`):
   - What was kept after the cancel ("Keep the money") counts as paid again, on both kinds of restore: a `reversal` row for each write-off, nothing deleted. The window says so before the press. A refund stays given. What was kept before the cancel stays kept.
   - Sales: the money counts on the day it was paid, as before; "Credit kept" has +1,000 on the day of the cancel and −1,000 on the day of the restore. The cash close doesn't move and no paper is made.
   - A deposit that ended (a card hold let go) or was kept before the last restore covers its bikes no more and is asked again. Never restored: every number as it was; a hold that ran out is still never asked twice.
   - The warning "order canceled" of a payment that counts again is settled by the person who restores, note "Restored". Restored by the server: the line stays, because a settled line names a person.
-- **At the join with "undo payment"** (`20270101003810`): both make `order_deposits()` again. This branch adds the CTEs `restored` and `since`, reads `since` instead of `sources` in `split`, and adds one condition to its `firm_and_kept` (all marked RESTORE); that branch changes `sources` alone.
+- **At the join with "undo payment"** (`20270101004090`): both make `order_deposits()` again. This branch adds the CTEs `restored` and `since`, reads `since` instead of `sources` in `split`, and adds one condition to its `firm_and_kept` (all marked RESTORE); that branch changes `sources` alone.
 - **Red before this branch, not fixed here**: `order-display-333.test.ts`, "G1": its list of later migrations that define `order_view()` doesn't name `20270101003740` (the deposit rule).
 
 ## 26 Dec 2026: rental agreement E1, by link on the customer's own phone (branch `platform/agreement-link`)
 
-Not merged; on top of the third join (`1ff103b`). Migration `20270101003840_platform_agreement_link.sql`.
+Not merged; on top of the third join (`1ff103b`). Migration `20270101004050_platform_agreement_link.sql`.
 
 - **What it is:** "Send to the customer's phone" on the order's Agreement card makes a link, shown once. The customer opens `/agreement#<secret>`, reads and signs without a sign-in; the details are empty, whatever the shop knows. The first functions a person without a sign-in can write a shop's books through: `public.show_agreement_link()` and `public.sign_agreement_link()`, which also ask for our server's secret.
 - **One way of signing.** The link is a second door to `sign_agreement_core()`; that and `agreement_offer_core()` are unchanged. "Given by" is whoever made the link.
@@ -207,14 +207,14 @@ Not merged; on top of the third join (`1ff103b`). Migration `20270101003840_plat
 - **Off without `AGREEMENT_DB_SECRET`** (and `MW_SITE_URL`): no button, and `/agreement`, `/agreement/read`, `/agreement/sign` answer "not found". To switch a site on: the setting, and its SHA-256 as a row `agreement` in `platform_private.server_secrets`, as file storage's.
 - **Differs from the plan:** a chat's link preview sees "Rental agreement" and not the shop's name, because the server doesn't know the shop before the part after the # arrives. Tries by network address are kept as a keyed hash and go after 2 days, as every try (`clear_old_tries()`), not after one.
 - **The name in red** forgives capitals, spaces, marks on letters (Müller, Muller) and the last name first, nothing else; ø and ł are other letters. An order without a name is said in red too.
-- **100 working links a shop** (migration `20270101003845_platform_agreement_link_count.sql`): one that is over in any way isn't counted.
+- **100 working links a shop** (migration `20270101004060_platform_agreement_link_count.sql`): one that is over in any way isn't counted.
 - **Another secret in the database than on the server:** before a link is made the server asks the database once (`secretProblem()`); if they differ none is made, staff read "This isn't set up yet", and the log names the setting.
 - **No shop can have the address "agreement"** (`tenants_slug_not_agreement_check`).
 - **Not here:** photos through the link (E2), the passport number, the copy in Drive, emails.
 
 ## 26 Dec 2026: Undo a payment (branch `platform/undo-payment`, not merged; stands on `platform/third-join-4`)
 
-Part 2.2 of `documents-and-emails.md`. Migration `20270101003810`.
+Part 2.2 of `documents-and-emails.md`. Migration `20270101004090`.
 
 - **What it does:** an owner or a manager takes back a payment or a deposit that staff typed wrong, whole, on its own business day at its place and before that place's cash close. Balances, drawer, Sales and the deposit's sum are as before it; its paper is canceled, with no credit note, and its number stays used. "Undo" stands on the payment's own row (a deposit's in the Security deposit card), then one question. History says who and when.
 - **`platform.undo_payment()`** writes one row (a refund or a deposit given back, `typed_wrong`), under the order's row and then the place's row, which the cash close takes too. **`platform_private.undo_refusal()`** is the one place that says whether an entry may be undone; `platform.undoable_payments()` asks it for the page.
@@ -243,7 +243,7 @@ Staff take the rental and the deposit in one window and one press, through `plat
 
 ## 26 Dec 2026: The pencil on a saved order (branch `platform/saved-prices`, not merged; stands on `typed-price-2`)
 
-Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, and `supabase/neon-only/20270101003795` for its grant.
+Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101004020`, and `supabase/neon-only/20270101004025` for its grant.
 
 - **The price of a bike or gear line of a reserved or running order** can be typed on the order page, paid or not. Nothing is priced again: `changeLinePrice()` (`apps/platform/lib/line-price-change.ts`) works the line out from the price typed and what is stored; every other line, the coupon's part, the seasons and the deposit stay. A charge with no money is written again, any other stays with a difference beside it.
 - **`platform.change_line_price()`** stores it; `store_charges()` is as it was. The page's figures are compared before the store (`total_changed`), every live charge and its money under the lock (`charges_changed`).
@@ -256,10 +256,10 @@ Piece G2 of the one-order-page plan (14.3 to 14.6). Migration `20270101003790`, 
 
 Pieces G0 and G1 of `one-order-page.md` (sections 14.9 and 14.5). G2, the pencil on a saved order, is the part above.
 
-- **A typed price ends with its vehicle** (`20270101003770`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
-- **A typed price may be higher than the list** (`20270101003780`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
+- **A typed price ends with its vehicle** (`20270101004000`, `swap_rental_unit()`). A swap to another model takes the new model's list price, with the coupon and the returning-customer discount as before; a swap within the model keeps the typed price. The swap window says in one line what is not carried. The coupon's share is worked out on the price before the typed one (`priceBeforeChange()` in `@mango/core/price-change`).
+- **A typed price may be higher than the list** (`20270101004010`, `store_charges()` and the table's check). `price_change_num` below 0 is a price above the list: ฿250 to ฿300 is -50/250. At most ten times the price is added (`MOST_ADDED`), so eleven times the price in all: `price_over_limit`. The late charge keeps its own cap (`price_too_high`). With a higher price "keep" stands first at Return early and Change dates, and is what happens when nothing is chosen.
 - **Decisions:** Prorated counts from the price before the typed one. No charge and Manual stay on what was charged. `laterDayOff()` doesn't carry a price above the list: a typed price is carried as the change in force, and a manual swap surcharge must not be.
-- **Deploy order:** each migration before the app. Between `3770` and the app, a swap of a typed price to another model is refused and writes nothing.
+- **Deploy order:** each migration before the app. Between `4000` and the app, a swap of a typed price to another model is refused and writes nothing.
 - **Tests:** `typed-price-swap.test.ts`, `typed-price-higher.test.ts` (helpers in `typed-prices.ts`).
 
 ## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)

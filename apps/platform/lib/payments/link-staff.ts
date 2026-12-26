@@ -24,7 +24,7 @@ const REFUSALS: readonly string[] = [
   "not_allowed", "nothing_to_pay", "overpayment", "reserve_first", "order_closed", "no_account", "try_again",
 ] satisfies LinkRefusal[];
 
-/** One of the three functions of 20270101003980, as the signed-in member. */
+/** One of the three functions of 20270101004080, as the signed-in member. */
 async function call<T extends { ok: true }>(db: Db, fn: string, args: object): Promise<T | Refusal> {
   const { data, error } = await db.rpc(fn as never, args as never);
   if (error) {

@@ -9,7 +9,7 @@ import { requireMembership } from "@/lib/session";
 import { isOrderTryAgain } from "@/lib/try-again";
 
 /**
- * Staff's side of the agreement by link (migration 20270101003840): make one,
+ * Staff's side of the agreement by link (migration 20270101004050): make one,
  * withdraw one, and withdraw and erase what was signed with one. Who may is
  * the database's to say.
  */

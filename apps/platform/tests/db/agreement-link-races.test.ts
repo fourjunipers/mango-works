@@ -1,6 +1,6 @@
 /**
  * The agreement's link against what else happens at the same moment
- * (migration 20270101003840): two signatures on one link; Sign against
+ * (migration 20270101004050): two signatures on one link; Sign against
  * Withdraw, a new link, a cancel and a signature on the shop's device, each
  * in both orders where both make sense. Forced as in
  * agreement-races.test.ts: the first is held with its transaction open, the

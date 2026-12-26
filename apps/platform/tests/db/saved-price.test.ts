@@ -1,6 +1,6 @@
 /**
  * The pencil on a saved order (one-order-page plan, 14.3 to 14.6; migration
- * 20270101003790): every row of 14.3, typed through the code the order page
+ * 20270101004020): every row of 14.3, typed through the code the order page
  * runs (confirmLinePrice()) and stored by change_line_price().
  *
  * The plan's bikes: a Click at ฿250 a day, a CB500X at ฿1,100, an ADV at

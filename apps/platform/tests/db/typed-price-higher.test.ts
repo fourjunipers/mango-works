@@ -1,6 +1,6 @@
 /**
  * A price typed by staff may be higher than the list (one-order-page plan,
- * 14.5; Mark, 25 Dec 2026; migration 20270101003780): the change's fraction
+ * 14.5; Mark, 25 Dec 2026; migration 20270101004010): the change's fraction
  * has a sign, at most ten times the price is added, and with a higher price
  * "keep" stands first when the rental gets shorter.
  *
@@ -449,14 +449,14 @@ describe("the function", () => {
     return text.slice(at, text.indexOf("$function$;", at));
   };
   const was = body(read("20261215000100_platform_late_charge_change.sql"));
-  const now = body(read("20270101003780_platform_typed_price_higher.sql"));
+  const now = body(read("20270101004010_platform_typed_price_higher.sql"));
 
   it("in force is the migration's body; the guard names the one before", () => {
     const fn = "platform_private.store_charges(uuid,uuid,text,jsonb,uuid[],integer,boolean,text[])";
     expect(sqlValue(`select md5(prosrc) from pg_proc where oid = '${fn}'::regprocedure;`)).toBe(
       createHash("md5").update(now).digest("hex"),
     );
-    expect(read("20270101003780_platform_typed_price_higher.sql")).toContain(
+    expect(read("20270101004010_platform_typed_price_higher.sql")).toContain(
       createHash("md5").update(was).digest("hex"),
     );
   });
