@@ -28,7 +28,7 @@ The card shows your shop's default location. If you have more than one, press th
 
 - **Opening float** (the cash left at the last close)
 - plus **Cash received**
-- less **Cash refunds**
+- less **Cash refunds**, and less **Payment undone** when a payment typed wrong was undone
 - less **Cash paid out**
 - less **Cash collected**
 - plus **Cash deposits taken**

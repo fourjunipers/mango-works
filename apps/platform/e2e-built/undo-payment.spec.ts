@@ -9,8 +9,9 @@ import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
 import en from "../messages/en.json" with { type: "json" };
+import th from "../messages/th.json" with { type: "json" };
 import { makePeople, removePeople, thb, type People, type Role } from "./cash-shop";
-import { charge } from "./papers-shop";
+import { charge, papersOn } from "./papers-shop";
 import { SalesShop } from "./sales-shop";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -38,7 +39,7 @@ async function go(page: Page, order: string) {
   await expect(summary(page)).toBeVisible();
 }
 /** One of the ledger's functions as a member of the shop: the id of the row it wrote. */
-async function by(who: Role, fn: string, asked: object): Promise<string> {
+async function by(who: Role, fn: string, asked: object, cash = true): Promise<string> {
   return withLocalStackDb(async (c) => {
     await c.query("begin");
     await c.query("select set_config('request.jwt.claims', $1, true)", [
@@ -46,7 +47,7 @@ async function by(who: Role, fn: string, asked: object): Promise<string> {
     ]);
     const { rows } = await c.query<{ a: { ok: boolean; payment_id: string } }>(
       `select platform.${fn}($1, $2::jsonb) as a`,
-      [shop.id, JSON.stringify({ method: "cash", idempotency_key: randomUUID(), ...asked })],
+      [shop.id, JSON.stringify({ ...(cash ? { method: "cash" } : {}), idempotency_key: randomUUID(), ...asked })],
     );
     await c.query("commit");
     if (!rows[0]!.a.ok) throw new Error(JSON.stringify(rows[0]!.a));
@@ -54,9 +55,9 @@ async function by(who: Role, fn: string, asked: object): Promise<string> {
   });
 }
 /** Money typed by a member of staff. */
-const typed = (order: string, kind: "payment" | "deposit_in", baht: number) =>
+const typed = (order: string, kind: "payment" | "deposit_in", baht: number, method = "cash") =>
   kind === "payment"
-    ? by("staff", "record_payment", { order_id: order, amount: thb(baht) })
+    ? by("staff", "record_payment", { order_id: order, amount: thb(baht), method })
     : by("staff", "record_deposit", { order_id: order, amount: thb(baht), kind });
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
@@ -101,6 +102,54 @@ for (const width of [375, 1280])
     await shot(page, `after-th-${width}`);
     expect(errors).toEqual([]);
   });
+
+for (const width of [375, 1280])
+  test(`${width} px: a credit card payment with a paper: the window says what staff still do by hand`, async ({ browser }) => {
+    await papersOn(shop);
+    const anna = await shop.order("Anna Smith");
+    await charge(shop, anna.id, 7500);
+    await typed(anna.id, "payment", 5000, "terminal");
+    const { page, errors } = await shop.open(browser, "manager", width);
+    await go(page, anna.id);
+    await undo(page).click();
+    const ask = page.getByRole("dialog");
+    await expect(ask).toContainText(u.bank);
+    await expect(ask).toContainText(u.paper);
+    expect(await wide(page), "nothing runs off the side").toBeLessThanOrEqual(0);
+    await shot(page, `ask-card-${width}`);
+    await ask.getByRole("button", { name: en.OrderActions.back }).click();
+    await page.context().addCookies([
+      { name: localeCookie, value: "th", url: test.info().project.use.baseURL! },
+    ]);
+    await page.reload();
+    await main(page).getByRole("button", { name: th.OrderActions.undo.undo, exact: true }).click();
+    await expect(ask).toContainText(th.OrderActions.undo.bank);
+    await expect(ask).toContainText(th.OrderActions.undo.paper);
+    expect(await wide(page), "nor in Thai").toBeLessThanOrEqual(0);
+    await shot(page, `ask-card-th-${width}`);
+    expect(errors).toEqual([]);
+  });
+
+test("the Cash page, the close and Sales name an undo by its own name", async ({ browser }) => {
+  const anna = await shop.order("Anna Smith");
+  await charge(shop, anna.id, 7500);
+  await by("owner", "undo_payment", { payment_id: await typed(anna.id, "payment", 5000) }, false);
+  await by("owner", "undo_payment", { payment_id: await typed(anna.id, "deposit_in", 2000) }, false);
+  const { page, errors } = await shop.open(browser, "owner", 375);
+  for (const [path, name, lines] of [
+    ["cash", "cash", en.Cash.lines],
+    ["cash/close", "close", en.Cash.lines],
+    ["reports/sales", "sales", en.Reports.line],
+  ] as const) {
+    await page.goto(`/${shop.slug}/${path}`);
+    await expect(main(page)).toContainText(lines.payment_undone);
+    await expect(main(page)).toContainText(lines.deposit_undone);
+    expect(await wide(page), path).toBeLessThanOrEqual(0);
+    await page.getByText(lines.deposit_undone).first().scrollIntoViewIfNeeded();
+    await shot(page, `undone-${name}`);
+  }
+  expect(errors).toEqual([]);
+});
 
 test("a deposit is undone in its own card; staff see no Undo", async ({ browser }) => {
   const anna = await shop.order("Anna Smith");

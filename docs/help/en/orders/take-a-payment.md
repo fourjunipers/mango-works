@@ -56,7 +56,7 @@ The payment stays in the list, crossed out and marked **Undone**, and the **Hist
 
 Rental and deposit taken in one press are undone one by one. For a **Credit card** payment, cancel it on the bank's terminal as well.
 
-There is no **Undo** on a payment of another day, after the cash close, after a refund, on money kept from a deposit, on an online payment, or on an archived order. Give the money back with a refund instead. A refund itself can't be undone.
+There is no **Undo** on a payment of another day, after the cash close, after a refund, on money kept from a deposit, on an online payment, or on an archived order. Give the money back with a refund instead. A refund itself can't be undone. When a newer deposit is on the order, undo that one first.
 
 ## Common problems
 
