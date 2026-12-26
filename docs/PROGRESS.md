@@ -24,7 +24,7 @@ Part C3 of the customer page's plan. Migration `20270101003850`; its number chan
 5. **A signature never waits for Drive:** the copy is made after the answer has gone out (`lib/files/agreement-copy-soon.ts`).
 6. **Known, left as it is:** a copy that the shop itself deletes in Drive is neither noticed nor made again; the page of what "Delete customer" erases counts the photos, not the copies ("… files are being deleted from Google Drive" counts both); "Check now" makes no copies, the hourly work does.
 7. **The hourly run moved** from `lib/files/work.ts` to `lib/files/storage-work.ts`, so that only the two routes that draw a PDF carry the fonts (`next.config.ts`).
-8. **Who may call what,** before and after the migration: five functions and one table are new, nobody's right on anything that was there changed. 534 functions, aggregate `f7b51103274f4e798f9fc642b747fd04` (the functions of `platform` and `platform_private`, and those of `public` that ask for the server's password), a new stack from nothing.
+8. **Who may call what,** before and after the migration: five functions and one table are new, nobody's right on anything that was there changed. 534 functions, aggregate `f7b51103274f4e798f9fc642b747fd04` (the functions of `platform` and `platform_private`, and those of `public` that ask for the server's password), line by line the same count and sum on a new stack and on a Supabase stack, both from nothing (161 migrations).
 
 ## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
 
