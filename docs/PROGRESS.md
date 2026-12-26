@@ -73,6 +73,20 @@ On top of the third join with the deposit rule (`18e852f`). Nothing a shop sees 
 - **Amounts on the sheet** are written short (`formatMoneyShort()` in `lib/money.ts`: "฿2,750"); everywhere else as before.
 - **Left out until there is a function for it**: the pencil on a saved line's price, a held order back to draft, "Hold instead" and a discount on a reserved order.
 
+## 25 Dec 2026: The refund window (branch `platform/refund-window`, not merged; stands on `pay-window-3` and `refund-4`)
+
+Staff give money back on an order in one window and one press, through `platform.refund_order()`; the order costs that much less and nothing is owed again. No migration.
+
+- **The window**: `apps/platform/components/order/refund-form.tsx`; its rules, pure, in `lib/refund-limit.ts` (the lines, "At most", the request and its key) and `lib/refund-way.ts` (the payment and the way); its calls `refundOrder()` and `readRefundSum()` in the order page's `actions.ts`. It reads the order each time it opens and sends what it showed: `lowers`, `total`, `credit`.
+- **An old screen**: `credit_changed` keeps the window open with the new numbers and what was typed; nothing is sent again by itself. A lost answer stays the page's (`lib/lost-answer.ts`): the same request, the same key.
+- **"At most"** is worked out in the window; where what was paid too much lies on a kept deposit, only the database knows, and its own limit (`refund_exceeds_payment`) then wins.
+- **Refund stands in the dots** whenever something was paid and the order isn't archived. Whoever may not refund reads "Ask a manager to refund it.", also when they may keep the money.
+- **`credit_applied` rows** are left out of History, as they already were of the payments.
+- **Where the function differs from the plan (18.3, row 7c)**: what was paid too much by that very card goes back by card; only when it lies on another payment is the card refused (`terminal_credit_elsewhere`).
+- **Missing in the database, not built**: `order_view` doesn't say which credit charge a refund made, so among the order's charges it reads as a difference, not as "Refund".
+- **Red before this branch, not fixed here**: `tests/db/papers-buyer-races.test.ts`, "a deposit's slip made while the customer is deleted keeps no address": it takes a deposit on an archived order, which `record_deposit()` now refuses (`order_archived`). The test needs another way to its slip.
+- **Gone**: the two-step warning, `refund-owed.tsx`, `refundCredit()`. The app no longer calls `record_refund()`; `refund_order()` does.
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.

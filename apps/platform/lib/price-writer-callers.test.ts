@@ -129,7 +129,7 @@ const ORDER_FUNCTIONS = Object.keys({
   edit_return_time: 1,
   change_late_charge: 1,
   take_order_money: 1,
-  record_refund: 1,
+  refund_order: 1,
   record_deposit: 1,
   write_off_credit: 1,
   save_customer: 1,

@@ -77,12 +77,7 @@ export function ProductSearch({
   /** The shop saves an order short: Enter adds what has 0 free too. */
   overbooks?: boolean;
 }) {
-  const t = useTranslations("NewOrderForm");
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
   const [free, setFree] = useState<Record<string, number | null>>({});
-  const input = useRef<HTMLInputElement>(null);
-  const productKeys = searchKeys("product-results");
 
   useEffect(() => {
     let live = true;
@@ -94,20 +89,54 @@ export function ProductSearch({
     };
   }, [slug, locationId, dates.pickupAt, dates.returnAt]);
 
+  return (
+    <ProductSearchField
+      products={products}
+      free={{ ...free, ...left }}
+      onPick={onPick}
+      plates={chosen && { slug, locationId, dates, chosen }}
+      overbooks={overbooks}
+    />
+  );
+}
+
+/** The field and its list, for counts that are there already (`free`). */
+export function ProductSearchField({
+  products,
+  free,
+  onPick,
+  plates: asked,
+  overbooks = false,
+}: {
+  products: SearchProduct[];
+  /** Null: nothing to count; missing: not counted yet. */
+  free: Record<string, number | null>;
+  onPick: (p: SearchProduct) => void;
+  /** The sheet: free plates under each model, and Enter adds (`chosen` of ProductSearch). */
+  plates?: {
+    slug: string;
+    locationId: string;
+    dates: { pickupAt: string; returnAt: string };
+    chosen: ReadonlySet<string>;
+  };
+  overbooks?: boolean;
+}) {
+  const t = useTranslations("NewOrderForm");
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const productKeys = searchKeys("product-results");
   const shown = searchedProducts(products, query);
-  const countOf = (p: SearchProduct) => (p.id in left ? left[p.id] : free[p.id]);
-  const wanted = (p: SearchProduct) => ({ productId: p.id, ...dates });
+  const wanted = (p: SearchProduct) => ({ productId: p.id, ...asked!.dates });
   const bikes = useBikeLists(
-    slug,
-    locationId,
-    chosen && open
-      ? shown.filter((p) => p.type === "vehicle" && (left[p.id] ?? free[p.id] ?? 0) > 0).map(wanted)
-      : [],
+    asked?.slug ?? "",
+    asked?.locationId ?? "",
+    asked && open ? shown.filter((p) => p.type === "vehicle" && (free[p.id] ?? 0) > 0).map(wanted) : [],
     0,
   );
   const platesOf = (p: SearchProduct, count: number | null | undefined) => {
-    const list = chosen && p.type === "vehicle" && count ? bikes.of(wanted(p)) : undefined;
-    return list?.ok ? freePlates(list.bikes, chosen!, count) : null;
+    const list = asked && p.type === "vehicle" && count ? bikes.of(wanted(p)) : undefined;
+    return list?.ok ? freePlates(list.bikes, asked!.chosen, count) : null;
   };
   const pick = (p: SearchProduct) => {
     onPick(p);
@@ -140,9 +169,9 @@ export function ProductSearch({
           }}
           onKeyDown={(e) => {
             // Only what somebody typed: Enter in the empty field adds nothing.
-            if (chosen && e.key === "Enter" && !e.nativeEvent.isComposing && open && query.trim() && shown[0]) {
+            if (asked && e.key === "Enter" && !e.nativeEvent.isComposing && open && query.trim() && shown[0]) {
               e.preventDefault();
-              if (enterAdds(countOf(shown[0]), overbooks)) pick(shown[0]);
+              if (enterAdds(free[shown[0].id], overbooks)) pick(shown[0]);
             } else productKeys.onInputKeyDown(e);
           }}
         />
@@ -155,7 +184,7 @@ export function ProductSearch({
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {
-            const count = countOf(p);
+            const count = free[p.id];
             const plates = platesOf(p, count);
             return (
               <li key={p.id}>

@@ -5,11 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  cardRefusal,
   choosePayment,
   chooseWay,
+  mayRefundByCard,
   refundablePayments,
   refundNeedsPayment,
+  refundRows,
   refundStart,
   type RefundablePayment,
 } from "./refund-way";
@@ -64,8 +65,12 @@ describe("the payment and the way follow each other", () => {
     expect(chooseWay("terminal", "cash", two)).toEqual({ paymentId: "", method: "terminal" });
     expect(chooseWay("terminal", "card2", two)).toEqual({ paymentId: "card2", method: "terminal" });
   });
-  it("cash back for a card payment stays possible", () => {
-    expect(chooseWay("cash", "card", list)).toEqual({ paymentId: "card", method: "cash" });
+  it("the card left again: Automatically, so nobody is asked about a payment they didn't choose", () => {
+    expect(chooseWay("cash", "card", list)).toEqual({ paymentId: "", method: "cash" });
+  });
+  it("another payment stays chosen when the way changes", () => {
+    const deposit = pay("deposit", "deposit", 1);
+    expect(chooseWay("transfer", "deposit", [deposit, card])).toEqual({ paymentId: "deposit", method: "transfer" });
   });
   it("by card with no payment named can't be sent", () => {
     expect(refundNeedsPayment("terminal", "", list)).toBe(true);
@@ -73,15 +78,31 @@ describe("the payment and the way follow each other", () => {
     expect(refundNeedsPayment("terminal", "card", list)).toBe(false);
     expect(refundNeedsPayment("cash", "", list)).toBe(false);
   });
-  it("Credit card on a payment it didn't take: said, with how that one was paid; nothing for another way", () => {
-    const by = (paymentId: string, method: "terminal" | "cash") => ({ paymentId, method });
-    expect(cardRefusal(by("card", "terminal"), "cash", list)).toEqual({ paid: "cash", credit: true });
-    expect(cardRefusal(by("cash", "terminal"), null, list)).toEqual({ paid: "cash", credit: false });
-    expect(cardRefusal(by("card", "terminal"), null, list)).toBeNull();
-    expect(cardRefusal(by("", "terminal"), null, list)).toBeNull();
-    expect(cardRefusal(by("card", "terminal"), "card", list)).toBeNull();
-    expect(cardRefusal(by("card", "cash"), "cash", list)).toBeNull();
-    expect(cardRefusal(by("x", "terminal"), null, [pay("x", null, 1)])).toEqual({ paid: "other", credit: false });
+  it("a card payment with nothing left is no way to refund by card", () => {
+    const spent = pay("spent", "terminal", 0);
+    expect(mayRefundByCard([cash, spent])).toBe(false);
+    expect(mayRefundByCard(list)).toBe(true);
+    expect(chooseWay("terminal", "", [spent, card])).toEqual({ paymentId: "card", method: "terminal" });
+    expect(refundNeedsPayment("terminal", "spent", [spent, card])).toBe(true);
+  });
+});
+
+describe("the rows of \"Refund of\" (18.2)", () => {
+  const deposit = pay("deposit", "deposit", 150_000);
+  const rows = (list: RefundablePayment[], method: "cash" | "terminal" = "cash", paymentId = "") =>
+    refundRows(list, { paymentId, method });
+  it("ordinary payments are no choice: no list at all", () => {
+    expect(rows([cash, pay("cash2", "transfer", 1)])).toBeNull();
+    expect(rows([pay("spent", "terminal", 0), pay("gone", "deposit", 0)])).toBeNull();
+  });
+  it("Automatically, each card payment and each kept deposit with money left", () => {
+    expect(rows([cash, card, deposit])).toEqual({ automatically: true, payments: [card, deposit] });
+  });
+  it("by card: only the card payments, no Automatically", () => {
+    expect(rows([cash, card, deposit], "terminal", "card")).toEqual({ automatically: false, payments: [card] });
+  });
+  it("a payment the database named is a row while it is chosen", () => {
+    expect(rows([cash, card], "cash", "cash")).toEqual({ automatically: true, payments: [cash, card] });
   });
 });
 

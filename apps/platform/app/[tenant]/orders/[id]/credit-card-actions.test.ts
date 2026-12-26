@@ -19,7 +19,7 @@ vi.mock("@/lib/order-calls", async (original) => ({
   orderCall: state.call,
 }));
 
-const { recordDeposit, takeOrderMoney, refundCredit } = await import("./actions");
+const { recordDeposit, takeOrderMoney, refundOrder } = await import("./actions");
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const base = { slug: "bsr", orderId: id(1) };
@@ -43,12 +43,33 @@ describe("Credit card in the money actions", () => {
     expect(state.call.mock.calls[0][1]).toBe("take_order_money");
     expect(JSON.stringify(state.call.mock.calls[0][2])).toContain('"method":"terminal"');
   });
+  const refund = { ...money, note: null, lowers: 40_000, total: 75_000, credit: 10_000 };
   it("a refund is sent with its payment; without one nothing is sent", async () => {
-    expect(await refundCredit(base, money)).toEqual(invalid);
-    expect(await refundCredit(base, { ...money, paymentId: "x" })).toEqual(invalid);
+    expect(await refundOrder(base, { ...refund, paymentId: null })).toEqual(invalid);
+    expect(await refundOrder(base, { ...refund, paymentId: "x" })).toEqual(invalid);
     expect(state.call).not.toHaveBeenCalled();
-    await refundCredit(base, { ...money, paymentId: id(3) });
+    await refundOrder(base, { ...refund, paymentId: id(3) });
+    expect(state.call.mock.calls[0][1]).toBe("refund_order");
     expect(JSON.stringify(state.call.mock.calls[0][2])).toContain(`"payment_id":"${id(3)}"`);
+  });
+  it("a refund goes with the three numbers the window showed, and nothing else", async () => {
+    await refundOrder(base, { ...refund, method: "cash", paymentId: null });
+    expect(state.call.mock.calls[0][2]).toEqual({
+      p_tenant_id: "t1",
+      p_request: {
+        order_id: id(1),
+        amount: 50_000,
+        method: "cash",
+        idempotency_key: id(2),
+        lowers: 40_000,
+        total: 75_000,
+        credit: 10_000,
+      },
+    });
+    state.call.mockClear();
+    for (const wrong of [{ lowers: -1 }, { total: 1.5 }, { credit: undefined }])
+      expect(await refundOrder(base, { ...refund, method: "cash", paymentId: null, ...wrong } as never)).toEqual(invalid);
+    expect(state.call).not.toHaveBeenCalled();
   });
   it("a deposit is never sent, taken, given back or kept", async () => {
     for (const kind of ["deposit_in", "deposit_out", "deposit_capture"] as const)

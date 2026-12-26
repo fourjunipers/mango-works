@@ -1,28 +1,9 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { BackLink } from "@/components/back-link";
-import { createClient } from "@mango/db/platform-server";
 import { requireTab } from "@/lib/access";
-import { readOrderAgreements } from "@/lib/agreement/order-data";
-import {
-  readCancelNote,
-  readOrderHistory,
-  readOrderLedger,
-  readOrderView,
-  readUnitRenewals,
-} from "@/lib/order-data";
-import { customerCardProfile } from "@/lib/customers-data";
-import { readHandoverLines } from "@/lib/handover-checks-data";
-import { withLateHours } from "@/lib/late-hours-data";
-import { mayCorrectReading } from "@/lib/roles";
-import { orderViewFrom } from "@/lib/order-view-read";
-import { withStaffCharges } from "@/lib/staff-charges";
-import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
-import { orderPapers } from "@/lib/papers-data";
-import { depositSourcesOf } from "@/lib/order-page";
-import { refundablePayments } from "@/lib/refund-way";
-import { readSavedCounts } from "@/lib/saved-counts-data";
+import { readOrderPage } from "@/lib/order-page-data";
 import { OrderPageClient } from "./order-page-client";
+import { OrderRefused } from "./order-refused";
 
 export async function generateMetadata({
   params,
@@ -45,75 +26,9 @@ export default async function OrderPage({
 }: PageProps<"/[tenant]/orders/[id]">) {
   const { tenant: slug, id } = await params;
   const { membership } = await requireTab(slug, "orders");
-  const tenantId = membership.tenant.id;
-  const t = await getTranslations("OrderActions");
-  const viewed = /^[0-9a-f-]{36}$/i.test(id)
-    ? await readOrderView(tenantId, id)
-    : ({ ok: false, reason: "not_found" } as const);
-  // A late line's hourly part-day, from its stored snapshot (CR4).
-  const read = viewed.ok ? await withLateHours(tenantId, viewed) : viewed;
-  if (!read.ok) {
-    return (
-      <>
-        <BackLink href={`/${slug}/orders`} label={t("page.back")} />
-        <p
-          role="alert"
-          data-testid="order-refused"
-          className="mt-4 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
-        >
-          {read.reason === "not_allowed"
-            ? t("page.notAllowed")
-            : t("page.notFound")}
-        </p>
-      </>
-    );
-  }
-  if (read.order.status === "canceled")
-    read.order.cancel_note = await readCancelNote(tenantId, id);
-  const now = new Date();
-  const order = orderViewFrom(read, now);
-  // Tax and insurance of the vehicles still to be handed over, for the
-  // pickup dialog's warnings (a warning only, never a block).
-  const unitIds = [
-    ...new Set(
-      order.rentals.flatMap((r) =>
-        r.stage === "reserved" && r.unitId ? [r.unitId] : [],
-      ),
-    ),
-  ];
-  const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, savedCounts, agreements] = await Promise.all([
-    readOrderHistory(tenantId, id),
-    readOrderLedger(tenantId, id),
-    readUnitRenewals(tenantId, unitIds),
-    customerId ? customerCardProfile(slug, tenantId, customerId) : null,
-    readHandoverLines(tenantId, id, membership.role),
-    readStaffCharges(tenantId, order),
-    read.order.status === "archived" ? readArchiveAfterDays(tenantId) : null,
-    orderPapers(await createClient(), tenantId, id),
-    // Of a draft's lines, and of an order saved short: what is free now.
-    readSavedCounts(tenantId, read),
-    readOrderAgreements(tenantId, id),
-  ]);
+  const page = await readOrderPage(slug, membership, id);
+  if (!page.ok) return <OrderRefused slug={slug} reason={page.reason} />;
   return (
-    <OrderPageClient
-      slug={slug}
-      read={read}
-      order={withStaffCharges(order, extra.rows, history)}
-      chargeBikes={read.order.status === "booked" ? extra.bikes : []}
-      archiveDays={archiveDays}
-      savedCounts={savedCounts}
-      agreements={agreements}
-      customerProfile={customerProfile}
-      renewals={renewals}
-      handovers={handovers}
-      mayCorrect={mayCorrectReading(membership.role)}
-      history={history}
-      nowIso={now.toISOString()}
-      depositSources={depositSourcesOf(rows)}
-      papers={papers}
-      payments={refundablePayments(rows)}
-      justReserved={(await searchParams).reserved === "1"}
-    />
+    <OrderPageClient {...page.props} justReserved={(await searchParams).reserved === "1"} />
   );
 }
