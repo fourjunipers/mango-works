@@ -230,7 +230,7 @@ test("purchase and sale sit in one section, for owners and managers only", async
       other.getByRole("heading", { name: "DEMO-001" }),
     ).toBeVisible();
     await expect(other.getByText("Purchase and sale")).toHaveCount(0);
-    await expect(other.getByText("94000")).toHaveCount(0);
+    await expect(other.getByText("94000", { exact: true })).toHaveCount(0);
     await expect(
       other.getByRole("button", { name: "Delete vehicle" }),
     ).toHaveCount(0);

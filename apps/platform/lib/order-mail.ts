@@ -40,7 +40,7 @@ export type OrderMessage = {
   /** A paper's number, and which kind it is. */
   code: string | null;
   paper: PaperKindCode | null;
-  /** The paper went, or may have, and was canceled since; and the right one, if there is one. */
+  /** The paper went, or may have, and was canceled since (a signed agreement: withdrawn); and the right paper, if there is one. */
   canceled: boolean;
   instead: { key: string; kind: PaperKindCode; code: string } | null;
   state: Exclude<MailState, "offer" | "no_email">;

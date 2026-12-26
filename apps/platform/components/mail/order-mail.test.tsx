@@ -138,6 +138,12 @@ describe("Messages", () => {
     for (const part of ["Canceled since", "RC-2", "Send by email"]) expect(out).toContain(part);
     expect(now("sent")).not.toMatch(/<details[^>]* open/);
   });
+  it.each([["en", "Withdrawn since"], ["th", "ถูกยกเลิกหลังจากส่ง"]] as const)("a signed agreement withdrawn since: said, with nothing to send in its place (%s)", (locale, word) => {
+    const out = html(<OrderMessages />, mails({ messages: [message({ kind: "agreement", paper: null, code: null, canceled: true })] }), locale);
+    expect(out).toContain(word);
+    expect(out).not.toContain("Canceled since");
+    expect(out).not.toContain("send-by-email");
+  });
   it.each(["en", "th"] as const)("every kind and state has its words (%s)", (locale) => {
     for (const kind of ["end_of_rental", "overdue_staff", "overdue_customer", "booking_confirmed", "booking_new", "booking_canceled", "paper", "agreement"] as const)
       for (const state of ["waiting", "sent", "returned", "unclear", "not_sent"] as const)

@@ -436,7 +436,7 @@ describe("the writers of platform.order_charges (static)", () => {
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
           'record_reversal', 'refund_order', 'take_order_money', 'undo_payment', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(16);
+    expect(timeouts).toHaveLength(17);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 

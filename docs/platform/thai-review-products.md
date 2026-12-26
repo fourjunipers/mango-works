@@ -4748,6 +4748,7 @@ Help, `docs/help/th/orders/sign-the-rental-agreement.md`: the part "บนมื
 | `OrderMail.refusal.no_reply_address` | Your shop has no email address for the customer's answer. Add it in Locations. Nothing was sent. | ร้านของคุณยังไม่มีอีเมลให้ลูกค้าตอบกลับ เพิ่มได้ที่ สาขา ยังไม่ได้ส่งอะไร |
 | `OrderMail.refusal.too_many_today` | Too many emails today. Try again tomorrow. | วันนี้ส่งอีเมลครบจำนวนแล้ว ลองอีกครั้งพรุ่งนี้ |
 | `OrderMail.canceledSince` | Canceled since. | ถูกยกเลิกหลังจากส่ง |
+| `OrderMail.withdrawnSince` | Withdrawn since. | ถูกยกเลิกหลังจากส่ง |
 | `OrderMail.instead` | The right one now: {what} | ฉบับที่ถูกต้องตอนนี้: {what} |
 | `OrderMail.shop.returned` | An email to your shop's own address {email} came back, so alerts may not reach you. | อีเมลที่ส่งถึงอีเมลของร้าน {email} ถูกตีกลับ การแจ้งเตือนอาจไม่ถึงคุณ |
 | `OrderMail.shop.complained` | {email}, your shop's own address, reported an email from us as spam, so alerts may not reach you. | {email} ซึ่งเป็นอีเมลของร้าน แจ้งว่าอีเมลจากเราเป็นสแปม การแจ้งเตือนอาจไม่ถึงคุณ |

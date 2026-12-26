@@ -336,6 +336,10 @@ export function isOnlineChannel(channel: string): boolean {
 export const isOnlineHold = (order: { channel: string; status: string }) =>
   order.channel === "booking_page" && order.status === "held";
 
+/** The deposit's pencil: not on a canceled or archived order, nor while a booking of the shop's own page isn't paid. */
+export const mayEditDeposit = (order: { channel: string; status: string }) =>
+  order.status !== "canceled" && order.status !== "archived" && !isOnlineHold(order);
+
 /**
  * Restore reserves a booking of the shop's own page again at once; any other
  * order comes back as a draft (platform.restore_order()).

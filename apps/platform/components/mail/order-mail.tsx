@@ -244,7 +244,7 @@ function Message({ message: m, timeZone }: { message: OrderMessage; timeZone: st
       </p>
       {m.canceled && (
         <p data-testid="canceled-since">
-          <span className="text-destructive">{t("canceledSince")}</span> {m.instead && t("instead", { what: right })}
+          <span className="text-destructive">{t(m.kind === "agreement" ? "withdrawnSince" : "canceledSince")}</span> {m.instead && t("instead", { what: right })}
         </p>
       )}
       {m.instead && <SendByEmail mailKey={m.instead.key} what={right} />}

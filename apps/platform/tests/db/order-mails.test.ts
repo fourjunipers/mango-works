@@ -11,6 +11,7 @@ import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeTransport } from "@/lib/outbox/transport";
 import type { OutboxStore } from "@/lib/outbox/types";
 import type { LateMail, MailOffer, OrderMails } from "@/lib/order-mail";
+import { signedByLink, withAgreementSecret, withdrawAs } from "./agreement-links";
 import { full, save } from "./agreement-terms";
 import { deleteCustomer, giveOrder } from "./customer-delete";
 import { answered, holdAfter, holdRow, mergeInto, person, waits } from "./customer-merge";
@@ -24,6 +25,7 @@ import { BANGKOK, papers, reissue, saveBuyer, COMPANY, switchOn } from "./papers
 import { booked, rpc, signNow, th } from "./signed-agreements";
 import { pay } from "./staff-charges";
 
+withAgreementSecret();
 let shop: TestTenant;
 let other: TestTenant;
 const HOUR = 3_600_000;
@@ -296,6 +298,42 @@ describe("the signed agreement", () => {
     const { sent } = await run();
     expect(sent.map((e) => [e.to, e.attachment!.name])).toEqual([[[email], expect.stringMatching(/^agreement-\d+\.pdf$/)]]);
     expect(Buffer.from(sent[0]!.attachment!.content, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  /** Signed by a link, checked, and Send pressed for it. */
+  const signedAndPressed = async () => {
+    const o = await signedByLink(shop);
+    const email = address();
+    owner(`update platform.customers set email = '${email}' where id = '${o.customer}';`);
+    const key = `agreement:${o.id}`;
+    if ((await offerOf(o.orderId, key))!.refused === "to_check")
+      expect(await rpc(staff(), "mark_agreement_checked", { p_tenant_id: shop.id, p_agreement_id: o.id })).toMatchObject({ ok: true });
+    expect(await press(o.orderId, { key, email, last: null })).toMatchObject({ ok: true, state: "waiting" });
+    return { ...o, key, email };
+  };
+  const withdrawn = async (id: string) =>
+    expect(await withdrawAs(shop.members.owner.db, shop, id)).toEqual({ ok: true });
+
+  it("withdrawn and erased while its email waits: it isn't sent, and it is offered no more", async () => {
+    const o = await signedAndPressed();
+    await withdrawn(o.id);
+    expect((await run()).sent).toEqual([]);
+    expect(rowsOf(o.orderId).map((r) => r.status)).toEqual(["cancelled"]);
+    const mails = await mailsOf(o.orderId);
+    expect(mails.offers.map((x) => x.key)).not.toContain(o.key);
+    // It never went: nothing to say of it but that.
+    expect(mails.messages).toMatchObject([{ kind: "agreement", state: "not_sent", canceled: false }]);
+    expect(await press(o.orderId, { key: o.key, email: o.email, last: null })).toEqual({ ok: false, reason: "nothing_to_send" });
+  });
+
+  it("withdrawn and erased after it was sent: the message says so, and nothing is offered in its place", async () => {
+    const o = await signedAndPressed();
+    expect((await run()).sent).toHaveLength(1);
+    expect((await mailsOf(o.orderId)).messages).toMatchObject([{ kind: "agreement", state: "sent", canceled: false, instead: null }]);
+    await withdrawn(o.id);
+    const mails = await mailsOf(o.orderId);
+    expect(mails.messages).toMatchObject([{ kind: "agreement", state: "sent", canceled: true, instead: null }]);
+    expect(mails.offers.map((x) => x.key)).not.toContain(o.key);
   });
 
   it("the passport number never reaches an email: neither the record's, nor one that the agreement in the app may show one day", async () => {

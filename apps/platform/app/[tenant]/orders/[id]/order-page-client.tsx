@@ -82,6 +82,7 @@ import {
   type RefusalAnswer,
   type RefusalContext,
   isOnlineHold,
+  mayEditDeposit,
   reservedAgain,
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView, RemoveTarget } from "@/lib/order-view";
@@ -742,12 +743,9 @@ export function OrderPageClient({
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
           onUndoPayment: (payment) => setDialog({ kind: "undo_payment", payment }),
-          // The pencil: for those who may change a price, on an order that is
-          // neither canceled nor archived (the database refuses the rest).
+          // The pencil: for those who may change a price, where the order lets it.
           onEditDeposit:
-            read.may.change_price &&
-            order.status !== "archived" &&
-            order.status !== "canceled"
+            read.may.change_price && mayEditDeposit(order)
               ? () => setDialog({ kind: "deposit_pencil" })
               : undefined,
           onAddCharge:
