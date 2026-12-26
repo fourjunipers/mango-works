@@ -163,6 +163,8 @@ const REVIEWED: Record<string, string> = {
   // Papers 1.3 (20270101003650).
   "platform_private.order_took_money":
     "Whether an order has any payment or deposit row that was not undone: yes or no, no sum.",
+  "platform_private.order_has_papers":
+    "Whether an order has a paper of an entry that was not undone: yes or no, no sum.",
   "platform.reissue_document":
     "Locks the papers' payments; the figures are the old paper's own. No sum.",
 
@@ -286,7 +288,7 @@ describe("who adds up the ledger", () => {
 
 /** Every function that holds a money rule, or an order's place or day. */
 const PINNED: Record<string, string> = {
-  "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
+  "platform.cash_close_preview(uuid,uuid)": "3206bb627654ca60b4827a587d7c43f5",
   "platform.close_cash(uuid,jsonb)": "5ee7ce5c77114f7fc889e61b4db3cce0",
   "platform_private.apply_order_credit(uuid,uuid)":
     "61ab839f5badaffe78f7dbbef3bab0d2",
@@ -596,11 +598,11 @@ describe("every kind of ledger row is decided", () => {
     const given = [
       ...new Set(
         [
-          ...SALES_MOVES.split("case d.kind")[1].matchAll(/then '([a-z_]+)'/g),
+          ...SALES_MOVES.split("case d.kind")[1].matchAll(/(?:then|else) '([a-z_]+)'/g),
         ].map((m) => m[1]),
       ),
     ];
-    expect(signed).toHaveLength(14);
+    expect(signed).toHaveLength(16);
     expect(given.sort()).toEqual([...signed, "nothing"].sort());
   });
 });

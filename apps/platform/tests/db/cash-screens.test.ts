@@ -686,6 +686,7 @@ describe("cash collected", () => {
           deposit_cash_out: 0,
           removed_before: 0,
         },
+        rows: [],
       } as unknown as CashPreview,
       "k",
     );

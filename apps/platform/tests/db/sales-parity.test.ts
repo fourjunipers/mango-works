@@ -685,11 +685,17 @@ describe("3. the cash close", () => {
             method: string;
             received: number;
             refunded: number;
+            undone: number;
           }[];
         };
         const mine = new Map<
           string,
-          { method: string; received: number; refunded: number }
+          {
+            method: string;
+            received: number;
+            refunded: number;
+            undone: number;
+          }
         >();
         for (const m of moves(today, preview.today, preview.today, place)) {
           if (m.sales === 0 || m.method === null || m.method === "cash")
@@ -698,8 +704,10 @@ describe("3. the cash close", () => {
             method: m.method,
             received: 0,
             refunded: 0,
+            undone: 0,
           };
           if (m.sales > 0) at.received += m.sales;
+          else if (m.line === "payment_undone") at.undone -= m.sales;
           else at.refunded -= m.sales;
           mine.set(m.method, at);
         }

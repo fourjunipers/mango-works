@@ -377,6 +377,7 @@ describe("the filters", () => {
         method: "cash",
         received: satang(1000),
         refunded: satang(300),
+        undone: 0,
         net: satang(700),
       },
     ]);
