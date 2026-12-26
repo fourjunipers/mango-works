@@ -67,6 +67,8 @@ On a booked order the products are reserved at once, with their own charge named
 - **"The order isn't canceled."** / **"The order isn't archived."** Reload the order.
 - **"This rental hasn't been returned."** Only a returned order can be archived.
 - **"Money has been paid on that charge, so this step can't be undone."** A return with money paid on its charge can't be undone.
+- **"This vehicle has gone out again since, on order {number}, so the return can't be undone."** The next customer has it, or had it. If only the time is wrong, [edit the return time](edit-return-time.md).
+- **"This customer was deleted and can't be used on an order."** The order of a deleted customer can't be restored. Make a new order.
 - **"This rental isn't out."** Reload the order.
 - **"Nothing of this product is free for these dates."** / **"Too many lines on one order (200 at most)."** For **Add to order**.
 - **"A product on this order has no price yet. Set its price first."**

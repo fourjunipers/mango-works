@@ -21,6 +21,8 @@
 --   handed over; undoing the pickup puts them back.
 -- report_gear_problem(), set_stock_quantity(): a piece that is out with a
 --   customer is not free, also when its booked time is over.
+-- restore_order(), back as a draft: an order whose customer was deleted
+--   answers customer_anonymised, as an online booking does.
 --
 -- Bodies alone, each behind a guard, and the same order of locks. One lock is
 -- new: restore_order() takes the customer's row for key share, in its place
@@ -50,7 +52,9 @@ begin
     ('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)',
       '368bfc8239e2011e41370f8d6d4dcb89'),
     ('platform.set_stock_quantity(uuid,uuid,integer)',
-      '49c4c9b6f9e318588a5299d3cf991c93')) f(name, body)
+      '49c4c9b6f9e318588a5299d3cf991c93'),
+    ('platform.restore_order(uuid,uuid)',
+      '08f309023a34d415330b05db1f5d8ba9')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -71,7 +75,8 @@ where p.oid = any (array[
   to_regprocedure('platform.revert_return(uuid,uuid,uuid)'),
   to_regprocedure('platform_private.cancel_reservation(uuid,uuid,uuid,text,text)'),
   to_regprocedure('platform.report_gear_problem(uuid,uuid,text,integer,uuid[],date,date,text)'),
-  to_regprocedure('platform.set_stock_quantity(uuid,uuid,integer)')]);
+  to_regprocedure('platform.set_stock_quantity(uuid,uuid,integer)'),
+  to_regprocedure('platform.restore_order(uuid,uuid)')]);
 
 -- When each of these units was really with a customer -------------------------------------------
 -- One row for each hand-over: from the rental's pickup or the start of that
@@ -2440,6 +2445,191 @@ begin
 end;
 $$;
 
+-- restore_order(): not for a deleted customer -----------------------------------------------------
+create or replace function platform.restore_order(p_tenant_id uuid, p_order_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_caller text := platform_private.order_caller(p_tenant_id, p_order_id, 'cancel', 'cancel');
+  v_locked uuid[];
+  v_order record;
+  v_rentals uuid[];
+  v_charges uuid[];
+  v_lines jsonb;
+  v_line jsonb;
+  v_answer jsonb;
+  v_customer record;
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  select o.channel, o.status, o.cancel_reason, o.canceled_at into v_order
+  from platform.orders o where o.id = p_order_id;
+  -- Moto Mangos' orders and the api's stay the server's.
+  if platform_private.app_role() is distinct from 'service_role'
+    and v_order.channel in ('marketplace', 'api')
+  then
+    return jsonb_build_object('ok', false, 'reason', 'not_allowed');
+  end if;
+
+  -- A booking of the shop's own page is reserved again at once: a draft of
+  -- it helps nobody (Mark, 25 Dec 2026). Read here with no lock, only to say
+  -- what comes back; reserve_core() reads it again under the order's row.
+  if v_order.channel = 'booking_page' then
+    if v_order.status <> 'canceled' then
+      return jsonb_build_object('ok', false, 'reason', 'not_canceled');
+    end if;
+    if v_order.cancel_reason = 'expired' or v_order.canceled_at is null then
+      return jsonb_build_object('ok', false, 'reason', 'not_restorable');
+    end if;
+    -- Canceled while it was still an unpaid hold: it was never a booking.
+    if not exists (
+      select 1 from platform.payments p
+      where p.tenant_id = p_tenant_id and p.order_id = p_order_id
+    ) and not exists (
+      select 1 from platform.audit_events a
+      where a.tenant_id = p_tenant_id and a.entity = 'bookings'
+        and a.entity_id = p_order_id::text
+        and (a.action = 'confirm'
+          or (a.action = 'reserve' and a.after -> 'hold' = 'false'::jsonb))
+    ) then
+      return jsonb_build_object('ok', false, 'reason', 'never_confirmed');
+    end if;
+
+    -- The rentals that cancel took, as booked, in their own order.
+    select jsonb_agg(
+      jsonb_build_object(
+        'rental_id', n.id,
+        'product_id', n.product_id,
+        'location_id', n.location_id,
+        'starts_at', to_char(n.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'ends_at', to_char(n.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'quantity', n.quantity)
+      || case when n.parent_rental_id is null then '{}'::jsonb else jsonb_build_object(
+        'parent', (
+          select count(*)
+          from platform.rentals m
+          join platform.rentals parent on parent.id = n.parent_rental_id
+          where m.tenant_id = n.tenant_id and m.order_id = n.order_id
+            and m.status = 'canceled' and m.canceled_at = v_order.canceled_at
+            and m.position < parent.position
+        )) end
+      order by n.position)
+    into v_lines
+    from platform.rentals n
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'canceled'
+      and n.canceled_at = v_order.canceled_at;
+    if v_lines is null then
+      return jsonb_build_object('ok', false, 'reason', 'not_restorable');
+    end if;
+
+    -- A product retired meanwhile has nothing free, and is named as such.
+    select l.value into v_line
+    from jsonb_array_elements(v_lines) with ordinality l(value, ord)
+    join platform.products p on p.id = (l.value ->> 'product_id')::uuid
+    where p.tenant_id = p_tenant_id and p.retired_at is not null
+    order by l.ord
+    limit 1;
+    if v_line is not null then
+      v_answer := jsonb_build_object('ok', false, 'reason', 'unavailable');
+    else
+      begin
+        v_answer := platform_private.reserve_core(
+          p_tenant_id, jsonb_build_object('id', p_order_id), v_lines,
+          jsonb_build_object('action', 'restore'));
+      exception
+        when sqlstate 'P0001' then
+          -- Its customer was deleted; or a product or a place went, or the
+          -- customer changed, between the read above and the locks.
+          v_answer := jsonb_build_object('ok', false, 'reason',
+            case when sqlerrm in ('customer_merged', 'customer_anonymised') then sqlerrm
+              when sqlerrm in ('product_not_found', 'location_not_found', 'try_again')
+                then 'try_again'
+              else null end);
+          if v_answer ->> 'reason' is null then
+            raise;
+          end if;
+      end;
+      if (v_answer ->> 'ok')::boolean then
+        -- reserve_core() holds the order's row, still canceled by that cancel.
+        perform platform_private.restore_money(p_tenant_id, p_order_id, v_order.canceled_at);
+        return platform_private.edit_answer(p_tenant_id, p_order_id)
+          || jsonb_build_object(
+            'rental_ids', v_answer -> 'rental_ids', 'charge_ids', v_answer -> 'charge_ids');
+      end if;
+      v_line := v_lines -> (v_answer ->> 'line')::integer;
+    end if;
+    -- Which bike is missing.
+    return (v_answer - 'line') || case when v_line is null then '{}'::jsonb else (
+      select jsonb_build_object('rental_id', v_line -> 'rental_id', 'product_name', p.name)
+      from platform.products p
+      where p.id = (v_line ->> 'product_id')::uuid and p.tenant_id = p_tenant_id) end;
+  end if;
+
+  v_locked := platform_private.lock_order_stock(p_tenant_id, p_order_id, '{}', '{}', '{}');
+  if v_locked is null then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  perform 1 from platform.orders o where o.id = p_order_id for no key update;
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+  select o.status, o.cancel_reason, o.canceled_at into v_order
+  from platform.orders o where o.id = p_order_id;
+  if v_order.status <> 'canceled' then
+    return jsonb_build_object('ok', false, 'reason', 'not_canceled');
+  end if;
+  if v_order.cancel_reason = 'expired' or v_order.canceled_at is null then
+    return jsonb_build_object('ok', false, 'reason', 'not_restorable');
+  end if;
+  -- Its customer was deleted: as an online booking answers above. Their row
+  -- for key share, so a delete or a merge that is under way is waited for and
+  -- then read.
+  perform 1 from platform.customers c
+  where c.tenant_id = p_tenant_id
+    and c.id = (select o.customer_id from platform.orders o where o.id = p_order_id)
+  for key share;
+  select c.merged_into_id, c.anonymised_at into v_customer
+  from platform.customers c
+  where c.tenant_id = p_tenant_id
+    and c.id = (select o.customer_id from platform.orders o where o.id = p_order_id);
+  if v_customer.anonymised_at is not null then
+    return jsonb_build_object('ok', false, 'reason', 'customer_anonymised');
+  elsif v_customer.merged_into_id is not null then
+    return jsonb_build_object('ok', false, 'reason', 'customer_merged');
+  end if;
+
+  select coalesce(array_agg(n.id order by n.id), '{}') into v_rentals
+  from platform.rentals n
+  where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.status = 'canceled'
+    and n.canceled_at = v_order.canceled_at;
+  select coalesce(array_agg(c.id order by c.id), '{}') into v_charges
+  from platform.order_charges c
+  where c.tenant_id = p_tenant_id and c.order_id = p_order_id and c.status = 'void'
+    and c.voided_at = v_order.canceled_at;
+
+  perform 1 from platform.rentals n where n.id = any (v_rentals) order by n.id for no key update;
+  update platform.rentals n set status = 'draft' where n.id = any (v_rentals);
+  update platform.orders o
+  set status = 'draft', cancelled_by = null, cancel_reason = null, cancel_note = null, no_show = false,
+    canceled_at = null
+  where o.id = p_order_id;
+  -- Un-voided in one statement: the credit trigger runs once.
+  update platform.order_charges c set status = 'open' where c.id = any (v_charges);
+  perform platform_private.restore_money(p_tenant_id, p_order_id, v_order.canceled_at);
+  perform platform_private.audit(
+    p_tenant_id, 'bookings', p_order_id::text, 'restore', null,
+    jsonb_build_object('rental_ids', to_jsonb(v_rentals), 'charge_ids', to_jsonb(v_charges)));
+  return platform_private.edit_answer(p_tenant_id, p_order_id)
+    || jsonb_build_object('rental_ids', to_jsonb(v_rentals), 'charge_ids', to_jsonb(v_charges));
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
 -- The end check -----------------------------------------------------------------------------------
 do $check$
 declare
@@ -2462,6 +2652,8 @@ begin
       '069674c3769c067e8388b516dfb4ec2a'),
     ('platform.set_stock_quantity(uuid,uuid,integer)',
       'e52318f884ed20800d2ba184ad9b7362'),
+    ('platform.restore_order(uuid,uuid)',
+      'bb9fcab5c8aaf53bd3ae6766abbb2c53'),
     ('platform_private.unit_uses(uuid,uuid[])',
       '38a15b2e8ddcb71945f1b3acdc5619e9')) f(name, body)
   loop
@@ -2473,7 +2665,7 @@ begin
     end if;
   end loop;
   -- The same owner, rights and settings as before, for every role.
-  if (select count(*) from handover_before) <> 8 or exists (
+  if (select count(*) from handover_before) <> 9 or exists (
     select 1 from handover_before b
     left join pg_proc p on p.oid = b.oid
     where (p.prosecdef, p.provolatile, p.proowner, p.proacl::text, p.proconfig)
