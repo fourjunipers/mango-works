@@ -471,11 +471,12 @@ describe("the writers of platform.order_charges (static)", () => {
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname || '.' || p.proname = any (array[${names.map((n) => `'${n}'`).join(", ")}])
       order by 1;`).out.split("\n");
-    // Every name is there (two ledger names exist only in platform_private).
+    // Every name is there (three ledger names exist only in platform_private).
     const found = new Set(rows.map((r) => r.split(" ")[0]));
     expect(names.filter((n) => !found.has(n)).sort()).toEqual([
       "platform.apply_order_credit",
       "platform.keep_written_off_credit",
+      "platform.restore_money",
     ]);
     expect(rows.filter((r) => r.endsWith(" true")).map((r) => r.split(" ")[0])).toEqual(allowed);
   });
