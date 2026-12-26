@@ -22,7 +22,7 @@ import { Small, SumRow } from "@/components/order/sheet/sheet-sum";
 import { SheetWho } from "@/components/order/sheet/sheet-who";
 import { Button } from "@/components/ui/button";
 import type { PricedDraft } from "@/lib/new-order-draft";
-import { hasOwnDates, unsavedSum, whyGrey } from "@/lib/new-order-sheet";
+import { unsavedSum, whyGrey, type UnsavedSum } from "@/lib/new-order-sheet";
 import { unsavedSheet } from "@/lib/order-sheet";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import { cn } from "@/lib/utils";
@@ -73,7 +73,7 @@ function useCursor(customerId: string | null, noLines: boolean) {
 
 /** What shows for an order as it stands. */
 export function NewOrderSheetView({
-  slug, currency, locations, products, timeStepMinutes, mayChangePrice, tabBar, order,
+  slug, currency, locations, products, timeStepMinutes, mayChangePrice, overbooks, tabBar, order,
 }: Props & { order: NewOrder }) {
   const t = useTranslations("NewOrderForm");
   const tP = useTranslations("OrderPage");
@@ -90,7 +90,7 @@ export function NewOrderSheetView({
     couponsHidden: isPilotHidden("coupons"),
   });
   const grey = whyGrey({ waitsFor: main.waitsFor, customer: customer !== null, reading: order.pricing });
-  const sum = prices && unsavedSum(prices);
+  const sum = prices && unsavedSum(prices, lines, order.now);
   return (
     <>
       <SheetFrame
@@ -210,6 +210,7 @@ export function NewOrderSheetView({
               dates={order.dates}
               left={order.left}
               onPick={order.addLine}
+              overbooks={overbooks}
               chosen={new Set(lines.flatMap((l) => l.unitId ?? []))}
             />
             <ol className="mt-2 divide-y empty:hidden">
@@ -232,7 +233,7 @@ export function NewOrderSheetView({
         sum={
           lines.length > 0 && (
             <div className="lg:ml-auto lg:w-96">
-              {prices && <Sum prices={prices} current={order.current} f={f} />}
+              {prices && sum && <Sum prices={prices} sum={sum} current={order.current} f={f} />}
               {noPrice && noPrice.line !== null && (
                 <RefusedLine
                   index={noPrice.line}
@@ -298,9 +299,9 @@ export function NewOrderSheetView({
 
 /**
  * One line: the product with its plate or quantity, its price with the pencil,
- * its sum and X. Its own pickup and return show when they differ from the
- * order's, or once "Change dates" was pressed (with several lines only: one
- * line has the order's).
+ * its sum and X. Its own pickup and return show once it was given some, or
+ * "Change dates" was pressed (with several lines only: one line has the
+ * order's); one word takes it back to the order's.
  */
 function Line({
   index: i, order, slug, currency, stepMinutes, mayChangePrice, f,
@@ -316,12 +317,13 @@ function Line({
   const t = useTranslations("NewOrderForm");
   const tP = useTranslations("OrderPage");
   const tB = useTranslations("BikeList");
+  const tSheet = useTranslations("OrderSheet");
   const [datesOpen, setDatesOpen] = useState(false);
   const { timeZone, lines, byId, update } = order;
   const l = lines[i];
   const product = byId.get(l.productId);
   const its = order.lineOf(i);
-  const own = datesOpen || hasOwnDates(l, order.dates);
+  const own = datesOpen || l.ownDates;
   return (
     <li className="py-3" data-testid={`new-line-${i}`}>
       <div className="flex items-start gap-2">
@@ -372,7 +374,7 @@ function Line({
         )}
       </div>
       {own && (
-        <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
+        <div className="mt-1 flex flex-wrap items-end gap-x-5 gap-y-2">
           <DateTimePicker
             id={`line-${i}-pickup`}
             label={tP("header.pickup")}
@@ -389,18 +391,28 @@ function Line({
             stepMinutes={stepMinutes}
             onChange={(returnAt) => update(i, { returnAt })}
           />
+          <Word
+            data-testid={`new-line-${i}-order-dates`}
+            onClick={() => {
+              setDatesOpen(false);
+              order.orderDates(i);
+            }}
+          >
+            {tSheet("orderDates")}
+          </Word>
         </div>
       )}
     </li>
   );
 }
 
-/** Rental, deposit and, largest, what is to pay for the two. */
-function Sum({ prices, current, f }: { prices: PricedDraft; current: boolean; f: OrderFormat }) {
+/** Rental, deposit and, largest, what is to pay now: the same as on the saved order. */
+function Sum({ prices, sum, current, f }: { prices: PricedDraft; sum: UnsavedSum; current: boolean; f: OrderFormat }) {
   const t = useTranslations("NewOrderForm");
   const tP = useTranslations("OrderPage");
   const tSheet = useTranslations("OrderSheet");
-  const { rental, later, toPay } = unsavedSum(prices);
+  const { rental, later, toPay } = sum;
+  const whole = rental.amount === prices.total;
   const vat = prices.vat.map(
     (g) =>
       `${tP(prices.taxInclusive ? "totals.vatIncluded" : "totals.vatAdded", { rate: f.percent(g.rateBp) })} ${f.money(g.amount)}`,
@@ -411,10 +423,14 @@ function Sum({ prices, current, f }: { prices: PricedDraft; current: boolean; f:
         <SumRow
           testId="sum-rental"
           label={tP("lines.period")}
-          amount={<span data-testid={later ? undefined : "new-total"}>{f.money(rental)}</span>}
-          open
+          amount={<span data-testid={whole ? "new-total" : undefined}>{f.money(rental.amount)}</span>}
+          open={rental.open}
+          state={rental.later && !rental.later.more && tP("chargeStatus.dueOn", { date: f.date(rental.later.at) })}
         >
-          {later && <Small data-testid="new-total">{tSheet("inAll", { amount: f.money(prices.total) })}</Small>}
+          {rental.later?.more && (
+            <Small>{tSheet("nextOn", { amount: f.money(rental.later.amount), date: f.date(rental.later.at) })}</Small>
+          )}
+          {!whole && <Small data-testid="new-total">{tSheet("inAll", { amount: f.money(prices.total) })}</Small>}
           <Small>{vat.join(" · ")}</Small>
           {/* Already in the rental: said, not taken off again. */}
           {prices.returning > 0 && (

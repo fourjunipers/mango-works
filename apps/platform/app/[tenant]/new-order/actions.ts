@@ -287,7 +287,14 @@ export async function placeOrder(
    * when it prices the draft otherwise.
    */
   shownFigures: PricedDraft,
-): Promise<ActionResult<{ orderId: string; number: number }>> {
+): Promise<
+  ActionResult<{
+    orderId: string;
+    number: number;
+    /** Made by an earlier press under the same key: what that order is ("booked", "new": held, "draft"). */
+    found?: string;
+  }>
+> {
   if (!["hold", "draft", "reserve"].includes(how))
     return refused({ ok: false, reason: "invalid_request" });
   const shown = pricedDraftShapeOf(shownFigures, Array.isArray(draft?.lines) ? draft.lines.length : -1);
@@ -318,7 +325,12 @@ export async function placeOrder(
     return refused({ ...refusal, ...(await customerSince(m, draft, refusal.reason)) });
   }
   if (answer.ok) {
-    return { ok: true, orderId: answer.booking_id, number: answer.number };
+    return {
+      ok: true,
+      orderId: answer.booking_id,
+      number: answer.number,
+      ...(answer.repeat ? { found: answer.status } : {}),
+    };
   }
   const since = await customerSince(m, draft, answer.reason);
   if (since) return refused({ ok: false, ...since });

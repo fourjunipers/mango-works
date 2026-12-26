@@ -9,7 +9,6 @@ import type { CountAnswer } from "@/lib/free-count-data";
 import {
   defaultDates,
   newLineDates,
-  type DraftLine,
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
@@ -20,7 +19,8 @@ import {
   showsPriceAgain,
   type PriceShown,
 } from "@/lib/new-order-price";
-import { movedDates, type OrderDates } from "@/lib/new-order-sheet";
+import { afterAnswer, keyFor, opensPayment, type Placing, type SentOrder } from "@/lib/new-order-key";
+import { datesShown, draftLineOf, movedDates, type OrderDates, type SheetLine } from "@/lib/new-order-sheet";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import type { ActionResult } from "@/lib/order-calls";
 import { recountWhileShort } from "@/lib/recount";
@@ -51,6 +51,8 @@ export type NewOrderProps = {
    * line's price (§9.2 answer 8). The server and the database check again.
    */
   mayChangePrice: boolean;
+  /** The shop saves an order short (allow_overbooking). */
+  overbooks: boolean;
 };
 
 /**
@@ -70,7 +72,7 @@ export function useNewOrder({
   nowIso,
   couponCode,
   datesOf,
-}: Omit<NewOrderProps, "currency" | "mayChangePrice"> & {
+}: Omit<NewOrderProps, "currency" | "mayChangePrice" | "overbooks"> & {
   /** False while coupons are hidden: no code is sent. */
   couponCode: boolean;
   /**
@@ -83,14 +85,14 @@ export function useNewOrder({
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const location = locations.find((l) => l.id === locationId) ?? locations[0];
   const timeZone = location?.timezone ?? "UTC";
-  const fallback = useMemo(
-    () => defaultDates(new Date(nowIso), timeZone, timeStepMinutes),
-    [nowIso, timeZone, timeStepMinutes],
-  );
+  const now = useNow(nowIso);
+  // The clock's: a page left open starts no rental in the past.
+  const clock = defaultDates(now, timeZone, timeStepMinutes);
   const [customer, setCustomer] = useState<CustomerHit | null>(null);
-  const [lines, setLines] = useState<DraftLine[]>([]);
-  // The sheet's; null: not touched yet.
-  const [orderDates, setOrderDates] = useState<OrderDates | null>(null);
+  const [lines, setLines] = useState<SheetLine[]>([]);
+  // The sheet's: typed at the top (null: not touched yet), and those its first line was given.
+  const [touched, setTouched] = useState<OrderDates | null>(null);
+  const [held, setHeld] = useState<OrderDates | null>(null);
   const [coupon, setCoupon] = useState("");
   const [notes, setNotes] = useState("");
   // The price held, with the draft and round it priced (issue 153, D5).
@@ -107,10 +109,9 @@ export function useNewOrder({
   const [removed, setRemoved] = useState(0);
   const [failed, setFailed] = useState<Failed | null>(null);
   const [pending, start] = useTransition();
-  // One idempotency key per draft as sent: the same draft sent again (a
-  // double click, a retry after a lost answer) is answered with the first
-  // order; a draft edited after that is a new order (review of PR 106, R5).
-  const sent = useRef<{ draft: string; key: string } | null>(null);
+  // One idempotency key per order (lib/new-order-key.ts): a double click, or
+  // any of the buttons after a lost answer, is answered with the first order.
+  const sent = useRef<SentOrder | null>(null);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   const draft: NewOrderDraft = useMemo(
@@ -120,7 +121,7 @@ export function useNewOrder({
       customerId: customer?.id ?? null,
       notes: notes.trim() || null,
       couponCode: couponCode ? coupon.trim() || null : null,
-      lines,
+      lines: lines.map(draftLineOf),
     }),
     [locationId, customer, notes, couponCode, coupon, lines],
   );
@@ -136,7 +137,10 @@ export function useNewOrder({
     answer: CountAnswer | null;
   } | null>(null);
   const [countRound, setCountRound] = useState(0);
-  const next: OrderDates = datesOf === "order" ? (orderDates ?? fallback) : (lines[0] ?? fallback);
+  const next: OrderDates = 
+    datesOf === "order"
+      ? datesShown({ touched, held, clock, lines: lines.length })
+      : (lines[0] ?? clock);
   const countKey = JSON.stringify({
     slug,
     locationId,
@@ -204,7 +208,6 @@ export function useNewOrder({
       : [{ unitId: l.unitId ?? "", name: null, current: false, free: true, kept: null }];
     return keptOf(known, l.unitId, unitsOnOtherLines(lines, i));
   });
-  const now = useNow(nowIso);
   const holdEnds = holdUntil(now, holdMinutes);
 
   const key = priceKey(draft, round);
@@ -321,13 +324,14 @@ export function useNewOrder({
   };
 
   const addLine = (product: SearchProduct) => {
+    if (lines.length === 0) setHeld({ pickupAt: next.pickupAt, returnAt: next.returnAt });
     setLines((now) => [
       ...now,
       {
         productId: product.id,
         ...(datesOf === "order"
           ? { pickupAt: next.pickupAt, returnAt: next.returnAt }
-          : newLineDates(now, fallback)),
+          : newLineDates(now, clock)),
         quantity: 1,
         unitId: null,
         // Gear and services go with the last vehicle line, as extras (§2.2).
@@ -344,8 +348,27 @@ export function useNewOrder({
     ]);
   };
 
-  const update = (i: number, change: Partial<DraftLine>) =>
-    setLines((now) => now.map((l, j) => (j === i ? { ...l, ...change } : l)));
+  const update = (i: number, change: Partial<SheetLine>) =>
+    setLines((now) =>
+      now.map((l, j) =>
+        j !== i
+          ? l
+          : {
+              ...l,
+              ...change,
+              // Typed on the line itself: its own from now on.
+              ...(datesOf === "order" && (change.pickupAt || change.returnAt) ? { ownDates: true } : {}),
+            },
+      ),
+    );
+
+  /** The sheet: a line gives up its own dates and goes with the order's again. */
+  const orderDates = (i: number) =>
+    setLines((now) =>
+      now.map((l, j) =>
+        j === i ? { ...draftLineOf(l), pickupAt: next.pickupAt, returnAt: next.returnAt } : l,
+      ),
+    );
 
   const remove = (i: number) => {
     setRemoved((n) => n + 1);
@@ -367,24 +390,20 @@ export function useNewOrder({
   /** The sheet's dates at the top: a line with dates of its own keeps them. */
   const setDates = (change: Partial<OrderDates>) => {
     const to = { pickupAt: next.pickupAt, returnAt: next.returnAt, ...change };
-    setOrderDates(to);
-    setLines((now) => movedDates(now, next, to));
+    setTouched(to);
+    setLines((now) => movedDates(now, to));
   };
 
   const setLocation = (id: string) => {
     setLocationId(id);
-    // Another place may have another clock: the dates shown stay as they are.
-    if (datesOf === "order") setOrderDates({ pickupAt: next.pickupAt, returnAt: next.returnAt });
     // A bike stands at one place: none of the last place's is offered here.
     setLines((all) => all.map((l) => ({ ...l, unitId: null })));
   };
 
-  const place = (how: "hold" | "draft" | "reserve") => {
+  const place = (how: Placing) => {
     setFailed(null);
-    const asSent = JSON.stringify({ draft, how });
-    if (sent.current?.draft !== asSent)
-      sent.current = { draft: asSent, key: crypto.randomUUID() };
-    const idempotency = sent.current.key;
+    const order = keyFor(sent.current, draft, how, () => crypto.randomUUID());
+    sent.current = order;
     const held = price;
     const priced = key;
     start(async () => {
@@ -392,15 +411,16 @@ export function useNewOrder({
       // this draft, nothing is sent (the buttons are off then anyway).
       await saveWith(held, priced, async (shown) => {
         const answer = await answered(
-          () => placeOrder(slug, draft, how, idempotency, shown),
+          () => placeOrder(slug, draft, how, order.key, shown),
           NO_ANSWER,
         );
         if (answer.ok)
           // `reserved`: a walk-in whose pickup is now pays at once.
           router.push(
-            `/${slug}/orders/${answer.orderId}${how === "reserve" ? "?reserved=1" : ""}`,
+            `/${slug}/orders/${answer.orderId}${opensPayment(how, answer.found) ? "?reserved=1" : ""}`,
           );
         else {
+          sent.current = afterAnswer(order, answer.refusal.reason);
           setFailed(answer);
           // The price changed since it was shown: priced again, and the
           // next Save (staff's) sends the new figures.
@@ -418,7 +438,7 @@ export function useNewOrder({
   return {
     locationId, setLocation, timeZone,
     customer, pickCustomer, merged,
-    byId, lines, setLines, addLine, update, remove, lineOf,
+    byId, lines, setLines, addLine, update, orderDates, remove, lineOf,
     /** Goes up with every line removed: an open field never lands on the next one. */
     removed,
     /** The dates the next line gets; on the sheet the order's own. */

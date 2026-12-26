@@ -29,5 +29,6 @@ export async function readNewOrder(slug: string): Promise<NewOrderProps> {
     holdMinutes: settings.holdMinutes,
     nowIso: new Date().toISOString(),
     mayChangePrice: mayChangePrice(membership.role, settings.staffCanChangePrice),
+    overbooks: settings.overbooks,
   };
 }

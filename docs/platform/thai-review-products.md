@@ -4204,6 +4204,7 @@ Beside a grey "Reserve" (จอง), why it can't be pressed yet. No menu leads 
 
 | Key | English | Thai |
 | --- | --- | --- |
+| `OrderSheet.orderDates` | Same dates as the order | ใช้วันที่เดียวกับคำสั่งซื้อ |
 | `OrderSheet.why.customerAndProduct` | Needs a customer and a product. | ต้องเลือกลูกค้าและสินค้าก่อน |
 | `OrderSheet.why.product` | Needs a product. | ต้องเลือกสินค้าก่อน |
 | `OrderSheet.why.free` | Not enough free: see the red line. | ว่างไม่พอ ดูบรรทัดสีแดง |

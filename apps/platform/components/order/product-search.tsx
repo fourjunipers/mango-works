@@ -43,6 +43,10 @@ export function freePlates(
   return { names: names.slice(0, 3), more: Math.max(names.length - 3, 0) };
 }
 
+/** Enter takes the first product found; with 0 free it stays in the list, red, unless the shop overbooks. */
+export const enterAdds = (count: number | null | undefined, overbooks: boolean): boolean =>
+  overbooks || count !== 0;
+
 /**
  * "Search to add products", the one search of an order: New order uses it,
  * and the order page's sheet will (one-order-page.md, J2). Each product with
@@ -56,6 +60,7 @@ export function ProductSearch({
   left,
   onPick,
   chosen,
+  overbooks = false,
 }: {
   slug: string;
   products: SearchProduct[];
@@ -69,6 +74,8 @@ export function ProductSearch({
    * its free plates too, and Enter adds the first product found.
    */
   chosen?: ReadonlySet<string>;
+  /** The shop saves an order short: Enter adds what has 0 free too. */
+  overbooks?: boolean;
 }) {
   const t = useTranslations("NewOrderForm");
   const [query, setQuery] = useState("");
@@ -88,6 +95,7 @@ export function ProductSearch({
   }, [slug, locationId, dates.pickupAt, dates.returnAt]);
 
   const shown = searchedProducts(products, query);
+  const countOf = (p: SearchProduct) => (p.id in left ? left[p.id] : free[p.id]);
   const wanted = (p: SearchProduct) => ({ productId: p.id, ...dates });
   const bikes = useBikeLists(
     slug,
@@ -134,7 +142,7 @@ export function ProductSearch({
             // Only what somebody typed: Enter in the empty field adds nothing.
             if (chosen && e.key === "Enter" && !e.nativeEvent.isComposing && open && query.trim() && shown[0]) {
               e.preventDefault();
-              pick(shown[0]);
+              if (enterAdds(countOf(shown[0]), overbooks)) pick(shown[0]);
             } else productKeys.onInputKeyDown(e);
           }}
         />
@@ -147,7 +155,7 @@ export function ProductSearch({
           className="mt-1 max-h-72 overflow-y-auto rounded-md border bg-card"
         >
           {shown.map((p) => {
-            const count = p.id in left ? left[p.id] : free[p.id];
+            const count = countOf(p);
             const plates = platesOf(p, count);
             return (
               <li key={p.id}>

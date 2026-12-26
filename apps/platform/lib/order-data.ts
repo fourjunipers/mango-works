@@ -281,11 +281,13 @@ export async function readShopOrderSettings(tenantId: string): Promise<{
   holdMinutes: number;
   /** tenants.staff_can_change_price: New order's price fields (mayChangePrice()). */
   staffCanChangePrice: boolean;
+  /** tenants.allow_overbooking: an order can be saved short. */
+  overbooks: boolean;
 }> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("tenants")
-    .select("time_step_minutes, hold_minutes, staff_can_change_price")
+    .select("time_step_minutes, hold_minutes, staff_can_change_price, allow_overbooking")
     .eq("id", tenantId);
   if (error) throw error;
   const row = data[0];
@@ -293,5 +295,6 @@ export async function readShopOrderSettings(tenantId: string): Promise<{
     timeStepMinutes: row?.time_step_minutes ?? 15,
     holdMinutes: row?.hold_minutes ?? 60,
     staffCanChangePrice: row?.staff_can_change_price ?? true,
+    overbooks: row?.allow_overbooking ?? false,
   };
 }

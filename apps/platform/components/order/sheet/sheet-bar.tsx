@@ -20,7 +20,10 @@ export type SheetBarProps = {
   pending?: boolean;
   /** Where the shop's tab bar is on a phone (its cookie): the bar stands above it. */
   tabBar?: "bottom" | "top";
-  /** Why the button is grey: beside it, on a phone where "To pay" stands. */
+  /**
+   * Why the button is grey: beside it, on a phone where "To pay" stands, and
+   * read out when it changes. Null: it isn't; left out: this page says none.
+   */
   why?: string | null;
   /** The button's own id for the tests: an order not saved yet has another one. */
   testId?: string;
@@ -35,7 +38,7 @@ export type SheetBarProps = {
  * beside them. So it must stand in nothing that holds `fixed` (a transform, a
  * container query).
  */
-export function SheetBar({ main, menu, total, holdEnds, f, pending = false, tabBar = "bottom", why = null, testId = "main-action", onMain, onMenu }: SheetBarProps) {
+export function SheetBar({ main, menu, total, holdEnds, f, pending = false, tabBar = "bottom", why, testId = "main-action", onMain, onMenu }: SheetBarProps) {
   const t = useTranslations("OrderPage");
   const words = useBarWords(f, holdEnds);
   if (!main && menu.length === 0) return null;
@@ -51,8 +54,14 @@ export function SheetBar({ main, menu, total, holdEnds, f, pending = false, tabB
         tabBar === "bottom" ? "max-lg:bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))]" : "max-lg:bottom-0 max-lg:pb-safe",
       )}
     >
+      {/* There before it has words, or a screen reader says nothing of them. */}
+      {why !== undefined && (
+        <span role="status" className="sr-only">
+          {why}
+        </span>
+      )}
       {why ? (
-        <p id="main-why" data-testid="main-why" className="min-w-0 flex-1 text-sm leading-tight break-words text-muted-foreground lg:max-w-64 lg:text-right">
+        <p aria-hidden id="main-why" data-testid="main-why" className="min-w-0 flex-1 text-sm leading-tight break-words text-muted-foreground lg:max-w-64 lg:text-right">
           {why}
         </p>
       ) : shown ? (

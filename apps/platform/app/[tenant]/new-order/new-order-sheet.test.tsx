@@ -8,7 +8,8 @@ import th from "../../../messages/th.json";
 import { CustomerPicker } from "@/components/order/customer-picker";
 import { freePlates } from "@/components/order/product-search";
 import type { Bike } from "@/lib/bike-list";
-import type { DraftLine, PricedDraft } from "@/lib/new-order-draft";
+import type { PricedDraft } from "@/lib/new-order-draft";
+import type { SheetLine } from "@/lib/new-order-sheet";
 import { NewOrderSheet, NewOrderSheetView } from "./new-order-sheet";
 import type { NewOrder, NewOrderProps } from "./use-new-order";
 
@@ -53,7 +54,7 @@ const FROM = "2026-12-25T03:00:00.000Z";
 const TO = "2026-12-28T03:00:00.000Z";
 const LATER = "2026-12-30T03:00:00.000Z";
 const props: NewOrderProps = {
-  slug: "demo", currency: "THB", timeStepMinutes: 15, holdMinutes: 30, nowIso: FROM, mayChangePrice: true,
+  slug: "demo", currency: "THB", timeStepMinutes: 15, holdMinutes: 30, nowIso: FROM, mayChangePrice: true, overbooks: false,
   locations: [{ id: "old", name: "Old Town", timezone: "Asia/Bangkok" }, { id: "air", name: "Airport", timezone: "Asia/Bangkok" }],
   products: [
     { id: "click", name: "Honda Click 125i", type: "vehicle" },
@@ -61,7 +62,7 @@ const props: NewOrderProps = {
     { id: "helmet", name: "Second helmet", type: "gear" },
   ],
 };
-const line = (over: Partial<DraftLine> = {}): DraftLine => ({
+const line = (over: Partial<SheetLine> = {}): SheetLine => ({
   productId: "click", pickupAt: FROM, returnAt: TO, quantity: 1, unitId: null, parent: null, ...over,
 });
 const anna = { id: "k1", name: "Anna Example", phone: "+49 151 0000 0000", email: null, doNotRent: false, reason: null };
@@ -82,7 +83,7 @@ function order(over: Partial<NewOrder> = {}, its: LineExtras[] = []): NewOrder {
     locationId: "old", setLocation: nothing, timeZone: "Asia/Bangkok",
     customer: anna, pickCustomer: nothing, merged: null,
     byId: new Map(props.products.map((p) => [p.id, p])),
-    lines, setLines: nothing, addLine: nothing, update: nothing, remove: nothing,
+    lines, setLines: nothing, addLine: nothing, update: nothing, orderDates: nothing, remove: nothing,
     lineOf: (i) => ({
       amount: priced?.lines[i]?.amount ?? null, bike: null, kept: null, count: null, countOld: false,
       nextPickup: null, priceUnit: UNIT, ...its[i],
@@ -136,6 +137,11 @@ describe("Reserve and why it is grey", () => {
     expect(off(html, "new-reserve")).toBe(false);
     expect(said(html, "new-reserve")).toBe("Reserve");
     expect(tag(html, "main-why")).toBe("");
+  });
+  it("the reason is read out: its place is there before there is one", () => {
+    const status = (html: string) => /<span role="status"[^>]*>([^<]*)<\/span>/.exec(html)?.[1];
+    expect(status(show(order()))).toBe("");
+    expect(status(show(order({ customer: null })))).toBe(en.OrderPage.customer.noneHelp);
   });
   it("a shop that overbooks: it says how many are short", () => {
     const html = show(order({ save: { can: true, short: 1 } }));
@@ -197,6 +203,14 @@ describe("the sum", () => {
     expect(said(html, "sheet-total")).toBe("฿2,750");
     expect(tag(html, "new-totals")).toContain('aria-busy="false"');
   });
+  it("a booking for a later day: the deposit is to pay, the rental stands with its day", () => {
+    const html = show(order({ now: new Date("2026-12-24T03:00:00.000Z") }));
+    expect(said(html, "sheet-total")).toBe("฿2,000");
+    expect(said(html, "new-total")).toBe("฿750");
+    expect(tag(html, "sum-rental")).toContain('data-open="false"');
+    expect(text(html)).toContain("Rental Due Dec 25 ฿750");
+    expect(said(html, "new-deposit")).toBe("฿2,000");
+  });
   it("a long rental: the later months stand apart, and the total of all is said", () => {
     const month = (n: number, dueAt: string) => ({ kind: "period" as const, dueAt, total: 400_000, line: 0, month: n });
     const html = show(order({ prices: prices({
@@ -241,9 +255,13 @@ describe("the lines", () => {
     const same = show(order({ lines: [line(), helmet], prices: two }));
     expect(said(same, "new-line-1-dates")).toBe(en.OrderPage.rentalAction.change_dates);
     expect(same).toContain('value="2"');
-    const own = show(order({ lines: [line(), { ...helmet, returnAt: LATER }], prices: two }));
+    const own = show(order({ lines: [line(), { ...helmet, returnAt: LATER, ownDates: true }], prices: two }));
     expect(own).toContain('id="line-1-return');
     expect(own).not.toContain('id="line-0-return');
+    expect(said(own, "new-line-1-order-dates")).toBe(en.OrderSheet.orderDates);
+    expect(tag(own, "new-line-0-order-dates")).toBe("");
+    // Its own stay its own while they are the order's.
+    expect(show(order({ lines: [line(), { ...helmet, ownDates: true }], prices: two }))).toContain('id="line-1-return');
     // The order's own come first: the browser tests' helper takes the first.
     expect(own.indexOf('id="order-pickup')).toBeLessThan(own.indexOf('id="line-1-pickup'));
   });

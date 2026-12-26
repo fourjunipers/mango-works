@@ -2595,6 +2595,7 @@
     "nextOn": "ครั้งถัดไป {amount} วันที่ {date}",
     "toGiveBack": "ต้องคืนลูกค้า",
     "sumPaid": "ชำระแล้ว {amount}",
+    "orderDates": "ใช้วันที่เดียวกับคำสั่งซื้อ",
     "why": {
       "customerAndProduct": "ต้องเลือกลูกค้าและสินค้าก่อน",
       "product": "ต้องเลือกสินค้าก่อน",

@@ -2595,6 +2595,7 @@
     "nextOn": "next {amount} on {date}",
     "toGiveBack": "To give back",
     "sumPaid": "{amount} paid",
+    "orderDates": "Same dates as the order",
     "why": {
       "customerAndProduct": "Needs a customer and a product.",
       "product": "Needs a product.",

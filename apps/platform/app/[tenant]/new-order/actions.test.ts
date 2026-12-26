@@ -164,6 +164,11 @@ describe("placeOrder()", () => {
     }
   });
 
+  it("an order made by an earlier press of the same key: that one, with what it is", async () => {
+    state.booked.mockResolvedValueOnce({ ok: true, booking_id: "o1", number: 7, status: "new", repeat: true });
+    expect(await placeOrder("bsr", draft(), "reserve", KEY, SHOWN)).toEqual({ ok: true, orderId: "o1", number: 7, found: "new" });
+  });
+
   it("books through staffCaller(): create_order by the price writer (neon-move-plan.md row 5.3)", async () => {
     await placeOrder("bsr", draft(), "reserve", KEY, SHOWN);
     expect(state.booked).toHaveBeenCalledTimes(1);

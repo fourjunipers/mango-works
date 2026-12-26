@@ -6,7 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import th from "../../messages/th.json";
-import { ProductSearch, searchedProducts, type SearchProduct } from "./product-search";
+import { ProductSearch, enterAdds, searchedProducts, type SearchProduct } from "./product-search";
 
 vi.mock("@/app/[tenant]/new-order/actions", () => ({ freeCounts: vi.fn() }));
 
@@ -47,6 +47,14 @@ describe("the product search", () => {
     expect(searchedProducts(list, "vespa")).toEqual([]);
     const many = Array.from({ length: 20 }, (_, i) => product(String(i), `Bike ${i}`));
     expect(searchedProducts(many, "bike")).toHaveLength(12);
+  });
+  it("Enter adds nothing that has 0 free, but where the shop overbooks", () => {
+    expect(enterAdds(0, false)).toBe(false);
+    expect(enterAdds(0, true)).toBe(true);
+    expect(enterAdds(1, false)).toBe(true);
+    // A service has no count; one not read yet is no 0: Reserve looks again.
+    expect(enterAdds(null, false)).toBe(true);
+    expect(enterAdds(undefined, false)).toBe(true);
   });
   it("New order uses this one and has none of its own", () => {
     const form = readFileSync(join(process.cwd(), "app/[tenant]/new-order/new-order-form.tsx"), "utf8");
