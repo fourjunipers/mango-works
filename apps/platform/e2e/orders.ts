@@ -198,6 +198,29 @@ export async function placeOrder(
 
 export const orderIdOf = (url: string) => url.split("/").at(-1)!;
 
+/**
+ * Runs a hand-over of a booking whose booked time is over, for tests about
+ * late returns: the database hands no such rental over. The rentals' ends go
+ * an hour ahead for as long as `run` takes and come back as they were; a page
+ * that is open is loaded again by the caller.
+ */
+export async function withEndAhead(orderId: string, run: () => Promise<void>) {
+  const db = service();
+  const { data, error } = await db.from("rentals").select("id, ends_at").eq("order_id", orderId);
+  if (error) throw error;
+  const over = data.filter((r) => Date.parse(r.ends_at as string) <= Date.now() + 60_000);
+  const put = async (id: string, endsAt: string) => {
+    const done = await db.from("rentals").update({ ends_at: endsAt }).eq("id", id);
+    if (done.error) throw done.error;
+  };
+  for (const r of over) await put(r.id as string, new Date(Date.now() + 3_600_000).toISOString());
+  try {
+    await run();
+  } finally {
+    for (const r of over) await put(r.id as string, r.ends_at as string);
+  }
+}
+
 /** The order's status badge. */
 export const status = (page: Page) => page.getByTestId("order-status");
 

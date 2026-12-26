@@ -36,6 +36,7 @@ import {
   setWhen,
   signInAs,
   status,
+  withEndAhead,
 } from "./orders";
 import { ownerClient, withShopSettings } from "./shop-settings";
 import { deviceOf, SHOP_SETTINGS } from "./shop-projects";
@@ -609,8 +610,11 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
       { ...bangkokNow(30, -(2 * 24 * 60 + 180)), returnAt: bangkokNow(30, -180) },
       own.plates[0],
     );
-    await page.getByTestId("main-action").click();
-    await pickUpUnpaid(page);
+    await withEndAhead(orderIdOf(url), async () => {
+      await page.getByTestId("main-action").click();
+      await pickUpUnpaid(page);
+    });
+    await page.reload();
 
     // "Now" only, late, the charge shown; Return takes it as it is.
     await page.getByTestId("main-action").click();
@@ -668,8 +672,11 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
       { ...bangkokNow(30, -300), returnAt: bangkokNow(30, -120) },
       own.plates[0],
     );
-    await page.getByTestId("main-action").click();
-    await pickUpUnpaid(page);
+    await withEndAhead(orderIdOf(url), async () => {
+      await page.getByTestId("main-action").click();
+      await pickUpUnpaid(page);
+    });
+    await page.reload();
 
     await page.getByTestId("main-action").click();
     const sheet = page.getByTestId("change-return");
@@ -715,8 +722,11 @@ test("Change late charge: a returned late rental's late charge is halved, the re
     { ...bangkokNow(30, -(2 * 24 * 60 + 180)), returnAt: bangkokNow(30, -180) },
     own.plates[0],
   );
-  await page.getByTestId("main-action").click();
-  await pickUpUnpaid(page);
+  await withEndAhead(orderIdOf(url), async () => {
+    await page.getByTestId("main-action").click();
+    await pickUpUnpaid(page);
+  });
+  await page.reload();
   await page.getByTestId("main-action").click();
   await typeReadings(page.getByTestId("change-return"));
   await page.getByTestId("change-return").getByTestId("return-confirm").click();

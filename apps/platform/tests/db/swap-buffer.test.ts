@@ -15,7 +15,7 @@ import { changeContext, swapFor, swapUnitsFor, type ChangeContext } from "@/lib/
 import { nowSent } from "@/lib/order-change-rules";
 import { bookAsStaff, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
-import { customer, minutes, vehicle } from "./order-status";
+import { customer, minutes, vehicle, pickUpEnded } from "./order-status";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -62,7 +62,8 @@ async function book(productId: string, start: Date, end: Date, quantity = 1) {
 }
 
 async function pickUp(orderId: string) {
-  const { data, error } = await staff().rpc("pick_up", { p_tenant_id: shop.id, p_order_id: orderId } as never);
+  // Through pickUpEnded(): its booked time may be over.
+  const { data, error } = await pickUpEnded(staff(), shop, orderId);
   if (error) throw new Error(error.message);
   expect(data).toMatchObject({ ok: true });
   sql(`update platform.rentals set picked_up_at = starts_at where order_id = '${orderId}';`);

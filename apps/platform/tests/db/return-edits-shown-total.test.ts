@@ -56,7 +56,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { customer, vehicle } from "./order-status";
+import { customer, vehicle, answer, pickUpEnded } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -178,7 +178,7 @@ async function lateReturned(paid: boolean): Promise<Returned> {
   if (!saved.ok) throw new Error(`book: ${JSON.stringify(saved)}`);
   const orderId = saved.booking_id;
   const rentalId = saved.lines[0].rental_ids[0];
-  const picked = await call("pick_up", { p_order_id: orderId }, "owner");
+  const picked = await answer(pickUpEnded(shop.members.owner.db, shop, orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({
     ok: true,
   });

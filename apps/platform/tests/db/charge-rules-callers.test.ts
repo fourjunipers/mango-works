@@ -39,7 +39,7 @@ import {
   type StaffDb,
 } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, randomDayAhead, sql, type TestTenant } from "./helpers";
-import { customer, name, vehicle } from "./order-status";
+import { customer, name, vehicle, answer, pickUpEnded } from "./order-status";
 
 vi.setConfig({ testTimeout: 90_000 });
 
@@ -244,7 +244,8 @@ async function pay(orderId: string, amount: number) {
 
 /** Picked up, as if at the booked start. */
 async function pickUp(orderId: string) {
-  const picked = await call("pick_up", { p_order_id: orderId }, "owner");
+  // Through pickUpEnded(): its booked time may be over.
+  const picked = await answer(pickUpEnded(shop.members.owner.db, shop, orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({ ok: true });
   run(`update platform.rentals set picked_up_at = starts_at where order_id = '${orderId}';`);
 }

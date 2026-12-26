@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, sql, type TestTenant } from "./helpers";
 import { orderHistory } from "./order-reads";
-import { answer, customer, pickUp, returnRental, vehicle } from "./order-status";
+import { answer, customer, returnRental, vehicle, pickUpEnded } from "./order-status";
 
 let shop: TestTenant;
 beforeAll(async () => {
@@ -85,7 +85,7 @@ describe("order_history(): a late return of a free booking", () => {
     expect(error).toBeNull();
     const made = data as unknown as { ok: boolean; order_id: string; lines: { rental_id: string }[] };
     expect(made.ok, JSON.stringify(made)).toBe(true);
-    expect((await answer(pickUp(staff, shop, made.order_id))).ok).toBe(true);
+    expect((await answer(pickUpEnded(staff, shop, made.order_id))).ok).toBe(true);
     run(`update platform.rentals set picked_up_at = starts_at where order_id = '${made.order_id}';`);
 
     const done = await answer(

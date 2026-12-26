@@ -77,21 +77,30 @@ export async function confirmOrder(base: Base) {
 /**
  * `checks`: each vehicle's odometer and fuel (check-out PR 2); null: no vehicle to read.
  * `early`: staff said yes to handing over more than an hour before the start.
+ * `alreadyOut`: rentals whose time is over and whose vehicle the customer has had
+ * since the booked start (pick_up() asks for the right to edit return times).
  */
 export async function pickUp(
   base: Base,
   rentalIds: string[] | null,
   checks: SentCheck[] | null,
   early = false,
+  alreadyOut: string[] = [],
 ) {
   const asked = ids(rentalIds);
+  const theirs = ids(alreadyOut);
+  if (!theirs) return refused({ ok: false, reason: "invalid_request" });
   const built =
     checks === null ? [] : Array.isArray(checks) ? checks.map((c) => checkRequest(c, true)) : [null];
   if ((checks !== null && built.length === 0) || built.includes(null))
     return refused({ ok: false, reason: "invalid_request" });
   const rentals =
-    asked || early === true
-      ? { ...(asked && { rental_ids: asked }), ...(early === true && { early: true }) }
+    asked || early === true || theirs.length > 0
+      ? {
+          ...(asked && { rental_ids: asked }),
+          ...(early === true && { early: true }),
+          ...(theirs.length > 0 && { already_out: theirs }),
+        }
       : null;
   if (!checks)
     return run(base, "pick_up", { p_order_id: base.orderId, p_request: rentals });

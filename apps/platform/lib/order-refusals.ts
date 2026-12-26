@@ -57,6 +57,11 @@ export const refusalReasons = [
   // Handed over before its start, with another booking or a repair in between
   // (pick_up(), 20270101003800)
   "busy_before_start",
+  // The booked time is over: Change dates, or the customer already has it
+  // (pick_up(), 20270101003860)
+  "rental_over",
+  // … and the records show it on another order meanwhile; names that order
+  "bike_elsewhere",
   "nothing_to_pick_up",
   "location_needed",
   "location_not_found",

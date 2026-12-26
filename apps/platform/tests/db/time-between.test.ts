@@ -26,7 +26,7 @@ import {
   type Db,
   type TestTenant,
 } from "./helpers";
-import { answer as answered, customer, order, service, vehicle, type Answer } from "./order-status";
+import { answer as answered, customer, order, service, vehicle, type Answer, pickUpEnded } from "./order-status";
 import { extendRental, extension } from "./rental-changes";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -316,7 +316,7 @@ describe("late, or in repair: never offered online, whatever the time between", 
       { product: bike.id, from: new Date(now - 2 * DAY * 60_000), to: new Date(now - 60 * 60_000) },
     ]);
     expect(
-      await call(staff(), "pick_up", { p_tenant_id: shop.id, p_order_id: made.orderId }),
+      await answered(pickUpEnded(staff(), shop, made.orderId)),
     ).toMatchObject({ ok: true });
     const later = [new Date(now + 5 * DAY * 60_000), new Date(now + 6 * DAY * 60_000)] as const;
     expect(await shownAndBooked(bike.id, ...later)).toBe(false);

@@ -27,7 +27,8 @@ import {
   lateCharge,
   minutes,
   order,
-  pickUp,
+  // Also hands over a booking whose time is over, for the late returns here.
+  pickUpEnded as pickUp,
   returnRental,
   revertReturn,
   setStaff,

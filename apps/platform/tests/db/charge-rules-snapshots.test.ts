@@ -39,7 +39,7 @@ import {
 } from "@/lib/order-changes";
 import { bookAsStaff, type StaffBooking, type StaffDb } from "@/lib/staff-booking";
 import { createTenant, deleteTenant, GATE_TIMEOUTS, sql, type TestTenant } from "./helpers";
-import { customer, vehicle } from "./order-status";
+import { answer as answered, customer, pickUpEnded, vehicle } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -155,7 +155,8 @@ async function booked(s: Shop, product: string, start: Date, end: Date, priceCha
   const answer = await bookAsStaff(owner(s) as unknown as StaffDb, shops[s].id, booking);
   if (!answer.ok) throw new Error(`book: ${JSON.stringify(answer)}`);
   const o = { orderId: answer.booking_id, rentalIds: answer.lines.flatMap((l) => l.rental_ids), start, end };
-  const picked = await call(s, "pick_up", { p_order_id: o.orderId });
+  // Through pickUpEnded(): its booked time may be over.
+  const picked = await answered(pickUpEnded(owner(s), shops[s], o.orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({ ok: true });
   run(`update platform.rentals set picked_up_at = starts_at where order_id = '${o.orderId}';`);
   return o;

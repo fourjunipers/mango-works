@@ -1,6 +1,6 @@
 /** Where a pickup's refusal is shown (lib/pickup-refusal.ts). */
 import { describe, expect, it } from "vitest";
-import { earlyStart, pickupStays } from "./pickup-refusal";
+import { earlyStart, overRentals, pickupStays, withoutTheirs } from "./pickup-refusal";
 
 describe("pickupStays()", () => {
   it("in its dialog, with what was typed, when the next press can go through", () => {
@@ -30,5 +30,26 @@ describe("earlyStart()", () => {
     expect(earlyStart(early)).toBeNull();
     for (const reason of ["blocked", "busy_before_start", "try_again"])
       expect(earlyStart({ ok: false, reason, starts_at: "2026-11-28T07:00:00Z" }), reason).toBeNull();
+  });
+});
+
+describe("overRentals(): the booked time is over", () => {
+  it("every rental it is about, for a tick beside each", () => {
+    expect(overRentals({ ok: false, reason: "rental_over", rental_id: "r1", rental_ids: ["r1", "r2"] })).toEqual(["r1", "r2"]);
+  });
+  it("null for anything else, or with no rental named", () => {
+    expect(overRentals({ ok: false, reason: "blocked", rental_ids: ["r1"] })).toBeNull();
+    for (const rental_ids of [undefined, [], "r1"])
+      expect(overRentals({ ok: false, reason: "rental_over", rental_ids })).toBeNull();
+  });
+});
+
+describe("withoutTheirs()", () => {
+  const sent = [{ rentalId: "r1" }, { rentalId: "r2" }];
+  it("leaves out the fields of a vehicle the customer already had; none left is null", () => {
+    expect(withoutTheirs(sent, ["r1"])).toEqual([{ rentalId: "r2" }]);
+    expect(withoutTheirs(sent, [])).toEqual(sent);
+    expect(withoutTheirs(sent, ["r1", "r2"])).toBeNull();
+    expect(withoutTheirs(null, ["r1"])).toBeNull();
   });
 });
