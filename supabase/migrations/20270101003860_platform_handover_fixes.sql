@@ -4,6 +4,9 @@
 --   return_rental(), return_early(): priced before the end and its grace,
 --   confirmed more than 10 minutes later and after them: stale_price, with
 --   "why": "late_now".
+-- The undo of a return: revert_return() answers bike_out_since, with
+--   "order_id" and "order_number", when one of its bikes or extras has gone
+--   out again since.
 --
 -- Bodies alone, each behind a guard, and the same order of locks. One lock is
 -- new: restore_order() takes the customer's row for key share, in its place
@@ -21,7 +24,9 @@ begin
     ('platform.return_rental(uuid,uuid,uuid,jsonb)',
       '1d569b097d05e603cb9efbf48f9cdb49'),
     ('platform.return_early(uuid,uuid,uuid,jsonb)',
-      '20d22159d5735077e35361d040e34830')) f(name, body)
+      '20d22159d5735077e35361d040e34830'),
+    ('platform.revert_return(uuid,uuid,uuid)',
+      '3d2c8a59c95740159d9eb8d68b8eddf1')) f(name, body)
   loop
     select md5(p.prosrc) into v_md5 from pg_proc p where p.oid = to_regprocedure(v.name);
     if v_md5 is distinct from v.body then
@@ -36,7 +41,44 @@ select p.oid, p.prosecdef, p.provolatile, p.proowner, p.proacl::text as acl, p.p
 from pg_proc p
 where p.oid = any (array[
   to_regprocedure('platform.return_rental(uuid,uuid,uuid,jsonb)'),
-  to_regprocedure('platform.return_early(uuid,uuid,uuid,jsonb)')]);
+  to_regprocedure('platform.return_early(uuid,uuid,uuid,jsonb)'),
+  to_regprocedure('platform.revert_return(uuid,uuid,uuid)')]);
+
+-- When each of these units was really with a customer -------------------------------------------
+-- One row for each hand-over: from the rental's pickup or the start of that
+-- reservation's block, whichever is later (a swap starts a block), until the
+-- swap or the return; "ended" is null while it is out. Once a bike was swapped
+-- away, a pickup made again gives its rental a later time than the swap: then
+-- the swap's own time counts. A read, no lock: the caller holds the units'.
+create function platform_private.unit_uses(p_tenant_id uuid, p_unit_ids uuid[])
+returns table (
+  unit_id uuid,
+  order_id uuid,
+  rental_id uuid,
+  reservation_id uuid,
+  is_out boolean,
+  began timestamptz,
+  ended timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select b.unit_id, r.booking_id, r.rental_id, r.id, r.state = 'out',
+    case
+      when r.swapped_at is not null
+        and (n.picked_up_at is null or n.picked_up_at > r.swapped_at) then r.swapped_at
+      else greatest(lower(b.period), n.picked_up_at)
+    end,
+    case when r.state = 'returned' then coalesce(r.swapped_at, n.returned_at) end
+  from platform.unit_blocks b
+  join platform.reservations r on r.tenant_id = b.tenant_id and r.id = b.reservation_id
+  join platform.rentals n on n.tenant_id = r.tenant_id and n.id = r.rental_id
+  where b.tenant_id = p_tenant_id and b.unit_id = any (p_unit_ids)
+    and r.state in ('out', 'returned');
+$function$;
+revoke all on function platform_private.unit_uses(uuid, uuid[]) from public, anon, authenticated, service_role;
 
 -- return_rental(): late by now; not after the next hand-over --------------------------------------
 create or replace function platform.return_rental(
@@ -911,6 +953,336 @@ exception
 end;
 $function$;
 
+-- revert_return(): not when the bike has gone out again -------------------------------------------
+create or replace function platform.revert_return(
+  p_tenant_id uuid,
+  p_order_id uuid,
+  p_rental_id uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_caller text := platform_private.status_caller(p_tenant_id, p_order_id, 'revert');
+  v_main record;
+  v_rentals uuid[];
+  v_target uuid[];
+  v_locked uuid[];
+  v_units uuid[];
+  v_status text;
+  v_block record;
+  -- The early return's difference charge (decision 2's recalculate or new
+  -- price), taken back with the return (Mark, 4 Dec 2026).
+  v_diff record;
+  v_diff_money bigint;
+  v_taken uuid;
+  v_restored jsonb := '[]'::jsonb;
+  -- The jobs whose holds are in the way (fleet care 5b).
+  v_jobs jsonb;
+  v_others boolean;
+  -- The hand-over since, of one of these units.
+  v_since record;
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  if p_rental_id is null then
+    raise exception 'invalid_request' using errcode = '22023';
+  end if;
+  select n.return_id, n.return_charge_id, n.status, n.returned_at, n.late_charged into v_main
+  from platform.rentals n
+  where n.id = p_rental_id and n.tenant_id = p_tenant_id and n.order_id = p_order_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'reason', 'not_found');
+  end if;
+  if v_main.return_id is null or v_main.status <> 'booked' then
+    return jsonb_build_object('ok', false, 'reason', 'not_returned');
+  end if;
+
+  -- 1. Unlocked: what that return wrote.
+  select coalesce(array_agg(n.id order by n.id), '{}') into v_rentals
+  from platform.rentals n
+  where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.return_id = v_main.return_id;
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_target
+  from platform.reservations r
+  where r.rental_id = any (v_rentals) and r.state = 'returned' and r.swapped_at is null;
+
+  -- 2. Locks: the order's live rows and the ones it makes live again.
+  v_locked := platform_private.lock_order_stock(p_tenant_id, p_order_id, v_target, '{}', '{}');
+  if v_locked is null then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  select coalesce(array_agg(distinct b.unit_id), '{}') into v_units
+  from platform.unit_blocks b where b.reservation_id = any (v_target);
+  perform platform_private.lock_units(v_units);
+
+  -- 3. The order's row; settle a run-out hold.
+  perform 1 from platform.orders o
+  where o.id = p_order_id and o.tenant_id = p_tenant_id
+  for no key update;
+  perform platform_private.settle_order_hold(p_tenant_id, p_order_id, clock_timestamp());
+
+  -- 4. Read again.
+  if exists (
+    select 1 from platform.reservations r
+    where r.tenant_id = p_tenant_id and r.booking_id = p_order_id
+      and r.state in ('held', 'reserved', 'out') and r.id <> all (v_locked)
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  select o.status into v_status from platform.orders o where o.id = p_order_id;
+  if v_status <> 'booked' then
+    return jsonb_build_object('ok', false, 'reason', 'not_booked');
+  end if;
+  -- The return as it stands under the order's row: another revert and
+  -- return in between would have given it another id.
+  if (select n.return_id from platform.rentals n where n.id = p_rental_id)
+      is distinct from v_main.return_id
+    or (select n.return_charge_id from platform.rentals n where n.id = p_rental_id)
+      is distinct from v_main.return_charge_id
+    -- Its status too: read before the locks (cancel_rental, stage 5, will
+    -- cancel a rental under this same row; review of PR 94).
+    or (select n.status from platform.rentals n where n.id = p_rental_id)
+      is distinct from 'booked'
+  then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if v_rentals is distinct from (
+    select coalesce(array_agg(n.id order by n.id), '{}') from platform.rentals n
+    where n.tenant_id = p_tenant_id and n.order_id = p_order_id and n.return_id = v_main.return_id
+  ) or v_target is distinct from (
+    select coalesce(array_agg(r.id order by r.id), '{}') from platform.reservations r
+    where r.rental_id = any (v_rentals) and r.state = 'returned' and r.swapped_at is null
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+  end if;
+  if cardinality(v_target) = 0 then
+    return jsonb_build_object('ok', false, 'reason', 'not_returned');
+  end if;
+  -- Money on the return's charge: refused, nothing written. So is a return
+  -- whose time was edited with money moved (a difference beside the charge,
+  -- stage 6).
+  if v_main.late_charged is not null then
+    return jsonb_build_object('ok', false, 'reason', 'charge_has_money');
+  end if;
+  if v_main.return_charge_id is not null and exists (
+    select 1 from platform.order_charges c
+    where c.id = v_main.return_charge_id and c.status <> 'void'
+  ) and coalesce((
+    select sum(a.amount)
+    from platform.payment_allocations a
+    -- A credit charge set against it (credit_applied: not money, §6.4) is
+    -- not money on it: the void undoes that row and the credit is back
+    -- (stage 6; an early return's own credit, applied to an unpaid charge).
+    join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied'
+    where a.charge_id = v_main.return_charge_id
+  ), 0) <> 0 then
+    return jsonb_build_object('ok', false, 'reason', 'charge_has_money');
+  end if;
+
+  -- One of these bikes (or extras) is out on another reservation, or went out
+  -- again at or after this return. A booking that is still ahead is no
+  -- hand-over. The units' locks are held, and a pickup needs them, so the
+  -- answer can't change before the write.
+  select x.order_id, o.number into v_since
+  from platform_private.unit_uses(p_tenant_id, v_units) x
+  join platform.orders o on o.id = x.order_id
+  where x.reservation_id <> all (v_target) and (x.is_out or x.began >= v_main.returned_at)
+  order by x.is_out desc, x.began desc, x.reservation_id
+  limit 1;
+  if found then
+    return jsonb_build_object(
+      'ok', false, 'reason', 'bike_out_since', 'order_id', v_since.order_id,
+      'order_number', v_since.number);
+  end if;
+
+  perform 1 from platform.units u where u.id = any (v_units) order by u.id for key share;
+
+  -- 5. Write: rentals, reservations, blocks, then the charge.
+  begin
+    perform 1 from platform.rentals n where n.id = any (v_rentals) order by n.id for no key update;
+    perform 1 from platform.reservations r where r.id = any (v_target) order by r.id for update;
+
+    -- Each block back to the booked end (the reservation's block_period,
+    -- kept in step by extend_rental()). A reservation a swap closed is not
+    -- among them: it stays returned (§14, stage 4).
+    -- Longer than now: the guard refuses it on a unit no longer in the
+    -- fleet, and the exclusion constraint if the time was booked since.
+    for v_block in
+      select b.id, upper(r.block_period) as booked_end, b.period
+      from platform.unit_blocks b
+      join platform.reservations r on r.id = b.reservation_id
+      where b.reservation_id = any (v_target)
+      order by hashtext(b.unit_id::text), b.unit_id
+    loop
+      if upper_inf(v_block.period) or upper(v_block.period) <> v_block.booked_end then
+        update platform.unit_blocks b
+        set period = tstzrange(lower(b.period), v_block.booked_end, '[)')
+        where b.id = v_block.id;
+      end if;
+    end loop;
+
+    update platform.reservations r set state = 'out' where r.id = any (v_target);
+    -- Its check-in records are voided (check-out PR 1). The odometer log and
+    -- the vehicle keep the reading: it was read.
+    update platform.inspections i
+    set voided_at = clock_timestamp(), voided_by = platform_private.app_uid()
+    where i.reservation_id = any (v_target) and i.kind = 'in' and i.voided_at is null;
+    -- An early return's closed periods open again (they were closed at its
+    -- time, stage 6).
+    if exists (
+      select 1 from platform.order_charges c
+      where c.id = v_main.return_charge_id and c.kind = 'early_return'
+    ) then
+      update platform.order_lines l set closed_at = null
+      where l.rental_id = any (v_rentals) and l.closed_at = v_main.returned_at;
+    end if;
+    update platform.rentals n
+    set returned_at = null, returned_by = null, return_id = null, return_charge_id = null,
+      late_charged = null
+    where n.id = any (v_rentals);
+    -- The return's charge, voided (it holds no money: checked above). The
+    -- credit trigger runs and finds nothing to release.
+    update platform.order_charges c set status = 'void'
+    where c.id = v_main.return_charge_id and c.status = 'open';
+    -- An early return that recalculated a special price, or set a new one,
+    -- wrote a difference charge beside its own (return_early(), "price_change"
+    -- in its snapshot, written in the same transaction). Reverting the return
+    -- restores the special price whole (Mark, 4 Dec 2026): that charge is
+    -- voided when it holds no money, and when it does it stays and a credit
+    -- beside it takes it back line by line (each line's period and amount,
+    -- negated: a period line becomes a credit line, a credit line a manual
+    -- line). The rental's change is then in force again
+    -- (price_change_rules_for() leaves out a line taken back whole).
+    for v_diff in
+      select c.id, c.total, c.tax_total, c.rate_groups, c.snapshot, c.currency
+      from platform.order_charges c
+      where c.tenant_id = p_tenant_id and c.order_id = p_order_id
+        and c.kind = 'difference' and c.status <> 'void' and c.snapshot ? 'price_change'
+        and c.created_at = (
+          select r.created_at from platform.order_charges r where r.id = v_main.return_charge_id)
+        and exists (
+          select 1 from platform.order_lines l
+          where l.charge_id = c.id and l.rental_id = any (v_rentals))
+      order by c.id
+    loop
+      select coalesce(sum(a.amount), 0) into v_diff_money
+      from platform.payment_allocations a
+      join platform.payments f on f.id = a.payment_id and f.kind <> 'credit_applied'
+      where a.charge_id = v_diff.id;
+      if v_diff_money = 0 then
+        update platform.order_charges c set status = 'void' where c.id = v_diff.id;
+        v_restored := v_restored || jsonb_build_object('charge_id', v_diff.id, 'voided', true);
+      else
+        insert into platform.order_charges (
+          tenant_id, order_id, kind, currency, priced_at, due_at, total, tax_total, deposit,
+          rate_groups, snapshot
+        )
+        values (
+          p_tenant_id, p_order_id, 'difference', v_diff.currency, now(), null,
+          -v_diff.total, -v_diff.tax_total, 0,
+          coalesce((
+            select jsonb_agg(
+              (select jsonb_object_agg(k.key, case
+                  when k.key = 'rate_bp' then k.value
+                  when jsonb_typeof(k.value) = 'number' then to_jsonb(-(k.value #>> '{}')::numeric)
+                  when jsonb_typeof(k.value) = 'string' and (k.value #>> '{}') ~ '^-?[0-9]+$'
+                    then to_jsonb((-(k.value #>> '{}')::bigint)::text)
+                  else k.value end)
+               from jsonb_each(g.value) k))
+            from jsonb_array_elements(v_diff.rate_groups) g), '[]'::jsonb),
+          jsonb_build_object(
+            'non_taxable', (-coalesce((v_diff.snapshot ->> 'non_taxable')::bigint, 0))::text,
+            'totals', jsonb_build_object('total', (-v_diff.total)::text, 'vat', (-v_diff.tax_total)::text),
+            'difference_of', jsonb_build_array(v_diff.id),
+            'taken_back_by', 'revert_return')
+        )
+        returning id into v_taken;
+        insert into platform.order_lines (
+          tenant_id, order_id, charge_id, rental_id, kind, product_id, product_type,
+          period_start, period_end, quantity, amount, tax_rate_bp, tax_profile_id,
+          tax_profile_name, tax_inclusive, tax_amount, deposit, currency, note, position
+        )
+        select p_tenant_id, p_order_id, v_taken, l.rental_id,
+          case when l.amount > 0 then 'credit' else 'manual' end,
+          l.product_id, l.product_type, l.period_start, l.period_end, l.quantity,
+          -l.amount, l.tax_rate_bp, l.tax_profile_id, l.tax_profile_name, l.tax_inclusive,
+          -l.tax_amount, 0, l.currency, 'Taken back from charge ' || v_diff.id, l.position
+        from platform.order_lines l where l.charge_id = v_diff.id;
+        v_restored := v_restored || jsonb_build_object(
+          'charge_id', v_diff.id, 'voided', false, 'credit_charge_id', v_taken);
+      end if;
+    end loop;
+    if jsonb_array_length(v_restored) > 0 then
+      perform platform_private.audit(
+        p_tenant_id, 'bookings', p_order_id::text, 'price_change_restored', null,
+        jsonb_build_object('rental_id', p_rental_id, 'charges', v_restored));
+    end if;
+
+    perform platform_private.audit(
+      p_tenant_id, 'bookings', p_order_id::text, 'revert_return', null,
+      jsonb_build_object(
+        'rental_ids', to_jsonb(v_rentals), 'reservation_ids', to_jsonb(v_target),
+        'voided_charge_id', v_main.return_charge_id));
+  exception
+    when exclusion_violation then
+      -- What stands in the time this undo wanted. One that is a job's (its
+      -- own hold, still downtime on its own vehicle) is named: voiding the
+      -- job clears it (fleet care 5b).
+      select
+        jsonb_agg(x.job order by x.opened_at, x.job_id) filter (where x.job_id is not null),
+        bool_or(x.job_id is null)
+      into v_jobs, v_others
+      from (
+        select j.id as job_id, j.opened_at,
+          jsonb_build_object(
+            'job_id', j.id, 'unit_id', j.unit_id, 'status', j.status,
+            'opened_at', j.opened_at,
+            'tasks', coalesce((
+              select jsonb_agg(
+                jsonb_build_object('task_id', t.id, 'code', t.code, 'name', t.name)
+                order by t.position, t.id)
+              from platform.maintenance_job_tasks mt
+              join platform.service_tasks t on t.id = mt.task_id
+              where mt.job_id = j.id), '[]'::jsonb),
+            'from', min(lower(b.period)),
+            'until', case when not bool_or(upper_inf(b.period)) then max(upper(b.period)) end
+          ) as job
+        from platform.unit_blocks w
+        join platform.reservations r on r.id = w.reservation_id
+        join platform.unit_blocks b
+          on b.unit_id = w.unit_id
+          and lower(b.period) < upper(r.block_period)
+          and (upper_inf(b.period) or upper(b.period) > lower(w.period))
+          and (b.reservation_id is null or b.reservation_id <> all (v_target))
+        left join platform.maintenance_jobs j
+          on j.unit_id = b.unit_id and b.kind = 'downtime'
+          and (j.block_id = b.id or b.id = any (j.earlier_block_ids))
+        where w.reservation_id = any (v_target)
+        group by j.id
+      ) x;
+      if v_jobs is not null then
+        return jsonb_build_object('ok', false, 'reason', 'unit_taken',
+          'in_the_way', jsonb_build_object('jobs', v_jobs, 'others', v_others));
+      end if;
+      return jsonb_build_object('ok', false, 'reason', 'unit_taken');
+    when sqlstate 'P0001' then
+      return jsonb_build_object('ok', false, 'reason', sqlerrm);
+  end;
+
+  return jsonb_build_object(
+    'ok', true, 'order_id', p_order_id,
+    'state', platform_private.order_state(p_tenant_id, p_order_id),
+    'rental_ids', to_jsonb(v_rentals), 'voided_charge_id', v_main.return_charge_id);
+exception
+  when deadlock_detected then
+    return jsonb_build_object('ok', false, 'reason', 'try_again');
+end;
+$function$;
+
 -- The end check -----------------------------------------------------------------------------------
 do $check$
 declare
@@ -920,7 +1292,11 @@ begin
     ('platform.return_rental(uuid,uuid,uuid,jsonb)',
       '7f3ceabf7f3d89645055c7648e063f32'),
     ('platform.return_early(uuid,uuid,uuid,jsonb)',
-      '54f02992ebabe21731968a62c651e809')) f(name, body)
+      '54f02992ebabe21731968a62c651e809'),
+    ('platform.revert_return(uuid,uuid,uuid)',
+      '6554b45cfeae589f292e0879b2ff7342'),
+    ('platform_private.unit_uses(uuid,uuid[])',
+      '38a15b2e8ddcb71945f1b3acdc5619e9')) f(name, body)
   loop
     if not exists (
       select 1 from pg_proc p
@@ -930,13 +1306,20 @@ begin
     end if;
   end loop;
   -- The same owner, rights and settings as before, for every role.
-  if (select count(*) from handover_before) <> 2 or exists (
+  if (select count(*) from handover_before) <> 3 or exists (
     select 1 from handover_before b
     left join pg_proc p on p.oid = b.oid
     where (p.prosecdef, p.provolatile, p.proowner, p.proacl::text, p.proconfig)
       is distinct from (b.prosecdef, b.provolatile, b.proowner, b.acl, b.proconfig))
   then
     raise exception 'handover: the rights or settings of a function changed';
+  end if;
+  if exists (
+    select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+    where p.oid = to_regprocedure('platform_private.unit_uses(uuid,uuid[])')
+      and a.grantee <> p.proowner)
+  then
+    raise exception 'handover: unit_uses() is not closed';
   end if;
 end;
 $check$;

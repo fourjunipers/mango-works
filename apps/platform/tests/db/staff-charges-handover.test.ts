@@ -17,6 +17,7 @@ import {
   between,
   order,
   pickUp,
+  pickUpEnded,
   returnRental,
   revertPickup,
   revertReturn,
@@ -63,8 +64,8 @@ const press = async (unitId: string) => {
   return shown;
 };
 
-/** Customer A had the bike and brought it back; then B took it. */
-async function aThenB(bBack: boolean) {
+/** Customer A had the bike and brought it back (twice: `again`); then B took it. */
+async function aThenB(bBack: boolean, again = false) {
   const bike = await vehicle(shop);
   const unitId = bike.units[0];
   const first = between(-120, 0.1);
@@ -78,6 +79,10 @@ async function aThenB(bBack: boolean) {
   setGrace(shop, 0);
   must(await answer(pickUp(staff(), shop, a.orderId)));
   must(await answer(returnRental(staff(), shop, a.orderId, a.rentalIds[0])));
+  if (again) {
+    must(await answer(revertReturn(owner(), shop, a.orderId, a.rentalIds[0])));
+    must(await answer(returnRental(staff(), shop, a.orderId, a.rentalIds[0])));
+  }
   run(`select pg_sleep_until('${next.start.toISOString()}');`);
   must(await answer(pickUp(staff(), shop, b.orderId)));
   if (bBack) must(await answer(returnRental(staff(), shop, b.orderId, b.rentalIds[0])));
@@ -88,11 +93,31 @@ const charged = (o: { a: { orderId: string }; b: { orderId: string } }) => [
   staffChargesOf(o.b.orderId),
 ];
 
+/** A return's time, corrected to now. */
+const returnedNow = async (o: { orderId: string; rentalIds: string[] }) =>
+  must(
+    await answer(
+      editReturnTime(owner(), shop, o.orderId, o.rentalIds[0], {
+        returned_at: sqlValue(
+          `select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');`,
+        ),
+        was_returned_at: returnedAt(o.rentalIds[0]),
+        reason: "Typed too early",
+      }),
+    ),
+  );
+/** Out again beside the bike's next hand-over: a state only rows of before 20270101003860 hold. */
+const outAgain = (o: { rentalIds: string[]; reservationIds: string[] }) =>
+  run(`
+    begin; set local session_replication_role = replica;
+    update platform.reservations set state = 'out' where id = '${o.reservationIds[0]}';
+    update platform.rentals set returned_at = null, returned_by = null, return_id = null where id = '${o.rentalIds[0]}';
+    commit;`);
+
 describe("the last hand-over is the one that went out last", () => {
-  it("A back, B back, A's return undone and made again: the press lands on B", async () => {
-    const o = await aThenB(true);
-    must(await answer(revertReturn(owner(), shop, o.a.orderId, o.a.rentalIds[0])));
-    must(await answer(returnRental(staff(), shop, o.a.orderId, o.a.rentalIds[0])));
+  it("A back, undone and made again, B back, A's return time then after B's: the press lands on B", async () => {
+    const o = await aThenB(true, true);
+    await returnedNow(o.a);
     // A's return is now the later of the two.
     expect(returnedAt(o.a.rentalIds[0]) > returnedAt(o.b.rentalIds[0])).toBe(true);
     const shown = await press(o.unitId);
@@ -102,26 +127,16 @@ describe("the last hand-over is the one that went out last", () => {
 
   it("A's return time edited to after B's: the press lands on B", async () => {
     const o = await aThenB(true);
-    must(
-      await answer(
-        editReturnTime(owner(), shop, o.a.orderId, o.a.rentalIds[0], {
-          returned_at: sqlValue(
-            `select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');`,
-          ),
-          was_returned_at: returnedAt(o.a.rentalIds[0]),
-          reason: "Typed too early",
-        }),
-      ),
-    );
+    await returnedNow(o.a);
     expect(returnedAt(o.a.rentalIds[0]) > returnedAt(o.b.rentalIds[0])).toBe(true);
     const shown = await press(o.unitId);
     expect(shown).toMatchObject({ state: "returned", handover_id: o.b.reservationIds[0] });
     expect(charged(o)).toEqual(["", "open 80000"]);
   });
 
-  it("A's return undone while B has the bike: B is shown and charged, whichever was booked later", async () => {
+  it("both out by old rows: B, who took it last, is shown and charged, whichever was booked later", async () => {
     const o = await aThenB(false);
-    must(await answer(revertReturn(owner(), shop, o.a.orderId, o.a.rentalIds[0])));
+    outAgain(o.a);
     const shown = await press(o.unitId);
     expect(shown).toMatchObject({ state: "out", handover_id: o.b.reservationIds[0] });
     // Booked in the other order: A's row is the younger one.
@@ -246,7 +261,7 @@ async function lateOne(oneOrder: boolean) {
 }
 type One = { orderId: string; rentalId: string };
 const goOut = async (o: One) =>
-  must(await answer(pickUp(staff(), shop, o.orderId, { rental_ids: [o.rentalId] })));
+  must(await answer(pickUpEnded(staff(), shop, o.orderId, { rental_ids: [o.rentalId] })));
 const comeBack = async (o: One) =>
   must(await answer(returnRental(staff(), shop, o.orderId, o.rentalId)));
 
@@ -284,15 +299,14 @@ describe("the order page and the database name the same hand-over", () => {
     expect(await both(o.a.orderId, o.unitId)).toEqual({ page: [a], database: a });
   });
 
-  it("the first one's return undone and made again: still the second", async () => {
+  it("the first one's return time after the second's: still the second", async () => {
     const o = await lateOne(true);
     await goOut(o.a);
     await comeBack(o.a);
     await goOut(o.b);
     await comeBack(o.b);
     const b = reservationOf(o.b.rentalId);
-    must(await answer(revertReturn(owner(), shop, o.a.orderId, o.a.rentalId)));
-    must(await answer(returnRental(staff(), shop, o.a.orderId, o.a.rentalId)));
+    await returnedNow({ orderId: o.a.orderId, rentalIds: [o.a.rentalId] });
     expect(returnedAt(o.a.rentalId) > returnedAt(o.b.rentalId)).toBe(true);
     expect(await both(o.a.orderId, o.unitId)).toEqual({ page: [b], database: b });
   });
@@ -351,7 +365,7 @@ describe("the order page and the database name the same hand-over", () => {
 
   it("both of its rentals picked up in one press, the same instant: one of them, and the same one, out and back", async () => {
     const o = await lateOne(true);
-    must(await answer(pickUp(staff(), shop, o.a.orderId)));
+    must(await answer(pickUpEnded(staff(), shop, o.a.orderId)));
     expect(
       sqlValue(
         `select count(distinct picked_up_at) || ' ' || count(*) from platform.rentals where order_id = '${o.a.orderId}' and picked_up_at is not null;`,
