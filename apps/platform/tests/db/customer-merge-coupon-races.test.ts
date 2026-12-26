@@ -38,7 +38,7 @@ import {
   type TestTenant,
 } from "./helpers";
 import { money, serverPays } from "./ledger";
-import { outbox, outUntil, queueDue, ts } from "./order-jobs";
+import { outbox, outUntil, queueAndPress as queueDue, ts } from "./order-jobs";
 import {
   answer,
   deadlocks,
@@ -346,39 +346,41 @@ describe("M9: a payment, a return and a coupon swap on one of its orders take tu
 
 describe("M10: the email queue, the sender and the archive job", () => {
   const dated = (id: string) => outbox(shop).filter((r) => r.payload.order_id === id && r.recipient === "customer");
-  const queueSql = (now: Date) => `platform_private.queue_due_messages(${ts(now)}, '${shop.id}')`;
   const overdue = async (customer: string) =>
     (await outUntil(shop, minutes(-5), customer)).orderId;
+  // Send needs an address of the shop's for the answer.
+  beforeAll(() => {
+    sqlValue(`update platform.locations set email = 'shop@example.test' where tenant_id = '${shop.id}';`);
+  });
+  /** Send pressed for a late rental, with the address on the screen (20270101003930). */
+  const press = (id: string, email: string) => {
+    const key = sqlValue(`select key from platform_private.late_mails_core('${shop.id}', '${id}', now());`);
+    return `platform.send_order_mail('${shop.id}', '${id}', '${JSON.stringify({ key, email, last: null })}'::jsonb)`;
+  };
 
-  it("the queue first: the merge waits for its message's customer, then moves the message too", async () => {
+  it("Send first: the merge waits for its message's customer, then moves the message too", async () => {
     const keep = await person(shop);
     const merge = await person(shop, { email: "queue-first@example.test" });
     const id = await overdue(merge);
-    const first = await holdAfter(null, queueSql(new Date()));
+    const first = await holdAfter(owner, press(id, "queue-first@example.test"));
     const second = await waits(owner, await merging(keep, merge));
-    expect((await first.finish()).failed).toBe("");
+    expect(answered(await first.finish())).toMatchObject({ ok: true });
     expect(answered(await second.run)).toMatchObject({ ok: true, orders_moved: 1 });
     const rows = dated(id);
-    expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(1);
     for (const row of rows) expect(row.customer_id).toBe(keep);
   });
 
-  it("the merge first: the queue waits, then finishes; its message names the emptied customer and is not queued again for that end (the sender finds the kept one: outbox-faults.test.ts)", async () => {
-    const keep = await person(shop);
+  it("the merge first: Send waits, then finds the kept customer's address and not the one on the screen: nothing is written", async () => {
+    const keep = await person(shop, { email: "kept@example.test" });
     const merge = await person(shop, { email: "merge-first@example.test" });
     const id = await overdue(merge);
+    const send = press(id, "merge-first@example.test");
     const first = await holdAfter(owner, await merging(keep, merge));
-    const second = await waits(null, queueSql(new Date()));
+    const second = await waits(owner, send);
     expect(answered(await first.finish())).toMatchObject({ ok: true, orders_moved: 1 });
-    expect((await second.run).failed).toBe("");
-    for (const row of dated(id)) expect(row.customer_id).toBe(merge);
-    expect(dated(id).length).toBeGreaterThan(0);
-    expect((await rowOf(merge)).email).toBeNull();
-    // Not a second one for the kept customer.
-    const once = dated(id);
-    expect(once.map((row) => row.kind)).toEqual(["end_of_rental"]);
-    expect((await queueDue(shop, new Date())).ran).toBe(true);
-    expect(dated(id)).toEqual(once);
+    expect(answered(await second.run)).toEqual({ ok: false, reason: "email_changed" });
+    expect(dated(id)).toEqual([]);
   });
 
   /** A message to the customer, queued and due. */

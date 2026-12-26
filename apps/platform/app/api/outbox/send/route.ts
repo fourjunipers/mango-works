@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { databaseAttachments } from "@/lib/outbox/attachments";
 import { senderConfig } from "@/lib/outbox/config";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
@@ -34,6 +35,7 @@ export async function POST(request: Request) {
     config,
     store: databaseOutboxStore(),
     transport: resendTransport(apiKey),
+    attach: databaseAttachments(),
   });
   return Response.json(report);
 }

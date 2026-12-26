@@ -2380,6 +2380,8 @@ describe("the rental agreement's texts (20270101003400)", () => {
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      // The sender's, which draws the PDF for an email (20270101003930): the server's alone.
+      'platform.agreement_for_mail false false true false | true s search_path="",lock_timeout=6s',
       'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
       'platform.make_agreement_link false true false false | true v search_path="",lock_timeout=6s',

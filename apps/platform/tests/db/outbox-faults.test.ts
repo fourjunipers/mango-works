@@ -47,7 +47,7 @@ import {
   outbox,
   outOrder,
   outUntil,
-  queueDue,
+  queueAndPress as queueDue,
   setShop,
   sweep,
   ts,
@@ -817,8 +817,8 @@ describe("the right person", () => {
   });
 
   it.each([
-    ["before the first try: failed, no_address", false],
-    ["between two tries: canceled, address_changed", true],
+    ["before the first try: ended with them", false],
+    ["between two tries: ended with them", true],
   ])(
     "the customer is deleted %s; their address is nowhere in the row",
     async (_, tried) => {
@@ -840,26 +840,32 @@ describe("the right person", () => {
       asOwner(
         `update platform.reservations set state = 'out' where rental_id = '${rental}';`,
       );
-      expect(await send(fake, plus(due, 5 * MINUTE))).toMatchObject(
-        tried ? { sent: 0, canceled: 1 } : { sent: 0, failed: 1 },
-      );
+      // The delete ended it (20270101003930): the sender finds nothing to try.
+      expect(await send(fake, plus(due, 5 * MINUTE))).toMatchObject({
+        sent: 0,
+        canceled: 0,
+        failed: 0,
+      });
       expect(fake.attempts).toBe(tried ? 1 : 0);
-      expect(only(orderId)).toMatchObject(
-        tried
-          ? { status: "cancelled", last_error: "address_changed" }
-          : { status: "failed", last_error: "no_address" },
-      );
+      expect(only(orderId)).toMatchObject({
+        status: "cancelled",
+        last_error: "customer_deleted",
+      });
       const whole = sqlValue(
         `select to_jsonb(x) from platform.notification_outbox x where id = ${only(orderId).id};`,
       );
       expect(whole).not.toContain(address);
-      // What stays until part 1.3 erases it: the email's words, a fingerprint, the facts.
+      // What stays until part 1.3 erases it: the email's words and the facts. The
+      // address's fingerprint goes with the customer.
       const kept = JSON.parse(whole) as Record<string, unknown>;
       expect([kept.words !== null, kept.first_tried_at !== null]).toEqual([
         tried,
         tried,
       ]);
-      expect(kept.tried_address).toMatch(/^[0-9a-f]{64}$/);
+      // Never started: not even that.
+      if (!tried)
+        return expect([kept.tried_address, kept.tried_payload]).toEqual([null, null]);
+      expect(kept.tried_address).toBeNull();
       expect(kept.tried_payload).toMatchObject({ order_id: orderId });
     },
   );

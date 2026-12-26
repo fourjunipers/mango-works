@@ -36,7 +36,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { outbox, outUntil, queueDue, ts } from "./order-jobs";
+import { outbox, outUntil, queueAndPress as queueDue, ts } from "./order-jobs";
 import { deadlocks } from "./order-status";
 
 vi.setConfig(GATE_TIMEOUTS);

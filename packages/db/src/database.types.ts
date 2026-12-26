@@ -883,14 +883,14 @@ isOneToOne: false
                   ]
                 },"notification_outbox": {
                   Row: {
-                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"due_at": string,"expired_at": string | null,"failed_at": string | null,"first_tried_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"sent_at": string | null,"stale_after": string | null,"status": string,"tenant_id": string,"tried_address": string | null,"tried_customer_id": string | null,"tried_payload": Json | null,"tries": number,"words": Json | null
+                    "attempts": number,"channel": string,"claimed_until": string | null,"created_at": string,"customer_id": string | null,"dedupe_key": string,"delivered_at": string | null,"due_at": string,"expired_at": string | null,"failed_at": string | null,"first_tried_at": string | null,"held_reason": string | null,"id": number,"kind": string,"last_error": string | null,"next_attempt_at": string | null,"payload": NonNullable<Json>,"recipient": string,"returned_at": string | null,"returned_why": string | null,"sent_at": string | null,"shown_address": string | null,"stale_after": string | null,"status": string,"tenant_id": string,"tried_address": string | null,"tried_customer_id": string | null,"tried_payload": Json | null,"tries": number,"words": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key": string,"delivered_at"?: string | null,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind": string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload": NonNullable<Json>,"recipient"?: string,"returned_at"?: string | null,"returned_why"?: string | null,"sent_at"?: string | null,"shown_address"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id": string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Update: {
-                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"sent_at"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
+                    "attempts"?: number,"channel"?: string,"claimed_until"?: string | null,"created_at"?: string,"customer_id"?: string | null,"dedupe_key"?: string,"delivered_at"?: string | null,"due_at"?: string,"expired_at"?: string | null,"failed_at"?: string | null,"first_tried_at"?: string | null,"held_reason"?: string | null,"id"?: never,"kind"?: string,"last_error"?: string | null,"next_attempt_at"?: string | null,"payload"?: NonNullable<Json>,"recipient"?: string,"returned_at"?: string | null,"returned_why"?: string | null,"sent_at"?: string | null,"shown_address"?: string | null,"stale_after"?: string | null,"status"?: string,"tenant_id"?: string,"tried_address"?: string | null,"tried_customer_id"?: string | null,"tried_payload"?: Json | null,"tries"?: number,"words"?: Json | null
                   }
                   Relationships: [
                     {
@@ -2159,6 +2159,9 @@ isOneToOne: false
 "add_unit_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"agreement_for_mail":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "agreement_offer":
 { Args: { "p_language"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2329,6 +2332,9 @@ isOneToOne: false
 "keep_outbox_words":
 { Args: { "p_attempt": number,"p_id": number,"p_now"?: string,"p_words": Json }; Returns: Json
                            },
+"late_mails":
+{ Args: { "p_tenant_id": string }; Returns: Json
+                           },
 "list_team_invitations":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
@@ -2337,6 +2343,12 @@ isOneToOne: false
                            },
 "make_agreement_link":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"mail_arrived":
+{ Args: { "p_id": number }; Returns: Json
+                           },
+"mail_came_back":
+{ Args: { "p_id": number,"p_lasting": boolean,"p_to": Json,"p_why": string }; Returns: Json
                            },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
@@ -2391,6 +2403,9 @@ isOneToOne: false
                            },
 "order_list":
 { Args: { "p_filters"?: Json,"p_tenant_id": string }; Returns: Json
+                           },
+"order_mails":
+{ Args: { "p_order_id": string,"p_since"?: string,"p_tenant_id": string }; Returns: Json
                            },
 "order_money":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
@@ -2612,6 +2627,9 @@ isOneToOne: false
 "send_booking_canceled":
 { Args: { "p_again"?: boolean,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"send_order_mail":
+{ Args: { "p_order_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
 "service_basis":
 { Args: { "p_tenant_id": string,"p_unit_ids"?: (string)[] }; Returns: Json
                            },
@@ -2632,6 +2650,9 @@ isOneToOne: false
                            },
 "settle_payment_red_line":
 { Args: { "p_id": string,"p_note"?: string,"p_tenant_id": string }; Returns: Json
+                           },
+"shop_mail_returned":
+{ Args: { "p_tenant_id": string }; Returns: Json
                            },
 "sign_agreement":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json

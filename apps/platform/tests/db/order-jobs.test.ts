@@ -21,7 +21,7 @@ import {
   outbox,
   outOrder,
   outUntil,
-  queueDue,
+  queueAndPress as queueDue,
   service,
   setShop,
   ts,
@@ -435,7 +435,7 @@ describe("save_order_settings: Settings › Orders (§3.6, §9.1, products-redes
 // --------------------------------------------------------- queue_due_messages
 
 describe("queue_due_messages: end of rental", () => {
-  it("queued once when the booked end passes, to the customer, as facts with no address; due at the end, stale a day later, held 'sending off'", async () => {
+  it("queued once when the booked end passes, to the customer, as facts with no address; due when Send is pressed, stale a day after the end, held 'sending off'", async () => {
     const customer = await customerWith(london, {
       email: "renter@example.test",
       language: "th",
@@ -461,7 +461,7 @@ describe("queue_due_messages: end of rental", () => {
       held_reason: "sending_off",
       attempts: 0,
     });
-    expect(new Date(row.due_at)).toEqual(end);
+    expect(new Date(row.due_at)).toEqual(plus(end, MINUTE));
     expect(new Date(row.stale_after!)).toEqual(plus(end, DAY));
     expect(row.payload).toEqual({
       order_id: r.orderId,

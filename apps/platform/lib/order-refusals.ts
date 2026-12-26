@@ -192,6 +192,7 @@ export const refusalReasons = [
   "nothing_to_send",
   "no_email",
   "may_have_been_sent",
+  "too_many_today",
   // Checked before anything is sent
   "dates_invalid",
   "invalid_request",

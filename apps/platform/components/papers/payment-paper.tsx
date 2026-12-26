@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { PaymentPaper as Paper } from "@/lib/papers-data";
 import { isMoneyOut } from "@/lib/papers-kinds";
 import { reportMoney } from "@/lib/report-format";
+import { SendByEmail } from "@/components/mail/order-mail";
 import { MakePaper } from "./make-paper";
 import { PaperLinks } from "./paper-links";
 
@@ -33,7 +34,8 @@ export function PaymentPaper({
     return (
       <div data-testid="payment-paper" className="flex flex-wrap items-center gap-x-2 text-sm">
         <span className="tabular-nums">{paper.paper.code}</span>{" "}
-        <PaperLinks slug={slug} id={paper.paper.id} code={paper.paper.code} />
+        <PaperLinks slug={slug} id={paper.paper.id} code={paper.paper.code} />{" "}
+        <SendByEmail mailKey={`paper:${paper.paper.id}`} what={paper.kind ? `${t(`kind.${paper.kind}`)} ${paper.paper.code}` : paper.paper.code} />
       </div>
     );
   if (paper?.state === "missing")

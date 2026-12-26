@@ -26,6 +26,25 @@ Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the windo
 - **For the window:** where an older charge stood open, the order gets three `credit_applied` rows (placed, undone, placed). They move credit, not money, and the list of payments must not show them as money. New credit from a later change of dates goes to the oldest open charge again, as does a refund's credit when a charge it sits on is voided: the sum stays right, which charge is open can change.
 - **Decided for now (the smaller way):** `lowers` is needed in every request; a paper is not named in a first answer (papers are made at the end of the transaction), a repeat names it; a refund that cannot be stored with every charge open as before is refused (`open_changed`), not stored. No undo. No existing test's expectation changed; three lists got the new function (charge-writers, lock-takers, sales-one-place).
 
+## Papers and late rentals by email, Messages on the order (branch `platform/email-papers`, 26 Dec 2026)
+
+Part 3.2 of the plan for documents and emails. One migration, `20270101003930_platform_order_mails.sql`. **Sending is off everywhere, and while it is off none of this shows.**
+
+- **"Send by email"** on a paper (after Print) and on a signed agreement (after "Show PDF"): the window shows the address large, one press sends one email with the PDF. The PDF is drawn at the send and stored nowhere; the outbox keeps its name and SHA-256. A paper by email always says COPY until the accountant has answered (Korn 23).
+- **It goes to the address that was on the screen, of the customer the paper was made for, or nowhere.** Asked at the press and again just before the send. An agreement whose details differ from the record goes only after "checked".
+- **End of a rental and overdue, to the customer:** the job queues them no longer; a list on the Dashboard's Late tab and a line on the order offer Send. The migration skips the ones that waited. The shop's own alert is as before. `tests/db/order-jobs.ts` › `queueAndPress()` stands in for the presses in the older outbox tests.
+- **Messages** on the order for owner, manager and staff: a folded line before History. On the new one-order page: right column, between Notes and History.
+- **`/api/webhooks/resend`**: an email that came back, a complaint, or one that arrived, with a right signature only. Red on the order. After a lasting bounce or a complaint nothing goes by itself to that customer's address until it is changed (`platform_private.returned_addresses` holds a fingerprint, no address); a passing one (full mailbox) marks that one email only. Which is which: Resend's page "Email Bounces", named in `lib/outbox/came-back.ts`; a word it doesn't know is passing and stands in the log.
+- **The shop's own address is never blocked.** When it sends an email back, owner and manager get one red line on the Dashboard, until a later email arrives there or the address is changed (Locations).
+- **Limits for emails by hand:** one paper 5 times, one shop 50 emails, in 24 hours (`platform_private.send_limits()`). "Booked", reminders and the shop's alerts neither count nor wait.
+- **A paper canceled after it was sent** says "Canceled since." under Messages, with Send for the right one.
+- **"Delete customer"** clears the fingerprints of that customer's addresses in all three places; those of an address that another customer of the shop still has stay.
+- **To set before sending is switched on:** `EMAIL_SENDING`, `EMAIL_SENDING_SINCE`, `EMAIL_FROM`, `RESEND_API_KEY`, `OUTBOX_ENVIRONMENT`, `OUTBOX_SEND_SECRET`, `RESEND_WEBHOOK_SECRET` (new), `MW_SITE_URL`; the webhook at Resend for `email.bounced`, `email.complained`, `email.suppressed` and `email.delivered`.
+- **An emailed agreement never holds the passport number** (Mark, 26 Dec 2026). No signed agreement has one yet, in the app neither. Whoever adds it to the app's PDF (the customer page's part C2) leaves the email as it is: `agreement_for_mail()` hands the sender a fixed list of fields, and `order-mails.test.ts` holds it.
+- **A paper made before the order had a customer** may be sent only while the order still holds the same buyer's name and tax ID.
+- **Found, not from this branch:** `e2e-built/agreement-sign.spec.ts` looks for "Hold for …" where the button says "Hold until …" (with today's words it passes, 12 of 12); `tests/db/order-display-333.test.ts` G1 lacks `20270101003740_platform_deposit_rule.sql`.
+- **Not in it:** the confirmation and the reminder for bookings made at the counter (part 3.3); a shop-wide list of messages; the late reminders still come from the plain sender address, papers from the shop's name.
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.

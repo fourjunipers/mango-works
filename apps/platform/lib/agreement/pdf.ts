@@ -107,6 +107,33 @@ export async function agreementPdf(
   );
 }
 
+/**
+ * A signed one for an email, read by the server alone (agreement_for_mail()).
+ * The drawing of "Show PDF", but **never with a passport number** (Mark,
+ * 26 Dec 2026): no line for it, and the number isn't read or unlocked here.
+ * No agreement has one yet; whoever adds it to "Show PDF" leaves it out here.
+ */
+export async function agreementMailPdf(
+  db: Pick<Client, "rpc">,
+  tenantId: string,
+  id: string,
+  { compress }: Options = {},
+): Promise<AgreementPdfAnswer> {
+  const { data, error } = await db.rpc("agreement_for_mail", {
+    p_tenant_id: tenantId,
+    p_agreement_id: id,
+  });
+  const answer = read(data, error);
+  if ("no" in answer) return answer.no;
+  const agreement = answer.ok.agreement as
+    { content: { order: { number: number } } } | undefined;
+  if (!agreement) return failed("read", "answer");
+  return drawn(
+    () => drawAgreement(agreement, { test: !papersAreLive(), compress }),
+    () => `agreement-${agreement.content.order.number}`,
+  );
+}
+
 export async function agreementToSignPdf(
   db: Client,
   tenantId: string,

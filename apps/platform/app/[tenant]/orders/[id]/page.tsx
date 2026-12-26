@@ -12,6 +12,7 @@ import {
   readUnitRenewals,
 } from "@/lib/order-data";
 import { readBookedMailFailed, readCanceledMail } from "@/lib/booking-mail-data";
+import { readOrderMails } from "@/lib/order-mail-data";
 import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
@@ -85,7 +86,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements, mails] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -99,6 +100,7 @@ export default async function OrderPage({
     // Of a draft's lines, and of an order saved short: what is free now.
     readSavedCounts(tenantId, read),
     readOrderAgreements(tenantId, id, membership.role),
+    readOrderMails(tenantId, id),
   ]);
   return (
     <OrderPageClient
@@ -119,6 +121,7 @@ export default async function OrderPage({
       papers={papers}
       canceledMail={canceledMail}
       bookedMailFailed={bookedMailFailed}
+      mails={mails}
       payments={refundablePayments(rows)}
       onlinePayments={<OrderPayments slug={slug} tenant={membership.tenant} orderId={id} />}
       justReserved={(await searchParams).reserved === "1"}

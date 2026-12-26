@@ -28,7 +28,7 @@ import {
 import { baht, type Fields, mergeInto, person, rowOf, THAILAND } from "./customer-merge";
 import { anonClient, createTenant, type Db, deleteTenant, sql, sqlValue, type TestTenant } from "./helpers";
 import { makeOrder, serverPays } from "./ledger";
-import { outUntil, queueDue } from "./order-jobs";
+import { outUntil, queueAndPress as queueDue } from "./order-jobs";
 import { answer, cancel, minutes, order, returnRental, revertReturn, service, stateOf, unarchiveOrder, vehicle } from "./order-status";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
@@ -450,13 +450,11 @@ describe("what goes and what stays", () => {
 
 // ================================================================ the email
 
-// Every message to a customer is about rentals that are out, and a deleted
-// customer has none: the sender ends it as expired before it looks for an
-// address. Only a return undone after the delete (a known limit) makes the
-// message worth sending again: then there is no address.
+// The delete ends every message to that customer that still waits
+// (20270101003930). A return undone after it (a known limit) brings none back.
 it.each([
-  ["the rental is back: expired", false],
-  ["the return is undone after the delete: failed, no_address, with no retry", true],
+  ["the rental is back", false],
+  ["the return is undone after the delete", true],
 ])("a message that waits is never sent: %s", async (_, undone) => {
   const id = await person(a, { email: "waiting@example.test", language: "en" });
   const end = new Date(Date.now() + 5 * 60_000);
@@ -470,7 +468,7 @@ it.each([
     sqlValue(`select string_agg(status || ' ' || attempts || ' ' || coalesce(last_error, '-'), ',') from platform.notification_outbox where customer_id = '${id}';`);
   expect(message()).toBe("queued 0 -");
   expect((await deleteCustomer(a, id, { acknowledge_money: true })).ok).toBe(true);
-  expect(message()).toBe("queued 0 -");
+  expect(message()).toBe("cancelled 0 customer_deleted");
   if (undone) {
     const reverted = await answer(revertReturn(a.members.manager.db, a, out.orderId, out.rentalIds[0]));
     expect(reverted.ok, JSON.stringify(reverted)).toBe(true);
@@ -481,13 +479,9 @@ it.each([
       config: { enabled: true, from: "Mango Works <sender@example.test>", environment: "test" },
       store: databaseOutboxStore(), transport, now: () => now, tenantId: a.id,
     });
-  expect(await run(new Date(later.getTime() + 60_000))).toMatchObject(
-    undone ? { failed: 1, expired: 0, sent: 0, retried: 0 } : { failed: 0, expired: 1, sent: 0, retried: 0 },
-  );
-  const ended = message();
-  expect(ended).toMatch(undone ? /^failed 1 no_address/ : /^expired 0 /);
-  expect(await run(new Date(later.getTime() + 3_600_000))).toMatchObject({ failed: 0, expired: 0, sent: 0, retried: 0 });
-  expect(message()).toBe(ended);
+  for (const after of [60_000, 3_600_000])
+    expect(await run(new Date(later.getTime() + after))).toMatchObject({ failed: 0, expired: 0, sent: 0, retried: 0 });
+  expect(message()).toBe("cancelled 0 customer_deleted");
   expect(transport.attempts).toBe(0);
 });
 

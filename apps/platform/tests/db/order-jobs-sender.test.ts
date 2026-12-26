@@ -24,7 +24,7 @@ import {
   sqlAs,
   type TestTenant,
 } from "./helpers";
-import { customerWith, outbox, outUntil, queueDue, ts } from "./order-jobs";
+import { customerWith, outbox, outUntil, queueAndPress as queueDue, ts } from "./order-jobs";
 import { sendDueMessages } from "@/lib/outbox/sender";
 import { databaseOutboxStore } from "@/lib/outbox/store";
 import { FakeClock, FakeTransport } from "@/lib/outbox/transport";

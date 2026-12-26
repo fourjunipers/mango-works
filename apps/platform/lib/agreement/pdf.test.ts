@@ -1,7 +1,7 @@
 /** The agreement's PDF: what the database is asked, and what its answers become. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pageText, readPdf } from "@/tests/papers/read-pdf";
-import { agreementPdf, agreementToSignPdf } from "./pdf";
+import { pageText, paperText, readPdf } from "@/tests/papers/read-pdf";
+import { agreementMailPdf, agreementPdf, agreementToSignPdf } from "./pdf";
 import { sampleOffer as offer, shortAgreement } from "./pdf-samples";
 
 const SHOP = "00000000-0000-4000-8000-000000000001";
@@ -88,6 +88,22 @@ describe("a signed one", () => {
         : "";
     };
     expect(await text()).toContain("TEST");
+  });
+});
+
+describe("a signed one by email", () => {
+  it("never holds a passport number, not even if the database's answer did", async () => {
+    const more = structuredClone(signed) as { agreement: { details: object } };
+    Object.assign(more.agreement.details, { passport_number: "X1234567" });
+    Object.assign(more.agreement, { passport_number: "X1234567" });
+    const answer = await agreementMailPdf(db(more), SHOP, ID, { compress: false });
+    if (answer.kind !== "ready") throw new Error(answer.kind);
+    const text = paperText(readPdf(answer.pdf));
+    expect(text).toContain(shortAgreement.details.name);
+    expect(text).not.toMatch(/X1234567|passport/i);
+    expect(asked).toEqual([
+      ["agreement_for_mail", { p_tenant_id: SHOP, p_agreement_id: ID }],
+    ]);
   });
 });
 
