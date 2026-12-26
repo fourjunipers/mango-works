@@ -12,6 +12,7 @@ import {
 } from "@/lib/order-calls";
 import {
   otherOrdersOf,
+  readOrderLedger,
   readOrderView,
   readProductOrders,
 } from "@/lib/order-data";
@@ -19,6 +20,8 @@ import type { OtherOrderView } from "@/lib/order-view";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { checkRequest, withYes, type SentCheck } from "@/lib/handover-checks";
 import { keepTheMoney } from "@/lib/keep-the-money";
+import { refundSumOf, type RefundPress, type RefundSum } from "@/lib/refund-limit";
+import { refundablePayments } from "@/lib/refund-way";
 import { requireMembership } from "@/lib/session";
 import { chargeRequest, STAFF_TEXT_MAX, type TypedCharge } from "@/lib/staff-charges";
 import { orderChanged, takeSumOf, type TakePress, type TakeSum } from "@/lib/take-money";
@@ -280,32 +283,53 @@ export async function takeOrderMoney(
 }
 
 /**
- * A refund of credit. `owedAgain` is what the dialog warned would become
- * owed again (issue 130: the amount above the order's credit, 0 when it
- * warned of nothing), always sent: record_refund() answers credit_changed,
- * with nothing written, when the refund would take more off paid charges.
+ * The order's money for the refund window, read now. Null: not to be read,
+ * or no answer; it never throws.
  */
-export async function refundCredit(
-  base: Base,
-  money: Money & { paymentId?: string | null; owedAgain?: number },
-) {
-  const request = moneyRequest(base.orderId, money);
-  const owedAgain = money.owedAgain ?? 0;
+export async function readRefundSum(base: Base): Promise<RefundSum | null> {
+  if (!UUID.test(base.orderId)) return null;
+  const { membership } = await requireMembership(base.slug);
+  const tenantId = membership.tenant.id;
+  try {
+    const [read, rows] = await Promise.all([
+      readOrderView(tenantId, base.orderId),
+      readOrderLedger(tenantId, base.orderId),
+    ]);
+    return read.ok
+      ? refundSumOf(orderViewFrom(read, new Date()), refundablePayments(rows))
+      : null;
+  } catch {
+    console.error("the refund window's numbers could not be read");
+    return null;
+  }
+}
+
+/**
+ * The refund window's press (platform.refund_order(), 20270101003750): the
+ * money goes back and the order costs that much less, stored whole or not at
+ * all. `lowers`, `total` and `credit` are the numbers staff saw, passed on as
+ * they are and never read again here: that is how the database refuses a
+ * press from an old screen (credit_changed).
+ */
+export async function refundOrder(base: Base, press: RefundPress) {
+  const request = moneyRequest(base.orderId, press);
+  const { paymentId, lowers, total, credit } = press;
+  const whole = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0;
   if (
     !request ||
-    !Number.isSafeInteger(owedAgain) ||
-    owedAgain < 0 ||
+    ![lowers, total, credit].every(whole) ||
+    (paymentId !== null && !UUID.test(paymentId)) ||
     // The terminal gives back a payment it took, and that one is named.
-    (money.method === "terminal" && !(money.paymentId && UUID.test(money.paymentId)))
+    (press.method === "terminal" && paymentId === null)
   )
     return refused({ ok: false, reason: "invalid_request" });
-  return run(base, "record_refund", {
-    p_refund: {
+  return run(base, "refund_order", {
+    p_request: {
       ...request,
-      ...(money.paymentId && UUID.test(money.paymentId)
-        ? { payment_id: money.paymentId }
-        : {}),
-      owed_again: owedAgain,
+      ...(paymentId ? { payment_id: paymentId } : {}),
+      lowers,
+      total,
+      credit,
     },
   });
 }

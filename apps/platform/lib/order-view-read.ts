@@ -987,8 +987,13 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
   const more: MoreAction[] = [];
   if (status !== "canceled" && status !== "archived" && !onlineHold)
     more.push({ action: "take_payment" });
-  // An archived order takes no refund: it is unarchived first.
-  if (read.may.refund && read.money.credit > 0 && status !== "archived")
+  // Whenever something was paid. An archived order takes no refund: it is
+  // unarchived first.
+  if (
+    read.may.refund &&
+    (read.money.paid > 0 || read.money.credit > 0) &&
+    status !== "archived"
+  )
     more.push({ action: "refund" });
   if (openOrder && !onlineHold) more.push({ action: "add_products" });
   // The coupon changes only on a held or draft order (swap_order_coupon).

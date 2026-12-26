@@ -136,16 +136,18 @@ export function HistoryCard({
     );
   };
   // The whole order's cancel says who; a single rental's does not.
+  // A credit moved onto a charge is no money for staff: no hands, no drawer.
+  const shown = events.filter((e) => e.event !== "credit_applied");
   const lastCancel = events.findLast(
     (e) => e.event === "cancel" && typeof e.detail.cancelled_by === "string",
   );
   return (
     <OrderCard title={t("title")}>
-      {events.length === 0 ? (
+      {shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("none")}</p>
       ) : (
         <ol className="flex flex-col gap-2 text-sm" data-testid="history">
-          {[...events].reverse().map((e, i) => {
+          {[...shown].reverse().map((e, i) => {
             const amount =
               typeof e.detail.amount === "number" ? e.detail.amount : null;
             const way = ways.find((w) => w === e.detail.method);

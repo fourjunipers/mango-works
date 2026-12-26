@@ -6,7 +6,7 @@ import { useOrderFormat } from "./format";
 
 /**
  * "Paid too much ฿750" with its two words beside it, each only for who may
- * do it; who may do neither is sent to a manager, and on an archived order
+ * do it; who may not refund is sent to a manager, and on an archived order
  * everybody is told to unarchive it first. Nothing when none is left.
  */
 export function PaidTooMuch({
@@ -34,7 +34,7 @@ export function PaidTooMuch({
         <span>{t("label")}</span>
         <span className="tabular-nums">{f.money(amount)}</span>
       </p>
-      {onRefund || onKeep ? (
+      {(onRefund || onKeep) && (
         <div className="mt-2 flex flex-wrap gap-2">
           {onRefund && (
             <Button variant="outline" className="h-11 text-foreground sm:h-9" onClick={onRefund}>
@@ -47,7 +47,8 @@ export function PaidTooMuch({
             </Button>
           )}
         </div>
-      ) : (
+      )}
+      {!onRefund && (
         <p className="text-sm text-muted-foreground">
           {archived ? refusal("order_archived") : t("askManager")}
         </p>

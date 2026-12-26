@@ -40,7 +40,7 @@ async function owing(baht: number) {
   );
   return order;
 }
-/** ฿1,000 paid the rental, ฿500 an added item; the rental then costs ฿400 less: the credit is the first payment's. */
+/** ฿1,000 paid the rental, ฿500 kept from the deposit an added item; the rental then costs ฿400 less: that is the first payment's. */
 async function creditOfTheFirst() {
   const { order, payment } = await shop.paid(1000);
   const charge = async (kind: string, baht: number, snapshot = "{}") =>
@@ -53,15 +53,21 @@ async function creditOfTheFirst() {
     )[0].id;
   const rental = await charge("booking", 1000);
   await charge("addition", 500);
-  const [{ answer }] = await rows<{ answer: { payment_id: string } }>(
-    "select platform_private.record_payment($1, $2, false) answer",
-    [
-      shop.id,
-      { order_id: order, kind: "payment", amount: thb(500), method: "cash", source: "system", received_at: new Date().toISOString() },
-    ],
+  const deposit = async (more: object) =>
+    (
+      await rows<{ answer: { ok: boolean; payment_id: string } }>(
+        "select platform_private.record_deposit($1, $2, false) answer",
+        [shop.id, { order_id: order, amount: thb(500), source: "system", received_at: new Date().toISOString(), ...more }],
+      )
+    )[0].answer;
+  const taken = await deposit({ kind: "deposit_in", method: "cash" });
+  expect(await deposit({ kind: "deposit_capture", deposit_source_id: taken.payment_id })).toMatchObject({ ok: true });
+  const [kept] = await rows<{ id: string }>(
+    "select id from platform.payments where order_id = $1 and kind = 'payment' and method = 'deposit'",
+    [order],
   );
   await charge("difference", -400, JSON.stringify({ difference_of: [rental] }));
-  return { order, first: payment, second: answer.payment_id };
+  return { order, first: payment, second: kept.id };
 }
 const refundOf = (order: string) =>
   rows<{ amount: number; of: string }>(
@@ -74,7 +80,7 @@ async function refundTheOther(page: Page, second: string) {
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Amount").fill("300");
   await dialog.locator("#refund-payment").selectOption(second);
-  await button(dialog, "Record refund").click();
+  await button(dialog, /^Refund .*300\.00$/).click();
   return dialog;
 }
 
@@ -162,7 +168,7 @@ async function pay(page: Page, baht: string) {
 /** The amount and the button of the refund's window and the deposit's. */
 const amountOf = (page: Page) => page.getByRole("dialog").getByLabel("Amount");
 const pressOf = (page: Page, kind: "refund" | "deposit") =>
-  button(page.getByRole("dialog"), kind === "refund" ? "Record refund" : "Give back");
+  button(page.getByRole("dialog"), kind === "refund" ? /^Refund .*\d$/ : "Give back");
 
 for (const width of [375, 1280])
   test.describe(`${width} px`, () => {
@@ -233,7 +239,7 @@ for (const width of [375, 1280])
       const sent = await onMoney(page, answerLost);
       await button(page, "Refund").first().click();
       await page.getByRole("dialog").getByLabel("Amount").fill("400");
-      await button(page.getByRole("dialog"), "Record refund").click();
+      await pressOf(page, "refund").click();
       await button(await lostIn(page), "Send it again").click();
       await expect(page.getByRole("dialog")).toBeHidden();
       expect(sent[1]).toBe(sent[0]);
@@ -337,46 +343,32 @@ for (const width of [375, 1280])
       await expect(page.getByTestId("lost-notice")).toHaveCount(0);
     });
 
-    for (const kind of ["refund"] as const)
-      test(`a ${kind} opened before the page was read again: the new sum comes in by itself, but never over what was typed`, async ({
-        browser,
-      }) => {
-        const opens = "Refund";
-        const { order } = await shop.paid(1000);
-        const { page } = await shop.open(browser, "manager", width);
-        await openOrder(page, order);
-        await onMoney(page, answerLost, answerLost);
-        const amount = amountOf(page);
-        /** One more sent and lost, and the sheet opened anew before the page is read. */
-        const quickTap = async (baht: string, old: RegExp) => {
-          await button(page, opens).first().click();
-          if (await page.getByTestId("lost-new").isVisible()) await page.getByTestId("lost-new").click();
-          await amount.fill(baht);
-          await pressOf(page, kind).click();
-          await lostIn(page);
-          const read = await slowReading(page);
-          await button(page.getByRole("dialog"), "Back").click();
-          await button(page, opens).first().click();
-          await (await lostIn(page)).getByTestId("lost-new").click();
-          await expect(amount).toHaveValue(old);
-          return read;
-        };
-        const read = await quickTap("400", /^1000(\.00)?$/);
-        read();
-        await expect(amount).toHaveValue(/^600(\.00)?$/);
-
-        // Typed before the page was read: left as it is, though the page says ฿500 now.
-        await button(page.getByRole("dialog"), "Back").click();
-        const again = await quickTap("100", /^600(\.00)?$/);
-        await amount.fill("250");
-        again();
-        await expect(page.getByRole("dialog")).toContainText("THB 500.00");
-        await expect(amount).toHaveValue("250");
-        // Emptied by hand is typed too.
-        await amount.fill("");
-        await page.waitForTimeout(500);
-        await expect(amount).toHaveValue("");
-      });
+    test("a refund after a lost one: the window reads the order itself, so the page may be old; what is typed stays", async ({
+      browser,
+    }) => {
+      const { order } = await shop.paid(1000);
+      const { page } = await shop.open(browser, "manager", width);
+      await openOrder(page, order);
+      await onMoney(page, answerLost);
+      const amount = amountOf(page);
+      await button(page, "Refund").first().click();
+      await expect(amount).toHaveValue(/^1000(\.00)?$/);
+      await amount.fill("400");
+      await pressOf(page, "refund").click();
+      await lostIn(page);
+      const read = await slowReading(page);
+      await button(page.getByRole("dialog"), "Back").click();
+      await button(page, "Refund").first().click();
+      await (await lostIn(page)).getByTestId("lost-new").click();
+      // The page still says ฿1,000.
+      await expect(page.getByRole("dialog")).toContainText(/Paid too much: .*600\.00\./);
+      await expect(amount).toHaveValue(/^600(\.00)?$/);
+      await amount.fill("250");
+      read();
+      await expect(page.getByTestId("paid-too-much")).toContainText("600.00");
+      await expect(amount).toHaveValue("250");
+      expect(await amounts(order)).toEqual([["refund", thb(400)]]);
+    });
 
     test("cash paid out, the connection gone altogether: the form stays as typed, and the next press stores it once", async ({
       browser,
@@ -427,7 +419,7 @@ for (const width of [375, 1280])
       await button(dialog, "Refund that payment").click();
       await expect(dialog.getByTestId("refund-other-payment")).toHaveCount(0);
       // The answer to the right one is lost: the same rules as ever.
-      await button(dialog, "Record refund").click();
+      await button(dialog, /^Refund .*300\.00$/).click();
       await button(await lostIn(page), "Send it again").click();
       await expect(page.getByRole("dialog")).toBeHidden();
       expect(sent).toHaveLength(3);

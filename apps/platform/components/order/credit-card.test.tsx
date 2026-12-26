@@ -24,13 +24,7 @@ const offered = (page: string) => [...page.matchAll(/name="method"[^>]*value="([
 const texts = { en: "Credit card", th: "บัตรเครดิต" };
 
 describe("the ways a window offers", () => {
-  it("with the terminal: cash, transfer, credit card, other", () => {
-    const page = html(<MethodField terminal value="cash" onChange={vi.fn()} />);
-    expect(offered(page)).toEqual(["cash", "transfer", "terminal", "other"]);
-    expect(page).toContain(texts.en);
-    expect(html(<MethodField terminal value="cash" onChange={vi.fn()} />, "th")).toContain(texts.th);
-  });
-  it("without being asked for, never: a deposit's windows don't ask", () => {
+  it("for a deposit never the terminal (a refund's ways: refund-form.test.tsx)", () => {
     expect(offered(html(<MethodField value="cash" onChange={vi.fn()} />))).toEqual(["cash", "transfer", "other"]);
     const deposit = html(
       <SettleDepositForm

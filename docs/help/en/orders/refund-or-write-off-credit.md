@@ -1,6 +1,6 @@
 ---
 title: Refund what was paid too much, or keep it
-summary: Pay back what a customer paid too much, or keep it.
+summary: Give money back on an order, or keep what was paid too much.
 roles: [owner, manager, staff]
 keywords: [paid too much, keep the money, refund, refund credit, credit, money back, write off credit, early return refund, overpaid, คืนเงิน, คืนเงินเครดิต, เครดิต, ตัดเครดิตทิ้ง, ตัดจำหน่ายเครดิต]
 screens: [/[tenant]/orders/[id], /[tenant]/settings/orders]
@@ -15,19 +15,23 @@ An early return or a cheaper swap leaves money only when the difference is kept 
 
 **Refund** pays the money back. **Keep the money** is for when the shop keeps it by its rules, a customer who didn't come for example: the shop then owes the customer nothing. Your sales don't change: the money counted on the day it was paid. An order can't be archived until one of the two is done.
 
-Who can do this: owners and managers always. Staff only when the shop allows it in **Shop settings** › **Orders** › **Staff permissions**: **Refund money** and **Keep the money**. Both start off. Someone who may do neither sees **Ask a manager to refund it.** With **Refund money** off, an early return or a cheaper swap by staff leaves the money for a manager to refund (unless the difference was set to **No charge: the shop keeps it**).
+Who can do this: owners and managers always. Staff only when the shop allows it in **Shop settings** › **Orders** › **Staff permissions**: **Refund money** and **Keep the money**. Both start off. Someone who may not refund sees **Ask a manager to refund it.** With **Refund money** off, an early return or a cheaper swap by staff leaves the money for a manager to refund (unless the difference was set to **No charge: the shop keeps it**).
 
 ## Refund
 
-1. Open the order.
-2. Beside **Paid too much**, press **Refund**. (Or **Refund** under **More actions**.)
-3. The dialog shows **"Paid too much: {amount}."** The **Amount** starts at all of it. Lower it to refund part. A larger amount is taken off what the customer has paid, and the part above **Paid too much** shows as owed again under **Due now**: the dialog warns, for example **"This makes {amount} owed again."**
-4. Choose **Paid by**: how you are paying the money back (**Cash**, **Transfer** or **Other**). **Credit card** is there when the order has a payment taken by credit card, and it is already chosen when the latest payment that still has all of it was one. The dialog then says **"First on the terminal. This only notes it."**: give the money back on the bank's terminal first.
-5. Optional: under **Refund of**, choose the payment the money goes back from. Each line says what is left of it and how it was paid. Leave **Any payment with money paid too much** to let the system choose: when the money is spread over several payments, it is refunded from each of them, and each shows as a refund of its own in the payments list. A refund by **Credit card** always needs its card payment chosen here (**Choose the card payment**). When what was paid too much belongs to a payment made another way, for example in cash, the dialog says that **Credit card** can't be noted for it: give it back in cash or by transfer, and choose that way yourself.
-6. Optional: type a **Note (optional)**.
-7. Press **Record refund**. If the dialog warned that money becomes owed again, the first press only asks again: check the amount, then press **Refund and make {amount} owed again** to record it, or change the amount.
+You can give money back whenever something was paid, not only what was paid too much. The order then costs that much less, and nothing becomes owed again.
 
-The refund appears in the payments list. When nothing is left, **Paid too much** is gone.
+1. Open the order.
+2. Beside **Paid too much**, press **Refund**. Or press **Refund** under **More actions**: it is there as soon as something was paid.
+3. Type the **Amount**. What was paid too much is filled in. The lines below say what happens, for example **"The order then costs {then} (now {now})."** and **"{amount} was paid too much and goes first."**
+4. Choose how you give it back: **Cash**, **Transfer** or **Other**. **Credit card** is there when a payment was taken by credit card. Then give it back on the bank's terminal first: **"First on the terminal. This only notes it."**
+5. **Refund of** shows only when there is something to choose: a card payment, or a deposit the shop kept (**"From the deposit {amount} · {date}"**). Leave it on **Automatically** and the rental's payments are used. A kept deposit is used only when you choose it.
+6. If you want, type a **Reason (if you want)**.
+7. Press **Refund {amount}**.
+
+The refund appears in the payments list. When your shop makes papers, its credit note stands on the same line a moment later. Money that came from several payments shows as several refunds, each with its own paper.
+
+**An example.** An order of ฿750 is paid and the customer is unhappy. You refund ฿200: the order now costs ฿550, ฿550 is paid, and nothing is owed.
 
 ## Keep the money
 
@@ -41,9 +45,11 @@ The payments list and the History show **Money kept**.
 
 ## Common problems
 
-- **"That is more than is left of the payment."** Refund less, or choose another payment under **Refund of**.
-- **"Refund what was paid too much first."** The chosen payment has nothing paid too much on it while another does. Choose **Any payment with money paid too much**.
-- **"What is paid too much changed after the refund window was opened: this refund would now make {owed} owed again. Nothing was refunded: open Refund again and check the amount."** Someone took a payment, added a charge or refunded meanwhile. Open **Refund** again: it shows what is paid too much now.
+- **"At most {amount}."** More than that can't be given back. For money of a kept deposit, choose it under **Refund of**.
+- **"Refund what was paid too much first."** The chosen payment has nothing paid too much on it while another does. Choose **Automatically**.
+- **"The order changed. Look again."** Someone took a payment, changed the order or refunded meanwhile. Nothing was refunded. The window shows the new numbers: check them, then press again.
+- **"Give back the {credit} paid too much first, in cash or by transfer. Then the card."** What was paid too much was not paid by this card. Make two refunds.
+- **"No answer came back. It may have been saved already. Pressing again never saves it twice."** Press **Send it again**.
 - **"Nothing is paid too much on this order."**
 - **"What was paid too much was refunded already."**
 - **"That money can't be kept now."** Reload the order and try again.

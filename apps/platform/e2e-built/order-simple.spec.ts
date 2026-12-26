@@ -280,7 +280,7 @@ for (const width of WIDTHS)
     expect(await books(order)).toEqual([]);
     await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^750(\.00)?$/);
     await look(page, "cancel-then-refund");
-    await button(page, "Record refund").click();
+    await button(page, /^Refund .*750\.00$/).click();
 
     await expect(sheet(page)).toContainText(/2,000\.00 held since/);
     await expect(sheet(page).getByLabel("Amount")).toHaveValue(/^2,?000(\.00)?$/);
@@ -352,7 +352,7 @@ test("a payment came in meanwhile: Keep the money keeps nothing, and says the ne
   await page.reload();
   await openCancel(page);
   await button(page, "Cancel order").click();
-  await button(sheet(page), "Back").click();
+  await button(sheet(page), "Close").click();
   await page.getByTestId("paid-too-much").getByRole("button", { name: "Keep the money" }).click();
   await rows(
     `insert into platform.payments (tenant_id, order_id, kind, method, amount, currency, source, received_at)

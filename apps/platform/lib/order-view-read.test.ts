@@ -741,11 +741,10 @@ describe("orderViewFrom", () => {
       },
       NOW,
     );
+    // Something was paid: it can be given back.
     expect(manager.more.map((m) => m.action)).toEqual(
-      expect.arrayContaining(["revert"]),
+      expect.arrayContaining(["revert", "refund"]),
     );
-    // Paid, and nothing too much: nothing to refund.
-    expect(manager.more.map((m) => m.action)).not.toContain("refund");
     // Keep the money is no item of the menu: it stands beside "Paid too much".
     expect(manager.more.map((m) => m.action)).not.toContain("write_off");
   });
@@ -837,19 +836,25 @@ describe("the people an order names", () => {
   });
 });
 
-describe("Refund stands in the menu only while there is something to refund", () => {
-  const menu = (paid: number, credit: number) =>
+describe("Refund stands in the menu whenever something was paid", () => {
+  const menu = (paid: number, credit: number, refund = true) =>
     orderViewFrom(
       read({
         money: { ...read().money, paid, credit },
-        may: { ...read().may, refund: true, write_off_credit: true },
+        may: { ...read().may, refund, write_off_credit: true },
       }),
       NOW,
     ).more.map((m) => m.action);
 
-  it("paid and nothing too much: no Refund; ฿750 too much: Refund", () => {
-    expect(menu(75000, 0)).not.toContain("refund");
+  it("paid, too much or not: Refund; nothing paid: no Refund", () => {
+    expect(menu(75000, 0)).toContain("refund");
     expect(menu(75000, 75000)).toContain("refund");
+    expect(menu(0, 0)).not.toContain("refund");
+  });
+
+  it("who may not refund has no Refund in the menu, however much was paid", () => {
+    expect(menu(75000, 0, false)).not.toContain("refund");
+    expect(menu(75000, 75000, false)).not.toContain("refund");
   });
 });
 
