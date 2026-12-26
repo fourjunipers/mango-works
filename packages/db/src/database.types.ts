@@ -2238,6 +2238,9 @@ isOneToOne: false
 "drive_connection_status":
 { Args: { "p_tenant_id": string }; Returns: Json
                            },
+"early_return_drops":
+{ Args: { "p_at": string,"p_order_id": string,"p_rental_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "edit_return_time":
 { Args: { "p_order_id": string,"p_rental_id": string,"p_request": Json,"p_tenant_id": string }; Returns: Json
                            },

@@ -24,7 +24,7 @@ Who can do this: owners, managers and staff. Staff can choose **Refund it to the
 5. Under **The unused part**, choose what happens to it. Only the choices the shop allows in **Shop settings** › **Orders** (**If the new vehicle costs less, the difference may be**) are listed, and the list is not shown if only one is allowed:
    - **Keep it as credit on the order**: **"It stays on the order as credit and pays what is due first."**
    - **Refund it to the customer**: **"It is refunded: record the refund in Payments."** Nothing is paid out by this step: record the refund afterwards (see [Refund what was paid too much, or keep it](refund-or-write-off-credit.md)).
-   - **No charge: the shop keeps it**: **"The shop keeps it: nothing is credited."**
+   - **No charge: what is paid stays with the shop, months not begun are dropped**: nothing paid is given back. On a rental billed by the month, a month that hasn't begun and isn't paid is no longer owed: **"{amount} not yet paid is no longer owed. {paid} already paid stays with the shop."** The month the vehicle comes back in stays owed. A month that began within the late-return grace counts as not begun. If a price on the order was changed after a payment, its months are not dropped, and the dialog says **"{amount} stays owed: this order's price was changed after a payment."**
 6. Press **Return early**.
 
 If the reading is lower than the vehicle's current one, the dialog asks **"Are you sure? {typed} is lower than the current reading ({current})."** Check the number, tick **Yes, this reading is right** and press **Return early** again: the return time and the credit stay as shown.

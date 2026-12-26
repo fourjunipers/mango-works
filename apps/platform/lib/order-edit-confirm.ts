@@ -452,7 +452,13 @@ export type ShownReturn = {
 };
 
 /** How Return early looked: the credit for the unused part, and the difference beside a staff price change (null: none). */
-export type ShownEarly = { pricedAs: PricedAs; credit: number; difference: number | null };
+export type ShownEarly = {
+  pricedAs: PricedAs;
+  credit: number;
+  difference: number | null;
+  /** With "No charge": what is no longer owed, and what stays owed. */
+  noCharge?: { dropped: number; stays: number } | null;
+};
 
 /** How Swap looked: the new period's charge, the credit for the old one's unused part, the difference, the later months moved and what they add (issue 301). */
 export type ShownSwap = {
@@ -576,7 +582,12 @@ export async function confirmEarly(
   const built = await earlyReturnPriced({ ...ctx, now: pricedAt }, rentalId, at, leftover, price);
   if (!built.ok) return { sent: false, answer: built };
   if (pricedAsOf(ctx) !== shown.pricedAs) return notSent("status_changed");
-  if (built.preview.credit !== shown.credit || (built.preview.difference ?? null) !== shown.difference)
+  if (
+    built.preview.credit !== shown.credit ||
+    (built.preview.difference ?? null) !== shown.difference ||
+    (built.preview.noCharge?.dropped ?? 0) !== (shown.noCharge?.dropped ?? 0) ||
+    (built.preview.noCharge?.stays ?? 0) !== (shown.noCharge?.stays ?? 0)
+  )
     return notSent("total_changed");
   const answer = await send("return_early", {
     p_tenant_id: ctx.tenantId,
