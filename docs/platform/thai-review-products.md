@@ -4149,7 +4149,7 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 | --- | --- | --- |
 | `OrderPage.depositRule.take` | Take deposit | รับเงินมัดจำ |
 | `OrderPage.depositRule.takeMore` | Take {amount} more | รับเพิ่ม {amount} |
-| `OrderActions.refusal.figures_changed` | The order changed. Look again. | ออเดอร์มีการเปลี่ยนแปลง โปรดดูอีกครั้ง |
+| `OrderActions.refusal.figures_changed` | Somebody else changed this order. Nothing was saved. Look at the new figures. | มีคนอื่นแก้ไขออเดอร์นี้ ยังไม่มีการบันทึก โปรดดูยอดใหม่ |
 | `OrderActions.take.order` | Order #{number} | ออเดอร์ #{number} |
 | `OrderActions.take.reading` | Reading the order… | กำลังอ่านออเดอร์… |
 | `OrderActions.take.rental` | Rental | ค่าเช่า |

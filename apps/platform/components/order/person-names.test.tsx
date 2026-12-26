@@ -16,6 +16,7 @@ import {
   reservedOrder,
   returnedOrder,
 } from "@/lib/order-view-fixtures";
+import { takeSumOf } from "@/lib/take-money";
 import { HistoryCard } from "./history-card";
 import { OrderPageView } from "./order-page-view";
 import { PaymentsCard } from "./payments-card";
@@ -120,6 +121,7 @@ describe("the header, the cancellation and the payments", () => {
       const [entry] = returnedOrder.payments.entries;
       return text(
         <PaymentsCard
+          sum={takeSumOf(returnedOrder, FIXTURE_NOW)}
           payments={{
             ...returnedOrder.payments,
             entries: [{ ...entry, recordedBy }],

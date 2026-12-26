@@ -22,10 +22,12 @@ export type TakeSum = {
   shown: { rentalOpen: number; depositDue: number };
   rentalNow: number;
   rentalLater: number;
+  /** Of `rentalLater`: the rest of the next sum to fall due, when a part of it is paid. */
+  begun: number;
   /** Paid too much; it doesn't pay the deposit. */
   credit: number;
-  /** Something was paid for the rental. */
-  paid: boolean;
+  /** What was paid for the rental. */
+  paid: number;
   /** What is with the shop, or held on a card, when nothing is to pay. */
   deposit: { kind: "taken" | "held"; amount: number } | null;
 };
@@ -53,29 +55,37 @@ export function pickupSoon(order: Pick<Order, "rentals">, now: Date): boolean {
 }
 
 /**
- * A rental is due at its pickup: the database calls a booking due when the
- * order is made, but before the first pickup nothing has to be paid today. A
- * customer who comes a little early, or whose vehicle is being handed over
- * (`handover`), pays it now.
+ * A rental is due at its own pickup (`pickupAt` of its charge): the database
+ * calls a charge due when it is made, but a bike that waits for a later day
+ * has not to be paid today. A customer who comes a little early, or whose
+ * vehicle is being handed over (`handover`: the next one), pays it now. The
+ * page's Payments card says the same two numbers.
  */
 export function takeSumOf(order: Order, now: Date, handover = false): TakeSum {
-  const next = nextPickup(order);
-  const atCounter = next !== null && (handover || pickupSoon(order, now));
-  const started = order.rentals.some((r) => r.stage === "out" || r.stage === "returned");
-  const waiting = next !== null && !atCounter && !started;
-  const until = atCounter ? Math.max(now.getTime(), next) : now.getTime();
+  const handed = (handover && nextPickup(order)) || 0;
+  const dues = order.payments.dues.map((d) => {
+    const pickup = d.pickupAt === null ? null : Date.parse(d.pickupAt);
+    const at = Math.max(Date.parse(d.at), pickup ?? 0);
+    const here = pickup !== null && pickup <= Math.max(now.getTime() + SOON_MS, handed);
+    return { ...d, at, isNow: at <= (here ? Math.max(now.getTime(), pickup) : now.getTime()) };
+  });
   const open = Math.max(order.payments.balance, 0);
-  const now_ = order.payments.dues
-    .filter((d) => Date.parse(d.at) <= until)
-    .reduce((sum, d) => sum + d.open, 0);
-  const rentalNow = waiting ? 0 : Math.min(now_, open);
+  const isDue = dues.filter((d) => d.isNow).reduce((sum, d) => sum + d.open, 0);
+  const rentalNow = Math.min(isDue, open);
+  const rentalLater = open - rentalNow;
+  // Two bikes with one pickup are one sum; two months are two.
+  const waits = dues.filter((d) => !d.isNow);
+  const first = Math.min(...waits.filter((d) => d.open > 0).map((d) => d.at));
+  const next = waits.filter((d) => d.at === first);
+  const begun = next.some((d) => d.open < d.total) ? next.reduce((sum, d) => sum + d.open, 0) : 0;
   const d = order.depositSum;
   return {
     shown: { rentalOpen: open, depositDue: d?.due ?? 0 },
     rentalNow,
-    rentalLater: open - rentalNow,
+    rentalLater,
+    begun: Math.min(begun, rentalLater),
     credit: order.payments.credit,
-    paid: order.payments.paid > 0,
+    paid: order.payments.paid,
     deposit:
       d && d.due === 0 && d.inHand > 0
         ? { kind: d.word.key === "heldOnCard" ? "held" : "taken", amount: d.inHand }
@@ -83,9 +93,9 @@ export function takeSumOf(order: Order, now: Date, handover = false): TakeSum {
   };
 }
 
-/** What the fields start with; 0: no field. Money due later only in a window opened by hand. */
-export const fillOf = (sum: TakeSum, byHand: boolean) => ({
-  rental: sum.rentalNow || (byHand ? sum.rentalLater : 0),
+/** What the fields start with; 0: no field. `later`: what of the money due later is filled in. */
+export const fillOf = (sum: TakeSum, later: number) => ({
+  rental: sum.rentalNow || later,
   deposit: sum.shown.depositDue,
 });
 
@@ -192,8 +202,11 @@ export type TakeState = {
   /** One form's number: a new one starts empty of what was typed in the last. */
   round: number;
   phase: "idle" | "reading" | "form" | "sending" | "lost";
-  /** Opened by staff, and nothing stored since: money due later is filled in. */
-  byHand: boolean;
+  /**
+   * What is filled in of money due later. Staff opened the window with
+   * nothing due now: all of it; then what is left of it (laterLeft()).
+   */
+  later: number;
   sum: TakeSum | null;
   /** The last request, until it is surely stored or surely changed. */
   press: TakePress | null;
@@ -208,7 +221,7 @@ export const startTake: TakeState = {
   open: false,
   round: 0,
   phase: "idle",
-  byHand: true,
+  later: 0,
   sum: null,
   press: null,
   doubt: false,
@@ -232,6 +245,17 @@ const over = (s: TakeState): TakeState => ({ ...startTake, round: s.round + 1 })
 export const orderChanged = (reason: string) =>
   reason === "figures_changed" || reason === "key_reused";
 
+/**
+ * What stays filled in of money due later, after a press or a change by
+ * somebody else. Nothing was paid of it: the same. A part was: the rest of
+ * that sum. A month paid in full: nothing, the next one is not offered.
+ */
+function laterLeft(s: TakeState, left: TakeSum): number {
+  if (!s.sum || s.later === 0 || left.rentalNow > 0) return 0;
+  if (left.paid !== s.sum.paid) return left.begun;
+  return s.later === s.sum.rentalLater ? left.rentalLater : Math.min(s.later, left.rentalLater);
+}
+
 /** The two numbers of a figures_changed answer; what is due when, it doesn't say. */
 function numbersOf(refusal: RefusalAnswer, sum: TakeSum | null): TakeSum | null {
   const { rental_open: open, deposit_due: due } = refusal;
@@ -242,6 +266,9 @@ function numbersOf(refusal: RefusalAnswer, sum: TakeSum | null): TakeSum | null 
     // Never filled in as due now: it may be next month's.
     rentalNow: 0,
     rentalLater: open,
+    begun: 0,
+    // Another sum is open: it isn't known what was paid.
+    paid: open === sum.shown.rentalOpen ? sum.paid : Number.NaN,
     deposit: null,
   };
 }
@@ -260,33 +287,48 @@ export function takeStep(s: TakeState, e: TakeEvent): TakeState {
         doubt: s.doubt,
         refusal: s.doubt ? s.refusal : null,
       };
-    case "read":
+    case "read": {
       if (e.round !== s.round || s.phase !== "reading") return s;
       // The order says what is there. Were the lost request to arrive after
       // this, its two numbers would no longer be the order's.
+      const later = (sum?: TakeSum) => (sum && sum.rentalNow === 0 ? sum.rentalLater : 0);
       if (e.sum)
-        return { ...s, phase: "form", sum: e.sum, press: null, doubt: false, refusal: null };
+        return {
+          ...s,
+          phase: "form",
+          sum: e.sum,
+          later: later(e.sum),
+          press: null,
+          doubt: false,
+          refusal: null,
+        };
       if (s.doubt) return { ...s, phase: "lost" };
-      return { ...s, phase: "form", sum: e.page ?? null };
+      return { ...s, phase: "form", sum: e.page ?? null, later: later(e.page) };
+    }
     case "send":
       return { ...s, phase: "sending", press: e.press, refusal: null };
-    case "stored":
-      if (!s.open || !e.left || nothingLeft(e.left)) return over(s);
-      return { ...over(s), open: true, phase: "form", byHand: false, sum: e.left };
+    case "stored": {
+      if (!s.open || !e.left) return over(s);
+      const later = laterLeft(s, e.left);
+      if (nothingLeft(e.left) && later === 0) return over(s);
+      return { ...over(s), open: true, phase: "form", later, sum: e.left };
+    }
     case "refused": {
       const { reason } = e.refusal;
       if (stillInDoubt(reason, s.doubt))
         return { ...s, phase: "lost", doubt: true, refusal: e.refusal };
       if (!s.open) return over(s);
-      if (orderChanged(reason))
+      if (orderChanged(reason)) {
+        const sum = e.left ?? numbersOf(e.refusal, s.sum);
         return {
           ...over(s),
           open: true,
           phase: "form",
-          byHand: false,
-          sum: e.left ?? numbersOf(e.refusal, s.sum),
+          later: sum ? laterLeft(s, sum) : 0,
+          sum,
           refusal: e.refusal,
         };
+      }
       return { ...s, phase: "form", doubt: false, again: false, refusal: e.refusal };
     }
     case "close":

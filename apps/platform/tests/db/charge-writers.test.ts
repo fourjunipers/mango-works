@@ -455,8 +455,8 @@ describe("the writers of platform.order_charges (static)", () => {
       ...Object.keys(REVIEWED),
       ...ledger.map((f) => `platform_private.${f}`),
       ...ledger.map((f) => `platform.${f}`),
-      "platform.take_order_money",
       "platform.refund_order",
+      "platform.take_order_money",
       ...PRICE_WRITERS.map((f) => `platform.${f}`),
     ];
     const rows = sql(`

@@ -778,16 +778,24 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       ? total - (priceChanges ?? 0) + (coupon ?? 0) - (credits ?? 0)
       : null;
 
-  // Payments: due now and later from the open charges; never a deposit.
-  let dueNow = 0;
-  let dueLater = 0;
-  const dues: { at: string; open: number }[] = [];
-  for (const m of read.money.charges)
-    if (m.status !== "void" && m.total > 0 && m.open > 0) {
-      dues.push({ at: m.due, open: m.open });
-      if (Date.parse(m.due) <= now.getTime()) dueNow += m.open;
-      else dueLater += m.open;
-    }
+  // Payments: what is open on each charge, never a deposit. A charge waits
+  // for the first pickup of its own bikes, by its lines; one without a bike
+  // goes with the whole order.
+  const pickupOf = (chargeId: string): string | null => {
+    const tops = new Set(
+      read.lines.filter((l) => l.charge_id === chargeId).map((l) => topOf(l.rental_id)),
+    );
+    const own = live.filter((r) => tops.has(r.id));
+    const bikes = own.length > 0 ? own : live;
+    if (bikes.some((r) => r.stage === "out" || r.stage === "returned")) return null;
+    return bikes.reduce<string | null>(
+      (first, r) => (first && Date.parse(first) <= Date.parse(r.starts_at) ? first : r.starts_at),
+      null,
+    );
+  };
+  const dues = read.money.charges
+    .filter((m) => m.status !== "void" && m.total > 0)
+    .map((m) => ({ at: m.due, open: m.open, total: m.total, pickupAt: pickupOf(m.charge_id) }));
   const entries: PaymentEntry[] = read.payments.map((p) => ({
     id: p.id,
     kind: p.kind,
@@ -1068,8 +1076,6 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     },
     payments: {
       paid: read.money.paid,
-      dueNow,
-      dueLater,
       credit: read.money.credit,
       balance: read.money.balance,
       dues,

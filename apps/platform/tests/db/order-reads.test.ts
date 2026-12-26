@@ -64,6 +64,7 @@ import {
   todaysView,
 } from "./order-reads";
 import { asServer } from "./sales";
+import { dueOf } from "../due-of";
 
 const staff = (t: TestTenant) => t.members.staff.db;
 const owner = (t: TestTenant) => t.members.owner.db;
@@ -515,7 +516,7 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
     // And the mapped page: due now plus due later is the balance, the
     // deposit is apart from both.
     const page = orderViewFrom(view as never, new Date());
-    expect(page.payments.dueNow + page.payments.dueLater).toBe(90_000);
+    expect(dueOf(page).dueNow + dueOf(page).dueLater).toBe(90_000);
     expect(page.totals.total).toBe(90_000);
     expect(page.totals.deposit).toBe(50_000);
     expect(page.deposits[0].events.map((e) => e.type)).toEqual([
@@ -1272,7 +1273,7 @@ describe("order_view: what the order page shows (OrderView)", () => {
     expect(view.charges[0]).toMatchObject({ kind: "booking", total: 80_000 });
     expect(view.charges[0].status).toMatchObject({ kind: "due", left: 30_000 });
     expect(view.payments.paid).toBe(50_000);
-    expect(view.payments.dueNow + view.payments.dueLater).toBe(30_000);
+    expect(dueOf(view).dueNow + dueOf(view).dueLater).toBe(30_000);
     expect(view.payments.entries.map((e) => e.amount)).toEqual([50_000]);
     expect(view.totals.total).toBe(80_000);
     expect(view.totals.deposit).toBe(30_000);

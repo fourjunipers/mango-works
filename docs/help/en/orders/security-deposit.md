@@ -47,6 +47,11 @@ If more is held than the order asks for now (a rental was cancelled after its de
 
 Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). When more is asked than was taken, the box has a button for the rest, for example **"Take {amount} more"**. It opens the payment window.
 
+## Good to know
+
+- **After an undo or a restore:** a card hold that was let go before it does not come back. If you still want a deposit, take it again yourself.
+- **Several vehicles on one order:** a deposit that was kept, or a card hold that was let go, can count for another vehicle on the same order. The books don't say which vehicle a deposit was for, so look at the box before you hand over the next vehicle.
+
 ## Common problems
 
 - **"Type an amount above 0, with no more decimals than the currency has."**

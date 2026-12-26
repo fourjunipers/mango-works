@@ -331,6 +331,9 @@ for (const saved of [true, false])
     ).toBeFocused();
     await expect(bike(page, "1AB-102")).toHaveAttribute("aria-pressed", String(saved));
     if (!saved) await look(page, "08-no-answer");
+    // The message is there first; the window takes the next press once the list
+    // has been read again.
+    await expect(sheet(page).getByTestId("bike-list")).toHaveAttribute("aria-busy", "false");
     await bike(page, "1AB-102").click();
     await expect(sheet(page)).toBeHidden();
     // The page behind says what is on the order, too.

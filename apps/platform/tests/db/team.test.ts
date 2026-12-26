@@ -93,7 +93,9 @@ describe("team list", () => {
         profiles
           .map(
             (p) =>
-              `update public.profiles set name = ${p.name ? `'${p.name}'` : "null"}, email = '${p.email}' where id = '${p.id}' returning id;`,
+              // The account's address too: the list is sorted by it.
+              `update platform.users set email = '${p.email}' where id = '${p.id}';
+               update public.profiles set name = ${p.name ? `'${p.name}'` : "null"}, email = '${p.email}' where id = '${p.id}' returning id;`,
           )
           .join("\n"),
       );

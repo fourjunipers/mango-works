@@ -373,7 +373,7 @@ for (const width of [375, 1280])
       await way("Cash").check();
       await paidMeanwhile(order, 300);
       await take.click();
-      await expect(dialog.getByTestId("refusal")).toHaveText("The order changed. Look again.");
+      await expect(dialog.getByTestId("refusal")).toHaveText("Somebody else changed this order. Nothing was saved. Look at the new figures.");
       expect(await books(order)).toEqual(["payment 300 cash"]);
       await expect(rental).toHaveValue(/^450(\.00)?$/);
       await expect(deposit).toHaveValue(/^2000(\.00)?$/);
@@ -445,25 +445,44 @@ for (const width of [375, 1280])
       await expect(page.getByTestId("deposit-to-pay")).toHaveText(M(0));
     });
 
-    test("pickup is tomorrow: opened by hand the rental is filled in too; after a press what is due later is no reason to stay", async ({
+    test("pickup is tomorrow: the rental is due later, filled in when opened by hand, and after a part of it the window stays with the rest", async ({
       page,
     }) => {
       const order = await reserve(page, "tomorrow");
-      const { dialog } = moneyWindow(page);
+      const { dialog, take, way } = moneyWindow(page);
       await expect(dialog).toBeHidden();
       const { rental, deposit } = await openMoney(page);
       await expect(rental).toHaveValue(/^750(\.00)?$/);
+      await pressMoney(page, { rental: 300 });
+      await expect(rental).toHaveValue(/^450(\.00)?$/);
+      await expect(deposit).toHaveValue(/^2000(\.00)?$/);
+      await noneChosen(page);
+      await look(page, "15-part-of-a-later-rental");
       await pressMoney(page, { deposit: 500 });
+      await expect(rental).toHaveValue(/^450(\.00)?$/);
       await expect(deposit).toHaveValue(/^1500(\.00)?$/);
-      await expect(dialog).toContainText(`Rental ${M(750)} due later`);
-      await expect(rental).toHaveCount(0);
-      await look(page, "15-rental-due-later");
-      await pressMoney(page, { deposit: "shown" });
-      await expect(dialog).toBeHidden();
-      expect(await books(order)).toEqual(["deposit_in 500 cash", "deposit_in 1500 cash"]);
+      // Somebody else takes 100: the same rest, less that.
+      await paidMeanwhile(order, 100);
+      await way("Cash").check();
+      await take.click();
+      await expect(dialog.getByTestId("refusal")).toContainText("Somebody else changed this order.");
+      await expect(rental).toHaveValue(/^350(\.00)?$/);
+      await expect(deposit).toHaveValue(/^1500(\.00)?$/);
+      await leavePayment(page);
+      // The page's own card says the same as the window.
+      await page.reload();
+      await expect(page.getByTestId("due-now")).toHaveText(M(0));
+      await expect(page.getByTestId("payments-summary")).toContainText(M(350));
       await openMoney(page);
-      await expect(dialog).toContainText(`Deposit ${M(2000)} taken`);
-      await expect(rental).toHaveValue(/^750(\.00)?$/);
+      await pressMoney(page, { rental: "shown", deposit: "shown" });
+      await expect(dialog).toBeHidden();
+      expect(await books(order)).toEqual([
+        "payment 300 cash",
+        "deposit_in 500 cash",
+        "payment 100 cash",
+        "payment 350 cash",
+        "deposit_in 1500 cash",
+      ]);
     });
 
     test("a hold on the customer's card covers the deposit: a line, no field, and Credit card can be chosen", async ({

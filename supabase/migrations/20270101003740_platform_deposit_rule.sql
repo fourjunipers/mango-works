@@ -125,7 +125,10 @@ alter table platform.payments add column deposit_covers bigint;
 -- what its order asks, by the rule as it stood (a canceled rental asks for
 -- nothing; a returned one is counted, so that a return taken back finds its
 -- deposit covered). An entry that was undone covers nothing; money given
--- back makes room for the next entry, as it does from now on. Between the
+-- back makes room for the next entry, as it does from now on. A hold that has
+-- ended covers no more than what the bikes ask that were there before it ended
+-- and are still on the order (and the order's own): a bike taken off since
+-- leaves nothing of it to a later one, as in order_deposits(). Between the
 -- two marks so that deposit-rule.test.ts can run exactly this again.
 -- backfill:begin
 alter table platform.payments disable trigger payments_append_only;
@@ -135,6 +138,8 @@ declare
   o record;
   s record;
   v_asked bigint;
+  v_order_own bigint;
+  v_most bigint;
   v_counted bigint;
   v_covers bigint;
 begin
@@ -154,8 +159,8 @@ begin
         select sum(d.deposit)
         from line_deposits d
         join platform.rentals n
-          on n.id = d.rental_id and n.tenant_id = o.tenant_id and n.status <> 'canceled'), 0)
-      + case
+          on n.id = d.rental_id and n.tenant_id = o.tenant_id and n.status <> 'canceled'), 0),
+      case
         when exists (
           select 1 from platform.rentals n
           where n.tenant_id = o.tenant_id and n.order_id = o.order_id)
@@ -171,7 +176,8 @@ begin
             select sum(d.deposit) from line_deposits d where d.rental_id is not null), 0),
           0)
       end
-    into v_asked;
+    into v_asked, v_order_own;
+    v_asked := v_asked + v_order_own;
 
     v_counted := 0;
     for s in
@@ -184,7 +190,14 @@ begin
           where x.deposit_source_id = d.id and x.kind = 'deposit_out'
             and not exists (
               select 1 from platform.payments v
-              where v.kind = 'reversal' and v.reverses_payment_id = x.id)), 0) as given_back
+              where v.kind = 'reversal' and v.reverses_payment_id = x.id)), 0) as given_back,
+        -- A hold with nothing left open: its last release.
+        case when d.kind = 'deposit_hold' and platform_private.deposit_left(d.id) = 0 then (
+          select max(x.created_at) from platform.payments x
+          where x.deposit_source_id = d.id and x.kind = 'deposit_release'
+            and not exists (
+              select 1 from platform.payments v
+              where v.kind = 'reversal' and v.reverses_payment_id = x.id)) end as ended_at
       from platform.payments d
       where d.tenant_id = o.tenant_id and d.order_id = o.order_id
         and d.kind in ('deposit_in', 'deposit_hold')
@@ -193,7 +206,18 @@ begin
       if s.undone then
         v_covers := 0;
       else
-        v_covers := least(s.amount, greatest(v_asked - v_counted, 0));
+        v_most := v_asked;
+        if s.ended_at is not null then
+          select v_order_own + coalesce(sum(l.deposit), 0) into v_most
+          from platform.order_lines l
+          join platform.order_charges c
+            on c.id = l.charge_id and c.tenant_id = o.tenant_id and c.status <> 'void'
+          join platform.rentals n
+            on n.id = l.rental_id and n.tenant_id = o.tenant_id and n.status <> 'canceled'
+          where l.tenant_id = o.tenant_id and l.order_id = o.order_id
+            and n.created_at <= s.ended_at;
+        end if;
+        v_covers := least(s.amount, greatest(v_most - v_counted, 0));
         v_counted := v_counted + case
           when s.kind = 'deposit_in' then greatest(least(v_covers, s.amount - s.given_back), 0)
           else v_covers
@@ -393,10 +417,7 @@ as $function$
   ),
   parts as (
     select row_number() over (order by l.at, l.part, l.id) as i,
-      l.amount::bigint as amount, l.less::bigint as less, b.rentals,
-      cardinality(b.rentals) > 0 or not exists (
-        select 1 from platform.rentals n
-        where n.tenant_id = p_tenant_id and n.order_id = p_order_id) as order_own
+      l.amount::bigint as amount, l.less::bigint as less, b.rentals
     from limited l
     cross join lateral (
       select coalesce(array_agg(n.id order by n.position, n.id), '{}') as rentals
@@ -412,7 +433,9 @@ as $function$
         select sum((r.value ->> 'amount')::bigint)
         from jsonb_array_elements(a.j -> 'required') r
         where (r.value ->> 'rental_id')::uuid = any (p.rentals)), 0)
-      + case when p.order_own then (a.j ->> 'order_required')::bigint else 0 end
+      -- The order's own (per order, a percentage) is no bike's: it counts as
+      -- covered while any bike is out or reserved. Once none is, it asks 0.
+      + (a.j ->> 'order_required')::bigint
       - p.less as most
     from parts p, asked a
   ),
@@ -452,8 +475,7 @@ as $function$
       'firm', t.firm,
       'parts', coalesce((
         select jsonb_agg(jsonb_build_object(
-          'amount', p.amount, 'rentals', to_jsonb(p.rentals), 'order_own', p.order_own,
-          'less', p.less) order by p.i)
+          'amount', p.amount, 'rentals', to_jsonb(p.rentals), 'less', p.less) order by p.i)
         from parts p), '[]'::jsonb)),
     'held', t.held,
     'holds_open', t.holds_open,

@@ -7,6 +7,7 @@ import {
   orderViewFrom,
   type OrderViewRead,
 } from "./order-view-read";
+import { dueOf } from "../tests/due-of";
 
 const NOW = new Date("2026-11-26T03:00:00Z");
 
@@ -147,6 +148,64 @@ function read(more: Partial<OrderViewRead> = {}): OrderViewRead {
   };
 }
 
+
+describe("whose pickup a charge waits for", () => {
+  const later = "2099-01-05T03:00:00Z";
+  const sooner = "2099-01-02T03:00:00Z";
+  const pickups = (more: Parameters<typeof read>[0]) =>
+    orderViewFrom(read(more), NOW).payments.dues.map((d) => d.pickupAt);
+  const added = {
+    charges: [read().charges[0], { ...read().charges[0], id: "c2", kind: "addition" as const }],
+    money: {
+      ...read().money,
+      balance: 180000,
+      open: 180000,
+      charges: [read().money.charges[0], { ...read().money.charges[0], charge_id: "c2" }],
+    },
+  };
+  it("a bike added for a later day to an order that is out: its own, and the other's is due", () => {
+    const view = orderViewFrom(
+      read({
+        ...added,
+        rentals: [rental("r1", { stage: "out" }), rental("r2", { starts_at: later })],
+        lines: [line("l1", "c1", "r1"), line("l2", "c2", "r2")],
+      }),
+      NOW,
+    );
+    expect(view.payments.dues.map((d) => d.pickupAt)).toEqual([null, later]);
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 90000, dueLater: 90000 });
+  });
+  it("an extra waits with its bike", () => {
+    expect(
+      pickups({
+        ...added,
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { starts_at: later }),
+          rental("x", { parent_rental_id: "r2", starts_at: later }),
+        ],
+        lines: [line("l1", "c1", "r1"), line("l2", "c2", "x")],
+      }),
+    ).toEqual([null, later]);
+  });
+  it("one charge for two bikes: the first pickup; none once one of them is out", () => {
+    const two = (stage: "reserved" | "out") => ({
+      rentals: [rental("r1", { starts_at: later }), rental("r2", { starts_at: sooner, stage })],
+      lines: [line("l1", "c1", "r1"), line("l2", "c1", "r2")],
+    });
+    expect(pickups(two("reserved"))).toEqual([sooner]);
+    expect(pickups(two("out"))).toEqual([null]);
+  });
+  it("a charge of no bike goes with the order: its first pickup, or none once something is out", () => {
+    const none = (stage: "reserved" | "out") => ({
+      rentals: [rental("r1", { starts_at: later, stage })],
+      lines: [line("l1", "c1", "r1", { rental_id: null })],
+    });
+    expect(pickups(none("reserved"))).toEqual([later]);
+    expect(pickups(none("out"))).toEqual([null]);
+  });
+});
+
 describe("displayStatus", () => {
   it("new is held; a booked order shows its derived state; anything else as stored", () => {
     expect(displayStatus("new", "new")).toBe("held");
@@ -221,11 +280,9 @@ describe("orderViewFrom", () => {
       when: "past",
       left: null,
     });
-    expect(view.payments).toMatchObject({
-      dueNow: 90000,
-      dueLater: 0,
-      paid: 0,
-    });
+    expect(view.payments.paid).toBe(0);
+    // Its pickup is tomorrow: due then, whatever day the order was made.
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 0, dueLater: 90000 });
     expect(view.main).toEqual({
       action: "pick_up",
       rentalId: null,
@@ -365,7 +422,7 @@ describe("orderViewFrom", () => {
     ]);
     expect(view.charges[1].status).toMatchObject({ when: "today" });
     expect(view.charges[2].status).toMatchObject({ when: "future" });
-    expect(view.payments).toMatchObject({ dueNow: 380000, dueLater: 380000 });
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 380000, dueLater: 380000 });
   });
 
   it("a month voided and issued again keeps its number; period lines take their charge's month", () => {
@@ -479,7 +536,7 @@ describe("orderViewFrom", () => {
     expect(
       view.totals.net + view.totals.vat.reduce((s, g) => s + g.amount, 0),
     ).toBe(90000);
-    expect(view.payments.dueNow + view.payments.dueLater).toBe(90000);
+    expect(view.payments.balance).toBe(90000);
     expect(view.deposits).toHaveLength(1);
     expect(depositStatus(view.deposits[0])).toEqual({
       key: "expired",
@@ -1353,7 +1410,7 @@ describe("credits after chained re-prices (issue 137)", () => {
     );
     expect(view.totals).toMatchObject({ listTotal: 90000, credits: -30000, total: 60000 });
     expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
-    expect(view.payments.dueNow).toBe(0);
+    expect(dueOf(view, NOW).dueNow).toBe(0);
   });
 
   it("guard: one re-price (฿540 paid, then ฿500): Credits −฿540, Subtotal ฿1,040, Total ฿500, no reversal", () => {
@@ -1398,7 +1455,8 @@ describe("credits after chained re-prices (issue 137)", () => {
     expect(view.totals.listTotal! + view.totals.credits!).toBe(view.totals.total);
     expect(view.rentals[0].total).toBe(54000);
     expect(sumOfShownLines(view)).toBe(view.totals.total);
-    expect(view.payments).toMatchObject({ dueNow: 0, dueLater: 0, paid: 54000 });
+    expect(view.payments.paid).toBe(54000);
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 0, dueLater: 0 });
   });
 
   it("pin: the line that takes a credit back is flagged a reversal, and only that line", () => {

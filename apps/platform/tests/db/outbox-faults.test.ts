@@ -348,7 +348,19 @@ describe("the booked end moved", () => {
 
 // No message names an amount (lib/outbox/wording.ts): what is owed may change
 // between two tries, and the email stays true.
+// The charge below is ฿777: that amount as somebody would write it, or as the
+// database keeps it (77700). Never three digits anywhere: an order's random id
+// in the email's link, or a time's fraction, can hold 777 too.
+const AMOUNT = /(?<![\w.-])(?:777(?:\.00)?|77,?700)(?![\w-])/;
+
 describe("an extra charge typed by staff", () => {
+  it("the search below finds the amount as it would be written, and not in an id or a time", () => {
+    for (const written of ["฿777", "THB 777.00", "777 baht.", '"owed": 77700}', "77,700"])
+      expect(written).toMatch(AMOUNT);
+    for (const other of ["/orders/1777a0c2-0777-4777-8777-777123456777", "10:00:00.777+00", "10:00:00.777001"])
+      expect(other).not.toMatch(AMOUNT);
+  });
+
   it("added or removed between two tries: the same email goes, and no amount is in it or in its facts", async () => {
     const end = at("2035-08-06");
     const out = await outUntil(
@@ -389,8 +401,11 @@ describe("an extra charge typed by staff", () => {
       canceled: 0,
     });
     expect(kept()).toBe(first);
-    expect(fake.sent[0]!.text).not.toMatch(/777|THB|฿/);
-    expect(first).not.toMatch(/777|amount|total|THB|฿/);
+    for (const text of [fake.sent[0]!.text, first]) {
+      expect(text).not.toMatch(AMOUNT);
+      expect(text).not.toMatch(/THB|฿/);
+    }
+    expect(first).not.toMatch(/amount|total/);
   });
 });
 
