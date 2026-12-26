@@ -93,6 +93,8 @@ const REVIEWED: Record<string, string> = {
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.write_off_credit":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform_private.place_early_drops":
+    "Takes the order's row its caller, return_early(), already holds (root CLAUDE.md, Hand-over fixes).",
   "platform_private.apply_order_credit":
     "Takes the order's row its caller already holds (root CLAUDE.md, ⚑ 4).",
 

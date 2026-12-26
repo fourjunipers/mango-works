@@ -3495,6 +3495,9 @@
       "at": "Returned at",
       "leftover": "The unused part",
       "unused": "Unused part credited",
+      "noCharge": "No charge: what is paid stays with the shop, months not begun are dropped",
+      "dropped": "{amount} not yet paid is no longer owed. {paid} already paid stays with the shop.",
+      "stays": "{amount} stays owed: this order's price was changed after a payment.",
       "then": {
         "credit": "It stays on the order as credit and pays what is due first.",
         "refund": "It is refunded: record the refund in Payments.",
