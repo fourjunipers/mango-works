@@ -32,7 +32,7 @@ import {
   type TestUser,
 } from "./helpers";
 import { asStaff, serverPays, taken } from "./ledger";
-import { answer, minutes, order, pickUp, vehicle } from "./order-status";
+import { answer, minutes, order, pickUp, vehicle, pickUpEnded } from "./order-status";
 import {
   bookWithDeposit,
   keysIn,
@@ -336,7 +336,7 @@ describe("timeline: a rental overdue since before the window, each caller (20261
         unit: bike.units[0],
       },
     ]);
-    await answer(pickUp(shop.members.staff.db, shop, late.orderId));
+    await answer(pickUpEnded(shop.members.staff.db, shop, late.orderId));
     const customerName = `Late ${label} Person`;
     sql(`update platform.customers set full_name = '${customerName}', phone = '+66 82 555 0303'
       where id = (select customer_id from platform.orders where id = '${late.orderId}');`);

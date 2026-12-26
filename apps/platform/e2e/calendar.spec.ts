@@ -28,6 +28,7 @@ import {
   setWhen,
   signInAs,
   status,
+  withEndAhead,
 } from "./orders";
 import { ownerClient } from "./shop-settings";
 import { exactlyOne } from "@mango/db/rows";
@@ -630,13 +631,15 @@ async function overdueOnToday(page: Page, phone: boolean, project: string) {
     expect(created, JSON.stringify(created)).toMatchObject({ ok: true });
     orderId = created.order_id;
     rentalId = created.lines[0].rental_id;
-    const out = await db.rpc("pick_up", {
-      p_tenant_id: tenantId,
-      p_order_id: orderId,
-      p_request: null,
-    } as never);
-    expect(out.error).toBeNull();
-    expect(out.data, JSON.stringify(out.data)).toMatchObject({ ok: true });
+    await withEndAhead(orderId, async () => {
+      const out = await db.rpc("pick_up", {
+        p_tenant_id: tenantId,
+        p_order_id: orderId,
+        p_request: null,
+      } as never);
+      expect(out.error).toBeNull();
+      expect(out.data, JSON.stringify(out.data)).toMatchObject({ ok: true });
+    });
     pickedUp = true;
 
     await signInAs(page, demo.bsrStaff, `/${BSR}/calendar?view=timeline`);

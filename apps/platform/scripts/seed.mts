@@ -1358,7 +1358,16 @@ async function seedBsrOrderStatuses(tenantId: string, locationId: string) {
   const late = await book(eve, [
     { start: day(-3), end: day(-1), plate: "DEMO-022" },
   ]);
+  // Handed over while its time still ran: the database hands over no booking
+  // that is over, so the end stands ahead for this one call.
+  const eves = late.lines[0].rental_ids[0];
+  const endAt = async (end: Date) => {
+    const { error } = await db.from("rentals").update({ ends_at: end.toISOString() }).eq("id", eves);
+    if (error) throw error;
+  };
+  await endAt(fromNow(60));
   await pickUp(late.booking_id);
+  await endAt(day(-1));
   // booked · returned: brought back early today.
   const fern = await customer("Fern Demo", "+66 81 000 0006");
   const back = await book(fern, [

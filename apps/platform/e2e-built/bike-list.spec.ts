@@ -115,7 +115,11 @@ async function fleet() {
   ]);
   const other = await booked(click, 11, 12, "2CD-201");
   const late = await booked(click, -3, -1, "2CD-202");
+  // Handed over while its time ran: its end is ahead for the pickup alone.
+  const ended = "update platform.rentals set ends_at = ends_at + $2::interval where order_id = $1";
+  await rows(ended, [late.id, "30 days"]);
   await asStaff("platform.pick_up($1, $2, null)", [shop.id, late.id]);
+  await rows(ended, [late.id, "-30 days"]);
   await status(click.bikes["2CD-203"], "maintenance");
   await rows(
     "insert into platform.unit_blocks (tenant_id, unit_id, kind, period) values ($1, $2, 'downtime', tstzrange($3, $4, '[)'))",

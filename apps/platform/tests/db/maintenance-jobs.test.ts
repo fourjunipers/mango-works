@@ -2372,8 +2372,8 @@ describe("the migration", () => {
       .sort();
     expect(rows).toEqual([
       "platform.move_unit afdffcbf3fed4a19d30efedc2c0ac161",
-      "platform.pick_up 8acc1e4eddfffbdf3c8c00e172c22da6",
-      "platform.return_rental 7f3ceabf7f3d89645055c7648e063f32",
+      "platform.pick_up 3bbbc598fe7f0a38c28efc1a377835c1",
+      "platform.return_rental 9584f291c2dcfa8f752bc7cb565aafac",
       "platform.revert_pickup aad3b3dc9978a83bba22e1fe55a09f11",
       "platform.service_basis f8bb29f7952170f3e5d476a3349e7786",
       "platform.set_last_done 881c68244d28c1a3c924fd7c50e6a541",

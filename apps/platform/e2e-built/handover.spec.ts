@@ -205,6 +205,12 @@ async function openPickup(page: Page) {
   await expect(dialog.getByTestId("handover-check")).toHaveAttribute("data-phase", "ready");
   return dialog;
 }
+/**
+ * Moves the end of an order's rentals by this many days: a booking whose time
+ * is over is handed over with its end ahead for the pickup alone, then put back.
+ */
+const moveEnd = (orderId: string, days: number) =>
+  rows("update platform.rentals set ends_at = ends_at + $2 * interval '1 day' where order_id = $1", [orderId, days]);
 const pickUpButton = (dialog: Locator) => dialog.locator('button[type="submit"]');
 
 /** Nothing wider than the screen, nor than the open dialog, which cuts off or scrolls what is. */
@@ -368,10 +374,14 @@ test("a late return: a changed price is shown before it can be confirmed; a lowe
   const orderId = await reserve(page, 1, -(2 * 24 * 60 + 180), -180);
   const [{ unit_id: unit }] = await vehicles(orderId);
   await readMeanwhile(unit, 500);
+  await moveEnd(orderId, 1);
+  await page.reload();
   const pickup = await openPickup(page);
   await pickup.getByTestId("odometer").fill("500");
   await pickUpButton(pickup).click();
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await moveEnd(orderId, -1);
+  await page.reload();
 
   await page.getByTestId("main-action").click();
   const dialog = page.getByRole("dialog");
@@ -849,10 +859,14 @@ test("a late return asked about its reading first, then the charge changes: the 
   const orderId = await reserve(page, 1, -(2 * 24 * 60 + 180), -180);
   const [{ unit_id: unit }] = await vehicles(orderId);
   await readMeanwhile(unit, 500);
+  await moveEnd(orderId, 1);
+  await page.reload();
   const pickup = await openPickup(page);
   await pickup.getByTestId("odometer").fill("500");
   await pickUpButton(pickup).click();
   await expect(page.getByTestId("order-status")).toHaveText("Picked up");
+  await moveEnd(orderId, -1);
+  await page.reload();
   await readMeanwhile(unit, 510);
   // "Now" is priced 30 seconds back: after that reading, so it is asked about.
   await page.waitForTimeout(31_000);
@@ -2045,11 +2059,13 @@ test("a mechanic's sheet when the vehicle went to another rental meanwhile: noth
       if (!got[0].a.ok) throw new Error(JSON.stringify(got[0].a));
       await c.query("commit");
     });
+    await moveEnd(second, 1);
     await staff.reload();
     const pickup = await openPickup(staff);
     await pickup.getByTestId("odometer").fill("4100");
     await pickUpButton(pickup).click();
     await expect(staff.getByTestId("order-status")).toHaveText("Picked up");
+    await moveEnd(second, -1);
     await staff.close();
     await role("mechanic");
 

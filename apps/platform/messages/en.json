@@ -3004,6 +3004,8 @@
       "blocked": "It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer.",
       "before_pickup_time": "This rental hasn't started yet. Press Pick up again, or change the dates first.",
       "busy_before_start": "The bike has another booking or a repair before this rental starts. Choose another bike first.",
+      "rental_over": "This booking's time is over. Change the dates first, then hand the vehicle over.",
+      "bike_elsewhere": "The records show this vehicle on order {number} during this booking. Change the dates instead.",
       "nothing_to_pick_up": "Nothing on this order is waiting to be picked up.",
       "location_needed": "Say which location the items for sale leave from.",
       "location_not_found": "That location no longer exists.",
@@ -3192,6 +3194,7 @@
       "confirm": "Pick up",
       "early": "The rental starts at {time}. Pick up now?",
       "changeDates": "Change dates",
+      "alreadyOut": "The customer already has the vehicle",
       "warnings": {
         "title": "Before handing over",
         "renewalDuring": "{kind} expires during this rental"
@@ -3319,6 +3322,7 @@
       "depositSet": "Deposit set to {amount}",
       "depositSetNone": "Deposit set to: no deposit",
       "restoredBooked": "Restored and reserved",
+      "pickedUpBefore": "Picked up: the customer already had the vehicle (recorded later)",
       "keptBack": "Kept money counts again"
     }
   },

@@ -64,7 +64,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { customer, vehicle } from "./order-status";
+import { answer, customer, pickUpEnded, vehicle } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -186,7 +186,8 @@ type Out = { orderId: string; rentalId: string; start: Date; end: Date };
 /** Booked from `start` to `end` and out since `start` (its pickup set to the start). */
 async function out(productId: string, start: Date, end: Date): Promise<Out> {
   const o = await book(productId, start, end);
-  const picked = await call("pick_up", { p_order_id: o.orderId }, "owner");
+  // Through pickUpEnded(): its booked time may be over.
+  const picked = await answer(pickUpEnded(db("owner"), current(), o.orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({ ok: true });
   run(`update platform.rentals set picked_up_at = starts_at where order_id = '${o.orderId}';`);
   return { ...o, start, end };
