@@ -21,6 +21,8 @@ export type SignedAgreement = {
   differs: DetailField[];
   to_check: boolean;
   erased: boolean;
+  /** Its copy in the shop's own Google Drive. Left out: file storage is off, or it isn't known. */
+  drive?: "in_drive" | "coming" | "not_there";
 };
 
 export type OrderAgreements =

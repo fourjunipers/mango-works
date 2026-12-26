@@ -3951,9 +3951,9 @@
         "open": "Open Papers",
         "stay": "Tax papers already issued keep the name, address and tax ID, because the law asks for it."
       },
-      "filesLeft": "{count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive.",
+      "filesLeft": "{count, plural, one {# file is} other {# files are}} being deleted from Google Drive.",
       "filesLeftLink": "See what is left in Settings",
-      "filesLeftUnknown": "We couldn't check whether photos are still in Google Drive."
+      "filesLeftUnknown": "We couldn't check whether files are still in Google Drive."
     },
     "number": {
       "unreadable": "Can't be read, type it again.",
@@ -4301,7 +4301,7 @@
   },
   "Files": {
     "title": "File storage",
-    "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers.",
+    "intro": "Photos of passports and licences are kept in your shop's own Google Drive, not on our servers. Signed agreements are copied there too.",
     "drive": {
       "title": "Google Drive",
       "none": "Google Drive is not connected.",
@@ -4391,7 +4391,8 @@
       "driving_licence": "Driving licence",
       "idp": "International driving permit",
       "visa": "Visa",
-      "other": "Other document"
+      "other": "Other document",
+      "agreement": "Signed agreement"
     },
     "problem": {
       "not_allowed": "You can't do that.",
@@ -4973,6 +4974,8 @@
   "Agreements": {
     "title": "Agreement",
     "notSigned": "Not signed yet",
+    "driveNot": "Not in your Google Drive",
+    "driveComing": "Not in your Google Drive yet",
     "signedBy": "Signed by {name}",
     "toCheck": "To check",
     "check": "Check and save",

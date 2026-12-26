@@ -45,6 +45,14 @@ describe("the Agreement card and the pickup line", () => {
     expect(pickup).toContain("Cover: No");
     expect(pickup).not.toContain("Give to customer");
   });
+  it("not in the shop's own Drive: one line, of the newest alone; there, or file storage off: nothing", () => {
+    const old = { ...signed, id: "a1", drive: "not_there" as const };
+    const line = (drive?: SignedAgreement["drive"]) => draw(read({ agreements: [{ ...signed, drive }, old] })).card;
+    expect(line("not_there").match(/Not in your Google Drive</g)).toHaveLength(1);
+    expect(line("coming").match(/Not in your Google Drive yet</g)).toHaveLength(1);
+    for (const drive of ["in_drive", undefined] as const) expect(line(drive)).not.toContain("Google Drive");
+    expect(draw(read({ agreements: [{ ...signed, drive: "not_there" }] })).pickup).not.toContain("Google Drive");
+  });
   it("to check: said, with the way there", () => {
     const { card } = draw(read({ agreements: [{ ...signed, to_check: true }] }));
     expect(card).toContain("To check");

@@ -23,7 +23,7 @@ const RETURNED = ["connected", "cancelled", "other_account", "no_drive_access", 
 const DISCONNECT_REASONS = ["owner", "revoked", "blocked_by_admin"] as const;
 const REASONS = ["by_hand", "checks_failed", "customer_deleted", "top_folder_changed"] as const;
 const PROBLEMS = ["no_drive", "no_answer", "refused", "folder_unreadable", "just_sent", "top_folder_gone"] as const;
-const TYPES = ["passport", "driving_licence", "idp", "visa", "other"] as const;
+const TYPES = ["passport", "driving_licence", "idp", "visa", "other", "agreement"] as const;
 /** Why we can't delete a file ourselves: only then is there "I deleted it in Drive myself". */
 const NOT_BY_US = ["no_drive", "refused", "top_folder_gone"] as const;
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>

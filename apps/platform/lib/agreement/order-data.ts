@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { createClient } from "@mango/db/platform-server";
+import { filesConfig } from "../files/config";
 import type { DetailField, Details } from "./details";
 import { languages, type Language, type LanguageTexts } from "./form";
 import { offerOf, type Offer, type OfferOrder } from "./offer";
@@ -56,6 +57,16 @@ export const readSigned = cache(
       : notFound,
 );
 
+/** Where each agreement's copy in the shop's own Drive stands; empty when file storage is off or it can't be read. */
+async function readDrive(tenantId: string, orderId: string): Promise<Map<string, SignedAgreement["drive"]>> {
+  if (!filesConfig() || !UUID.test(orderId)) return new Map();
+  const answer = await ask<{ agreements: Required<Pick<SignedAgreement, "id" | "drive">>[] }>("agreement_drive_state", {
+    p_tenant_id: tenantId,
+    p_order_id: orderId,
+  });
+  return new Map(answer.ok ? answer.agreements.map((one) => [one.id, one.drive]) : []);
+}
+
 /**
  * What the order page needs for its Agreement card and its pickup line.
  * Null: the shop has no saved terms, so nothing of it shows.
@@ -63,17 +74,18 @@ export const readSigned = cache(
 export async function readOrderAgreements(tenantId: string, orderId: string): Promise<OrderAgreements | null> {
   try {
     const db = await createClient();
-    const [versions, offer, signed] = await Promise.all([
+    const [versions, offer, signed, drive] = await Promise.all([
       db.from("agreement_versions").select("version").eq("tenant_id", tenantId).limit(1),
       readOffer(tenantId, orderId),
       readSigned(tenantId, orderId),
+      readDrive(tenantId, orderId),
     ]);
     if (versions.error) return { read: false };
     if (versions.data.length === 0) return null;
     if (!signed.ok) return { read: false };
     return {
       read: true,
-      agreements: signed.agreements,
+      agreements: signed.agreements.map((one) => ({ ...one, drive: drive.get(one.id) })),
       refused: offer.ok ? null : offer.reason,
       noPlate: offer.ok ? offer.offer.order.bikes.filter((b) => b.units.length === 0).map((b) => b.name) : [],
       languages: offer.ok ? languages.filter((one) => offer.offer.terms.texts[one]) : [],

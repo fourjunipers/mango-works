@@ -112,6 +112,11 @@ function Signed({ signed, timeZone, short = false }: { signed: SignedAgreement; 
           )}
           <p>{t("total", { amount: amount(signed.total, signed, locale) })}</p>
           <Cover signed={signed} />
+          {(signed.drive === "not_there" || signed.drive === "coming") && (
+            <p data-testid="agreement-drive" className="mt-1 text-muted-foreground">
+              {t(signed.drive === "coming" ? "driveComing" : "driveNot")}
+            </p>
+          )}
         </>
       )}
     </div>

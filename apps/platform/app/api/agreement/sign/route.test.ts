@@ -12,6 +12,7 @@ const world = vi.hoisted(() => ({
   calls: [] as { fn: string; args: Record<string, unknown> }[],
   result: { data: null as unknown, error: null as { code?: string; message: string } | null },
   throws: false,
+  copied: [] as string[][],
 }));
 vi.mock("@/lib/qr", () => ({ siteOrigin: async () => world.origin }));
 vi.mock("@/lib/session", () => ({
@@ -26,6 +27,9 @@ vi.mock("@mango/db/platform-server", () => ({
       return world.result;
     },
   }),
+}));
+vi.mock("@/lib/files/agreement-copy-soon", () => ({
+  copyAgreementSoon: (...ids: string[]) => void world.copied.push(ids),
 }));
 const { POST } = await import("./route");
 
@@ -54,7 +58,7 @@ const lastRequest = () => world.calls.at(-1)!.args.p_request as Record<string, u
 beforeEach(() => {
   Object.assign(world, {
     origin: "https://shop.example", user: { id: "u1", email: undefined }, slugs: ["island-bikes"], calls: [],
-    result: { data: signed, error: null }, throws: false,
+    result: { data: signed, error: null }, throws: false, copied: [],
   });
 });
 
@@ -161,5 +165,20 @@ describe("the database's answers", () => {
     expect(await answered(null)).toEqual([503, { ok: false, reason: "not_known" }]);
     expect(JSON.stringify(log.mock.calls)).not.toContain("Anna");
     log.mockRestore();
+  });
+});
+
+describe("the copy for the shop's own Drive", () => {
+  it("a signed one is handed over, by its shop and id; anything else is not", async () => {
+    expect((await POST(request())).status).toBe(200);
+    expect(world.copied).toEqual([["tenant-of-island-bikes", ORDER_ID]]);
+    for (const result of [
+      { data: { ok: false, reason: "changed" }, error: null },
+      { data: null, error: { code: "57014", message: "m" } },
+    ]) {
+      world.result = result;
+      await POST(request());
+    }
+    expect(world.copied).toHaveLength(1);
   });
 });

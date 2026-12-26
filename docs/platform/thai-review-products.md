@@ -3859,9 +3859,9 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn, found
 | `Customers.merge.numberChanged` | {name}'s passport number was changed. Check it. | เลขหนังสือเดินทางของ {name} ถูกเปลี่ยนไปแล้ว โปรดตรวจสอบ |
 | `Customers.delete.erased.number` | The passport number | เลขหนังสือเดินทาง |
 | `Customers.delete.erased.photos` | {count, plural, one {# document photo} other {# document photos}}, from Google Drive too | รูปเอกสาร {count, plural, other {# รูป}} รวมถึงใน Google Drive |
-| `Customers.delete.filesLeft` | {count, plural, one {# photo is} other {# photos are}} being deleted from Google Drive. | กำลังลบรูปออกจาก Google Drive อีก {count, plural, other {# รูป}} |
-| `Customers.delete.filesLeftLink` | See what is left in Settings | ดูรูปที่ยังเหลือในการตั้งค่า |
-| `Customers.delete.filesLeftUnknown` | We couldn't check whether photos are still in Google Drive. | ตรวจสอบไม่ได้ว่ายังมีรูปเหลืออยู่ใน Google Drive หรือไม่ |
+| `Customers.delete.filesLeft` | {count, plural, one {# file is} other {# files are}} being deleted from Google Drive. | กำลังลบไฟล์ออกจาก Google Drive อีก {count, plural, other {# ไฟล์}} |
+| `Customers.delete.filesLeftLink` | See what is left in Settings | ดูไฟล์ที่ยังเหลือในการตั้งค่า |
+| `Customers.delete.filesLeftUnknown` | We couldn't check whether files are still in Google Drive. | ตรวจสอบไม่ได้ว่ายังมีไฟล์เหลืออยู่ใน Google Drive หรือไม่ |
 | `Customers.number.unreadable` | Can't be read, type it again. | อ่านเลขนี้ไม่ได้ โปรดพิมพ์ใหม่ |
 | `Customers.number.failed` | The passport number couldn't be read. Refresh the page. | อ่านเลขหนังสือเดินทางไม่สำเร็จ โปรดโหลดหน้าใหม่ |
 | `Customers.number.help` | As printed in the passport. You can leave it empty. | ตามที่พิมพ์ในหนังสือเดินทาง ไม่ใส่ก็ได้ |
@@ -4174,3 +4174,14 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. The w
 Gone with the old windows: `OrderPage.deposit.take`, `OrderPage.deposit.takeTopUp`, `OrderActions.money.depositTitle`, `OrderActions.money.record`, `OrderActions.money.dueNow`, `OrderActions.pickUp.takeDeposit`, `OrderActions.pickUp.depositApart`, `OrderActions.pickUp.noDeposit`, `OrderActions.pickUp.depositNotRecorded`.
 
 Help, `docs/help/th/orders/`: `take-a-payment.md` (mostly new), and parts of `pick-up-a-rental.md`, `security-deposit.md` and `swap-a-vehicle.md`.
+
+## The signed agreement in the shop's Google Drive (26 Dec 2026)
+
+Also changed above: `Customers.delete.filesLeft`, `filesLeftLink` and `filesLeftUnknown` say "files" now, no longer "photos".
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `Agreements.driveNot` | Not in your Google Drive | ไม่มีใน Google Drive ของร้าน |
+| `Agreements.driveComing` | Not in your Google Drive yet | ยังไม่มีใน Google Drive ของร้าน |
+| `Files.intro` | Photos of passports and licences are kept in your shop's own Google Drive, not on our servers. Signed agreements are copied there too. | รูปหนังสือเดินทางและใบขับขี่ เก็บไว้ใน Google Drive ของร้านคุณเอง ไม่ได้เก็บบนเซิร์ฟเวอร์ของเรา สัญญาที่เซ็นแล้วจะถูกคัดลอกไปไว้ที่นั่นด้วย |
+| `Files.type.agreement` | Signed agreement | สัญญาเช่าที่เซ็นแล้ว |
