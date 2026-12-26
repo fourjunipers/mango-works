@@ -39,7 +39,7 @@ import {
   type Money,
 } from "@/components/order/dialog-bits";
 import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
-import { EarlyPickUp, PickUpForm } from "@/components/order/pickup-form";
+import { EarlyPickUp, OverPickUp, PickUpForm } from "@/components/order/pickup-form";
 import { DepositPencilDialog } from "@/components/order/deposit-pencil";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { TakeMoneySheet, TakeNotice } from "@/components/order/take-money";
@@ -93,7 +93,7 @@ import {
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type { ChargeBike } from "@/lib/staff-charges";
-import { earlyStart, pickupStays } from "@/lib/pickup-refusal";
+import { earlyStart, overRentals, pickupStays, withoutTheirs } from "@/lib/pickup-refusal";
 import { nothingLeft, pickupSoon, takeSumOf, toPayNow } from "@/lib/take-money";
 import {
   addStaffCharge,
@@ -729,6 +729,7 @@ export function OrderPageClient({
             }
           />
         }
+        mayTick={read.may.edit_return_time}
         loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
         onTakePayment={mayTake ? () => take.open(true) : undefined}
         onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
@@ -736,8 +737,8 @@ export function OrderPageClient({
           setDialog(null);
           setChange({ kind: "change_dates", rentalId });
         }}
-        onConfirm={(rentalIds, checks, early, kept) =>
-          send(() => pickUp(base, rentalIds, checks, early), undefined, undefined, kept)
+        onConfirm={(rentalIds, checks, early, alreadyOut, kept) =>
+          send(() => pickUp(base, rentalIds, checks, early, alreadyOut), undefined, undefined, kept)
         }
       />
       <CorrectReadingDialog
@@ -934,8 +935,12 @@ type PickUpDialogProps = {
     checks: SentCheck[] | null,
     /** Yes to handing over more than an hour before the start. */
     early: boolean,
+    /** Rentals whose time is over: the customer already has the vehicle. */
+    alreadyOut: string[],
     kept: Kept,
   ) => void;
+  /** May edit return times: may say that the customer already has the vehicle. */
+  mayTick: boolean;
   /** Opens Change dates in place of this dialog. */
   onChangeDates: (rentalId: string) => void;
   /** Opens the payment window over the form. */
@@ -959,6 +964,7 @@ function PickUpBody({
   loadChecks,
   onConfirm,
   onChangeDates,
+  mayTick,
   ...form
 }: PickUpDialogProps & { rentalId: string | null }) {
   const checks = useHandoverChecks(() => loadChecks(rentalId));
@@ -972,6 +978,14 @@ function PickUpBody({
   } | null>(null);
   // Asked once: a later press of this dialog (a reading looked at) says it too.
   const [yes, setYes] = useState(false);
+  // The booked time is over: what to do, with what the press would have sent.
+  const [over, setOver] = useState<{
+    ids: string[];
+    rentalIds: string[] | null;
+    sent: SentCheck[] | null;
+  } | null>(null);
+  // Ticked once: a later press of this dialog says it too.
+  const [theirs, setTheirs] = useState<string[]>([]);
   // Closed while it was sending: the refusal shows on the page instead.
   const open = useRef(false);
   useEffect(() => {
@@ -984,17 +998,26 @@ function PickUpBody({
     rentalIds: string[] | null,
     sent: SentCheck[] | null,
     saidYes: boolean,
+    alreadyOut: string[],
   ) => {
     setAgain(null);
-    onConfirm(rentalIds, sent, saidYes, (refusal) => {
+    onConfirm(rentalIds, withoutTheirs(sent, alreadyOut), saidYes, alreadyOut, (refusal) => {
+      const ended = open.current ? overRentals(refusal) : null;
+      if (ended) {
+        setEarly(null);
+        setOver({ ids: ended, rentalIds, sent });
+        return { stays: true };
+      }
       const asked = open.current ? earlyStart(refusal) : null;
       if (asked) {
+        setOver(null);
         setEarly({ ...asked, rentalIds, sent });
         return { stays: true };
       }
       const stays = pickupStays(refusal.reason, open.current);
       if (stays) {
         setEarly(null);
+        setOver(null);
         checks.refused(refusal);
         if (!asksAboutReadings(refusal.reason)) setAgain(refusal);
       }
@@ -1013,19 +1036,34 @@ function PickUpBody({
           onChangeDates={datesOf ? () => onChangeDates(datesOf) : undefined}
           onConfirm={() => {
             setYes(true);
-            confirm(early.rentalIds, early.sent, true);
+            confirm(early.rentalIds, early.sent, true, theirs);
+          }}
+        />
+      )}
+      {over && (
+        <OverPickUp
+          key={over.ids.join()}
+          rentalIds={over.ids}
+          order={order}
+          mayTick={mayTick}
+          pending={form.pending}
+          onChangeDates={onChangeDates}
+          onConfirm={(ticked) => {
+            const all = [...theirs, ...ticked];
+            setTheirs(all);
+            confirm(over.rentalIds, over.sent, yes, all);
           }}
         />
       )}
       {/* Kept beside the question, with everything typed. */}
-      <div hidden={early !== null}>
+      <div hidden={early !== null || over !== null}>
         <PickUpForm
           {...form}
           rentalId={rentalId}
           order={order}
           checks={checks}
           toPay={toPayNow(takeSumOf(order, form.now, true))}
-          onConfirm={(rentalIds, sent) => confirm(rentalIds, sent, yes)}
+          onConfirm={(rentalIds, sent) => confirm(rentalIds, sent, yes, theirs)}
         />
       </div>
       {again && (

@@ -168,6 +168,96 @@ export function EarlyPickUp({
   );
 }
 
+/**
+ * The booked time is over: Change dates, in place of the form. Whoever may edit
+ * return times has a tick beside each rental for a press that was forgotten:
+ * the pickup is then recorded at the booked start. One tick is about one
+ * rental, so Pick up waits for all of them.
+ */
+export function OverPickUp({
+  rentalIds,
+  order,
+  mayTick,
+  pending,
+  onChangeDates,
+  onConfirm,
+}: {
+  rentalIds: readonly string[];
+  order: Pick<OrderView, "rentals">;
+  mayTick: boolean;
+  pending: boolean;
+  onChangeDates: (rentalId: string) => void;
+  onConfirm: (ticked: string[]) => void;
+}) {
+  const t = useTranslations("OrderActions.pickUp");
+  const tRefusal = useTranslations("OrderActions.refusal");
+  const [ticked, setTicked] = useState<string[]>([]);
+  const sentence = useRef<HTMLParagraphElement>(null);
+  useEffect(() => sentence.current?.focus(), []);
+  const left = rentalIds.filter((id) => !ticked.includes(id));
+  return (
+    <div data-testid="pickup-over">
+      <p ref={sentence} tabIndex={-1} role="alert" className="text-base outline-none">
+        {tRefusal("rental_over")}
+      </p>
+      {mayTick && (
+        <ul className="mt-3 flex flex-col">
+          {rentalIds.map((id) => {
+            const rental = order.rentals.find((r) => r.id === id);
+            return (
+              <li key={id}>
+                <label className="flex min-h-11 items-center gap-3 py-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-primary"
+                    checked={ticked.includes(id)}
+                    disabled={pending}
+                    onChange={(e) =>
+                      setTicked((now) =>
+                        e.target.checked ? [...now, id] : now.filter((x) => x !== id),
+                      )
+                    }
+                  />
+                  <span>
+                    {t("alreadyOut")}
+                    {rental && (
+                      <span className="block text-xs text-muted-foreground">
+                        {rental.productName}
+                        {rental.plate && <span className="ml-1.5 font-mono">{rental.plate}</span>}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button
+          type="button"
+          variant={mayTick ? "outline" : "default"}
+          className="h-11 sm:h-9"
+          disabled={pending || left.length === 0}
+          onClick={() => onChangeDates(left[0])}
+        >
+          {t("changeDates")}
+        </Button>
+        {mayTick && (
+          <Button
+            type="button"
+            className="h-11 sm:h-9"
+            disabled={pending || left.length > 0}
+            onClick={() => onConfirm(ticked)}
+          >
+            {t("confirm")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** "Before handing over": each vehicle's renewals that ran out or will during the rental. */
 function HandoverWarnings({
   warned,

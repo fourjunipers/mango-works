@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTenant, deleteTenant, type TestTenant } from "./helpers";
-import { answer, minutes, order, pickUp, vehicle } from "./order-status";
+import { answer, minutes, order, pickUpEnded, vehicle } from "./order-status";
 import { gear } from "./rental-changes";
 import { todayBoard } from "./order-reads";
 import { boardItems, type Lateness, type TodayBoard } from "@/lib/today-board";
@@ -45,7 +45,7 @@ describe("a late bike and its helmet", () => {
       { product: helmet, from, to, parent: 0, type: "gear" },
     ]);
     expect(
-      (await answer(pickUp(shop.members.staff.db, shop, booked.orderId))).ok,
+      (await answer(pickUpEnded(shop.members.staff.db, shop, booked.orderId))).ok,
     ).toBe(true);
 
     const owner = shop.members.owner.db;

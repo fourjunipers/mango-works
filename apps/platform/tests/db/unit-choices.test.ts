@@ -34,6 +34,7 @@ import {
   runOut,
   service,
   vehicle,
+  pickUpEnded,
 } from "./order-status";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -245,10 +246,10 @@ async function makeFleet(): Promise<Fleet> {
   asBookedBefore(orders.longBlock, { after: DAY });
   for (const [bike, to] of [["late", -HOUR], ["outNow", 2 * DAY], ["outUntilThen", FROM + DAY]] as const) {
     await book(bike, -3 * DAY, to);
-    expect(await answered(pickUp(staff(), shop, orders[bike]))).toMatchObject({ ok: true });
+    expect(await answered(pickUpEnded(staff(), shop, orders[bike]))).toMatchObject({ ok: true });
   }
   const back = await book("returned", -3 * DAY, -HOUR);
-  expect(await answered(pickUp(staff(), shop, back.orderId))).toMatchObject({ ok: true });
+  expect(await answered(pickUpEnded(staff(), shop, back.orderId))).toMatchObject({ ok: true });
   expect(
     await answered(
       returnRental(staff(), shop, back.orderId, back.rentalIds[0], { waive_reason: "Test" }),
@@ -454,14 +455,14 @@ describe("one reason a bike: the first thing in the way", () => {
     const reason = async () => (await units(line(bike.id)))[0].kept_by;
     expect(await reason()).toMatchObject({ what: "order", order_id: first.orderId });
     expect(second.orderId).not.toBe(first.orderId);
-    expect(await answered(pickUp(staff(), shop, late.orderId))).toMatchObject({ ok: true });
+    expect(await answered(pickUpEnded(staff(), shop, late.orderId))).toMatchObject({ ok: true });
     expect(await reason()).toMatchObject({ what: "late", order_id: late.orderId });
   });
 
   it("a time already past, over a rental that is back: kept by that order, as Reserve says", async () => {
     const bike = await vehicle(shop, 1);
     const made = await order(shop, [{ product: bike.id, from: at(-3 * DAY), to: at(-HOUR) }]);
-    expect(await answered(pickUp(staff(), shop, made.orderId))).toMatchObject({ ok: true });
+    expect(await answered(pickUpEnded(staff(), shop, made.orderId))).toMatchObject({ ok: true });
     expect(
       await answered(returnRental(staff(), shop, made.orderId, made.rentalIds[0], { waive_reason: "Test" })),
     ).toMatchObject({ ok: true });

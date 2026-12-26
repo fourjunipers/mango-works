@@ -23,7 +23,7 @@ import {
   sqlValue,
   type TestTenant,
 } from "./helpers";
-import { cancel, customer, minutes, order, pickUp, runOut, vehicle } from "./order-status";
+import { cancel, customer, minutes, order, pickUpEnded, runOut, vehicle } from "./order-status";
 
 vi.setConfig({ ...GATE_TIMEOUTS, testTimeout: 120_000 });
 
@@ -161,7 +161,7 @@ async function fleet() {
   const [free, other, late, repair, stay, ranOut, touching] = m.units;
   const kept = await booked(m.id, 11 * DAY, 12 * DAY, other);
   const out = await booked(m.id, -3 * DAY, -1 * DAY, late);
-  expect((await pickUp(shop.members.staff.db, shop, out.orderId)).data).toMatchObject({ ok: true });
+  expect((await pickUpEnded(shop.members.staff.db, shop, out.orderId)).data).toMatchObject({ ok: true });
   status(repair, "maintenance");
   workshop(stay, 9 * DAY, 11 * DAY);
   const hold = await order(shop, [{ product: m.id, from: at(FROM), to: at(TO), unit: ranOut }], {

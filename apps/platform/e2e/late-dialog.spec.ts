@@ -43,6 +43,7 @@ import {
   setWhen,
   signInAs,
   status,
+  withEndAhead,
 } from "./orders";
 import { ownerClient, readSettings, withShopSettings } from "./shop-settings";
 import { SHOP_SETTINGS } from "./shop-projects";
@@ -88,8 +89,10 @@ async function outLate(page: Page, vehicle: OwnVehicle) {
   await chooseBike(page, vehicle.plates[0]);
   const url = await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
-  await page.getByTestId("main-action").click();
-  await pickUpUnpaid(page);
+  await withEndAhead(orderIdOf(url), async () => {
+    await page.getByTestId("main-action").click();
+    await pickUpUnpaid(page);
+  });
   // Picked up at the booked start, as e2e/orders.spec.ts does: a return
   // time before the booked end must not be before the pickup.
   const moved = await service()

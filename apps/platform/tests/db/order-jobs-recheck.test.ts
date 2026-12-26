@@ -20,7 +20,7 @@ import {
   setShop,
   ts,
 } from "./order-jobs";
-import { answer, deadlocks, minutes, pickUp, vehicle } from "./order-status";
+import { answer, deadlocks, minutes, pickUpEnded, vehicle } from "./order-status";
 import { gear } from "./rental-changes";
 
 let bangkok: TestTenant;
@@ -258,7 +258,7 @@ describe("messages grouped by place: each in its own time zone (re-check of PR 1
     const made = data as unknown as { ok: boolean; order_id: string };
     expect(made.ok, JSON.stringify(made)).toBe(true);
     expect(
-      (await answer(pickUp(bangkok.members.staff.db, bangkok, made.order_id)))
+      (await answer(pickUpEnded(bangkok.members.staff.db, bangkok, made.order_id)))
         .ok,
     ).toBe(true);
     const end = at("2035-08-01T03:00:00Z");
@@ -413,7 +413,7 @@ describe("beside stage 7's reads (20261204000100)", () => {
       const made = data as unknown as { ok: boolean; order_id: string };
       if (!made.ok) throw new Error(JSON.stringify(made));
       expect(
-        (await answer(pickUp(bangkok.members.staff.db, bangkok, made.order_id)))
+        (await answer(pickUpEnded(bangkok.members.staff.db, bangkok, made.order_id)))
           .ok,
       ).toBe(true);
       return made.order_id;

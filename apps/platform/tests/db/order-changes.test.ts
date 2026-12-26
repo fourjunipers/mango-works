@@ -43,7 +43,16 @@ import {
   sqlBackground,
   type TestTenant,
 } from "./helpers";
-import { between, customer, minutes, name, vehicle, withoutPriceCopy } from "./order-status";
+import {
+  answer,
+  between,
+  customer,
+  minutes,
+  name,
+  pickUpEnded,
+  vehicle,
+  withoutPriceCopy,
+} from "./order-status";
 
 // Each case books, picks up and pays through the API: slow on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -199,7 +208,8 @@ async function pay(orderId: string, amount: number) {
 
 /** Picked up, as if at the booked start (a return or a swap is dated after it). */
 async function pickUp(orderId: string) {
-  const picked = await call("pick_up", { p_order_id: orderId });
+  // Through pickUpEnded(): its booked time may be over.
+  const picked = await answer(pickUpEnded(staff(), shop, orderId));
   expect(picked, `pick up ${JSON.stringify(picked)}`).toMatchObject({
     ok: true,
   });
@@ -515,8 +525,11 @@ describe("return early", () => {
 describe("edit the return time", () => {
   async function returnedLate(paidLate: boolean) {
     await settings({ deposit_mode: "none" });
+    // A bike of its own: nobody else had it between the booked end and the return.
+    const own = await vehicle(shop, 1);
+    await price(own.id, thb(300));
     const o = await book([
-      { product: bike.id, ...between(-2 * 24 * 60 - 300, -300) },
+      { product: own.id, ...between(-2 * 24 * 60 - 300, -300) },
     ]);
     await pickUp(o.orderId);
     const at = minutes(-1);
@@ -2213,9 +2226,10 @@ describe("a return 'now', as the Return dialog sends it (re-check of PR 106)", (
       { product: own.id, ...between(-2 * 24 * 60 - 180, -180) },
     ]);
     // Picked up just now (its own time, not moved back to the booked start).
-    expect(await call("pick_up", { p_order_id: o.orderId }), "pick up").toMatchObject({ ok: true });
-    const { built, answer } = await sendNow("staff", o.orderId, o.rentalIds[0]);
-    expect(answer).toMatchObject({ ok: true, late: true });
+    const out = await answer(pickUpEnded(staff(), shop, o.orderId));
+    expect(out, "pick up").toMatchObject({ ok: true });
+    const { built, answer: back } = await sendNow("staff", o.orderId, o.rentalIds[0]);
+    expect(back).toMatchObject({ ok: true, late: true });
     const pickedUp = sql(
       `select to_char(picked_up_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') from platform.rentals where id = '${o.rentalIds[0]}';`,
     ).out.split(/\s+/).pop()!;

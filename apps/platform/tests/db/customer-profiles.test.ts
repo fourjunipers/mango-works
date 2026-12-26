@@ -37,7 +37,7 @@ import {
 } from "./helpers";
 import { addCharge, ledger, money, RECEIVED, serverPays, setChargeStatus, taken } from "./ledger";
 import { orderList, read, setUnitStatus } from "./order-reads";
-import { answer, between, cancel, minutes, order, pickUp, returnRental, vehicle } from "./order-status";
+import { answer, between, cancel, minutes, order, pickUp, returnRental, vehicle, pickUpEnded } from "./order-status";
 
 const service = serviceClient();
 const THB = {
@@ -1372,8 +1372,8 @@ describe("customer_orders(): the history, a page at a time", () => {
       }),
     );
     expect(await answer(cancel(staff, m, canceled.orderId))).toMatchObject({ ok: true });
-    expect(await answer(pickUp(staff, m, out.orderId))).toMatchObject({ ok: true });
-    expect(await answer(pickUp(staff, m, returned.orderId))).toMatchObject({ ok: true });
+    expect(await answer(pickUpEnded(staff, m, out.orderId))).toMatchObject({ ok: true });
+    expect(await answer(pickUpEnded(staff, m, returned.orderId))).toMatchObject({ ok: true });
     expect(
       await answer(returnRental(staff, m, returned.orderId, returned.rentalIds[0])),
     ).toMatchObject({ ok: true });

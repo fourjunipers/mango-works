@@ -42,6 +42,14 @@ The price and the booked dates stay as they are. The History shows the real time
 
 It is refused while the vehicle is still out with someone else, or when it is booked or in repair before this rental starts.
 
+## The booked time is over
+
+After the booked end, **Pick up** says **"This booking's time is over. Change the dates first, then hand the vehicle over."** Press **Change dates**, set the new time and pick up again.
+
+If the customer has had the vehicle all along and nobody pressed **Pick up**: owners, managers, and staff with **Edit a recorded return time** on can tick **The customer already has the vehicle** beside each rental and press **Pick up**. The pickup is then recorded at the booked start, without a reading, and the History says **Picked up: the customer already had the vehicle (recorded later)**. When you return it, choose the time it really came back.
+
+If the vehicle was with another customer during that time, it says **"The records show this vehicle on order {number} during this booking. Change the dates instead."**
+
 ## Undo a pickup
 
 **Undo the last step** under **More actions** puts the rental back to **Reserved**. Owners and managers can always; staff only when **Undo the last step of an order** is on in **Shop settings** › **Orders** › **Staff permissions**.

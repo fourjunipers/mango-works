@@ -42,6 +42,7 @@ import {
   minutes,
   order,
   pickUp,
+  pickUpEnded,
   reservationStates,
   returnRental,
   runOut,
@@ -225,8 +226,9 @@ async function out(
     [{ product, from: minutes(from), to: minutes(to), unit }],
     { charge: 3000 },
   );
+  // Through pickUpEnded(): its booked time may be over.
   expect(
-    (await answer(pickUp(shop.members.staff.db, shop, b.orderId))).ok,
+    (await answer(pickUpEnded(shop.members.staff.db, shop, b.orderId))).ok,
   ).toBe(true);
   const ends = sql(`
     update platform.rentals set picked_up_at = starts_at where order_id = '${b.orderId}';

@@ -48,7 +48,8 @@ import {
   cancel,
   minutes,
   order,
-  pickUp,
+  // Also hands over a booking whose time is over, for the late returns here.
+  pickUpEnded as pickUp,
   returnRental,
   revertReturn,
   vehicle,
@@ -534,7 +535,7 @@ describe("the migration that re-creates order_view() and order_history()", () =>
   );
   const SUFFIX = "_platform_order_display_names.sql";
 
-  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql and 20270101003740_platform_deposit_rule.sql (order_history()) and 20270101003660_platform_money_fixes.sql (order_view())", () => {
+  it("G1: each function is checked by md5 against the body it replaces, and the later migrations that define either are 20270101002950_platform_staff_charges.sql, 20270101003740_platform_deposit_rule.sql and 20270101003860_platform_handover_fixes.sql (order_history()) and 20270101003660_platform_money_fixes.sql (order_view())", () => {
     const files = readdirSync(FOLDER)
       .filter((name) => name.endsWith(".sql"))
       .sort();
@@ -555,6 +556,8 @@ describe("the migration that re-creates order_view() and order_history()", () =>
       "20270101003660_platform_money_fixes.sql",
       // Starts from the staff charges' order_history(), by its md5 too.
       "20270101003740_platform_deposit_rule.sql",
+      // Starts from the deposit rule's order_history(), by its md5 too.
+      "20270101003860_platform_handover_fixes.sql",
     ]);
     const text = readFileSync(`${FOLDER}${mine[0]}`, "utf8");
     for (const [fn, md5] of [
