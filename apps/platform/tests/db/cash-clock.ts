@@ -145,7 +145,12 @@ export type Preview = {
   drawer_now: number | null;
   rows: PreviewRow[];
   dated_ahead: PreviewRow[];
-  other_takings: { method: string; received: number; refunded: number }[];
+  other_takings: {
+    method: string;
+    received: number;
+    refunded: number;
+    undone: number;
+  }[];
 };
 export type CloseAnswer = {
   ok: boolean;

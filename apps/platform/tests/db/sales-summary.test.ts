@@ -160,18 +160,19 @@ describe("the figures", () => {
       },
       change: 307000,
       by_method: [
-        { method: "card", received: 214000, refunded: 0, net: 214000 },
-        { method: "cash", received: 107000, refunded: 0, net: 107000 },
-        { method: "transfer", received: 100000, refunded: 30000, net: 70000 },
+        { method: "card", received: 214000, refunded: 0, undone: 0, net: 214000 },
+        { method: "cash", received: 107000, refunded: 0, undone: 0, net: 107000 },
+        { method: "transfer", received: 100000, refunded: 30000, undone: 0, net: 70000 },
       ],
       kept: { from_deposits: 120000, from_holds: 50000 },
       bank: { taken_back: 214000, returned: 0, net: -214000 },
       deposits: {
         taken: 300000,
         given_back: 180000,
+        undone: 0,
         returned: 0,
         kept: 120000,
-        by_method: [{ method: "cash", taken: 300000, given_back: 180000 }],
+        by_method: [{ method: "cash", taken: 300000, given_back: 180000, undone: 0 }],
       },
       by_day: [
         { day: "2025-12-22", rows: 4, sales: 207000, vat: 13542 },
@@ -250,6 +251,7 @@ describe("the figures", () => {
     expect(got.deposits).toEqual({
       taken: 0,
       given_back: 0,
+      undone: 0,
       returned: 0,
       kept: 0,
       by_method: [],
@@ -335,9 +337,10 @@ describe("the filters", () => {
     expect(got.deposits).toEqual({
       taken: 300000,
       given_back: 180000,
+      undone: 0,
       returned: 0,
       kept: 0,
-      by_method: [{ method: "cash", taken: 300000, given_back: 180000 }],
+      by_method: [{ method: "cash", taken: 300000, given_back: 180000, undone: 0 }],
     });
     expect(got.kept).toEqual({ from_deposits: 0, from_holds: 0 });
     expect(got.totals).toMatchObject({

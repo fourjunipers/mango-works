@@ -146,7 +146,13 @@ describe("Orders that paid, in Sales", () => {
         rows: 2,
       });
       expect(undone.by_method).toEqual([
-        { method: "cash", received: thb(5000), refunded: thb(5000), net: 0 },
+        {
+          method: "cash",
+          received: thb(5000),
+          refunded: 0,
+          undone: thb(5000),
+          net: 0,
+        },
       ]);
       expect((await report(day, { method: "cash" })).totals.orders_paid).toBe(
         0,
@@ -201,6 +207,177 @@ describe("Orders that paid, in Sales", () => {
         orders_paid: 1,
         sales: 0,
       });
+    });
+  });
+});
+
+describe("an undo has a name of its own, and is its typist's", () => {
+  type Row = { payment_id: string; line: string; amount: number };
+  const rows = async (day: FixedDay, filters: object = {}) => {
+    const { answer, raised } = await day.call<{ rows: Row[] }>(
+      "owner",
+      `platform.sales_rows('${shop.id}', '${JSON.stringify({ ...FIFTH, ...filters })}'::jsonb)`,
+    );
+    if (raised) throw new Error(`${raised.code} ${raised.message}`);
+    return answer!.rows.map((r) => `${r.line} ${r.amount}`).sort();
+  };
+
+  it("staff typed 5,000 and a deposit of 2,000, the manager undid both: staff's sales are nothing, the manager has no row at all, and no line says refund", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const staff = { recorded_by: shop.members.staff.id };
+      const manager = { recorded_by: shop.members.manager.id };
+      const wrong = await day.paid(thb(5000), jan(5, "09:00"));
+      const deposit = await day.depositIn(thb(2000), jan(5, "09:00"));
+      await undoOn(day, wrong, "manager");
+      await undoOn(day, deposit, "manager");
+
+      const all = [
+        `deposit_taken ${thb(2000)}`,
+        `deposit_undone ${-thb(2000)}`,
+        `payment ${thb(5000)}`,
+        `payment_undone ${-thb(5000)}`,
+      ];
+      expect(await rows(day)).toEqual(all);
+      expect(await rows(day, staff)).toEqual(all);
+      expect(await rows(day, manager)).toEqual([]);
+
+      for (const who of [{}, staff]) {
+        const read = await report(day, who);
+        expect(read.totals).toMatchObject({
+          rows: 4,
+          sales: 0,
+          vat: 0,
+          deposits: 0,
+          orders_paid: 0,
+        });
+        expect(read.by_method).toEqual([
+          {
+            method: "cash",
+            received: thb(5000),
+            refunded: 0,
+            undone: thb(5000),
+            net: 0,
+          },
+        ]);
+        expect(read.deposits).toMatchObject({
+          taken: thb(2000),
+          given_back: 0,
+          undone: thb(2000),
+          by_method: [
+            {
+              method: "cash",
+              taken: thb(2000),
+              given_back: 0,
+              undone: thb(2000),
+            },
+          ],
+        });
+      }
+      expect((await report(day, manager)).totals).toMatchObject({
+        rows: 0,
+        sales: 0,
+        deposits: 0,
+      });
+    });
+  });
+
+  it("a refund stays its own giver's, under its own name, beside an undo", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const paid = await day.paid(thb(1000), jan(5, "08:00"));
+      await day.refunded(paid, thb(300), jan(5, "08:30"));
+      await undoOn(day, await day.paid(thb(5000), jan(5, "09:00")));
+      expect((await report(day)).by_method).toEqual([
+        {
+          method: "cash",
+          received: thb(6000),
+          refunded: thb(300),
+          undone: thb(5000),
+          net: thb(700),
+        },
+      ]);
+    });
+  });
+
+  it("on the Cash page and in the close: the row says it is an undo, the figures and what is stored stay; another way of paying has its own figure", async () => {
+    await onFixedDay(shop, jan(4, "14:00"), async (day) => {
+      const paid = await day.paid(thb(1000), jan(4, "08:00"));
+      await day.refunded(paid, thb(300), jan(4, "08:30"));
+      await undoOn(day, await day.paid(thb(5000), jan(4, "13:00")));
+      await undoOn(day, await day.depositIn(thb(2000), jan(4, "13:00")));
+      const card = await day.paid(thb(700), jan(4, "13:00"), "transfer");
+      await undoOn(day, card);
+
+      const shown = await day.preview();
+      expect(shown.figures).toMatchObject({
+        cash_in: thb(6000),
+        cash_refunds: thb(5300),
+        deposit_cash_in: thb(2000),
+        deposit_cash_out: thb(2000),
+      });
+      expect(
+        (shown.rows as { bucket: string; amount: number; undone?: boolean }[])
+          .filter((r) => r.amount < 0)
+          .map((r) => [r.bucket, r.amount, r.undone ?? false])
+          .sort(),
+      ).toEqual([
+        ["cash_refunds", -thb(300), false],
+        ["cash_refunds", -thb(5000), true],
+        ["deposit_cash_out", -thb(2000), true],
+      ]);
+      expect(shown.other_takings).toEqual([
+        {
+          method: "transfer",
+          received: thb(700),
+          refunded: 0,
+          undone: thb(700),
+        },
+      ]);
+
+      // Sales beside the cash close: before it each row by its name, after
+      // it no difference.
+      const check = async () => {
+        const { answer, raised } = await day.call<{
+          sales: { difference: number };
+          sentences: { rows: { line: string }[] }[];
+        }>(
+          "owner",
+          `platform.sales_cash_check('${shop.id}', '${day.locationId}', '2038-01-04')`,
+        );
+        if (raised) throw new Error(`${raised.code} ${raised.message}`);
+        return answer!;
+      };
+      const lines = (await check()).sentences.flatMap((s) =>
+        s.rows.map((r) => r.line),
+      );
+      expect(lines.sort()).toEqual([
+        "deposit_taken",
+        "deposit_undone",
+        "payment",
+        "payment",
+        "payment_undone",
+        "refund",
+      ]);
+      await day.clock(jan(4, "20:00"));
+      const { answer } = await day.close(thb(700), { opening_float: 0 });
+      expect(answer).toMatchObject({ ok: true, expected_cash: thb(700) });
+      expect(await day.row(String(answer.close_id))).toMatchObject({
+        cash_refunds: thb(5300),
+        deposit_cash_out: thb(2000),
+      });
+      expect(await check()).toMatchObject({
+        sales: { difference: 0 },
+        sentences: [],
+      });
+      // What the page of a stored close reads to name a line.
+      expect(
+        await day.run(`
+          select string_agg(i.bucket || ' ' || i.amount || ' ' || p.typed_wrong, ', ' order by i.amount)
+          from platform.cash_close_items i
+          join platform.payments p on p.id = i.payment_id
+          where i.close_id = '${String(answer.close_id)}' and i.amount < 0;`),
+      ).toBe(
+        `cash_refunds ${-thb(5000)} true, deposit_cash_out ${-thb(2000)} true, cash_refunds ${-thb(300)} false`,
+      );
     });
   });
 });

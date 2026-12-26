@@ -162,7 +162,7 @@ const REVIEWED: Record<string, string> = {
     "Shows a shop's papers, and the rows to look at. No sum of the ledger.",
   // Papers 1.3 (20270101003650).
   "platform_private.order_took_money":
-    "Whether an order has any payment or deposit row: yes or no, no sum.",
+    "Whether an order has any payment or deposit row that was not undone: yes or no, no sum.",
   "platform.reissue_document":
     "Locks the papers' payments; the figures are the old paper's own. No sum.",
 
@@ -174,7 +174,7 @@ const REVIEWED: Record<string, string> = {
   "platform.refund_order":
     "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
   "platform.undo_payment":
-    "Writes one refund or deposit_out of an entry's whole amount, which sales_moves() counts as any other: the two add up to nothing. undo-payment.test.ts and undo-payment-day.test.ts.",
+    "Writes one refund or deposit_out of an entry's whole amount, which sales_moves() names payment_undone or deposit_undone: the two add up to nothing. undo-payment.test.ts and undo-payment-day.test.ts.",
   "platform_private.undo_refusal":
     "Whether an entry may be undone: a reason, no sum in any figure.",
   "platform.undoable_payments":
@@ -328,7 +328,7 @@ const PINNED: Record<string, string> = {
   "platform_private.record_refund(uuid,jsonb,boolean)":
     "af7c99710b7daeee84ee7fadde85d5ff",
   "platform_private.record_reversal(uuid,jsonb)":
-    "a8237eaa55cc659ab2ba7daa7841e23b",
+    "53a13b565fdcfee3c6cfdba75063e376",
   "platform_private.void_order_charges(uuid,uuid)":
     "293493d5262d6d062424e3b3dc8375a9",
   "platform_private.write_off_credit(uuid,uuid,text,boolean)":

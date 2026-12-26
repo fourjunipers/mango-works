@@ -12,6 +12,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { giveOrder } from "./customer-delete";
+import { person } from "./customer-merge";
 import { middayZone, type Preview } from "./cash-clock";
 import {
   anonClient,
@@ -39,7 +41,9 @@ import {
 import {
   BANGKOK,
   brokenChecks,
+  buyerRow,
   COMPANY,
+  orderBuyer,
   orderDocuments,
   papers,
   papersList,
@@ -390,6 +394,16 @@ describe("its paper", () => {
     });
   });
 
+  it("the window is told that there is one: a live paper, a deposit's slip too", async () => {
+    const { order } = await owing(thb(5000), thb(2000), papered);
+    const paid = await pays(order, thb(5000), {}, papered);
+    const deposit = await deposits(order, thb(2000), papered);
+    expect((await undoable(papered.members.owner.db, papered, order)).payments).toEqual([
+      expect.objectContaining({ payment_id: paid, has_paper: true }),
+      expect.objectContaining({ payment_id: deposit, has_paper: true }),
+    ]);
+  });
+
   it("a paper made again: the live one is canceled, both numbers stay used", async () => {
     const { order } = await owing(thb(5000), 0, papered);
     const wrong = await pays(order, thb(5000), {}, papered);
@@ -596,6 +610,135 @@ describe("the same press again", () => {
   });
 });
 
+describe('"This customer withholds tax" after an undo', () => {
+  const tick = async (order: string, withholds_tax: boolean) =>
+    (await saveBuyer(papered.members.staff.db, papered, order, { ...COMPANY, withholds_tax })).data;
+  const buyer = async (order: string) =>
+    (await orderBuyer(papered.members.staff.db, papered, order)).data;
+
+  it("a payment, and a deposit, with their papers: once undone it can be ticked, and unticked; the right payment then gets no paper", async () => {
+    const { order } = await owing(thb(5000), thb(2000), papered);
+    for (const type of [
+      () => pays(order, thb(5000), {}, papered),
+      () => deposits(order, thb(9000), papered),
+    ]) {
+      const wrong = await type();
+      expect(await buyer(order)).toMatchObject({ may_withhold: false, may_stop_withholding: false });
+      expect(await tick(order, true)).toMatchObject({ ok: false, reason: "has_papers" });
+      taken(await undo(papered.members.owner.db, papered, wrong));
+      expect(await buyer(order)).toMatchObject({ may_withhold: true, may_stop_withholding: true });
+    }
+    expect(await tick(order, true)).toMatchObject({ ok: true, withholds_tax: true });
+    expect(await tick(order, false)).toMatchObject({ ok: true });
+    expect(await tick(order, true)).toMatchObject({ ok: true });
+    const right = await pays(order, thb(500), {}, papered);
+    expect(await papersOf(right)).toEqual([]);
+    expect(await buyer(order)).toMatchObject({ withholds_tax: true, may_stop_withholding: false });
+    expect(await tick(order, false)).toMatchObject({ ok: false, reason: "money_taken" });
+    expect((await papersList(papered.members.owner.db, papered)).missing).toEqual([]);
+  });
+
+  it("a real payment beside the undone one still locks it, with its paper and without", async () => {
+    const { order } = await owing(thb(5000), 0, papered);
+    const wrong = await pays(order, thb(4000), {}, papered);
+    const right = await pays(order, thb(500), {}, papered);
+    taken(await undo(papered.members.owner.db, papered, wrong));
+    expect(await buyer(order)).toMatchObject({ may_withhold: false, may_stop_withholding: false });
+    expect(await tick(order, true)).toMatchObject({ ok: false, reason: "has_papers" });
+    // Its paper alone would lock it, and so would the payment alone.
+    sql(`delete from platform.documents where payment_id = '${right}';`);
+    expect(await buyer(order)).toMatchObject({ may_withhold: false });
+    expect(await tick(order, true)).toMatchObject({ ok: false, reason: "money_taken" });
+  });
+
+  it("ticked before the payment that was undone: another customer on the order clears it whole, as before any payment", async () => {
+    const [anna, ben] = [await person(papered), await person(papered, { full_name: "Ben Example" })];
+    const { order } = await owing(thb(5000), 0, papered);
+    giveOrder(order, anna);
+    expect(await tick(order, true)).toMatchObject({ ok: true });
+    const wrong = await pays(order, thb(5000), {}, papered);
+    taken(await undo(papered.members.owner.db, papered, wrong));
+    giveOrder(order, ben);
+    expect(buyerRow(order)).toBe("");
+    // With money really taken the tick stays.
+    const other = (await owing(thb(5000), 0, papered)).order;
+    giveOrder(other, anna);
+    expect(await tick(other, true)).toMatchObject({ ok: true });
+    await pays(other, thb(5000), {}, papered);
+    giveOrder(other, ben);
+    expect(buyerRow(other)).toMatch(/\|t\|/);
+  });
+});
+
+describe("a newer deposit on the order", () => {
+  it("5,000 for a deposit of 3,000, then the right one: the wrong one waits until the right one is undone, and typed again it covers what is asked", async () => {
+    const { order } = await owing(thb(1000), thb(3000));
+    const before = await books(order);
+    const wrong = await deposits(order, thb(5000));
+    const right = await deposits(order, thb(3000));
+    // Both are offered, so that the press can say what to do first.
+    expect((await undoable(owner, shop, order)).payments!.map((p) => p.payment_id)).toEqual([wrong, right]);
+    expect(await undo(owner, shop, wrong)).toEqual(refusal("undo_newer_deposit"));
+    expect(depositSum(order)).toMatchObject({ held: thb(8000) });
+    taken(await undo(owner, shop, right));
+    taken(await undo(owner, shop, wrong));
+    expect(await books(order)).toEqual(before);
+    await deposits(order, thb(3000));
+    expect(depositSum(order)).toMatchObject({ due: 0, held: thb(3000), covered: thb(3000) });
+  });
+
+  it("one that was given back whole does not stand in the way; one that was kept does", async () => {
+    const settle = async (order: string, source: string, kind: string) =>
+      taken(
+        await asStaff(staff, "record_deposit", shop, {
+          order_id: order, kind, amount: thb(3000), deposit_source_id: source,
+          ...(kind === "deposit_out" ? { method: "cash" } : {}),
+        }),
+      );
+    const one = await owing(thb(1000), thb(3000));
+    const wrong = await deposits(one.order, thb(5000));
+    await settle(one.order, await deposits(one.order, thb(3000)), "deposit_out");
+    taken(await undo(owner, shop, wrong));
+    const two = await owing(thb(9000), thb(3000));
+    const older = await deposits(two.order, thb(5000));
+    await settle(two.order, await deposits(two.order, thb(3000)), "deposit_capture");
+    expect(await undo(owner, shop, older)).toEqual(refusal("undo_newer_deposit"));
+  });
+
+  it("is said last: a deposit partly given back says that instead; and a payment never asks for it", async () => {
+    const { order } = await owing(thb(1000), thb(3000));
+    const paid = await pays(order, thb(500));
+    const first = await deposits(order, thb(5000));
+    await deposits(order, thb(3000));
+    taken(await undo(owner, shop, paid));
+    taken(
+      await asStaff(staff, "record_deposit", shop, {
+        order_id: order, kind: "deposit_out", amount: thb(100), method: "cash", deposit_source_id: first,
+      }),
+    );
+    expect(await undo(owner, shop, first)).toEqual(refusal("undo_deposit_used"));
+  });
+});
+
+it("a provider's reversal never takes back an undo: the server is refused, nothing is written", async () => {
+  const { order } = await owing(thb(5000), thb(2000));
+  const made = [
+    taken(await undo(owner, shop, await pays(order, thb(5000)))).payment_id,
+    taken(await undo(owner, shop, await deposits(order, thb(2000)))).payment_id,
+  ];
+  const before = await books(order);
+  for (const id of made)
+    expect(
+      await ledger(serviceClient(), "record_reversal", shop, {
+        order_id: order,
+        reverses_payment_id: id,
+        received_at: new Date().toISOString(),
+        source: "provider",
+      }),
+    ).toEqual(refusal("invalid_payment"));
+  expect(await books(order)).toEqual(before);
+});
+
 describe("what the order page reads", () => {
   it("undoable_payments(): what can be undone now, for an owner or a manager; nobody else", async () => {
     const { order } = await owing(thb(5000), thb(2000));
@@ -604,7 +747,7 @@ describe("what the order page reads", () => {
     await serverPays(shop, order, thb(500), { received_at: new Date().toISOString() });
     const listed = await undoable(manager, shop, order);
     expect(listed.payments).toEqual([
-      expect.objectContaining({ payment_id: paid, kind: "payment", method: "cash", amount: thb(1000) }),
+      expect.objectContaining({ payment_id: paid, kind: "payment", method: "cash", amount: thb(1000), has_paper: false }),
       expect.objectContaining({ payment_id: deposit, kind: "deposit_in", amount: thb(2000) }),
     ]);
     taken(await undo(owner, shop, paid));

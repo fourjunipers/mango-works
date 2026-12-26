@@ -28,6 +28,7 @@ export type Undoable = {
     method: string;
     amount: number;
     received_at: string;
+    has_paper: boolean;
   }[];
 };
 

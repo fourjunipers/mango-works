@@ -588,6 +588,8 @@ describe("3. the cash close", () => {
       refund: "cash_refunds",
       deposit_taken: "deposit_cash_in",
       deposit_given_back: "deposit_cash_out",
+      payment_undone: "cash_refunds",
+      deposit_undone: "deposit_cash_out",
     };
     for (const place of places) {
       const theirs = json<string[]>(`
