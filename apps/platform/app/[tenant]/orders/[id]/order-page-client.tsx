@@ -41,7 +41,7 @@ import {
   type Money,
 } from "@/components/order/dialog-bits";
 import { LostAnswer, LostNotice, type MoneySent } from "@/components/order/lost-answer";
-import { PickUpForm } from "@/components/order/pickup-form";
+import { EarlyPickUp, PickUpForm } from "@/components/order/pickup-form";
 import { DepositPencilDialog } from "@/components/order/deposit-pencil";
 import { LinePriceSaved } from "@/components/order/line-price-saved";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
@@ -79,6 +79,7 @@ import {
   type RefusalAnswer,
   type RefusalContext,
   isOnlineHold,
+  reservedAgain,
 } from "@/lib/order-refusals";
 import type { ChargeView, OrderView, OtherOrderView, RemoveTarget } from "@/lib/order-view";
 import type { OrderViewRead } from "@/lib/order-view-read";
@@ -96,7 +97,7 @@ import {
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
 import type { ChargeBike } from "@/lib/staff-charges";
-import { pickupStays } from "@/lib/pickup-refusal";
+import { earlyStart, pickupStays } from "@/lib/pickup-refusal";
 import { nothingLeft, pickupSoon, takeSumOf, toPayNow } from "@/lib/take-money";
 import {
   addStaffCharge,
@@ -774,8 +775,12 @@ export function OrderPageClient({
         loadChecks={(rentalId) => handoverSetup(base, "reserved", rentalId ? [rentalId] : null)}
         onTakePayment={mayTake ? () => take.open(true) : undefined}
         onClose={() => setDialog((now) => (now?.kind === "pick_up" ? null : now))}
-        onConfirm={(rentalIds, checks, kept) =>
-          send(() => pickUp(base, rentalIds, checks), undefined, undefined, kept)
+        onChangeDates={(rentalId) => {
+          setDialog(null);
+          setChange({ kind: "change_dates", rentalId });
+        }}
+        onConfirm={(rentalIds, checks, early, kept) =>
+          send(() => pickUp(base, rentalIds, checks, early), undefined, undefined, kept)
         }
       />
       <CorrectReadingDialog
@@ -901,7 +906,8 @@ export function OrderPageClient({
         pending={pending}
         onClose={() => setDialog(null)}
         onConfirm={(step, note) =>
-          send(() =>
+          send(
+            () =>
             step === "archive"
               ? archiveOrder(base)
               : step === "unarchive"
@@ -911,6 +917,8 @@ export function OrderPageClient({
                   : step === "restore"
                     ? restoreOrder(base)
                     : writeOffCredit(base, order.payments.credit, note),
+            undefined,
+            step === "restore" ? "restore" : undefined,
           )
         }
       />
@@ -967,8 +975,12 @@ type PickUpDialogProps = {
   onConfirm: (
     rentalIds: string[] | null,
     checks: SentCheck[] | null,
+    /** Yes to handing over more than an hour before the start. */
+    early: boolean,
     kept: Kept,
   ) => void;
+  /** Opens Change dates in place of this dialog. */
+  onChangeDates: (rentalId: string) => void;
   /** Opens the payment window over the form. */
   onTakePayment?: () => void;
 };
@@ -989,10 +1001,20 @@ function PickUpBody({
   order,
   loadChecks,
   onConfirm,
+  onChangeDates,
   ...form
 }: PickUpDialogProps & { rentalId: string | null }) {
   const checks = useHandoverChecks(() => loadChecks(rentalId));
   const [again, setAgain] = useState<RefusalAnswer | null>(null);
+  // Too early: the question, with what the press would have sent.
+  const [early, setEarly] = useState<{
+    startsAt: string;
+    rentalId: string | null;
+    rentalIds: string[] | null;
+    sent: SentCheck[] | null;
+  } | null>(null);
+  // Asked once: a later press of this dialog (a reading looked at) says it too.
+  const [yes, setYes] = useState(false);
   // Closed while it was sending: the refusal shows on the page instead.
   const open = useRef(false);
   useEffect(() => {
@@ -1001,26 +1023,54 @@ function PickUpBody({
       open.current = false;
     };
   }, []);
+  const confirm = (
+    rentalIds: string[] | null,
+    sent: SentCheck[] | null,
+    saidYes: boolean,
+  ) => {
+    setAgain(null);
+    onConfirm(rentalIds, sent, saidYes, (refusal) => {
+      const asked = open.current ? earlyStart(refusal) : null;
+      if (asked) {
+        setEarly({ ...asked, rentalIds, sent });
+        return { stays: true };
+      }
+      const stays = pickupStays(refusal.reason, open.current);
+      if (stays) {
+        setEarly(null);
+        checks.refused(refusal);
+        if (!asksAboutReadings(refusal.reason)) setAgain(refusal);
+      }
+      return { stays };
+    });
+  };
+  const datesOf = early?.rentalId ?? rentalId;
   return (
     <>
-      <PickUpForm
-        {...form}
-        rentalId={rentalId}
-        order={order}
-        checks={checks}
-        toPay={toPayNow(takeSumOf(order, form.now, true))}
-        onConfirm={(rentalIds, sent) => {
-          setAgain(null);
-          onConfirm(rentalIds, sent, (refusal) => {
-            const stays = pickupStays(refusal.reason, open.current);
-            if (stays) {
-              checks.refused(refusal);
-              if (!asksAboutReadings(refusal.reason)) setAgain(refusal);
-            }
-            return { stays };
-          });
-        }}
-      />
+      {early && (
+        <EarlyPickUp
+          startsAt={early.startsAt}
+          order={order}
+          now={form.now}
+          pending={form.pending}
+          onChangeDates={datesOf ? () => onChangeDates(datesOf) : undefined}
+          onConfirm={() => {
+            setYes(true);
+            confirm(early.rentalIds, early.sent, true);
+          }}
+        />
+      )}
+      {/* Kept beside the question, with everything typed. */}
+      <div hidden={early !== null}>
+        <PickUpForm
+          {...form}
+          rentalId={rentalId}
+          order={order}
+          checks={checks}
+          toPay={toPayNow(takeSumOf(order, form.now, true))}
+          onConfirm={(rentalIds, sent) => confirm(rentalIds, sent, yes)}
+        />
+      </div>
       {again && (
         <RefusalMessage
           className="mt-3 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive"
@@ -1306,7 +1356,15 @@ function StepDialog({
 }) {
   const t = useTranslations("OrderActions.step");
   return (
-    <OrderSheet open={open !== null} onClose={rest.onClose} title={open ? t(`${open}.title`) : ""}>
+    <OrderSheet
+      open={open !== null}
+      onClose={rest.onClose}
+      title={
+        open
+          ? t(`${open === "restore" && reservedAgain(rest.order) ? "restore_online" : open}.title`)
+          : ""
+      }
+    >
       {open && <StepForm step={open} {...rest} />}
     </OrderSheet>
   );
@@ -1330,6 +1388,7 @@ function StepForm({
   const t = useTranslations("OrderActions.step");
   const f = useOrderFormat(order.currency, order.timeZone);
   const [note, setNote] = useState("");
+  const words = step === "restore" && reservedAgain(order) ? "restore_online" : step;
   return (
     <form
       onSubmit={(e) => {
@@ -1338,8 +1397,13 @@ function StepForm({
       }}
     >
       <p className="text-sm text-muted-foreground">
-        {t(`${step}.intro`, { amount: f.money(order.payments.credit) })}
+        {t(`${words}.intro`, { amount: f.money(order.payments.credit) })}
       </p>
+      {step === "restore" && (order.cancel?.kept ?? 0) > 0 && (
+        <p className="mt-2 text-sm" data-testid="restore-kept">
+          {t("restore.kept", { amount: f.money(order.cancel!.kept) })}
+        </p>
+      )}
       {step === "unarchive" && archiveDays !== null && (
         <p className="mt-2 text-sm text-muted-foreground" data-testid="unarchive-days">
           {t("unarchive.again", { days: archiveDays })}
@@ -1359,7 +1423,7 @@ function StepForm({
           />
         </div>
       )}
-      <Footer pending={pending} onClose={onClose} confirm={t(`${step}.confirm`, { amount: f.money(order.payments.credit) })}
+      <Footer pending={pending} onClose={onClose} confirm={t(`${words}.confirm`, { amount: f.money(order.payments.credit) })}
       />
     </form>
   );

@@ -54,6 +54,9 @@ export const refusalReasons = [
   // Status
   "blocked",
   "before_pickup_time",
+  // Handed over before its start, with another booking or a repair in between
+  // (pick_up(), 20270101003800)
+  "busy_before_start",
   "nothing_to_pick_up",
   "location_needed",
   "location_not_found",
@@ -84,6 +87,8 @@ export const refusalReasons = [
   "rental_canceled",
   "not_canceled",
   "not_restorable",
+  // Canceled before it was ever paid or confirmed (restore_order(), 20270101003800)
+  "never_confirmed",
   "picked_up",
   "pickup_moved",
   // Rental changes
@@ -269,6 +274,7 @@ export function refusalWords(
     if (typeof v === "number" || (typeof v === "string" && /^-?\d+$/.test(v)))
       values[key] = format.money(Number(v));
   }
+  if (typeof answer.product_name === "string") values.name = answer.product_name;
   if (typeof answer.order_number === "number")
     values.number = answer.order_number;
   return { key: reason, values };
@@ -281,6 +287,8 @@ export type RefusalContext = {
   /** The action refused, where it has words of its own (issue 233). */
   action?:
     | "cancel_rental"
+    // An online booking brought back (restore_order())
+    | "restore"
     | "swap_coupon"
     | "change_dates"
     // Extra charges: on the order page, taken off there, and by the vehicle alone
@@ -316,6 +324,12 @@ export const isOnlineHold = (order: { channel: string; status: string }) =>
   order.channel === "booking_page" && order.status === "held";
 
 /**
+ * Restore reserves a booking of the shop's own page again at once; any other
+ * order comes back as a draft (platform.restore_order()).
+ */
+export const reservedAgain = (order: { channel: string }) => order.channel === "booking_page";
+
+/**
  * The message key a refusal is shown under: its reason's own, or the one for
  * what really happened to this order after this action (issue 233). Display
  * only: the reason stays what the database said.
@@ -334,6 +348,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // restore_order() names the bike that is missing ("product_name").
+  if (reason === "unavailable" && action === "restore") return "unavailable_restore";
   // Cancel order answers it too, and keeps the reason's own words.
   if (reason === "not_cancellable" && action === "cancel_rental") return "not_cancellable_line";
   // Its figures hold what is owed too: a payment moves them, not only a price.

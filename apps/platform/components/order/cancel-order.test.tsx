@@ -235,6 +235,16 @@ describe("the page", () => {
     expect(en.OrderActions.history.event.credit_write_off).toBe("Money kept");
   });
 
+  it("kept money that a restore counts again: its own words, without a method; any other reversal as before", () => {
+    const entry = { ...canceledOrder.payments.entries[0], id: "k", kind: "reversal" as const, method: "other" as const };
+    const shown = (recordedBy: string | null, locale: "en" | "th" = "en") =>
+      words(html(<OrderPageView order={{ ...canceledOrder, payments: { ...canceledOrder.payments, credit: 0, entries: [{ ...entry, recordedBy }] } }} now={FIXTURE_NOW} timeStepMinutes={30} />, locale));
+    expect(shown("Ploy")).toContain("Kept money counts again");
+    expect(shown("Ploy")).not.toContain("Other");
+    expect(shown("Ploy", "th")).toContain(th.OrderPage.payments.keptBack);
+    expect(shown(null)).toContain("Reversal · Other");
+  });
+
   it("no word about writing off is left on the order page or its settings", () => {
     for (const part of [en.OrderPage, en.OrderActions, en.Settings.orders])
       expect(JSON.stringify(part)).not.toMatch(/writ(e|ten)( it)? off/i);
@@ -282,5 +292,21 @@ describe("the reason, if they want to give one", () => {
     // Newest first: the refund, then this cancel, before the restore.
     expect(t.indexOf("Flight moved")).toBeLessThan(t.indexOf(en.OrderActions.history.event.restore));
     expect(history(events, null)).not.toContain('"');
+  });
+
+  it("History names kept money that a restore counts again", () => {
+    const at = "2026-11-21T03:00:00Z";
+    expect(history([event(at, "Ploy", "reversal", { source: "staff" })], null)).toContain(
+      "Kept money counts again",
+    );
+    expect(history([event(at, null, "reversal", { source: "provider" })], null)).toContain("Reversal");
+  });
+
+  it("History tells a booking reserved again from one back as a draft", () => {
+    const at = "2026-11-21T03:00:00Z";
+    expect(history([event(at, "Ploy", "restore", { status: "booked" })], null)).toContain(
+      "Restored and reserved",
+    );
+    expect(history([event(at, "Ploy", "restore")], null)).toContain("Restored as draft");
   });
 });

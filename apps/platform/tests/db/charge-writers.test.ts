@@ -164,7 +164,12 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.restore_order": {
     how: "takes",
     reason:
-      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body.",
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101003800: a booking of the shop's own page goes to reserve_core() instead, with no lock held. In 20270101003830 it ends by calling restore_money(), under that row.",
+  },
+  "platform_private.reserve_core": {
+    how: "takes",
+    reason:
+      "Restore of a booking of the shop's own page (20270101003800): opens the charges its cancel voided again, in one statement, under the order's row, which the attempt takes `for no key update` after its unit locks. Every other charge it writes goes through store_charges() and replace_charges() (above).",
   },
 };
 
@@ -389,6 +394,8 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform_private.record_payment",
       "platform_private.record_refund",
       "platform_private.record_reversal",
+      // What was kept at a cancel, taken back by the restore (20270101003830).
+      "platform_private.restore_money",
       "platform_private.write_off_credit",
     ]);
     for (const f of writers) {
@@ -417,12 +424,12 @@ describe("the writers of platform.order_charges (static)", () => {
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where (n.nspname = 'platform_private' and p.proname in (
           'apply_order_credit', 'record_chargeback', 'record_deposit', 'record_payment',
-          'record_refund', 'record_reversal', 'write_off_credit'))
+          'record_refund', 'record_reversal', 'restore_money', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
           'record_reversal', 'refund_order', 'take_order_money', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(15);
+    expect(timeouts).toHaveLength(16);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 
@@ -452,7 +459,7 @@ describe("the writers of platform.order_charges (static)", () => {
     const ledger = [
       "apply_order_credit", "keep_written_off_credit", "record_chargeback",
       "record_deposit", "record_payment", "record_refund", "record_reversal",
-      "write_off_credit",
+      "restore_money", "write_off_credit",
     ];
     const names = [
       ...Object.keys(REVIEWED),
@@ -467,11 +474,12 @@ describe("the writers of platform.order_charges (static)", () => {
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname || '.' || p.proname = any (array[${names.map((n) => `'${n}'`).join(", ")}])
       order by 1;`).out.split("\n");
-    // Every name is there (two ledger names exist only in platform_private).
+    // Every name is there (three ledger names exist only in platform_private).
     const found = new Set(rows.map((r) => r.split(" ")[0]));
     expect(names.filter((n) => !found.has(n)).sort()).toEqual([
       "platform.apply_order_credit",
       "platform.keep_written_off_credit",
+      "platform.restore_money",
     ]);
     expect(rows.filter((r) => r.endsWith(" true")).map((r) => r.split(" ")[0])).toEqual(allowed);
   });

@@ -219,6 +219,8 @@ export type OrderViewRead = {
     /** "staff" is a person's; a provider's and the system's are nobody's. */
     source?: "staff" | "provider" | "system";
     recorded_by_name: string | null;
+    /** Taken back by a "reversal" row of its own. */
+    reversed?: boolean;
     vat: number | null;
   }[];
   deposits: {
@@ -972,7 +974,8 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       : { action: "confirm", rentalId: null, productName: null };
   else if (status === "draft")
     main = { action: "reserve", rentalId: null, productName: null };
-  else if (status === "canceled")
+  else if (status === "canceled" && o.cancel_reason !== "expired")
+    // A hold that ran out unpaid doesn't come back (restore_order()).
     main = { action: "restore", rentalId: null, productName: null };
   else if (reserved && openOrder)
     main = {
@@ -1104,6 +1107,17 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
               o.cancelled_by !== "system",
             ),
             credit: read.money.credit,
+            // As restore_money() takes it: staff's own keeps since the cancel
+            // (a row the cancel wrote for an earlier one is the system's).
+            kept: read.payments
+              .filter(
+                (p) =>
+                  p.kind === "credit_write_off" &&
+                  p.source === "staff" &&
+                  !p.reversed &&
+                  Date.parse(p.received_at) > Date.parse(o.canceled_at!),
+              )
+              .reduce((sum, p) => sum + p.amount, 0),
           }
         : null,
     // The rules the order was made with, never the shop's of today (CR4).

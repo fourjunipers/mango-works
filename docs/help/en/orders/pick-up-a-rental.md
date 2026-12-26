@@ -2,9 +2,9 @@
 title: Pick up a rental
 summary: Record that the customer has taken a booked vehicle, and see what is not paid yet.
 roles: [owner, manager, staff]
-keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
+keywords: [pick up, pickup, hand over, give the vehicle, start rental, deposit at pickup, vehicle out, early pickup, customer comes early, รับรถ, ส่งมอบรถ, เริ่มเช่า, มัดจำตอนรับรถ]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Pick up a rental
@@ -33,6 +33,15 @@ Items for sale on the order leave stock at pickup. What is not paid stays on the
 
 The order's History shows **Picked up**, and the rental on the order page gets a **Check-out / Check-in** box with the reading, the fuel, who handed the vehicle over and when. A rental picked up before these fields existed says **No reading**.
 
+## The customer comes early
+
+- **From 60 minutes before the start**: press **Pick up** as always.
+- **Earlier than that**: it asks **"The rental starts at {time}. Pick up now?"** Press **Pick up** to hand over. To charge for the extra time, press **Change dates** instead (see [Change a rental's dates](change-rental-dates.md)).
+
+The price and the booked dates stay as they are. The History shows the real time, and nobody else can book the vehicle from then on. To swap the vehicle before the booked start, undo the pickup, choose another one with **Assign a bike** and pick up again.
+
+It is refused while the vehicle is still out with someone else, or when it is booked or in repair before this rental starts.
+
 ## Undo a pickup
 
 **Undo the last step** under **More actions** puts the rental back to **Reserved**. Owners and managers can always; staff only when **Undo the last step of an order** is on in **Shop settings** › **Orders** › **Staff permissions**.
@@ -43,7 +52,8 @@ A refusal shows at the top of the order page. Questions about the readings, "try
 
 - **"Nothing was saved: an odometer reading needs a look. Open the dialog again and check it."** You closed the dialog before the answer came. Press **Pick up** again and check the reading.
 - **"It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer."** Give the rental a vehicle with **Assign a bike**, check the vehicle isn't in repair or still out on another rental, and add a customer to the order with **Add customer** on the customer card. With no customer, **Pick up** opens **Add customer** first.
-- **"It's too early to pick this up. Change the dates first."** Use **Change dates** (see [Change a rental's dates](change-rental-dates.md)).
+- **"The bike has another booking or a repair before this rental starts. Choose another bike first."** Choose another with **Assign a bike**.
+- **"This rental hasn't started yet. Press Pick up again, or change the dates first."** You closed the dialog before it could ask. Press **Pick up** again.
 - **"Nothing on this order is waiting to be picked up."** It was picked up already, or a colleague cancelled the rental. The order page shows which.
 - **"An item for sale has run out of stock."** Change the quantity of the item (see [Change the quantity of an item for sale and read its stock history](../products/item-for-sale-stock.md)).
 - **"Say which location the items for sale leave from."** The order has items for sale and its vehicles are at more than one location, and this screen can't choose one. Tell a manager.

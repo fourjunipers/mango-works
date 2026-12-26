@@ -114,8 +114,16 @@ export function PaymentsCard({
               <li key={p.id} className="border-t py-2 text-sm first:border-t-0">
                 <div className="flex justify-between gap-2">
                   <span className="min-w-0">
-                    <b className="font-semibold">{t(`kind.${p.kind}`)}</b>
-                    {p.kind !== "credit_write_off" && ` · ${t(`method.${p.method}`)}`}
+                    {/* The one reversal by a person is a restore's: money kept
+                        at the cancel, paid again (restore_money()). */}
+                    <b className="font-semibold">
+                      {t(p.kind === "reversal" && p.recordedBy !== null
+                        ? "keptBack"
+                        : `kind.${p.kind}`)}
+                    </b>
+                    {p.kind !== "credit_write_off" &&
+                      !(p.kind === "reversal" && p.recordedBy !== null) &&
+                      ` · ${t(`method.${p.method}`)}`}
                     <span className="block text-xs text-muted-foreground">
                       {f.when(p.receivedAt)}
                     </span>

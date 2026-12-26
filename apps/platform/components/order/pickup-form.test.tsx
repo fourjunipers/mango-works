@@ -12,7 +12,7 @@ import type { Renewal } from "@/lib/renewals";
 import { FIXTURE_NOW, reservedOrder } from "@/lib/order-view-fixtures";
 import type { OrderView } from "@/lib/order-view";
 import { handoverChecks, startChecks, type ChecksAction } from "@/lib/handover-checks";
-import { PickUpForm } from "./pickup-form";
+import { EarlyPickUp, PickUpForm } from "./pickup-form";
 
 // reservedOrder's Honda Click is booked 28 Nov → 5 Dec 2026 (Bangkok); the
 // fixtures' "now" is 26 Nov.
@@ -186,5 +186,37 @@ describe("PickUpForm › money that is open", () => {
 
   it("in Thai", () => {
     expect(text(render([], "th", 275_000))).toMatch(/ยังไม่ชำระ ฿2,750\.00/);
+  });
+});
+
+describe("EarlyPickUp: more than an hour before the start", () => {
+  const asked = (startsAt: string, locale: "en" | "th" = "en") =>
+    text(
+      renderToStaticMarkup(
+        <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : th} timeZone="UTC">
+          <EarlyPickUp
+            startsAt={startsAt}
+            order={order}
+            now={FIXTURE_NOW}
+            pending={false}
+            onChangeDates={vi.fn()}
+            onConfirm={vi.fn()}
+          />
+        </NextIntlClientProvider>,
+      ),
+    );
+  // 14:00 in the shop (Bangkok) on a day.
+  const at14 = (day: string) => `${day}T07:00:00Z`;
+
+  it("one question with the time, the way to Change dates, and Pick up", () => {
+    const words = asked(at14(FIXTURE_NOW.toISOString().slice(0, 10)));
+    expect(words).toMatch(/The rental starts at (14:00|2:00\sPM)\. Pick up now\?/);
+    expect(words).toMatch(/Change dates\s+Pick up/);
+  });
+  it("on another day the question says which", () => {
+    expect(asked(at14("2026-11-28"))).toMatch(/starts at .*28.*\. Pick up now\?/);
+  });
+  it("in Thai", () => {
+    expect(asked(at14("2026-11-28"), "th")).toContain(th.OrderActions.pickUp.changeDates);
   });
 });

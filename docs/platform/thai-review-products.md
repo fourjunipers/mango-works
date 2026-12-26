@@ -4581,3 +4581,25 @@ Help, `docs/help/th/`: one paragraph in `orders/swap-a-vehicle.md` (a typed pric
 | `OrderActions.history.priceChangeKeptOver` | Price change kept ({percent} over the list) | คงการเปลี่ยนราคาไว้ (สูงกว่าราคาปกติ {percent}) |
 
 Help, `docs/help/th/`: a sentence or a paragraph in `orders/create-an-order.md`, `orders/return-early.md`, `orders/change-rental-dates.md` and `orders/extend-a-rental.md`.
+
+## Restore and early pickup (26 Dec 2026)
+
+New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `before_pickup_time` had other words before.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.main.restoreOnline` | Restore | กู้คืน |
+| `OrderActions.refusal.unavailable_restore` | {name} isn't free for these dates any more. Nothing was changed. | {name} ไม่ว่างในช่วงวันที่นี้แล้ว ไม่มีอะไรเปลี่ยนแปลง |
+| `OrderActions.refusal.before_pickup_time` | This rental hasn't started yet. Press Pick up again, or change the dates first. | การเช่านี้ยังไม่เริ่ม กดรับรถอีกครั้ง หรือเปลี่ยนวันที่ก่อน |
+| `OrderActions.refusal.busy_before_start` | The bike has another booking or a repair before this rental starts. Choose another bike first. | รถคันนี้มีการจองอื่นหรือการซ่อมก่อนเวลาเริ่มเช่า โปรดเลือกรถคันอื่นก่อน |
+| `OrderActions.refusal.never_confirmed` | This booking was never paid or confirmed, so it can't be restored. Make a new order. | การจองนี้ยังไม่เคยชำระเงินหรือยืนยัน จึงกู้คืนไม่ได้ โปรดสร้างคำสั่งซื้อใหม่ |
+| `OrderActions.pickUp.early` | The rental starts at {time}. Pick up now? | การเช่าเริ่มเวลา {time} ส่งมอบรถตอนนี้เลยไหม |
+| `OrderActions.pickUp.changeDates` | Change dates | เปลี่ยนวันที่ |
+| `OrderActions.step.restore_online.title` | Restore booking | กู้คืนการจอง |
+| `OrderActions.step.restore_online.intro` | The bikes are reserved again, at the same price. The customer gets no email. | รถจะถูกจองอีกครั้งในราคาเดิม ลูกค้าจะไม่ได้รับอีเมล |
+| `OrderActions.step.restore_online.confirm` | Restore | กู้คืน |
+| `OrderActions.history.restoredBooked` | Restored and reserved | กู้คืนและจองแล้ว |
+| `OrderActions.step.restore.kept` | The {amount} you kept counts as paid again. | เงิน {amount} ที่ร้านเก็บไว้จะนับเป็นเงินที่ชำระแล้วอีกครั้ง |
+| `OrderPage.payments.keptBack`, `OrderActions.history.keptBack` | Kept money counts again | เงินที่เก็บไว้นับเป็นชำระแล้วอีกครั้ง |
+
+Help, `docs/help/th/orders/`: parts of `undo-archive-and-restore.md` and `pick-up-a-rental.md`, and a sentence in `cancel-a-rental-or-order.md`.

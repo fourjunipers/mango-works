@@ -1140,7 +1140,7 @@ describe("what this migration leaves as it was (pins that can't be red)", () => 
     expect(rows).toEqual([
       "platform.create_tenant(text,text,text,text,text,text,uuid) d8448a5adf202b970974c98da7d19d7b",
       "platform.move_unit(uuid,uuid,uuid,uuid,integer,timestamp with time zone,jsonb) afdffcbf3fed4a19d30efedc2c0ac161",
-      "platform.pick_up(uuid,uuid,jsonb) c0c6d0005c6dc3a797355ca9a8810e66",
+      "platform.pick_up(uuid,uuid,jsonb) 8acc1e4eddfffbdf3c8c00e172c22da6",
       "platform.pickup_blockers(uuid,uuid,uuid[]) 2ce2bb0a41e18bff35033c136bcf3b82",
       "platform.record_odometer(uuid,uuid,numeric,timestamp with time zone,boolean,text) c4126d506550b5069bf0a98423af9301",
       "platform.save_staff_permissions(uuid,jsonb) b5d9ef7c32881910c18748a3a92f43e0",

@@ -127,6 +127,33 @@ Part 3 of card payments: what joins `@mango/payments` (part 2) to the payment bo
 - **The deposit** (`part: "deposit"`) asks what the deposit rule says is still to pay, `deposit_due` of `order_money_core()`: a hold that the bank let go after 7 days is not asked for again.
 - **Left out:** an amount typed by staff (6b); the percentage of a booking page as a setting (part 6 passes `share_bp`).
 
+## 26 Dec 2026: Restore an online booking, and a pickup before the start (branch `platform/restore-early`, not merged; stands on `platform/third-join`)
+
+Migration `20270101003800` makes `reserve_core()`, `restore_order()`, `pick_up()` and `revert_pickup()` again.
+
+What happened before:
+
+| Case | Before | Now |
+| --- | --- | --- |
+| Staff cancel an online booking and want it back | "Restore as draft" was shown, the press was refused `not_allowed`; only the server could, and got a draft | **Restore**: reserved again at once, or it names the bike that isn't free |
+| Pick up 20 minutes before | `before_pickup_time`, "It's too early to pick this up." | goes |
+| 2 hours, a day before | the same refusal | asked once: "The rental starts at 14:00. Pick up now?" |
+| The bike is still out with the customer before | `blocked` | the same |
+
+- **Restore** (`booking_page` only): the bike it had, else another of the model; never overbooked; prices, charges, payments and deposit as they stand; the coupon's use counted again, not judged again; no message. Refused: `unavailable` (names the rental and the bike), `not_restorable` (ran out unpaid), `never_confirmed` (canceled before it was paid or confirmed), `not_canceled`.
+- **Early pickup**: the bike's block starts now; the booked dates, the price and the reservation's `block_period` stay; undoing the pickup puts the block back. Another booking or a repair before the start: `busy_before_start`, with or without the yes. `pick_up()` takes `"early": true` as the yes.
+- **Decided for now (the smaller way):** marketplace and api orders are still the server's to restore; walk-in and phone orders still come back as a draft.
+- **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
+- **At the join with the booking mails** (`20270101003910`): its trigger queues nothing for an order that goes from `canceled` to `booked`, so a restore still sends no mail.
+- **Browser tests**: `e2e-built/restore-early.spec.ts`; the split in `ci.yml` counts its 2 tests (462 in all).
+- **Its money** (Mark, 26 Dec 2026; `20270101003830`, which makes `order_deposits()` and `restore_order()` again and adds `platform_private.restore_money()`):
+  - What was kept after the cancel ("Keep the money") counts as paid again, on both kinds of restore: a `reversal` row for each write-off, nothing deleted. The window says so before the press. A refund stays given. What was kept before the cancel stays kept.
+  - Sales: the money counts on the day it was paid, as before; "Credit kept" has +1,000 on the day of the cancel and −1,000 on the day of the restore. The cash close doesn't move and no paper is made.
+  - A deposit that ended (a card hold let go) or was kept before the last restore covers its bikes no more and is asked again. Never restored: every number as it was; a hold that ran out is still never asked twice.
+  - The warning "order canceled" of a payment that counts again is settled by the person who restores, note "Restored". Restored by the server: the line stays, because a settled line names a person.
+- **At the join with "undo payment"** (`20270101003810`): both make `order_deposits()` again. This branch adds the CTEs `restored` and `since`, reads `since` instead of `sources` in `split`, and adds one condition to its `firm_and_kept` (all marked RESTORE); that branch changes `sources` alone.
+- **Red before this branch, not fixed here**: `order-display-333.test.ts`, "G1": its list of later migrations that define `order_view()` doesn't name `20270101003740` (the deposit rule).
+
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
 
 Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.

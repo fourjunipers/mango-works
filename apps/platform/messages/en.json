@@ -2702,7 +2702,8 @@
       "reserve": "Reserve",
       "confirm": "Confirm",
       "archive": "Archive",
-      "restore": "Restore as draft"
+      "restore": "Restore as draft",
+      "restoreOnline": "Restore"
     },
     "more": {
       "take_payment": "Take payment",
@@ -2813,6 +2814,7 @@
       "paid": "Paid",
       "take": "Take payment",
       "none": "No payments yet.",
+      "keptBack": "Kept money counts again",
       "kind": {
         "payment": "Payment",
         "refund": "Refund",
@@ -3128,6 +3130,7 @@
       "unit_taken": "That vehicle is already booked for these dates.",
       "unit_twice": "The same vehicle can't be on this order twice at the same time.",
       "unavailable": "Nothing of this product is free for these dates.",
+      "unavailable_restore": "{name} isn't free for these dates any more. Nothing was changed.",
       "nothing_to_reserve": "There is nothing on this order to reserve.",
       "not_reservable": "This order can't be reserved as it is.",
       "not_held": "The order isn't held.",
@@ -3147,7 +3150,8 @@
       "not_listed": "This vehicle isn't listed on Moto Mangos.",
       "cap_reached": "The Moto Mangos limit for this vehicle is reached.",
       "blocked": "It can't be picked up yet: a vehicle is missing, not ready, still out, or the order has no customer.",
-      "before_pickup_time": "It's too early to pick this up. Change the dates first.",
+      "before_pickup_time": "This rental hasn't started yet. Press Pick up again, or change the dates first.",
+      "busy_before_start": "The bike has another booking or a repair before this rental starts. Choose another bike first.",
       "nothing_to_pick_up": "Nothing on this order is waiting to be picked up.",
       "location_needed": "Say which location the items for sale leave from.",
       "location_not_found": "That location no longer exists.",
@@ -3175,6 +3179,7 @@
       "last_rental": "It's the last rental on the order: cancel the order instead.",
       "not_canceled": "The order isn't canceled.",
       "not_restorable": "This order can't be restored.",
+      "never_confirmed": "This booking was never paid or confirmed, so it can't be restored. Make a new order.",
       "picked_up": "Something on the order has been picked up already.",
       "pickup_moved": "The pickup time changed meanwhile. Reload and try again.",
       "not_extendable": "This rental can't be extended.",
@@ -3334,6 +3339,8 @@
       "title": "Pick up",
       "booked": "Booked {from} → {to}",
       "confirm": "Pick up",
+      "early": "The rental starts at {time}. Pick up now?",
+      "changeDates": "Change dates",
       "warnings": {
         "title": "Before handing over",
         "renewalDuring": "{kind} expires during this rental"
@@ -3383,6 +3390,12 @@
       "restore": {
         "title": "Restore as draft",
         "intro": "The canceled order comes back as a draft. Nothing is reserved until you reserve it.",
+        "kept": "The {amount} you kept counts as paid again.",
+        "confirm": "Restore"
+      },
+      "restore_online": {
+        "title": "Restore booking",
+        "intro": "The bikes are reserved again, at the same price. The customer gets no email.",
         "confirm": "Restore"
       },
       "write_off": {
@@ -3456,6 +3469,8 @@
       "customerAdded": "Customer added",
       "depositSet": "Deposit set to {amount}",
       "depositSetNone": "Deposit set to: no deposit",
+      "restoredBooked": "Restored and reserved",
+      "keptBack": "Kept money counts again",
       "linePrice": "Price of {name}: {price}",
       "underList": "{percent} under the list",
       "overList": "{percent} over",

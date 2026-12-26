@@ -729,9 +729,10 @@ describe("the refusals, each alone and in order, with nothing written", () => {
     });
 
     // The pickup time is judged before the reading.
+    const alone = await bikes(shop, 200);
     const early = await reserved(
       shop,
-      [{ product: b.product, unit: b.units[1] }],
+      [{ product: alone.product, unit: alone.units[0] }],
       { from: 100, to: 120 },
     );
     expect(
@@ -740,7 +741,12 @@ describe("the refusals, each alone and in order, with nothing written", () => {
           checks: [{ rental_id: early.rentalIds[0], ...km(1) }],
         }),
       ),
-    ).toEqual({ ok: false, reason: "before_pickup_time" });
+    ).toEqual({
+      ok: false,
+      reason: "before_pickup_time",
+      rental_id: early.rentalIds[0],
+      starts_at: expect.any(String),
+    });
   });
 
   it("pick_up(): blocked is said before a lower reading", async () => {
@@ -1860,9 +1866,9 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
   ).toEqual([
     "check_request fe55aa9d21382b05f0b67085914a19eb",
     "inspections_guard ecdb3bac907dca3abf4e2a2bbef8582e",
-    "pick_up c0c6d0005c6dc3a797355ca9a8810e66",
+    "pick_up 8acc1e4eddfffbdf3c8c00e172c22da6",
     "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
-    "revert_pickup c6e58491d5ee161619935df0c33e5d4b",
+    "revert_pickup aad3b3dc9978a83bba22e1fe55a09f11",
     "revert_return 3d2c8a59c95740159d9eb8d68b8eddf1",
     "write_checks eb15feb52226fac982b7eb32fd89260c",
   ]);
