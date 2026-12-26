@@ -3030,6 +3030,7 @@
       "unit_is_out": "The vehicle is out on a rental.",
       "not_editable": "This can only be changed before pickup. For a rental that is out, extend it.",
       "not_cancellable": "This rental can't be canceled: it is out or returned, or the order is closed.",
+      "sold_items_out": "Undo the pickup first, then cancel.",
       "not_cancellable_line": "This line can't be removed: it is out or returned, or the order is closed.",
       "rental_canceled": "This line is removed already. Nothing more was changed.",
       "last_rental": "It's the last rental on the order: cancel the order instead.",
