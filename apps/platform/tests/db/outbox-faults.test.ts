@@ -840,7 +840,8 @@ describe("the right person", () => {
         `select to_jsonb(x) from platform.notification_outbox x where id = ${only(orderId).id};`,
       );
       expect(whole).not.toContain(address);
-      // What stays until part 1.3 erases it: the email's words, a fingerprint, the facts.
+      // What stays until part 1.3 erases it: the email's words and the facts. The
+      // address's fingerprint goes with the customer.
       const kept = JSON.parse(whole) as Record<string, unknown>;
       expect([kept.words !== null, kept.first_tried_at !== null]).toEqual([
         tried,
@@ -849,7 +850,7 @@ describe("the right person", () => {
       // Never started: not even that.
       if (!tried)
         return expect([kept.tried_address, kept.tried_payload]).toEqual([null, null]);
-      expect(kept.tried_address).toMatch(/^[0-9a-f]{64}$/);
+      expect(kept.tried_address).toBeNull();
       expect(kept.tried_payload).toMatchObject({ order_id: orderId });
     },
   );
