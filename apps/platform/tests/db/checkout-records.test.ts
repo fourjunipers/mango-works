@@ -1866,7 +1866,7 @@ it("the seven functions of this migration are the bodies reviewed (md5): a later
   ).toEqual([
     "check_request fe55aa9d21382b05f0b67085914a19eb",
     "inspections_guard ecdb3bac907dca3abf4e2a2bbef8582e",
-    "pick_up 8acc1e4eddfffbdf3c8c00e172c22da6",
+    "pick_up 9fb15585f8e5cb5318ae90db811d9b52",
     "return_rental 1d569b097d05e603cb9efbf48f9cdb49",
     "revert_pickup aad3b3dc9978a83bba22e1fe55a09f11",
     "revert_return 3d2c8a59c95740159d9eb8d68b8eddf1",

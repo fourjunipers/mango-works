@@ -44,7 +44,7 @@ beforeAll(async () => {
   sqlValue(`insert into platform.pricing_settings (tenant_id, currency, deposit_mode)
     values ('${shop.id}', 'THB', 'per_product')
     on conflict (tenant_id) do update set deposit_mode = excluded.deposit_mode;`);
-  const made = await onlineBike(shop, 30);
+  const made = await onlineBike(shop, 40);
   bike = { id: made.id, name: sqlValue(`select name from platform.products where id = '${made.id}';`) };
   shopName = sqlValue(`select name from platform.tenants where id = '${shop.id}';`);
   // Only an extra with the tick "Ask where to bring it" keeps the hotel.
