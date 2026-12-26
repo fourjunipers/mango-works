@@ -559,13 +559,11 @@ begin
   then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
-  if p_what <> 'again' then
-    perform platform_private.clear_old_tries();
-    if not platform_private.take_try('payment link ' || p_what || ' ' || p_address,
-      (v_limits ->> (p_what || '_per_address'))::integer, 60)
-    then
-      return v_wait;
-    end if;
+  if p_what <> 'again' and not platform_private.take_try(
+    'payment link ' || p_what || ' ' || p_address,
+    (v_limits ->> (p_what || '_per_address'))::integer, 60)
+  then
+    return v_wait;
   end if;
   select * into v_link from platform_private.payment_links l where l.secret = p_link_secret;
   if not found then
@@ -575,6 +573,10 @@ begin
     (v_limits ->> 'pay_per_link')::integer, 60)
   then
     return v_wait;
+  end if;
+  -- After its own counters: it skips what others hold, and waits for nobody.
+  if p_what <> 'again' then
+    perform platform_private.clear_old_tries();
   end if;
   v_state := platform_private.payment_link_state(v_link);
   return jsonb_build_object('ok', true,
