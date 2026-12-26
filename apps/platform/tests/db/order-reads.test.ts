@@ -1285,13 +1285,14 @@ describe("order_view: what the order page shows (OrderView)", () => {
     expect(view.customer?.name).toMatch(/^Customer /);
     expect(view.main?.action).toBe("return");
     expect(view.more.map((m) => m.action)).toContain("take_payment");
-    // Paid in part: there is nothing to refund, for an owner either
-    // (Mark, 25 Dec 2026; before, it was offered once something was paid).
+    // Paid in part: that can be given back, by who may refund (18.2 of the
+    // one-order-page plan).
     const menu = async (member: ReturnType<typeof owner>) =>
       orderViewFrom((await orderView(member, shop, s.orderId)) as never, new Date()).more.map(
         (m) => m.action,
       );
-    expect(await menu(owner(shop))).not.toContain("refund");
+    expect(await menu(owner(shop))).toContain("refund");
+    expect(await menu(staff(shop))).not.toContain("refund");
     expect(await menu(owner(shop))).not.toContain("archive");
     // ฿100 paid too much: an owner may refund it; staff can't by default.
     await asServer.pay(shop, s.orderId, 40_000, new Date().toISOString());
