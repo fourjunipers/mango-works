@@ -15,7 +15,7 @@ import {
   thb,
 } from "./cash-clock";
 import { deleteTenant, type TestTenant } from "./helpers";
-import { salesShop } from "./sales";
+import { salesShop, type Summary } from "./sales";
 
 let shop: TestTenant;
 
@@ -45,6 +45,22 @@ const salesOn = async (day: FixedDay, date: string) =>
       from platform_private.sales_moves('${shop.id}', '-infinity', 'infinity', null) m
       where m.day = '${date}';`),
   ) as { sales: number; deposits: number };
+
+/** The report itself, as the owner opens it: January and the 5th beside it. */
+const report = async (day: FixedDay, filters: object = {}) => {
+  const { answer, raised } = await day.call<Summary>(
+    "owner",
+    `platform.sales_summary('${shop.id}', '${JSON.stringify({
+      from: "2038-01-05",
+      to: "2038-01-05",
+      compare_from: "2038-01-01",
+      compare_to: "2038-01-31",
+      ...filters,
+    })}'::jsonb)`,
+  );
+  if (raised) throw new Error(`${raised.code} ${raised.message}`);
+  return answer!;
+};
 
 describe("one day by hand", () => {
   it("cash 1,200; 5,000 typed for 500 and a deposit of 20,000 typed for 2,000; transfer 800: undone and typed right, the drawer and the sales are what the shop has", async () => {
@@ -83,6 +99,39 @@ describe("one day by hand", () => {
       await day.clock(jan(5, "20:00"));
       const { answer } = await day.close(thb(4700));
       expect(answer).toMatchObject({ ok: true, expected_cash: thb(4700), difference: 0 });
+    });
+  });
+});
+
+describe("Orders that paid, in Sales", () => {
+  it("an order whose only payment was undone is not counted, in either period, by any filter; with a good payment beside it, once; the money and the lines stay", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const wrong = await day.paid(thb(5000), jan(5, "09:00"));
+      expect((await report(day)).totals.orders_paid).toBe(1);
+      await undoOn(day, wrong);
+
+      const undone = await report(day);
+      expect(undone.totals).toMatchObject({ orders_paid: 0, sales: 0, vat: 0, rows: 2 });
+      expect(undone.compare).toMatchObject({ orders_paid: 0, sales: 0, rows: 2 });
+      expect(undone.by_method).toEqual([
+        { method: "cash", received: thb(5000), refunded: thb(5000), net: 0 },
+      ]);
+      expect((await report(day, { method: "cash" })).totals.orders_paid).toBe(0);
+
+      // The right one, on the same order.
+      const order_id = day.orderOf.get(wrong);
+      await day.paid(thb(500), jan(5, "09:10"), "cash", { order_id });
+      const right = await report(day);
+      expect(right.totals).toMatchObject({ orders_paid: 1, sales: thb(500), rows: 3 });
+      expect(right.compare).toMatchObject({ orders_paid: 1, sales: thb(500) });
+    });
+  });
+
+  it("a payment that was refunded, not undone, still counts: that order did pay", async () => {
+    await onFixedDay(shop, jan(5, "09:00"), async (day) => {
+      const paid = await day.paid(thb(5000), jan(5, "09:00"));
+      await day.refunded(paid, thb(5000), jan(5, "09:05"));
+      expect((await report(day)).totals).toMatchObject({ orders_paid: 1, sales: 0 });
     });
   });
 });
