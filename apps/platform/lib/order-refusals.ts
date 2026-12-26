@@ -63,6 +63,10 @@ export const refusalReasons = [
   "stock_below_zero",
   "not_out",
   "not_returned",
+  // One of the rental's vehicles has gone out again since (revert_return(),
+  // and with "why": "return_time" return_rental(); 20270101003860); names
+  // that order
+  "bike_out_since",
   // Correct reading (correct_check(), 20270101002600)
   "check_voided",
   "in_the_future",
@@ -170,7 +174,8 @@ export const refusalReasons = [
   "total_changed",
   // Swap, Return or Return early confirmed more than 30 minutes after its
   // preview priced it (issue 234 R-B; the app checks by its clock, the
-  // database by its own): the dialog offers Price again
+  // database by its own): the dialog offers Price again. With "why":
+  // "late_now", on time when it was priced and late by now (20270101003860)
   "stale_price",
   // Extra charges typed by staff (20270101002950)
   "not_picked_up",
@@ -301,6 +306,8 @@ export type RefusalContext = {
   closed?: boolean;
   /** The mechanic's sheet: the new hand-over isn't on screen. */
   unread?: boolean;
+  /** The answer's own "why", where one reason has two sentences. */
+  why?: unknown;
 };
 
 /** The channels whose orders `settle_order_hold()` cancels when the hold runs out. */
@@ -330,8 +337,10 @@ export const reservedAgain = (order: { channel: string }) => order.channel === "
  */
 export function refusalMessageKey(
   reason: RefusalReason,
-  { action, online, status, closed, unread }: RefusalContext = {},
+  { action, online, status, closed, unread, why }: RefusalContext = {},
 ) {
+  if (reason === "stale_price" && why === "late_now") return "stale_price_late";
+  if (reason === "bike_out_since" && why === "return_time") return "bike_out_since_return";
   if (reason === "hold_expired") {
     // Nothing was settled there: the order is no draft yet.
     if (action === "take_money") return online ? "hold_expired_money_online" : "hold_expired_money";
