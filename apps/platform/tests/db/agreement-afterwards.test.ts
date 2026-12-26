@@ -143,13 +143,14 @@ describe("reading", () => {
       given_by_name: sqlValue(`select nullif(btrim(name), '') from public.profiles where id = '${shop.members.staff.id}';`) || null,
       answer: "yes", starts_at: offer.order.bikes[0].starts_at, ends_at: offer.order.bikes[0].ends_at,
       total: 300_000, currency: "THB", decimals: 2, differs: ["name", "nationality", "phone", "email", "address"],
-      to_check: true, checked_at: null, checked_by_name: null, erased: false,
+      to_check: true, checked_at: null, checked_by_name: null, erased: false, withdrawn_at: null, withdrawn_by_name: null,
     });
     const text = JSON.stringify(got.agreements[1]).replace("MARKEDname", "");
     expect(text).not.toContain("MARKED");
     for (const key of ["strokes", "random", "phone", "email", "address", "personal_hash", "content"])
       expect([...keysIn(got.agreements)]).not.toContain(key);
-    expect(await list(staff(), (await booked(shop)).orderId)).toEqual({ ok: true, agreements: [] });
+    expect(await list(staff(), (await booked(shop)).orderId))
+      .toEqual({ ok: true, agreements: [], name_on_order: "Anna Berg", link: null });
   });
   it("one in full: content, details, strokes and the words of its own version; not the random value", async () => {
     const mine = await booked(shop);

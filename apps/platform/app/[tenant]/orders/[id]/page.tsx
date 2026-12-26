@@ -98,7 +98,7 @@ export default async function OrderPage({
     order.channel === "booking_page" && read.order.status === "booked" ? readBookedMailFailed(tenantId, id) : false,
     // Of a draft's lines, and of an order saved short: what is free now.
     readSavedCounts(tenantId, read),
-    readOrderAgreements(tenantId, id),
+    readOrderAgreements(tenantId, id, membership.role),
   ]);
   return (
     <OrderPageClient

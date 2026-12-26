@@ -975,6 +975,15 @@ const DENIED_WITHOUT_SECRET = [
   "function stop_booking_page_payment(text,text,uuid) [nulls] => 42501 booking_not_allowed",
   "function stop_booking_page_payment(text,text,uuid) [random] => 42501 booking_not_allowed",
   "function stop_booking_page_payment(text,text,uuid) [shop] => 42501 booking_not_allowed",
+  // The agreement by link's two (20270101003840), the same way.
+  "function show_agreement_link(text,text,text) [model] => 42501 agreement_not_allowed",
+  "function show_agreement_link(text,text,text) [nulls] => 42501 agreement_not_allowed",
+  "function show_agreement_link(text,text,text) [random] => 42501 agreement_not_allowed",
+  "function show_agreement_link(text,text,text) [shop] => 42501 agreement_not_allowed",
+  "function sign_agreement_link(text,text,text,jsonb) [model] => 42501 agreement_not_allowed",
+  "function sign_agreement_link(text,text,text,jsonb) [nulls] => 42501 agreement_not_allowed",
+  "function sign_agreement_link(text,text,text,jsonb) [random] => 42501 agreement_not_allowed",
+  "function sign_agreement_link(text,text,text,jsonb) [shop] => 42501 agreement_not_allowed",
 ];
 
 describe("the anon sweep: nothing anon reaches answers 42501 that didn't before 2a", () => {

@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"agreements": {
                   Row: {
-                    "address": string | null,"answer": string,"checked_at": string | null,"checked_by": string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email": string | null,"erased_at": string | null,"given_by": string,"id": string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone": string | null,"random": string | null,"signed_at": string,"strokes": Json | null,"tenant_id": string,"version_id": string,"way": string
+                    "address": string | null,"answer": string,"checked_at": string | null,"checked_by": string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email": string | null,"erased_at": string | null,"given_by": string,"id": string,"language": string,"name": string | null,"nationality": string | null,"order_id": string,"page_key": string,"personal_hash": string,"phone": string | null,"random": string | null,"signed_at": string,"strokes": Json | null,"tenant_id": string,"version_id": string,"way": string,"withdrawn_at": string | null,"withdrawn_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"answer": string,"checked_at"?: string | null,"checked_by"?: string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email"?: string | null,"erased_at"?: string | null,"given_by": string,"id"?: string,"language": string,"name": string,"nationality": string,"order_id": string,"page_key": string,"personal_hash": string,"phone"?: string | null,"random"?: string | null,"signed_at": string,"strokes"?: Json | null,"tenant_id": string,"version_id": string,"way": string
+                    "address"?: string | null,"answer": string,"checked_at"?: string | null,"checked_by"?: string | null,"content": NonNullable<Json>,"content_hash": string,"customer_id": string,"differs": (string)[],"drawing": number,"email"?: string | null,"erased_at"?: string | null,"given_by": string,"id"?: string,"language": string,"name"?: string | null,"nationality"?: string | null,"order_id": string,"page_key": string,"personal_hash": string,"phone"?: string | null,"random"?: string | null,"signed_at": string,"strokes"?: Json | null,"tenant_id": string,"version_id": string,"way": string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"answer"?: string,"checked_at"?: string | null,"checked_by"?: string | null,"content"?: NonNullable<Json>,"content_hash"?: string,"customer_id"?: string,"differs"?: (string)[],"drawing"?: number,"email"?: string | null,"erased_at"?: string | null,"given_by"?: string,"id"?: string,"language"?: string,"name"?: string,"nationality"?: string,"order_id"?: string,"page_key"?: string,"personal_hash"?: string,"phone"?: string | null,"random"?: string | null,"signed_at"?: string,"strokes"?: Json | null,"tenant_id"?: string,"version_id"?: string,"way"?: string
+                    "address"?: string | null,"answer"?: string,"checked_at"?: string | null,"checked_by"?: string | null,"content"?: NonNullable<Json>,"content_hash"?: string,"customer_id"?: string,"differs"?: (string)[],"drawing"?: number,"email"?: string | null,"erased_at"?: string | null,"given_by"?: string,"id"?: string,"language"?: string,"name"?: string | null,"nationality"?: string | null,"order_id"?: string,"page_key"?: string,"personal_hash"?: string,"phone"?: string | null,"random"?: string | null,"signed_at"?: string,"strokes"?: Json | null,"tenant_id"?: string,"version_id"?: string,"way"?: string,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -91,6 +91,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "agreement_versions"
       referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "agreements_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
     }
                   ]
                 },"audit_events": {
@@ -2329,6 +2335,9 @@ isOneToOne: false
 "log_job":
 { Args: { "p_job": Json,"p_tenant_id": string }; Returns: Json
                            },
+"make_agreement_link":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "make_missing_paper":
 { Args: { "p_payment_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -2694,6 +2703,12 @@ isOneToOne: false
                            },
 "void_staff_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement":
+{ Args: { "p_agreement_id": string,"p_tenant_id": string }; Returns: Json
+                           },
+"withdraw_agreement_link":
+{ Args: { "p_link_id": string,"p_tenant_id": string }; Returns: Json
                            },
 "withdraw_team_invitation":
 { Args: { "p_invitation_id": string }; Returns: Json
@@ -3421,8 +3436,14 @@ isOneToOne: true
               "cancellation_rate": number,"rating": number,"response_rate": number,"review_count": number
             }[]
                            },
+"show_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_secret": string }; Returns: Json
+                           },
 "show_booking_page":
 { Args: { "p_ask": Json,"p_secret": string,"p_shop": string }; Returns: Json
+                           },
+"sign_agreement_link":
+{ Args: { "p_address": string,"p_link": string,"p_request": Json,"p_secret": string }; Returns: Json
                            },
 "slugify":
 { Args: { "value": string }; Returns: string

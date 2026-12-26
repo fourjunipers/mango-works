@@ -10,6 +10,10 @@ import "./lib/auth/sign-in";
  * in and nothing of the shop. So no shop's address can be "join".
  * /book/<shop> is a shop's own booking page, for its customers: it reads no
  * session. No shop's address can be "book" (the database refuses it).
+ * /agreement is the rental agreement by link: the customer has no sign-in. Its
+ * secret stands after the #, which reaches no server; without the server's
+ * setting each address under it answers "not found". No shop's address can be
+ * "agreement" (tenants_slug_not_agreement_check).
  * /auth covers Better Auth's own route too (/auth/api, its basePath; step
  * 4.3, C4 item 1), so a signed-out visitor's sign-in request is let through.
  * /api/outbox/send is the email sender's (Phase 3 stage 8): it checks its
@@ -30,7 +34,7 @@ import "./lib/auth/sign-in";
  * server setting opens it (lib/papers/live.ts); only that one path.
  */
 const publicPaths =
-  /^\/(login|auth|join|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
+  /^\/(login|auth|join|agreement|offline|book|api\/outbox\/send|api\/storage\/work|api\/payments\/work|api\/payments\/messages|api\/storage\/google\/callback|api\/papers\/sample|\.well-known\/jwks)(\/|$)/;
 
 /**
  * Where a card page sends the customer, who has no account here: two fixed

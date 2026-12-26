@@ -17,6 +17,9 @@ export const DEFAULT_WEIGHT = 30;
 export const SHARD_WEIGHTS: Readonly<Record<string, number>> = {
   "tests/db/agreement-afterwards.test.ts": 12,
   "tests/db/agreement-details.test.ts": 29,
+  "tests/db/agreement-link-races.test.ts": 25,
+  "tests/db/agreement-link-withdraw.test.ts": 15,
+  "tests/db/agreement-link.test.ts": 30,
   "tests/db/agreement-offer.test.ts": 12,
   "tests/db/agreement-pdf.test.ts": 8,
   "tests/db/agreement-races.test.ts": 21,

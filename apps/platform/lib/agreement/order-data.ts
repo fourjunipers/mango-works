@@ -4,7 +4,9 @@ import { createClient } from "@mango/db/platform-server";
 import type { DetailField, Details } from "./details";
 import { languages, type Language, type LanguageTexts } from "./form";
 import { offerOf, type Offer, type OfferOrder } from "./offer";
-import type { OrderAgreements, SignedAgreement } from "./signed";
+import type { Role } from "../roles";
+import { agreementLinkConfig } from "./link-data";
+import type { OrderAgreements, SentLink, SignedAgreement } from "./signed";
 import type { Strokes } from "./strokes";
 
 /**
@@ -49,10 +51,11 @@ export const readOffer = cache(
   },
 );
 
+type SignedOnes = { agreements: SignedAgreement[]; name_on_order?: string | null; link?: SentLink | null };
 export const readSigned = cache(
-  async (tenantId: string, orderId: string): Promise<{ ok: true; agreements: SignedAgreement[] } | Refused> =>
+  async (tenantId: string, orderId: string): Promise<({ ok: true } & SignedOnes) | Refused> =>
     UUID.test(orderId)
-      ? ask<{ agreements: SignedAgreement[] }>("order_agreements", { p_tenant_id: tenantId, p_order_id: orderId })
+      ? ask<SignedOnes>("order_agreements", { p_tenant_id: tenantId, p_order_id: orderId })
       : notFound,
 );
 
@@ -60,7 +63,7 @@ export const readSigned = cache(
  * What the order page needs for its Agreement card and its pickup line.
  * Null: the shop has no saved terms, so nothing of it shows.
  */
-export async function readOrderAgreements(tenantId: string, orderId: string): Promise<OrderAgreements | null> {
+export async function readOrderAgreements(tenantId: string, orderId: string, role: Role): Promise<OrderAgreements | null> {
   try {
     const db = await createClient();
     const [versions, offer, signed] = await Promise.all([
@@ -77,6 +80,10 @@ export async function readOrderAgreements(tenantId: string, orderId: string): Pr
       refused: offer.ok ? null : offer.reason,
       noPlate: offer.ok ? offer.offer.order.bikes.filter((b) => b.units.length === 0).map((b) => b.name) : [],
       languages: offer.ok ? languages.filter((one) => offer.offer.terms.texts[one]) : [],
+      nameOnOrder: signed.name_on_order ?? null,
+      link: signed.link ?? null,
+      sends: agreementLinkConfig() !== null,
+      mayErase: role === "owner" || role === "manager",
     };
   } catch {
     return { read: false };
