@@ -4239,5 +4239,8 @@ The customer's own phone (`AgreementLink`, `AgreementPage.link`) and the order (
 | `Agreements.link.problem.try_again` | This order is busy. Please try again. | ออเดอร์นี้กำลังถูกใช้งาน กรุณาลองอีกครั้ง |
 | `Agreements.link.problem.unknown` | No answer came back. Load the page again. | ไม่ได้รับคำตอบ กรุณาโหลดหน้าใหม่ |
 | `Agreements.link.problem.other` | That didn't work. Load the page again. | ทำไม่สำเร็จ กรุณาโหลดหน้าใหม่ |
+| `Agreements.noNameOnOrder` | No name on the order. Signed by {name} | ไม่มีชื่อในออเดอร์ ผู้เซ็น: {name} |
+| `Agreements.link.eraseOutAsk` | A bike is out on this agreement. The signature and the name are gone for good. Erase it? | รถในสัญญานี้ยังอยู่กับลูกค้า ลายเซ็นและชื่อจะหายไปถาวร ต้องการลบหรือไม่ |
+| `Agreements.link.problem.not_set_up` | This isn't set up yet | ยังไม่ได้ตั้งค่าส่วนนี้ |
 
 Help, `docs/help/th/orders/sign-the-rental-agreement.md`: the part "บนมือถือของลูกค้าเอง".

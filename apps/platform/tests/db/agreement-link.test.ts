@@ -212,20 +212,32 @@ describe("guessing and flooding", () => {
     expect((await show((await make(shop, s.orderId)).secret)).ok).toBe(true);
   });
 
-  it("per shop: 100 open links; replacing one's own always works, and an ended one doesn't count", async () => {
+  it("per shop: 100 open links; replacing one's own always works, and one that no longer works doesn't count, whatever ended it", async () => {
     const mine = await shopWithTerms("agreement-link-many");
     try {
       const s = await linked(mine);
       run(`begin; set local session_replication_role = replica;
+        create temporary table more on commit drop as select gen_random_uuid() id, n from generate_series(1, 99) n;
+        insert into platform.orders select (jsonb_populate_record(o, jsonb_build_object(
+          'id', m.id, 'number', o.number + 1000 + m.n, 'code', null, 'idempotency_key', null))).*
+        from platform.orders o, more m where o.id = '${s.orderId}';
         insert into platform_private.agreement_links (tenant_id, order_id, customer_id, secret_hash, created_by, created_at)
-        select '${mine.id}', gen_random_uuid(), '${s.customer}', sha256(gen_random_uuid()::text::bytea), '${mine.members.staff.id}', now()
-        from generate_series(1, 99); commit;`);
+        select '${mine.id}', m.id, '${s.customer}', sha256(m.id::text::bytea), '${mine.members.staff.id}', now()
+        from more m; commit;`);
+      const count = (state: string) => Number(sqlValue(`select count(*) from platform_private.agreement_links l
+        where l.tenant_id = '${mine.id}' and platform_private.agreement_link_state(l) = '${state}';`));
+      expect(count("open")).toBe(100);
       const o = await toCome(mine);
       expect(await makeAs(mine.members.staff.db, mine, o.orderId)).toEqual({ ok: false, reason: "too_many_links" });
       expect((await make(mine, s.orderId)).ok).toBe(true);
-      run(`update platform_private.agreement_links set ended = 'withdrawn', ended_at = now(), ended_by = created_by
-        where id = (select id from platform_private.agreement_links where tenant_id = '${mine.id}' and order_id <> '${s.orderId}' limit 1);`);
+      // Dead, with nothing in its own row to say so: that order was canceled.
+      run(`begin; set local session_replication_role = replica;
+        update platform.orders set status = 'canceled' where id = (
+          select order_id from platform_private.agreement_links where tenant_id = '${mine.id}' and order_id <> '${s.orderId}' limit 1); commit;`);
+      expect([count("open"), count("order")]).toEqual([99, 1]);
       expect((await make(mine, o.orderId)).ok).toBe(true);
+      const last = await toCome(mine);
+      expect(await makeAs(mine.members.staff.db, mine, last.orderId)).toEqual({ ok: false, reason: "too_many_links" });
     } finally {
       run(`delete from platform_private.agreement_links where tenant_id = '${mine.id}';`);
       await deleteTenant(mine);
@@ -264,6 +276,11 @@ describe("guessing and flooding", () => {
     expect((await callPublic(anonClient(), "show_agreement_link", args, { get: true })).error?.code).toBe("25006");
     // An address that isn't our server's hash is an error, not a count.
     expect((await showCall(newSecret(), "10.0.0.1")).error?.code).toBe("22023");
+  });
+
+  it("our server's own question before a link is made, no link at all: answered to the right secret, refused to another", async () => {
+    expect(await show("")).toEqual(OVER);
+    expect((await showCall("", address(), "c3".repeat(32))).error).toMatchObject({ code: "42501", message: "agreement_not_allowed" });
   });
 
   it("a request that names an order is refused: the link says which", async () => {

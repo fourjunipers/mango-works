@@ -33,7 +33,7 @@ If your shop has this switched on, **Send to the customer's phone** stands besid
 2. The customer opens it, types their details, reads and signs. No sign-in is needed. The page never shows what your shop knows about them.
 3. The card says until when the link works: until the pickup, at most 7 days, and for one signature. **Withdraw** ends it at once.
 
-Whoever has the link can sign. So when another name signs, the card and the **Pick up** dialog say it in red: **"Name on the order: {order}. Signed by {name}"**. Ask before you hand over the bike. Was it the wrong person? An owner or manager presses **Withdraw and erase**: that agreement counts no more, and the name, the details and the signature are gone for good.
+Whoever has the link can sign. So when another name signs, the card and the **Pick up** dialog say it in red: **"Name on the order: {order}. Signed by {name}"**. Ask before you hand over the bike. Was it the wrong person? An owner or manager presses **Withdraw and erase**: that agreement counts no more, and the name, the details and the signature are gone for good. While a bike is out, it asks you twice.
 
 ## Common problems
 

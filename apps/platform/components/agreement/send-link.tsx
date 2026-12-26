@@ -192,27 +192,39 @@ export function LinkStanding({ slug, orderId, link, timeZone }: About & { link: 
   );
 }
 
-/** "Withdraw and erase", asked once more: it can't be undone. */
+/** "Withdraw and erase", asked once more: it can't be undone. And a second time while a bike is out. */
 export function EraseSigned({ slug, orderId, agreementId }: About & { agreementId: string }) {
   const t = useTranslations("Agreements");
-  const [asks, setAsks] = useState(false);
-  const { press, busy, problem } = useTaking(() => eraseSigned(form({ slug, orderId }, { agreement: agreementId })));
+  const [asks, setAsks] = useState<"erase" | "bikeOut" | null>(null);
+  const { press, busy, problem } = useTaking(async () => {
+    const more: Record<string, string> = asks === "bikeOut" ? { out: "yes" } : {};
+    const done = await eraseSigned(form({ slug, orderId }, { agreement: agreementId, ...more }));
+    if (!("bikeOut" in done)) return done;
+    setAsks("bikeOut");
+    return { ok: true };
+  });
+  const back = (
+    <Button key="back" type="button" variant="outline" className={button} disabled={busy} onClick={() => setAsks(null)}>
+      {t("back")}
+    </Button>
+  );
+  const erase = (
+    <Button key="erase" type="button" variant="destructive" className={button} disabled={busy} onClick={press}>
+      {t("link.eraseYes")}
+    </Button>
+  );
   return (
     <div className="mt-2">
       {asks ? (
-        <div role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm">
-          <p>{t("link.eraseAsk")}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button type="button" variant="destructive" className={button} disabled={busy} onClick={press}>
-              {t("link.eraseYes")}
-            </Button>
-            <Button type="button" variant="outline" className={button} disabled={busy} onClick={() => setAsks(false)}>
-              {t("back")}
-            </Button>
-          </div>
+        // The second question is a new one, with Back where Erase was: a double press doesn't answer both.
+        <div key={asks} role="alert" data-asks={asks} className="rounded-lg border border-destructive/40 p-3 text-sm">
+          <p className={asks === "bikeOut" ? "font-medium text-destructive" : undefined}>
+            {t(asks === "bikeOut" ? "link.eraseOutAsk" : "link.eraseAsk")}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">{asks === "bikeOut" ? [back, erase] : [erase, back]}</div>
         </div>
       ) : (
-        <Button type="button" variant="outline" className={button} onClick={() => setAsks(true)}>
+        <Button type="button" variant="outline" className={button} onClick={() => setAsks("erase")}>
           {t("link.erase")}
         </Button>
       )}

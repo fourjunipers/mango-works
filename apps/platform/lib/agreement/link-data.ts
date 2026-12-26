@@ -49,14 +49,29 @@ type Doors = {
   rpc(fn: "show_agreement_link" | "sign_agreement_link", args: Record<string, unknown>): PromiseLike<DbAnswer>;
 };
 /** What both doors ask for: our secret, the link's, and who calls, as a keyed hash. */
-async function call(fn: Parameters<Doors["rpc"]>[0], secret: string, more: Record<string, unknown> = {}) {
+async function call(
+  fn: Parameters<Doors["rpc"]>[0],
+  secret: string,
+  more: Record<string, unknown> = {},
+  from?: string,
+) {
   const db = createPublicClient().schema("public") as unknown as Doors;
   return db.rpc(fn, {
     p_secret: agreementLinkConfig()!.dbSecret,
     p_link: secret,
-    p_address: keyed("agreement address", clientAddressKey(await headers())),
+    p_address: keyed("agreement address", from ?? clientAddressKey(await headers())),
     ...more,
   });
+}
+
+/**
+ * Whether the database knows this server's secret, asked with no link at all:
+ * null, or the error. With another secret there, a link could be made but
+ * nobody could open it. Counted apart from every customer's address.
+ */
+export async function secretProblem(): Promise<{ code?: string } | null> {
+  const { error } = await call("show_agreement_link", "", {}, "our own question");
+  return error;
 }
 
 /** What stands behind the link; read once for a page and its title. Never throws. */

@@ -67,16 +67,28 @@ export type OrderAgreements =
 export const countingAgreement = (all: OrderAgreements | null): SignedAgreement | null =>
   (all?.read && all.agreements.find((one) => !one.withdrawn_at)) || null;
 
-const plainName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * A name's words, without capitals and without the marks on its letters (ü is
+ * u). Only U+0300 to U+036F: Thai vowels and tones are letters of their own.
+ */
+const words = (name: string) =>
+  name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase().trim().split(/\s+/);
+
+/** The same words in the same order, or with the last name first: one part from the front moved to the end. */
+function sameName(one: string, two: string): boolean {
+  const [a, b] = [words(one), words(two)];
+  return a.length === b.length && a.some((_, at) => [...a.slice(at), ...a.slice(0, at)].join(" ") === b.join(" "));
+}
 
 /**
- * Signed by link under another name than the order's: that name, or null.
- * Nobody of the shop stood by, so the card says it in red. Other capitals or
- * spaces are no other name.
+ * Signed by link under another name than the order's: that name, empty when
+ * the order has none; null when there is nothing to say. Nobody of the shop
+ * stood by, so the card says it in red.
  */
 export function otherName(signed: SignedAgreement, nameOnOrder: string | null): string | null {
-  if (signed.way !== "link" || signed.erased || !signed.signed_by || !nameOnOrder) return null;
-  return plainName(signed.signed_by) === plainName(nameOnOrder) ? null : nameOnOrder;
+  if (signed.way !== "link" || signed.erased || !signed.signed_by) return null;
+  if (!nameOnOrder?.trim()) return "";
+  return sameName(signed.signed_by, nameOnOrder) ? null : nameOnOrder;
 }
 
 /** The addresses of the agreement's pages, all under the order. */

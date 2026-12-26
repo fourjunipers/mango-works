@@ -59,7 +59,7 @@ export function AgreementCard(props: OrderAgreementProps) {
           </div>
         )}
         {newest?.way === "link" && agreements.mayErase && (
-          <EraseSigned slug={slug} orderId={orderId} agreementId={newest.id} />
+          <EraseSigned key={newest.id} slug={slug} orderId={orderId} agreementId={newest.id} />
         )}
         <Give {...props} sends={agreements.sends && !props.pickedUp} />
         {agreements.sends && agreements.link && (
@@ -107,8 +107,12 @@ function SignedBy({ signed, nameOnOrder, children }: { signed: SignedAgreement; 
   const t = useTranslations("Agreements");
   const other = otherName(signed, nameOnOrder);
   return (
-    <p data-testid="signed-by" className={cn("font-medium wrap-anywhere", other && "text-destructive")}>
-      {other ? t("otherName", { order: other, name: signed.signed_by ?? "" }) : t("signedBy", { name: signed.signed_by ?? "" })}
+    <p data-testid="signed-by" className={cn("font-medium wrap-anywhere", other !== null && "text-destructive")}>
+      {other === null
+        ? t("signedBy", { name: signed.signed_by ?? "" })
+        : other
+          ? t("otherName", { order: other, name: signed.signed_by ?? "" })
+          : t("noNameOnOrder", { name: signed.signed_by ?? "" })}
       {children}
     </p>
   );

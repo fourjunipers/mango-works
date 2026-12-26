@@ -136,6 +136,11 @@ describe("the link to the customer's phone", () => {
     for (const html of [wrong.card, wrong.pickup])
       expect(html).toMatch(/<p[^>]*text-destructive[^>]*>Name on the order: Anna Example\. Signed by Ben Example/);
   });
+  it("no name on the order: said in red, on the card and in the pickup form", () => {
+    const nameless = draw(read({ agreements: [{ ...byLink, signed_by: "Ben Example" }], nameOnOrder: null }));
+    for (const html of [nameless.card, nameless.pickup])
+      expect(html).toMatch(/<p[^>]*text-destructive[^>]*>No name on the order\. Signed by Ben Example/);
+  });
   it("the same name in other capitals and spaces is no other name; on the shop's device staff saw who signed; an erased one isn't compared", () => {
     for (const one of [{ ...byLink, signed_by: " anna  BERG" }, { ...signed, signed_by: "Ben Example" }, { ...byLink, signed_by: "Ben Example", erased: true }]) {
       const { card, pickup } = draw(read({ agreements: [one] }));
