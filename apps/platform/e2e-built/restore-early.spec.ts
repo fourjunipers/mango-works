@@ -131,7 +131,13 @@ const call = <T,>(as: "server" | "owner", text: string, values: unknown[]) =>
   });
 
 /** An order of one bike with a customer, `from` and `to` minutes from now. */
-async function booked(channel: "booking_page" | "walk_in", from: number, to: number) {
+async function booked(
+  channel: "booking_page" | "walk_in",
+  from: number,
+  to: number,
+  /** What it costs, in satang; nothing: no charge. */
+  charge = 0,
+) {
   const now = Date.now();
   const [customer] = await rows<{ id: string }>(
     "insert into platform.customers (tenant_id, full_name) values ($1, $2) returning id",
@@ -157,6 +163,29 @@ async function booked(channel: "booking_page" | "walk_in", from: number, to: num
             quantity: 1,
           },
         ],
+        charges: charge
+          ? [
+              {
+                kind: "booking",
+                priced_at: new Date(now).toISOString(),
+                total: charge,
+                tax_total: 0,
+                rate_groups: [],
+                snapshot: { non_taxable: charge },
+                lines: [
+                  {
+                    rental: 0,
+                    kind: "period",
+                    product_id: productId,
+                    product_type: "vehicle",
+                    period_start: new Date(now + from * 60_000).toISOString(),
+                    period_end: new Date(now + to * 60_000).toISOString(),
+                    amount: charge,
+                  },
+                ],
+              },
+            ]
+          : [],
       }),
     ],
   );
@@ -222,25 +251,45 @@ test("a canceled online booking: Restore reserves it again; when no bike is free
   test.setTimeout(150_000);
   await page.setViewportSize(PHONE);
   await signIn(page);
-  const orderId = await booked("booking_page", 20 * DAY, 21 * DAY);
+  const orderId = await booked("booking_page", 20 * DAY, 21 * DAY, 100000);
+  await call("server", "select platform.record_payment($1, $2::jsonb) a", [
+    SHOP.id,
+    JSON.stringify({
+      order_id: orderId,
+      amount: 100000,
+      method: "transfer",
+      source: "system",
+      received_at: new Date().toISOString(),
+    }),
+  ]);
   await cancel(orderId);
+  await call("owner", "select platform.write_off_credit($1, $2) a", [SHOP.id, orderId]);
   await page.goto(`/${SHOP.slug}/orders/${orderId}`);
   await expect(page.getByTestId("main-action")).toHaveText("Restore");
   await inThai(page, "1-restore");
   await page.getByTestId("main-action").click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("The bikes are reserved again, at the same price.");
+  await expect(dialog.getByTestId("restore-kept")).toHaveText(
+    /^The \S*1,000\S* you kept counts as paid again\.$/,
+  );
   await look(page, "1-restore");
   await page.setViewportSize(PHONE);
   await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
   await expect(page.getByText("Restored and reserved")).toBeVisible();
   expect(await status(orderId)).toBe("booked");
+  await expect(page.getByText("Kept money counts again").first()).toBeVisible();
+  await look(page, "1-restored");
+  await page.setViewportSize(PHONE);
 
   await cancel(orderId);
   for (let n = 0; n < 6; n++) await booked("walk_in", 20 * DAY, 21 * DAY);
   await page.reload();
   await page.getByTestId("main-action").click();
+  await expect(dialog).toBeVisible();
+  // Nothing was kept after this cancel: nothing is said of it.
+  await expect(dialog.getByTestId("restore-kept")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(
     page.getByText(`${BIKE} isn't free for these dates any more. Nothing was changed.`),

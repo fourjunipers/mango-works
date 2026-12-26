@@ -1231,6 +1231,111 @@ describe("dates changed after the deposit was taken", () => {
 
 // ------------------------------------------------------------------ what an entry covers
 
+// 20270101003830: what ended, or was kept, before the order's last restore
+// covers its bikes no more. Beside each, the same on an order that was never
+// canceled: nothing is asked twice there.
+describe.each([
+  { how: "per bike", own: null },
+  { how: "per order", own: 2000 },
+])("canceled and restored, the deposit $how", ({ own }) => {
+  const D = 2000;
+  const make = async () => {
+    const f = await fleet(2);
+    return book(f, [click(f)], own);
+  };
+  const again = async (o: Order) => {
+    await ok(cancel(staff(), shop, o.id));
+    return () => ok(restoreOrder(staff(), shop, o.id));
+  };
+  const says = async (o: Order, covered: number, due: number) => {
+    const d = await readDeposits(o);
+    expect({ asked: d.required_total, covered: d.covered, due: d.due }).toEqual({
+      asked: D * B,
+      covered: covered * B,
+      due: due * B,
+    });
+    // The windows' own sum, on the parts the database lists.
+    expect(depositAfter(depositStateOf(d)!, {}).toPay).toBe(due * B);
+  };
+
+  it("a card hold: let go at the cancel it is asked again; run out on an order never canceled it is not", async () => {
+    const o = await make();
+    await hold(o, D);
+    const restore = await again(o);
+    await staffLetGo(o, D);
+    await restore();
+    await says(o, 0, D);
+
+    const never = await make();
+    await hold(never, D);
+    await runsOut(never, D);
+    await says(never, D, 0);
+  });
+
+  it("a new hold after the restore that runs out is not asked a second time", async () => {
+    const o = await make();
+    await hold(o, D);
+    const restore = await again(o);
+    await staffLetGo(o, D);
+    await restore();
+    await hold(o, D, "second");
+    await runsOut(o, D, "second");
+    await says(o, D, 0);
+  });
+
+  it("a hold still open at the restore covers; it runs out later and is not asked again", async () => {
+    const o = await make();
+    await hold(o, D);
+    await (await again(o))();
+    await says(o, D, 0);
+    await runsOut(o, D);
+    await says(o, D, 0);
+  });
+
+  it("a part let go before and the rest after the restore: only the first part is asked", async () => {
+    const o = await make();
+    await hold(o, D);
+    const restore = await again(o);
+    await staffLetGo(o, 500);
+    await restore();
+    await staffLetGo(o, 1500);
+    await says(o, 1500, 500);
+  });
+
+  it("cash: given back at the cancel, asked once; still in the shop, not asked", async () => {
+    const o = await make();
+    await cash(o, D);
+    const restore = await again(o);
+    await giveBack(o, D);
+    await restore();
+    await says(o, 0, D);
+    await cash(o, D, "second");
+    await says(o, D, 0);
+
+    const stays = await make();
+    await cash(stays, D);
+    await (await again(stays))();
+    await says(stays, D, 0);
+  });
+
+  it("cash kept at the cancel is asked again; kept on an order never canceled it is not", async () => {
+    const o = await make();
+    await cash(o, D);
+    const restore = await again(o);
+    // Staff keep nothing of a deposit on a canceled order: nothing is owed there.
+    await serverDeposit(shop, o.id, "deposit_capture", D * B, {
+      deposit_source_id: o.entries.cash,
+    });
+    await restore();
+    await says(o, 0, D);
+
+    const never = await make();
+    await cash(never, D);
+    await keep(never, D);
+    await says(never, D, 0);
+  });
+});
+
 describe("what an entry covers is written once, by record_deposit()", () => {
   const covers = (id: string) =>
     Number(

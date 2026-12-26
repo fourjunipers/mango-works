@@ -161,7 +161,7 @@ const REVIEWED: Record<string, Reviewed> = {
   "platform.restore_order": {
     how: "takes",
     reason:
-      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101003800: a booking of the shop's own page goes to reserve_core() instead, with no lock held.",
+      "Stage 5 (20261202000100): un-voids the charges the order's cancel voided, after taking the order's row `for no key update`, first of the rows. Made again in 20270101003705 (the cancel's note), from that body, and in 20270101003800: a booking of the shop's own page goes to reserve_core() instead, with no lock held. In 20270101003830 it ends by calling restore_money(), under that row.",
   },
   "platform_private.reserve_core": {
     how: "takes",
@@ -391,6 +391,8 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform_private.record_payment",
       "platform_private.record_refund",
       "platform_private.record_reversal",
+      // What was kept at a cancel, taken back by the restore (20270101003830).
+      "platform_private.restore_money",
       "platform_private.write_off_credit",
     ]);
     for (const f of writers) {
@@ -419,12 +421,12 @@ describe("the writers of platform.order_charges (static)", () => {
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where (n.nspname = 'platform_private' and p.proname in (
           'apply_order_credit', 'record_chargeback', 'record_deposit', 'record_payment',
-          'record_refund', 'record_reversal', 'write_off_credit'))
+          'record_refund', 'record_reversal', 'restore_money', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
           'record_reversal', 'refund_order', 'take_order_money', 'write_off_credit'))
       order by 1;`).out.split("\n");
-    expect(timeouts).toHaveLength(15);
+    expect(timeouts).toHaveLength(16);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
   });
 
@@ -454,7 +456,7 @@ describe("the writers of platform.order_charges (static)", () => {
     const ledger = [
       "apply_order_credit", "keep_written_off_credit", "record_chargeback",
       "record_deposit", "record_payment", "record_refund", "record_reversal",
-      "write_off_credit",
+      "restore_money", "write_off_credit",
     ];
     const names = [
       ...Object.keys(REVIEWED),

@@ -29,13 +29,13 @@ Under **More actions**, only on an order with a rental that is out or returned. 
 
 ## Restore a canceled order
 
-**A booking from your booking page** has **Restore** as its main button. The dialog says **"The bikes are reserved again, at the same price. The customer gets no email."** Press **Restore**. The booking is **Reserved** again at once, with the price, the payments and the deposit as they stand. It gets the same vehicle if that one is still free, else another of the same model. If you gave the money back after the cancel, it is owed again. The History shows **Restored and reserved**. Tell the customer yourself.
+**A booking from your booking page** has **Restore** as its main button. The dialog says **"The bikes are reserved again, at the same price. The customer gets no email."** Press **Restore**. The booking is **Reserved** again at once, with the price, the payments and the deposit as they stand. It gets the same vehicle if that one is still free, else another of the same model. If you gave the money back after the cancel, it is owed again. If you kept it (**Keep the money**), the dialog also says **"The {amount} you kept counts as paid again."**, and the payments list shows **Kept money counts again**. A card hold or a deposit that ended with the cancel is asked for again. The History shows **Restored and reserved**. Tell the customer yourself.
 
 If a vehicle is no longer free, nothing is changed and it says which: **"{name} isn't free for these dates any more. Nothing was changed."** Make a new order with another vehicle or other dates.
 
 A booking that ran out because it was never paid has no **Restore**: make a new order.
 
-**Any other cancelled order** has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
+**Any other cancelled order** has **Restore as draft** as its main button. The dialog says **"The canceled order comes back as a draft. Nothing is reserved until you reserve it."** Press **Restore**. The rentals and charges the cancel took come back, and the History shows **Restored as draft**. Press **Reserve** to book it again. Money you kept counts as paid again here too. See [Remove a line or cancel an order](cancel-a-rental-or-order.md).
 
 ## Archive and unarchive
 

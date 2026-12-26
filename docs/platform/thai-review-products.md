@@ -4192,5 +4192,7 @@ New or changed Thai in `apps/platform/messages/th.json`, a draft for Korn. `befo
 | `OrderActions.step.restore_online.intro` | The bikes are reserved again, at the same price. The customer gets no email. | รถจะถูกจองอีกครั้งในราคาเดิม ลูกค้าจะไม่ได้รับอีเมล |
 | `OrderActions.step.restore_online.confirm` | Restore | กู้คืน |
 | `OrderActions.history.restoredBooked` | Restored and reserved | กู้คืนและจองแล้ว |
+| `OrderActions.step.restore.kept` | The {amount} you kept counts as paid again. | เงิน {amount} ที่ร้านเก็บไว้จะนับเป็นเงินที่ชำระแล้วอีกครั้ง |
+| `OrderPage.payments.keptBack`, `OrderActions.history.keptBack` | Kept money counts again | เงินที่เก็บไว้นับเป็นชำระแล้วอีกครั้ง |
 
 Help, `docs/help/th/orders/`: parts of `undo-archive-and-restore.md` and `pick-up-a-rental.md`, and a sentence in `cancel-a-rental-or-order.md`.

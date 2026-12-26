@@ -735,6 +735,7 @@ export const canceledOrder: OrderView = {
     note: null,
     recordedBy: "Ploy",
     credit: 60000,
+    kept: 0,
   },
   chargeRules: DEFAULT_RULES,
   main: { action: "restore", rentalId: null, productName: null },

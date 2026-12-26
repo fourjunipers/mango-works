@@ -15,7 +15,7 @@ import {
   type TestTenant,
   until,
 } from "./helpers";
-import { brokenInvariants } from "./ledger";
+import { brokenInvariants, money, serverPays } from "./ledger";
 import {
   answer,
   type Answer,
@@ -163,6 +163,29 @@ describe("the last bike", () => {
           `select count(*) from platform.reservations where booking_id = '${o.orderId}' and state = 'reserved';`,
         ),
       ).toBe("1");
+    }
+  });
+});
+
+describe("the money", () => {
+  it("'Keep the money' against a restore: whoever is first, 100 is paid and nothing is open or kept", async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const bike = await vehicle(shop);
+      const o = await online(shop, [{ product: bike.id, from: at(3 * DAY), to: at(4 * DAY) }], {
+        charge: 100,
+      });
+      await serverPays(shop, o.orderId, 100);
+      expect((await answer(cancel(shop.members.staff.db, shop, o.orderId))).ok).toBe(true);
+      const [back, kept] = await race([
+        { as: who(), call: restore(o.orderId) },
+        {
+          as: shop.members.owner.id,
+          call: `platform.write_off_credit('${shop.id}', '${o.orderId}')`,
+        },
+      ]);
+      expect(back, `round ${round}`).toMatchObject({ ok: true });
+      if (!kept.ok) expect(kept.reason).toBe("no_credit");
+      expect(await money(shop, o.orderId)).toMatchObject({ paid: 100, open: 0, credit: 0 });
     }
   });
 });

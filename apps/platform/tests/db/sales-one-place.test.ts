@@ -92,6 +92,8 @@ const REVIEWED: Record<string, string> = {
   // Restore of an online booking (20270101003800).
   "platform.restore_order":
     "Asks only whether the order has a payment row at all, to tell a booking from a hold that was never paid. Adds up nothing. restore-online.test.ts.",
+  "platform_private.restore_money":
+    "Takes back what was kept at the cancel, row by row; asks payment_money() only whether a payment still stands. Adds up nothing. restore-money.test.ts.",
 
   // The cash close.
   "platform_private.cash_moves":
@@ -579,6 +581,9 @@ describe("every kind of ledger row is decided", () => {
         "record_payment",
         "record_refund",
         "record_reversal",
+        // A restore (20270101003830): the reversal of a credit_write_off, a
+        // pair keep_written_off_credit() writes already.
+        "restore_money",
         "write_off_credit",
       ].map((n) => `platform_private.${n}`),
     ]);

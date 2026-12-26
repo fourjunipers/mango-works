@@ -42,6 +42,7 @@ const REVIEWED: Record<string, string> = {
   "platform_private.settle_order_hold": `${ROOT}: a run-out hold, under the order's row its caller holds.`,
   "platform_private.void_order_charges": `${ROOT}: the whole-order void, under the order's row.`,
   "platform_private.keep_written_off_credit": `${ROOT}: ledger rows under the order's row.`,
+  "platform_private.restore_money": `${ROOT}: a restore's ledger rows, then the warning's row, under the order's row restore_order() holds (20270101003830).`,
   "platform.save_order": `${ROOT}: the order edits (stage 5).`,
   "platform.change_rental_dates": `${ROOT}: the order edits (stage 5).`,
   "platform.cancel_rental": `${ROOT}: the order edits (stage 5).`,

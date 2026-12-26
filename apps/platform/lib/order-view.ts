@@ -464,6 +464,11 @@ export type CancelView = {
   recordedBy: string | null;
   /** What was paid and stays on the order as credit. */
   credit: number;
+  /**
+   * What the shop kept after this cancel ("Keep the money"): a restore counts
+   * it as paid again (restore_money(), 20270101003830).
+   */
+  kept: number;
 };
 
 // ------------------------------------------------------------ the product's other orders

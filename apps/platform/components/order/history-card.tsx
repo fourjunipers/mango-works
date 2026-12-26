@@ -201,6 +201,9 @@ export function HistoryCard({
                             : e.event === "restore" && e.detail.status === "booked"
                               ? // An online booking is reserved again at once.
                                 t("restoredBooked")
+                            : e.event === "reversal" && e.detail.source === "staff"
+                              ? // Kept at the cancel, paid again by the restore.
+                                t("keptBack")
                             : e.event === "save" && e.detail.customer_changed === true
                               ? // The one save that carries a customer is
                                 // "Add customer" (none is ever changed).

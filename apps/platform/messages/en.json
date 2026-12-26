@@ -2745,6 +2745,7 @@
       "paid": "Paid",
       "take": "Take payment",
       "none": "No payments yet.",
+      "keptBack": "Kept money counts again",
       "kind": {
         "payment": "Payment",
         "refund": "Refund",
@@ -3237,6 +3238,7 @@
       "restore": {
         "title": "Restore as draft",
         "intro": "The canceled order comes back as a draft. Nothing is reserved until you reserve it.",
+        "kept": "The {amount} you kept counts as paid again.",
         "confirm": "Restore"
       },
       "restore_online": {
@@ -3313,7 +3315,8 @@
       "customerAdded": "Customer added",
       "depositSet": "Deposit set to {amount}",
       "depositSetNone": "Deposit set to: no deposit",
-      "restoredBooked": "Restored and reserved"
+      "restoredBooked": "Restored and reserved",
+      "keptBack": "Kept money counts again"
     }
   },
   "NewOrderForm": {

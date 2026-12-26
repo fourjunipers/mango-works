@@ -64,6 +64,12 @@ What happened before:
 - **Known:** an early pickup brought back before the booked start counts as nothing used in Return early; to swap the bike before the booked start, undo the pickup first.
 - **At the join with the booking mails** (`20270101003910`): its trigger queues nothing for an order that goes from `canceled` to `booked`, so a restore still sends no mail.
 - **Browser tests**: `e2e-built/restore-early.spec.ts`; the split in `ci.yml` counts its 2 tests (462 in all).
+- **Its money** (Mark, 26 Dec 2026; `20270101003830`, which makes `order_deposits()` and `restore_order()` again and adds `platform_private.restore_money()`):
+  - What was kept after the cancel ("Keep the money") counts as paid again, on both kinds of restore: a `reversal` row for each write-off, nothing deleted. The window says so before the press. A refund stays given. What was kept before the cancel stays kept.
+  - Sales: the money counts on the day it was paid, as before; "Credit kept" has +1,000 on the day of the cancel and −1,000 on the day of the restore. The cash close doesn't move and no paper is made.
+  - A deposit that ended (a card hold let go) or was kept before the last restore covers its bikes no more and is asked again. Never restored: every number as it was; a hold that ran out is still never asked twice.
+  - The warning "order canceled" of a payment that counts again is settled by the person who restores, note "Restored". Restored by the server: the line stays, because a settled line names a person.
+- **At the join with "undo payment"** (`20270101003810`): both make `order_deposits()` again. This branch adds the CTEs `restored` and `since`, reads `since` instead of `sources` in `split`, and adds one condition to its `firm_and_kept` (all marked RESTORE); that branch changes `sources` alone.
 - **Red before this branch, not fixed here**: `order-display-333.test.ts`, "G1": its list of later migrations that define `order_view()` doesn't name `20270101003740` (the deposit rule).
 
 ## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)

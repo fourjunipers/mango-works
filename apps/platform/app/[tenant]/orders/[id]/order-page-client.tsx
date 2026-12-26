@@ -1356,6 +1356,11 @@ function StepForm({
       <p className="text-sm text-muted-foreground">
         {t(`${words}.intro`, { amount: f.money(order.payments.credit) })}
       </p>
+      {step === "restore" && (order.cancel?.kept ?? 0) > 0 && (
+        <p className="mt-2 text-sm" data-testid="restore-kept">
+          {t("restore.kept", { amount: f.money(order.cancel!.kept) })}
+        </p>
+      )}
       {step === "unarchive" && archiveDays !== null && (
         <p className="mt-2 text-sm text-muted-foreground" data-testid="unarchive-days">
           {t("unarchive.again", { days: archiveDays })}
