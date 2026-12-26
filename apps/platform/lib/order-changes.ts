@@ -4224,6 +4224,47 @@ export type NewLine = {
   end: Date;
 };
 
+/** New lines as add_to_order() and save_order() take them: a line for each vehicle, one for a number of anything else. */
+function addedLines(pricing: PricingInputs, locationId: string, added: readonly NewLine[]) {
+  const types = new Map(pricing.products.map((p) => [p.product_id, p.product_type]));
+  const lines: Record<string, unknown>[] = [];
+  const first: number[] = [];
+  const counts: number[] = [];
+  for (const l of added) {
+    const vehicle = types.get(l.productId) === "vehicle";
+    first.push(lines.length);
+    const n = vehicle ? l.quantity : 1;
+    counts.push(n);
+    for (let i = 0; i < n; i++)
+      lines.push({
+        product_id: l.productId,
+        location_id: locationId,
+        starts_at: l.start.toISOString(),
+        ends_at: l.end.toISOString(),
+        quantity: vehicle ? 1 : l.quantity,
+      });
+  }
+  return { lines, first, counts };
+}
+
+/**
+ * The lines of a press of "Add products" that was saved before under this
+ * key; null when it was not. Asked before anything is priced: a price that
+ * moved since then is no reason to say that nothing was added.
+ */
+export async function addedBefore(
+  ctx: ChangeContext,
+  locationId: string,
+  added: readonly NewLine[],
+  key: string,
+): Promise<Record<string, unknown>[] | null> {
+  const stored = await rows<{ key: string }>(
+    ctx.db.from("order_add_keys").select("key").eq("tenant_id", ctx.tenantId).eq("key", key),
+  );
+  if (stored.length === 0) return null;
+  return addedLines(await readPricing(ctx, added.map((l) => l.productId)), locationId, added).lines;
+}
+
 /**
  * add_to_order() / save_order()'s new lines and their 'addition' charge:
  * the lines as create_order() takes them (a vehicle line for N bikes sent
@@ -4257,23 +4298,7 @@ export async function additionFor(
   const pricing = await readPricing(ctx, added.map((l) => l.productId));
   const byProduct = new Map(pricing.products.map((p) => [p.product_id, p]));
   const offset = ctx.rentals.length;
-  const sentLines: Record<string, unknown>[] = [];
-  const first: number[] = [];
-  const counts: number[] = [];
-  for (const l of added) {
-    const vehicle = byProduct.get(l.productId)?.product_type === "vehicle";
-    first.push(sentLines.length);
-    const n = vehicle ? l.quantity : 1;
-    counts.push(n);
-    for (let i = 0; i < n; i++)
-      sentLines.push({
-        product_id: l.productId,
-        location_id: locationId,
-        starts_at: l.start.toISOString(),
-        ends_at: l.end.toISOString(),
-        quantity: vehicle ? 1 : l.quantity,
-      });
-  }
+  const { lines: sentLines, first, counts } = addedLines(pricing, locationId, added);
   const quoteLines: LineRequest[] = added.map((l, i) => ({
     id: String(i),
     productId: l.productId,

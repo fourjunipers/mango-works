@@ -3100,6 +3100,7 @@
       "invalid_amount": "The amount must be above 0 and at most {max}. Nothing was saved.",
       "note_needed": "Write in the note what the charge is for. Nothing was saved.",
       "key_reused": "Your first press was saved, with what was typed then: look at the order. For another charge, close this and start again.",
+      "key_reused_add": "Your first press was saved, with the products chosen then: look at the order.",
       "key_reused_money": "This was saved already with another amount. Look at the list below.",
       "key_reused_unit_charge": "Your first press was saved, with what was typed then. For another charge, close this and start again.",
       "has_payments": "Money is on this charge, so it wasn't removed. An owner or a manager must give the money back first.",
@@ -3107,8 +3108,10 @@
       "ask_owner_or_manager": "This vehicle's last rental is closed. Ask an owner or a manager. Nothing was saved.",
       "handover_changed": "This vehicle changed hands after you opened this. Nothing was saved. Look at the new time below: save again only if the charge is for that rental. If it was for the rental before, ask the staff.",
       "handover_changed_unread": "This vehicle changed hands after you opened this. Nothing was saved. If the charge was for the rental before, ask the staff.",
+      "no_answer_add": "No answer came back. The products may have been added. Pressing again never adds them twice.",
       "no_answer_add_charge": "No answer came back. The charge may have been saved: look at the order. Pressing again never adds it twice.",
       "no_answer_add_charge_closed": "No answer came back. The charge may have been saved: look under Charges before you add it again.",
+      "no_answer_add_closed": "No answer came back. The products may have been added: look at the order, or open Add products and press again. It never adds them twice.",
       "no_answer_cancel_closed": "We couldn't tell whether it was saved: no answer came back. Look at the lines of the order.",
       "no_answer_money": "No answer came back. It may have been saved already. Pressing again never saves it twice.",
       "no_answer_unit_charge": "No answer came back. The charge may have been saved. Press again to be sure: it is never added twice.",
@@ -3537,6 +3540,8 @@
       "couponDropped": "The coupon comes off this order: it doesn’t apply to the new dates (its minimum days or spend, pickup dates, or what it covers)."
     },
     "add": {
+      "locked": "It isn't sure yet whether these were added. Press the button below again: they are never added twice.",
+      "startNew": "Start a new one",
       "title": "Add products",
       "search": "Search to add products",
       "searchPlaceholder": "Name",

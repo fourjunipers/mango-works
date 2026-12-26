@@ -951,6 +951,38 @@ isOneToOne: false
       referencedColumns: ["tenant_id","id"]
     }
                   ]
+                },"order_add_keys": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"key": string,"lines_md5": string,"order_id": string,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"key": string,"lines_md5": string,"order_id": string,"tenant_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"key"?: string,"lines_md5"?: string,"order_id"?: string,"tenant_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "order_add_keys_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "order_add_keys_order_fkey"
+      columns: ["tenant_id","order_id"]
+isOneToOne: false
+      referencedRelation: "orders"
+      referencedColumns: ["tenant_id","id"]
+    },{
+      foreignKeyName: "order_add_keys_tenant_fkey"
+      columns: ["tenant_id"]
+isOneToOne: false
+      referencedRelation: "tenants"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"order_buyers": {
                   Row: {
                     "address": string | null,"branch": string | null,"created_at": string,"customer_id": string | null,"name": string | null,"order_id": string,"tax_id": string | null,"tenant_id": string,"updated_at": string,"updated_by": string | null,"withholds_tax": boolean

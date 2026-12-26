@@ -1407,15 +1407,17 @@ export async function addProducts(
   asked: AddAsked[],
   /** The figures the preview showed (issue 234). */
   shownFigures: ShownAdd,
+  /** One uuid for each press, the same when it is sent again (lib/add-press.ts). */
+  key: string,
 ): Promise<ActionResult> {
   const added = addedOf(asked);
   const figures = addFiguresOf(shownFigures);
-  if (!added || !figures) return bad();
+  if (!added || !figures || typeof key !== "string" || !UUID.test(key)) return bad();
   const o = await open(slug, orderId);
   if (isRefusal(o)) return o;
   const place = placeOf(o.ctx);
   if (!place) return bad("location_needed");
-  const confirmed = await confirmAdd(o.ctx, place, added, figures, (fn, args) =>
+  const confirmed = await confirmAdd(o.ctx, place, added, figures, key, (fn, args) =>
     orderCall(o.db, fn, args),
   );
   if (!confirmed.sent) return refused(confirmed.answer);

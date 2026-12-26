@@ -242,7 +242,7 @@ describe("the plan's examples: what is shown is what the page then says", () => 
       const add = await additionFor(await ctxOf(o.orderId), shop.locationId, line as never);
       if (!add.ok) throw new Error(JSON.stringify(add));
       expect(
-        await confirmAdd(await ctxOf(o.orderId), shop.locationId, line as never, { total: add.total, deposit: add.deposit }, send()),
+        await confirmAdd(await ctxOf(o.orderId), shop.locationId, line as never, { total: add.total, deposit: add.deposit }, randomUUID(), send()),
       ).toMatchObject({ answer: { ok: true } });
       const added = sqlValue(
         `select id from platform.rentals where order_id = '${o.orderId}' order by position desc limit 1;`,
