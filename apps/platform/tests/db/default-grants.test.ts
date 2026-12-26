@@ -2372,12 +2372,14 @@ describe("the rental agreement's texts (20270101003400)", () => {
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.agreement_drive_state false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
       'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
       'platform.mark_agreement_checked false true false false | true v search_path="",lock_timeout=6s',
       'platform.order_agreements false true false false | true s search_path="",lock_timeout=6s',
       'platform.save_agreement_terms false true false false | true v search_path="",lock_timeout=6s',
       'platform.sign_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreement_copy_standings false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreement_details false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_details_differ false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_hash false false false false | false i search_path="",lock_timeout=6s',
@@ -2386,6 +2388,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
       'platform_private.agreement_texts_problem false false false false | false i search_path=""',
       'platform_private.agreement_versions_guard false false false false | true v search_path=""',
       'platform_private.agreement_view_core false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_without_passport false false false false | true s search_path="",lock_timeout=6s',
       'platform_private.agreements_audit false false false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
       'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',

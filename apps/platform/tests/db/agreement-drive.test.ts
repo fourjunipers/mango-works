@@ -67,12 +67,12 @@ async function card(orderId: string, of = shop): Promise<Record<string, string>>
   if (!answer.ok) throw new Error(JSON.stringify(answer));
   return Object.fromEntries(answer.agreements.map((one) => [one.id, one.drive]));
 }
-async function during<T>(fault: string, value: unknown, test: () => Promise<T>): Promise<T> {
-  pretend.setFault(fault, value);
+async function during<T>(fault: Parameters<typeof pretend.setFault>[0], value: boolean | number, test: () => Promise<T>): Promise<T> {
+  pretend.setFault(fault, value as never);
   try {
     return await test();
   } finally {
-    pretend.setFault(fault, typeof value === "number" ? 0 : false);
+    pretend.setFault(fault, (typeof value === "number" ? 0 : false) as never);
   }
 }
 

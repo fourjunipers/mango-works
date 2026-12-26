@@ -13,6 +13,18 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## 26 Dec 2026: The signed agreement in the shop's own Google Drive (branch `platform/agreement-to-drive`, not merged; stands on `platform/third-join` at `a973068`)
+
+Part C3 of the customer page's plan. Migration `20270101003850`; its number changes at the join.
+
+1. **What the shop gets.** After a signature the PDF goes into the shop's Drive, into the folder of the customer's documents, once, as `<day signed> agreement <order number>.pdf`. When that fails, the hourly work makes it. On the agreement's card stands one line only while it isn't there: "Not in your Google Drive", or "Not in your Google Drive yet" when it will still come. With file storage off: nothing anywhere.
+2. **A copy is a file of the customer's** (`platform.files`, type `agreement`), so the merge, "Delete customer", "Still to delete" and the retries needed no new code. Its state has a row of its own (`platform_private.agreement_copies`); where it stands is worked out in `agreement_copy_standings()` alone.
+3. **Never a passport number.** Drawn from `agreement_without_passport()`, a list of fields by name. "MW Email Papers" has the same list in `agreement_for_mail()` (`20270101003930`) and draws it in `agreementMailPdf()`: at the join make the two one (let `agreement_for_mail()` call this one, and both PDFs `agreementCopyPdf()`).
+4. **Which follow later:** those signed since 30 days before the shop connected, at most 5 a shop and hour. After a failed try a copy rests 5 minutes, from the fifth try on 6 hours.
+5. **A signature never waits for Drive:** the copy is made after the answer has gone out (`lib/files/agreement-copy-soon.ts`).
+6. **Known, left as it is:** a copy that the shop itself deletes in Drive is neither noticed nor made again; the page of what "Delete customer" erases counts the photos, not the copies ("… files are being deleted from Google Drive" counts both); "Check now" makes no copies, the hourly work does.
+7. **The hourly run moved** from `lib/files/work.ts` to `lib/files/storage-work.ts`, so that only the two routes that draw a PDF carry the fonts (`next.config.ts`).
+
 ## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
 
 Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-4`, joined with the credit card (`20270101003740`); no PR yet. Migration `20270101003750`.

@@ -340,6 +340,12 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   "public.rekey_passport_numbers":
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
 
+  // ---- The copy of a signed agreement in the shop's Drive (20270101003850).
+  "public.next_agreement_copy":
+    "One copy's own row (platform_private.agreement_copies), for no key update skip locked, after an insert of that row whose keys take the shop's and the agreement's rows for key share. Nothing else in hand: it finds the agreement with no lock.",
+  "public.start_agreement_copy":
+    "As start_upload(): the customer's row for key share, then the shop's connection row for share, then the copy's own row and the file's row, both for no key update. A customer merge or delete holds the customer's row more strongly, so the two take turns there. No advisory lock.",
+
   // ---- Payment books (20270101003760).
   "public.start_payment_page":
     "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",

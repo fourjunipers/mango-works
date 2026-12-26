@@ -2107,6 +2107,9 @@ isOneToOne: false
 "add_unit_charge":
 { Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
                            },
+"agreement_drive_state":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "agreement_offer":
 { Args: { "p_language"?: string,"p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
@@ -3247,6 +3250,9 @@ isOneToOne: true
               "free": number,"mode": string
             }[]
                            },
+"next_agreement_copy":
+{ Args: { "p_agreement_id"?: string,"p_secret": string,"p_skip_tenant_ids"?: (string)[],"p_tenant_id"?: string }; Returns: Json
+                           },
 "next_drive_check":
 { Args: { "p_secret": string,"p_tenant_id"?: string }; Returns: Json
                            },
@@ -3308,6 +3314,9 @@ isOneToOne: true
                            },
 "slugify":
 { Args: { "value": string }; Returns: string
+                           },
+"start_agreement_copy":
+{ Args: { "p_agreement_id": string,"p_secret": string,"p_sha256": string,"p_size": number,"p_tenant_id": string }; Returns: Json
                            },
 "start_payment_page":
 { Args: { "p_page": Json,"p_secret": string,"p_tenant_id": string }; Returns: Json
