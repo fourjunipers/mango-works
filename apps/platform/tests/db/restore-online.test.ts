@@ -21,6 +21,7 @@ import {
   answer,
   blockOf,
   cancel,
+  customer,
   iso,
   minutes,
   name,
@@ -369,6 +370,26 @@ describe("refused, and nothing is changed", () => {
       reason: "customer_anonymised",
     });
     expect(stateOf(shop, o.orderId)).toBe("canceled");
+  });
+
+  it("a counter order comes back as a draft, and not when its customer was deleted", async () => {
+    const bike = await vehicle(shop);
+    const [kept, gone] = [await customer(shop), await customer(shop)];
+    const made = async (who: string | null, from: number) => {
+      const o = await order(shop, [{ product: bike.id, from: day(from), to: day(from + 1) }], { customer: who, charge: 30_000 });
+      expect(await answer(cancel(staff(), shop, o.orderId))).toMatchObject({ ok: true });
+      return o;
+    };
+    const o = await made(gone, 41);
+    expect(await deleteCustomer(shop, gone)).toMatchObject({ ok: true });
+    expect(await answer(restoreOrder(staff(), shop, o.orderId))).toEqual({
+      ok: false,
+      reason: "customer_anonymised",
+    });
+    expect(stateOf(shop, o.orderId)).toBe("canceled");
+    expect(sqlValue(`select string_agg(status, ',') from platform.order_charges where order_id = '${o.orderId}';`)).toBe("void");
+    const other = await made(kept, 44);
+    expect(await answer(restoreOrder(staff(), shop, other.orderId))).toMatchObject({ ok: true, state: "draft" });
   });
 });
 
