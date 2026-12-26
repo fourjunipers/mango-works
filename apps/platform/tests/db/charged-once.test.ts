@@ -217,7 +217,7 @@ for (const { label, paid } of [
       const added = await additionFor(await ctxOf(o.id), shop.locationId, line as never);
       if (!added.ok) throw new Error(JSON.stringify(added));
       const shown = { total: added.total, deposit: added.deposit };
-      expect(await confirmAdd(await ctxOf(o.id), shop.locationId, line as never, shown as never, send as never)).toMatchObject({
+      expect(await confirmAdd(await ctxOf(o.id), shop.locationId, line as never, shown as never, randomUUID(), send as never)).toMatchObject({
         answer: { ok: true },
       });
       expect([costs(o, o.a), total(o)]).toEqual([1200, 3000]);

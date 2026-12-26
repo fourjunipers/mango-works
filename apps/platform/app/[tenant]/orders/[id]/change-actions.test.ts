@@ -16,6 +16,7 @@ const state = vi.hoisted(() => ({
   editReturn: vi.fn(),
   changeLate: vi.fn(),
   addition: vi.fn(),
+  addedBefore: vi.fn(),
   reprice: vi.fn(),
   swap: vi.fn(),
   late: vi.fn(),
@@ -133,12 +134,15 @@ vi.mock("@/lib/order-changes", async (original) => ({
   editReturnFor: state.editReturn,
   changeLateFor: state.changeLate,
   additionFor: state.addition,
+  addedBefore: state.addedBefore,
   repriceBooking: state.reprice,
   pricedAsNow: async () => state.pricedAsNow,
   chargeBatches: async () => () => 1,
 }));
 
 const ORDER = "00000000-0000-4000-8000-0000000000a1";
+/** One press of Add products. */
+const KEY = "0b8f2f0e-6f0e-4d5a-9a55-0f2f5a1c7e01";
 const RENTAL = "00000000-0000-4000-8000-0000000000b1";
 // 10:30 Bangkok on the 7th: on the old 30-minute step, off the hour.
 const HALF_PAST = "2026-12-07T03:30:00.000Z";
@@ -225,6 +229,7 @@ beforeEach(() => {
     preview: { current: 30000, max: 30000, amount: change ? change.amount : null, difference: null },
     request: change ? { was_amount: 30000, late_charge: {} } : null,
   }));
+  state.addedBefore.mockReset().mockResolvedValue(null);
   state.addition.mockReset().mockResolvedValue({
     ok: true,
     lines: [],
@@ -946,11 +951,32 @@ describe("issue 234: the figures the other edits were shown with", () => {
       { total: 70000, deposit: 100000 },
       { total: 60000, deposit: 150000 },
     ]) {
-      expect(await actions.addProducts("bsr", ORDER, ADDED, shown), JSON.stringify(shown)).toMatchObject(notSent);
+      expect(await actions.addProducts("bsr", ORDER, ADDED, shown, KEY), JSON.stringify(shown)).toMatchObject(notSent);
     }
     expect(state.call).not.toHaveBeenCalled();
-    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 60000, deposit: 100000 })).toEqual({ ok: true });
-    expect(state.call).toHaveBeenCalledWith(expect.anything(), "add_to_order", expect.anything());
+    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 60000, deposit: 100000 }, KEY)).toEqual({ ok: true });
+    expect(state.call).toHaveBeenCalledWith(
+      expect.anything(),
+      "add_to_order",
+      expect.objectContaining({ p_request: expect.objectContaining({ key: KEY }) }),
+    );
+  });
+
+  it("add products, pressed again after a lost answer: a key that is stored goes straight to the database, whatever the price is by now", async () => {
+    state.addedBefore.mockResolvedValueOnce([{ product_id: "helmet" }]);
+    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 1, deposit: 1 }, KEY)).toEqual({ ok: true });
+    expect(state.addition).not.toHaveBeenCalled();
+    expect(state.call.mock.calls[0][2]).toMatchObject({ p_request: { lines: [{ product_id: "helmet" }], key: KEY } });
+    expect(state.call.mock.calls[0][2]).not.toHaveProperty("p_request.charges");
+  });
+
+  it("add products without a key: invalid_request, nothing priced or sent", async () => {
+    for (const key of [undefined, "", "one"])
+      expect(
+        await actions.addProducts("bsr", ORDER, ADDED, { total: 60000, deposit: 100000 }, key as never),
+      ).toMatchObject({ ok: false, refusal: { reason: "invalid_request" } });
+    expect(state.addition).not.toHaveBeenCalled();
+    expect(state.call).not.toHaveBeenCalled();
   });
 
   it("edit the return time: the late charge and the difference shown (a credit below 0, none as null) are sent; either other is total_changed, nothing sent", async () => {
@@ -1022,7 +1048,7 @@ describe("issue 234: the figures the other edits were shown with", () => {
       request: { was_amount: 30000, waive_reason: "Regular" },
     });
     expect(await actions.extendRental("bsr", ORDER, RENTAL, HALF_PAST, { periods: [0], total: 0 })).toEqual({ ok: true });
-    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 0, deposit: 0 })).toEqual({ ok: true });
+    expect(await actions.addProducts("bsr", ORDER, ADDED, { total: 0, deposit: 0 }, KEY)).toEqual({ ok: true });
     expect(
       await actions.changeLateCharge("bsr", ORDER, RENTAL, 0, "Regular", { current: 30000, amount: 0, difference: null }),
     ).toEqual({ ok: true });
@@ -1037,7 +1063,7 @@ describe("issue 234: the figures the other edits were shown with", () => {
       });
     }
     for (const shown of [undefined, { total: 60000 }, { total: 60000, deposit: -1 }, { total: "600", deposit: 0 }]) {
-      expect(await actions.addProducts("bsr", ORDER, ADDED, shown as never), JSON.stringify(shown)).toMatchObject({
+      expect(await actions.addProducts("bsr", ORDER, ADDED, shown as never, KEY), JSON.stringify(shown)).toMatchObject({
         ok: false,
         refusal: { reason: "invalid_request" },
       });
