@@ -4436,6 +4436,17 @@ The emails to the customer ("Booked", "Canceled") and to the shop ("New online b
 | `OrderMail.why.address_changed` | The customer's address changed before it went. | อีเมลของลูกค้าเปลี่ยนก่อนส่ง |
 | `OrderMail.why.address_returned` | This address sent an earlier email back. | ที่อยู่นี้เคยตีกลับอีเมล |
 | `OrderMail.text` | Show the text | ดูข้อความ |
+| `OrderMail.refusal.other_customer` | This was made for another customer, so it can't be emailed. Nothing was sent. | เอกสารนี้ออกให้ลูกค้าคนอื่น จึงส่งทางอีเมลไม่ได้ ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.to_check` | This has to be checked first. Nothing was sent. | ต้องตรวจสอบก่อน ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.no_email` | The customer has no email address any more. Nothing was sent. | ลูกค้าไม่มีอีเมลแล้ว ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.no_reply_address` | Your shop has no email address for the customer's answer. Add it in Locations. Nothing was sent. | ร้านของคุณยังไม่มีอีเมลให้ลูกค้าตอบกลับ เพิ่มได้ที่ สาขา ยังไม่ได้ส่งอะไร |
+| `OrderMail.refusal.too_many_today` | Too many emails today. Try again tomorrow. | วันนี้ส่งอีเมลครบจำนวนแล้ว ลองอีกครั้งพรุ่งนี้ |
+| `OrderMail.canceledSince` | Canceled since. | ถูกยกเลิกหลังจากส่ง |
+| `OrderMail.instead` | The right one now: {what} | ฉบับที่ถูกต้องตอนนี้: {what} |
+| `OrderMail.shop.returned` | An email to your shop's own address {email} came back, so alerts may not reach you. | อีเมลที่ส่งถึงอีเมลของร้าน {email} ถูกตีกลับ การแจ้งเตือนอาจไม่ถึงคุณ |
+| `OrderMail.shop.complained` | {email}, your shop's own address, reported an email from us as spam, so alerts may not reach you. | {email} ซึ่งเป็นอีเมลของร้าน แจ้งว่าอีเมลจากเราเป็นสแปม การแจ้งเตือนอาจไม่ถึงคุณ |
+| `OrderMail.shop.change` | Change the address in Locations | เปลี่ยนอีเมลได้ที่ สาขา |
+| `OrderActions.refusal.too_many_today` | Too many emails today. Try again tomorrow. | วันนี้ส่งอีเมลครบจำนวนแล้ว ลองอีกครั้งพรุ่งนี้ |
 | `Emails.paper.TI.subject` | Your tax invoice {number} from {shop} | ใบกำกับภาษีเลขที่ {number} จาก {shop} |
 | `Emails.paper.TI.body` | Thank you for your payment of {amount} on {date}. Your tax invoice is attached. | ขอบคุณสำหรับการชำระเงิน {amount} เมื่อวันที่ {date} ใบกำกับภาษีอยู่ในไฟล์แนบ |
 | `Emails.paper.RC.subject` | Your receipt {number} from {shop} | ใบเสร็จรับเงินเลขที่ {number} จาก {shop} |

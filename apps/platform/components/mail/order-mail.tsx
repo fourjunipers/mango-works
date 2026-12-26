@@ -143,9 +143,15 @@ export function SendForm({
   );
 }
 
-const said = [
+/** The refusals with words of their own. */
+export const said = [
   "email_changed",
   "nothing_to_send",
+  "other_customer",
+  "to_check",
+  "no_email",
+  "no_reply_address",
+  "too_many_today",
   "already_sent",
   "may_have_been_sent",
   "not_allowed",
@@ -184,13 +190,16 @@ export function OrderMessages() {
   const t = useTranslations("OrderMail");
   const page = useContext(Mails);
   if (!page || page.mails.messages.length === 0) return null;
+  const { messages, offers } = page.mails;
+  // Open by itself while the right one, after a canceled one, hasn't been sent.
+  const open = messages.some((m) => offers.some((o) => o.key === m.instead?.key && o.state === "offer"));
   return (
-    <details data-testid="order-messages" className="min-w-0 rounded-lg border bg-card px-3 sm:px-4">
+    <details data-testid="order-messages" open={open} className="min-w-0 rounded-lg border bg-card px-3 sm:px-4">
       <summary className="flex min-h-11 cursor-pointer items-center text-[0.95rem] font-semibold">
-        {t("messages", { count: page.mails.messages.length })}
+        {t("messages", { count: messages.length })}
       </summary>
       <ul className="divide-y pb-2">
-        {page.mails.messages.map((message) => (
+        {messages.map((message) => (
           <Message key={message.id} message={message} timeZone={page.timeZone} />
         ))}
       </ul>
@@ -221,6 +230,7 @@ function Message({ message: m, timeZone }: { message: OrderMessage; timeZone: st
         ? t("toDeleted")
         : (m.to ?? t("toEarlier", { name: m.name }));
   const why = m.why === "address_changed" || m.why === "address_returned" ? t(`why.${m.why}`) : null;
+  const right = m.instead ? `${tPaper(m.instead.kind)} ${m.instead.code}` : "";
   return (
     <li className="py-2.5 text-sm">
       <p className="font-medium">
@@ -232,6 +242,12 @@ function Message({ message: m, timeZone }: { message: OrderMessage; timeZone: st
         {" · "}
         {f.when(m.sent_at ?? m.at)}
       </p>
+      {m.canceled && (
+        <p data-testid="canceled-since">
+          <span className="text-destructive">{t("canceledSince")}</span> {m.instead && t("instead", { what: right })}
+        </p>
+      )}
+      {m.instead && <SendByEmail mailKey={m.instead.key} what={right} />}
       {m.state === "not_sent" && why && <p className="text-muted-foreground">{why}</p>}
       {m.text && (
         <details>

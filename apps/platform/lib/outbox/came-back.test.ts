@@ -17,7 +17,7 @@ const event = (over: Record<string, unknown> = {}, data: Record<string, unknown>
   JSON.stringify({
     type: "email.bounced",
     created_at: "2035-03-25T09:59:00Z",
-    data: { to: ["renter@example.test"], tags: { message: "outbox-test-7" }, ...data },
+    data: { to: ["renter@example.test"], tags: { message: "outbox-test-7" }, bounce: { type: "Permanent", subType: "General", message: "gone" }, ...data },
     ...over,
   });
 const headers = (body: string, over: Record<string, string> = {}) =>
@@ -67,13 +67,30 @@ describe("the signature", () => {
 
 describe("what a report is about", () => {
   it("a returned email and a complaint of this environment", () => {
-    expect(reportOf(event(), "test")).toEqual({ id: 7, to: ["renter@example.test"], why: "returned" });
-    expect(reportOf(event({ type: "email.complained" }), "test")).toMatchObject({ why: "complained" });
+    expect(reportOf(event(), "test")).toEqual({ id: 7, to: ["renter@example.test"], why: "returned", lasting: true });
+    expect(reportOf(event({ type: "email.complained" }), "test")).toMatchObject({ why: "complained", lasting: true });
     expect(reportOf(event({}, { tags: [{ name: "message", value: "outbox-test-7" }] }), "test")).toMatchObject({ id: 7 });
+  });
+  it("only a lasting bounce counts for the address; the provider's own refusal is one", () => {
+    const bounce = (type: unknown) => reportOf(event({}, { bounce: { type } }), "test");
+    expect(bounce("Permanent")).toMatchObject({ lasting: true });
+    for (const passing of ["Transient", "Temporary", "Undetermined"]) expect(bounce(passing)).toEqual({ id: 7, to: ["renter@example.test"], why: "returned", lasting: false });
+    const suppressed = (type: unknown) => reportOf(event({ type: "email.suppressed" }, { bounce: undefined, suppressed: { type } }), "test");
+    expect(suppressed("OnAccountSuppressionList")).toMatchObject({ why: "returned", lasting: true });
+    expect(suppressed("Later")).toMatchObject({ why: "returned", lasting: false, unknown: "Later" });
+  });
+  it("a kind of bounce it doesn't know is passing, and is named without anything else in it", () => {
+    expect(reportOf(event({}, { bounce: { type: "Sideways" } }), "test")).toMatchObject({ lasting: false, unknown: "Sideways" });
+    for (const type of [undefined, null, 7, "a renter@example.test b", "x".repeat(60)])
+      expect(reportOf(event({}, { bounce: { type } }), "test")).toMatchObject({ lasting: false, unknown: "unreadable" });
+    expect(reportOf(event({}, { bounce: undefined }), "test")).toMatchObject({ lasting: false, unknown: "unreadable" });
+  });
+  it("one that arrived", () => {
+    expect(reportOf(event({ type: "email.delivered" }), "test")).toEqual({ id: 7, arrived: true });
   });
   it("anything else is nothing to us", () => {
     for (const body of [
-      event({ type: "email.delivered" }),
+      event({ type: "email.delivery_delayed" }),
       event({}, { tags: { message: "outbox-live-7" } }),
       event({}, { tags: { message: "outbox-test-7x" } }),
       event({}, { tags: {} }),
@@ -87,7 +104,19 @@ describe("what a report is about", () => {
 describe("the address it is sent to", () => {
   it("hands a genuine report to the database", async () => {
     expect((await post(event())).status).toBe(200);
-    expect(rpc).toHaveBeenCalledWith("mail_came_back", { p_id: 7, p_to: ["renter@example.test"], p_why: "returned" });
+    expect(rpc).toHaveBeenCalledWith("mail_came_back", { p_id: 7, p_to: ["renter@example.test"], p_why: "returned", p_lasting: true });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+  it("a kind it doesn't know stands in the log, without the address", async () => {
+    expect((await post(event({}, { bounce: { type: "Sideways" } }))).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("mail_came_back", expect.objectContaining({ p_lasting: false }));
+    const log = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(log).toContain("Sideways");
+    expect(log).not.toContain("renter@");
+  });
+  it("one that arrived is told to the database too", async () => {
+    expect((await post(event({ type: "email.delivered" }))).status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("mail_arrived", { p_id: 7 });
   });
   it("a wrong signature is refused and asks the database nothing", async () => {
     const body = event();

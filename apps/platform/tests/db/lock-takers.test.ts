@@ -225,10 +225,12 @@ const REVIEWED: Record<string, string> = {
   "platform_private.customers_erase_messages":
     "The trigger of the customer's delete, which holds the customer's row `for update`: then outbox rows alone, in id order. The sender takes customers before outbox rows and never waits for either (root CLAUDE.md, the booking mails).",
   "platform.send_booking_canceled":
-    "The order's row `for no key update`, with nothing in hand; then the insert of one outbox row (3.9).",
+    "The shop's lock for presses (`1a05`), first, with nothing in hand; the order's row `for no key update`; then the insert of one outbox row (3.9).",
   // ---- The order's mails (20270101003930).
+  "platform_private.one_press_at_a_time":
+    "The shop's lock for presses of Send (`1a05`, before class 1): only send_order_mail() and send_booking_canceled() call it, first, so nothing that holds another lock waits for it. Root CLAUDE.md, the order's mails.",
   "platform.send_order_mail":
-    "The order's row `for no key update`, with nothing in hand; everything is read under it; then the insert of one outbox row (3.9), whose key takes the customer's row `for key share` (root CLAUDE.md, the order's mails).",
+    "The shop's lock for presses (`1a05`), first, with nothing in hand; the order's row `for no key update`; everything is read under it; then the insert of one outbox row (3.9), whose key takes the customer's row `for key share` (root CLAUDE.md, the order's mails).",
   "platform.save_document_settings":
     "The shop's one document_settings row `for update`, and nothing else; it reads tax profiles, the shop and the counters with no lock.",
   "platform.save_location_hours":

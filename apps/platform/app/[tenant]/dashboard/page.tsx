@@ -6,11 +6,12 @@ import { PageHeader, PlannedCard } from "@/components/page";
 import { CashCard } from "@/components/cash/cash-card";
 import { HoldingCard } from "@/components/reports/holding-card";
 import { LateMails } from "@/components/mail/late-mails";
+import { ShopMailReturned } from "@/components/mail/shop-mail";
 import { SalesCard } from "@/components/reports/sales-card";
 import { MotoMangosMark } from "@/components/brand/moto-mangos-mark";
 import { RefreshButton } from "@/components/refresh-button";
 import { canManageFleet } from "@/lib/roles";
-import { readLateMails } from "@/lib/order-mail-data";
+import { readLateMails, readShopMail } from "@/lib/order-mail-data";
 import { reviewNews } from "@/lib/vehicle-kinds";
 import { requireTab } from "@/lib/access";
 import {
@@ -107,6 +108,7 @@ export default async function DashboardPage({
     tDue,
     basis,
     lateMails,
+    shopMail,
   ] = await Promise.all([
     getTranslations("Dashboard"),
     getTranslations("Fleet"),
@@ -121,6 +123,7 @@ export default async function DashboardPage({
     getTranslations("FleetDue"),
     care ? getShopBasis(tenant.id) : null,
     canBooking(role, "orders") ? readLateMails(tenant.id) : [],
+    canManageFleet(role) ? readShopMail(tenant.id) : null,
   ]);
   // A failed read is said on the cards it is missing from: never "Nothing due".
   const servicesFailed = care && !basis;
@@ -473,6 +476,7 @@ export default async function DashboardPage({
           </>
         }
       />
+      <ShopMailReturned slug={tenant.slug} mail={shopMail} />
       <CashCard tenant={tenant} role={membership.role} places={places} />
       <HoldingCard tenant={tenant} role={role} />
       <SalesCard tenant={tenant} role={role} />

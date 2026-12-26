@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@mango/db/platform-server";
 import { senderConfig } from "./outbox/config";
-import type { LateMail, OrderMails } from "./order-mail";
+import type { LateMail, OrderMails, ShopMail } from "./order-mail";
 
 /**
  * An order's emails, as the signed-in member; the database checks who asks.
@@ -28,4 +28,13 @@ export async function readLateMails(tenantId: string): Promise<LateMail[]> {
   const { data, error } = await db.rpc("late_mails", { p_tenant_id: tenantId });
   if (error) console.error(`late_mails failed (${error.code})`);
   return error ? [] : ((data as unknown as LateMail[] | null) ?? []).filter((mail) => mail.state !== "sent");
+}
+
+/** For owner and manager: the shop's own address sent an email back, and none has arrived there since. */
+export async function readShopMail(tenantId: string): Promise<ShopMail | null> {
+  if (!senderConfig().enabled) return null;
+  const db = await createClient();
+  const { data, error } = await db.rpc("shop_mail_returned", { p_tenant_id: tenantId });
+  if (error) console.error(`shop_mail_returned failed (${error.code})`);
+  return error ? null : (data as unknown as ShopMail | null);
 }

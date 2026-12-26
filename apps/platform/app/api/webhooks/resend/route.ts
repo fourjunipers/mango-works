@@ -5,7 +5,8 @@ import { senderConfig } from "@/lib/outbox/config";
 import { shortBody } from "@/lib/payments/message";
 
 /**
- * Where the email provider reports a returned email or a complaint. Nothing
+ * Where the email provider reports an email that came back, a complaint, and
+ * one that arrived. Nothing
  * is read before the signature is right. Not there while sending is off or
  * RESEND_WEBHOOK_SECRET isn't set.
  */
@@ -18,11 +19,23 @@ export async function POST(request: Request) {
   const report = reportOf(body, environment);
   // Another event, or another environment's email.
   if (!report) return answer({ ok: true });
-  const { error } = await createAdminClient()
-    .schema("platform")
-    .rpc("mail_came_back", { p_id: report.id, p_to: report.to, p_why: report.why });
-  if (!error) return answer({ ok: true });
-  // The code alone: never an address. The provider sends the report again.
-  console.error(`mail_came_back failed (${error.code})`);
+  const db = createAdminClient().schema("platform");
+  if ("arrived" in report) {
+    const { error } = await db.rpc("mail_arrived", { p_id: report.id });
+    return error ? failed("mail_arrived", error.code) : answer({ ok: true });
+  }
+  if (report.unknown) console.error(`A bounce of a kind we don't know (${report.unknown}): taken as passing`);
+  const { error } = await db.rpc("mail_came_back", {
+    p_id: report.id,
+    p_to: report.to,
+    p_why: report.why,
+    p_lasting: report.lasting,
+  });
+  return error ? failed("mail_came_back", error.code) : answer({ ok: true });
+}
+
+/** The code alone in the log, never an address. The provider sends the report again. */
+function failed(name: string, code: string) {
+  console.error(`${name} failed (${code})`);
   return answer({ ok: false }, 503);
 }

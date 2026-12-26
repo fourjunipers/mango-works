@@ -4,8 +4,9 @@
 --
 --  1. What this migration expects to find; lock_timeout.
 --  2. notification_outbox: two kinds more; the address that was shown when
---     Send was pressed; what came back. returned_addresses, new.
---  3. Small ones: address_print(), goes_by_itself(), reply_address(),
+--     Send was pressed; what came back or arrived. returned_addresses, new.
+--  3. Small ones: address_print(), goes_by_itself(), send_limits(),
+--     too_many_today(), one_press_at_a_time(), reply_address(),
 --     mail_standing().
 --  4. What can be sent for an order: late_mails_core(), paper_mail_true(),
 --     order_mail_offers(), mail_state().
@@ -14,7 +15,8 @@
 --  6. queue_due_messages(), re-created: to the shop alone. What it had put in
 --     the outbox for customers is skipped.
 --  7. The doors: order_mails(), late_mails(), send_order_mail(),
---     agreement_for_mail(), mail_came_back().
+--     agreement_for_mail(), mail_came_back(), mail_arrived(),
+--     shop_mail_returned(); send_booking_canceled(), re-created.
 --  8. customers_erase_messages(), re-created.
 --  9. The end check.
 --
@@ -33,12 +35,18 @@
 -- can tell that it is the very same file, or sends nothing.
 --
 -- NO ADDRESS IS STORED here either: fingerprints alone. An address that sent
--- one of a shop's emails back, or complained, gets none of that shop's any
--- more by itself. The fingerprint is the address's, so another address on the
--- customer ends it.
+-- one of a shop's emails back for good, or complained, gets none of that
+-- shop's any more by itself. The fingerprint is the address's, so another
+-- address on the customer ends it. Only a customer's address: the shop's own
+-- is never blocked; the Dashboard says that it sent an email back. "Delete
+-- customer" clears the fingerprints of that customer's addresses.
 --
--- Locks (root CLAUDE.md, the order's mails): send_order_mail() takes the
--- order's row, then inserts. mail_came_back() takes the one outbox row, then
+-- AT MOST SO MANY A DAY BY HAND: send_limits() has the numbers.
+--
+-- Locks (root CLAUDE.md, the order's mails): send_order_mail() and
+-- send_booking_canceled() take the shop's lock for presses (1a05, before
+-- class 1, with nothing in hand), then the order's row, then insert.
+-- mail_came_back() and mail_arrived() take the one outbox row; the first then
 -- inserts. The reads take none.
 
 -- 1. ------------------------------------------------------------------------------------------
@@ -80,7 +88,9 @@ begin
       ('platform_private.queue_renewal_notifications(timestamptz)',
         '09a2951c849578f5b615efe3300c9295'),
       ('platform.finish_outbox_message(bigint,integer,text,timestamptz,text)',
-        'a3c939db3f108afbb796cd669b511dfb')
+        'a3c939db3f108afbb796cd669b511dfb'),
+      ('platform.send_booking_canceled(uuid,uuid,boolean)',
+        '925e076aada00a43817bc565776fd2bb')
     ) as t(name, md5)
   loop
     if to_regprocedure(v.name) is null then
@@ -105,7 +115,8 @@ where p.oid in (
   'platform.start_outbox_send(bigint,integer,timestamptz)'::regprocedure,
   'platform.keep_outbox_words(bigint,integer,jsonb,timestamptz)'::regprocedure,
   'platform_private.queue_due_messages(timestamptz,uuid)'::regprocedure,
-  'platform_private.customers_erase_messages()'::regprocedure);
+  'platform_private.customers_erase_messages()'::regprocedure,
+  'platform.send_booking_canceled(uuid,uuid,boolean)'::regprocedure);
 
 -- 2. The outbox -------------------------------------------------------------------------------
 alter table platform.notification_outbox
@@ -126,12 +137,24 @@ alter table platform.notification_outbox
     check (returned_why in ('returned', 'complained')),
   add constraint notification_outbox_returned_check
     check ((returned_at is null) = (returned_why is null)
-      and (returned_at is null or first_tried_at is not null));
+      and (returned_at is null or first_tried_at is not null)),
+  -- The provider's report that an email to the shop itself arrived.
+  add column delivered_at timestamptz;
 
 -- Every message of an order, whatever its kind.
 create index notification_outbox_messages_idx
   on platform.notification_outbox (tenant_id, (payload ->> 'order_id'))
   where payload ->> 'order_id' is not null;
+
+-- What a shop sent in a day; what came back from its own address, and what
+-- arrived there; a deleted customer's messages.
+create index notification_outbox_created_idx
+  on platform.notification_outbox (tenant_id, created_at);
+create index notification_outbox_shop_reports_idx
+  on platform.notification_outbox (tenant_id, first_tried_at)
+  where recipient = 'shop' and (returned_at is not null or delivered_at is not null);
+create index notification_outbox_customer_idx
+  on platform.notification_outbox (tenant_id, customer_id) where customer_id is not null;
 
 create table platform_private.returned_addresses (
   tenant_id uuid not null constraint returned_addresses_tenant_id_fkey
@@ -142,10 +165,13 @@ create table platform_private.returned_addresses (
   why text not null constraint returned_addresses_why_check
     check (why in ('returned', 'complained')),
   reported_at timestamptz not null,
+  -- Whose address it was: a PLAIN id, no key, so that a report takes no
+  -- customer's row. Their delete finds an earlier address by it.
+  customer_id uuid,
   constraint returned_addresses_pkey primary key (tenant_id, address)
 );
 comment on table platform_private.returned_addresses is
-  'Fingerprints of the addresses that sent one of a shop''s emails back or complained: they get none of that shop''s any more by themselves. Written by platform.mail_came_back() alone.';
+  'Fingerprints of the customers'' addresses that sent one of a shop''s emails back for good or complained: they get none of that shop''s any more by themselves. Written by platform.mail_came_back() alone, cleared with their customer.';
 alter table platform_private.returned_addresses enable row level security;
 revoke all on table platform_private.returned_addresses
   from public, anon, authenticated, service_role;
@@ -172,6 +198,55 @@ security definer
 set search_path = ''
 as $function$
   select p_kind not in ('booking_canceled', 'end_of_rental', 'overdue_customer', 'paper', 'agreement');
+$function$;
+
+-- How many emails go by hand, at most: the one place for the numbers.
+--   per_paper  of one paper, agreement, late rental or canceled booking
+--   per_shop   of all of them together
+create function platform_private.send_limits(
+  out per_paper integer, out per_shop integer, out within interval)
+language sql
+immutable
+security definer
+set search_path = ''
+as $function$
+  select 5, 50, interval '24 hours';
+$function$;
+
+-- Whether one more press of Send is one too many. Counted: what somebody
+-- pressed Send for and what went, may have gone, or waits. What goes by itself
+-- (goes_by_itself()) neither counts nor asks this. p_key: the message's key
+-- without the number of the press.
+create function platform_private.too_many_today(p_tenant_id uuid, p_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select count(*) >= (select l.per_shop from platform_private.send_limits() l)
+    or count(*) filter (where x.dedupe_key = p_key or starts_with(x.dedupe_key, p_key || ':'))
+      >= (select l.per_paper from platform_private.send_limits() l)
+  from platform.notification_outbox x
+  where x.tenant_id = p_tenant_id
+    and x.created_at > now() - (select l.within from platform_private.send_limits() l)
+    and not platform_private.goes_by_itself(x.kind)
+    and (x.status in ('queued', 'sent') or x.first_tried_at is not null);
+$function$;
+
+-- The presses of Send in one shop take turns, so that the limits are counted
+-- right: an advisory lock of its own (1a05, one per shop), taken first of all,
+-- with nothing in hand.
+create function platform_private.one_press_at_a_time(p_tenant_id uuid)
+returns void
+language sql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select pg_advisory_xact_lock(x'1a05'::integer, hashtext(p_tenant_id::text));
 $function$;
 
 -- Where a customer's answer goes: the order's place, else the default place.
@@ -374,6 +449,9 @@ $function$;
 revoke all on function
   platform_private.address_print(uuid, text),
   platform_private.goes_by_itself(text),
+  platform_private.send_limits(),
+  platform_private.too_many_today(uuid, text),
+  platform_private.one_press_at_a_time(uuid),
   platform_private.reply_address(uuid, uuid),
   platform_private.mail_standing(platform.notification_outbox),
   platform_private.late_mails_core(uuid, uuid, timestamptz),
@@ -488,8 +566,8 @@ as $function$
     end;
 $function$;
 
--- As 20270101003200 left it. New: an address that sent an email back gets
--- nothing by itself; a message that Send was pressed for goes to the address
+-- As 20270101003200 left it. New: a customer's address that sent an email
+-- back gets nothing by itself (the shop's own always does); a message that Send was pressed for goes to the address
 -- that was shown, or nowhere; the answer goes to the order's own place. Two
 -- reasons more for an end: address_returned, and returned (failed).
 create or replace function platform.start_outbox_send(
@@ -551,8 +629,9 @@ begin
 
   -- 3. Is it still true, and still for the same person?
   v_all := platform_private.outbox_addresses(v_row.tenant_id, v_row.recipient, v_customer);
-  -- What goes by itself leaves out an address that sent an email back.
-  v_to := case when platform_private.goes_by_itself(v_row.kind) then coalesce((
+  -- What goes to a customer by itself leaves out an address that sent an email back.
+  v_to := case when v_row.recipient = 'customer'
+      and platform_private.goes_by_itself(v_row.kind) then coalesce((
       select jsonb_agg(a.value order by a.nr)
       from jsonb_array_elements(v_all) with ordinality a(value, nr)
       where not exists (
@@ -748,8 +827,11 @@ where x.status = 'queued' and x.kind in ('end_of_rental', 'overdue_customer');
 --   reply     whether the shop has an address for the customer's answer
 --   offers    what Send can be pressed for: { key, kind, refused, state, at, last }
 --   messages  what was sent and what waits, newest first, 50 at most:
---             { id, kind, recipient, name, to, code, paper, state, returned_why, why,
---               at, sent_at, subject, text }
+--             { id, kind, recipient, name, to, code, paper, canceled, instead, state,
+--               returned_why, why, at, sent_at, subject, text }
+-- `canceled`: a paper that went, or may have, and was canceled since.
+-- `instead`: the paper in its place, { key, kind, code }: the one it was made
+-- again as, else the newest one of its kind made after it was canceled; or null.
 -- `to` is said while the customer still has the address it went to; it isn't
 -- stored. One that ended untried is listed when somebody pressed Send for it,
 -- or when it is from after p_since, the moment sending was switched on.
@@ -781,6 +863,23 @@ as $function$
           'id', x.id, 'kind', x.kind, 'recipient', x.recipient,
           'name', w.full_name, 'to', w.email,
           'code', p.code, 'paper', p.kind,
+          'canceled', x.first_tried_at is not null and p.status is not distinct from 'canceled',
+          'instead', case when x.first_tried_at is not null and p.status = 'canceled' then (
+            with recursive made (id, kind, code, status) as (
+              select d.id, d.kind, d.code, d.status from platform.documents d
+              where d.tenant_id = o.tenant_id and d.replaces_document_id = p.id
+              union
+              select d.id, d.kind, d.code, d.status from made m
+              join platform.documents d on d.tenant_id = o.tenant_id and d.replaces_document_id = m.id)
+            select jsonb_build_object('key', 'paper:' || i.id, 'kind', i.kind, 'code', i.code)
+            from (
+              select 1 as nr, m.id, m.kind, m.code, null::timestamptz as issued_at
+              from made m where m.status = 'issued'
+              union all
+              select 2, d.id, d.kind, d.code, d.issued_at from platform.documents d
+              where d.tenant_id = o.tenant_id and d.order_id = o.id and d.kind = p.kind
+                and d.status = 'issued' and d.erased_at is null and d.issued_at >= p.canceled_at) i
+            order by i.nr, i.issued_at desc, i.id limit 1) end,
           'state', platform_private.mail_standing(x), 'returned_why', x.returned_why,
           'why', x.last_error, 'at', x.created_at, 'sent_at', x.sent_at,
           'subject', x.words ->> 'subject', 'text', x.words ->> 'text') as message
@@ -854,8 +953,9 @@ $function$;
 -- email_changed (the customer has another address than was shown),
 -- nothing_to_send (that paper is canceled, that rental is back or extended),
 -- other_customer, to_check, no_reply_address, already_sent,
--- may_have_been_sent.
--- Locks: the order's row, first; then the insert (class 3.9).
+-- may_have_been_sent, too_many_today (send_limits()).
+-- Locks: the shop's lock for presses, with nothing in hand; the order's row;
+-- then the insert (class 3.9).
 create function platform.send_order_mail(p_tenant_id uuid, p_order_id uuid, p_request jsonb)
 returns jsonb
 language plpgsql
@@ -884,6 +984,7 @@ begin
   if not platform_private.has_role(p_tenant_id, platform_private.booking_roles('orders')) then
     return jsonb_build_object('ok', false, 'reason', 'not_allowed');
   end if;
+  perform platform_private.one_press_at_a_time(p_tenant_id);
   perform 1 from platform.orders o
   where o.tenant_id = p_tenant_id and o.id = p_order_id
   for no key update;
@@ -922,6 +1023,8 @@ begin
   then
     return jsonb_build_object('ok', false, 'reason', case v_state ->> 'state'
       when 'unclear' then 'may_have_been_sent' else 'already_sent' end);
+  elsif platform_private.too_many_today(p_tenant_id, v_key) then
+    return jsonb_build_object('ok', false, 'reason', 'too_many_today');
   end if;
 
   insert into platform.notification_outbox
@@ -938,6 +1041,65 @@ begin
     and (x.dedupe_key = v_key or starts_with(x.dedupe_key, v_key || ':'));
   return jsonb_build_object('ok', true)
     || platform_private.mail_state(p_tenant_id, p_order_id, v_key, true);
+end;
+$function$;
+
+-- "Canceled" for an online booking, on Send: as 20270101003910 left it. New:
+-- it counts among the day's emails by hand and is refused after them
+-- (too_many_today); the lock for presses comes first.
+create or replace function platform.send_booking_canceled(
+  p_tenant_id uuid, p_order_id uuid, p_again boolean default false)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+declare
+  v_caller text := platform_private.order_caller(p_tenant_id, p_order_id, 'cancel', 'cancel');
+  v_state text;
+begin
+  if v_caller <> 'ok' then
+    return jsonb_build_object('ok', false, 'reason', v_caller);
+  end if;
+  perform platform_private.one_press_at_a_time(p_tenant_id);
+  perform 1 from platform.orders o
+  where o.tenant_id = p_tenant_id and o.id = p_order_id
+  for no key update;
+  v_state := platform_private.booking_canceled_state(p_tenant_id, p_order_id) ->> 'state';
+  if v_state is null then
+    return jsonb_build_object('ok', false, 'reason', 'nothing_to_send');
+  elsif v_state = 'no_email' then
+    return jsonb_build_object('ok', false, 'reason', 'no_email');
+  elsif v_state = 'unclear' and p_again is not true then
+    return jsonb_build_object('ok', false, 'reason', 'may_have_been_sent');
+  elsif v_state in ('offer', 'not_sent', 'unclear')
+    and platform_private.too_many_today(p_tenant_id, 'booking_canceled:' || p_order_id)
+  then
+    return jsonb_build_object('ok', false, 'reason', 'too_many_today');
+  elsif v_state in ('offer', 'not_sent', 'unclear') then
+    insert into platform.notification_outbox
+      (tenant_id, kind, dedupe_key, payload, recipient, customer_id, due_at, stale_after)
+    select o.tenant_id, 'booking_canceled',
+      'booking_canceled:' || o.id || ':' || (
+        select count(*) + 1 from platform.notification_outbox x
+        where x.tenant_id = o.tenant_id and x.kind = 'booking_canceled'
+          and x.payload ->> 'order_id' = o.id::text),
+      jsonb_build_object('order_id', o.id, 'canceled_at', o.canceled_at,
+        -- The language booked in, as the confirmation has it.
+        'language', coalesce((
+          select b.payload ->> 'language' from platform.notification_outbox b
+          where b.tenant_id = o.tenant_id and b.dedupe_key = 'booking_confirmed:' || o.id),
+          c.language)),
+      'customer', c.id, now(), now() + interval '24 hours'
+    from platform.orders o
+    join platform.customers c on c.tenant_id = o.tenant_id
+      and c.id = platform_private.merged_customer(o.tenant_id, o.customer_id)
+    where o.tenant_id = p_tenant_id and o.id = p_order_id;
+  end if;
+  return jsonb_build_object('ok', true)
+    || platform_private.booking_canceled_state(p_tenant_id, p_order_id);
 end;
 $function$;
 
@@ -972,11 +1134,15 @@ $function$;
 -- The provider's report of one message, from our server, which has checked
 -- the signature: it came back ('returned'), or its reader called it spam
 -- ('complained'). p_to: the addresses the report names. The first report of a
--- message counts, a repeat changes nothing. The address gets no more emails
--- by themselves when it is surely the one: the only one the message went to.
+-- message counts, a repeat changes nothing. p_lasting: false for a passing
+-- reason (a full mailbox): that email came back, and nothing else follows.
+-- A lasting one: a CUSTOMER's address gets no more emails by themselves when
+-- it is surely the one, the only one the message went to. The shop's own is
+-- never blocked: shop_mail_returned() tells the shop.
 -- Answers { ok: true, known }: false for a message that was never tried.
 -- Locks: the one outbox row; then the insert.
-create function platform.mail_came_back(p_id bigint, p_to jsonb, p_why text)
+create function platform.mail_came_back(
+  p_id bigint, p_to jsonb, p_why text, p_lasting boolean)
 returns jsonb
 language plpgsql
 volatile
@@ -988,19 +1154,21 @@ declare
   v_row platform.notification_outbox%rowtype;
   v_to jsonb;
 begin
-  if p_id is null or p_why is null or p_why not in ('returned', 'complained')
+  if p_id is null or p_lasting is null
+    or p_why is null or p_why not in ('returned', 'complained')
     or jsonb_typeof(p_to) is distinct from 'array'
   then
     raise exception 'invalid_request' using errcode = '22023';
   end if;
   update platform.notification_outbox x
-  set returned_at = clock_timestamp(), returned_why = p_why
-  where x.id = p_id and x.first_tried_at is not null and x.returned_at is null
+  set returned_at = coalesce(x.returned_at, clock_timestamp()),
+    returned_why = coalesce(x.returned_why, p_why)
+  where x.id = p_id and x.first_tried_at is not null
   returning * into v_row;
   if not found then
-    return jsonb_build_object('ok', true, 'known', exists (
-      select 1 from platform.notification_outbox x
-      where x.id = p_id and x.returned_at is not null));
+    return jsonb_build_object('ok', true, 'known', false);
+  elsif not p_lasting or v_row.recipient <> 'customer' then
+    return jsonb_build_object('ok', true, 'known', true);
   end if;
   -- As the message has it; the provider may write it in small letters.
   select t.list into v_to
@@ -1010,35 +1178,93 @@ begin
     and v_row.tried_address = encode(sha256(convert_to(v_row.id || ' ' || t.list::text, 'UTF8')), 'hex')
   limit 1;
   if v_to is not null then
-    insert into platform_private.returned_addresses (tenant_id, address, why, reported_at)
+    insert into platform_private.returned_addresses
+      (tenant_id, address, why, reported_at, customer_id)
     values (v_row.tenant_id, platform_private.address_print(v_row.tenant_id, v_to ->> 0),
-      p_why, clock_timestamp())
+      p_why, clock_timestamp(), coalesce(v_row.tried_customer_id, v_row.customer_id))
     on conflict (tenant_id, address) do nothing;
   end if;
   return jsonb_build_object('ok', true, 'known', true);
 end;
 $function$;
 
+-- The provider's report that an email arrived, from our server, which has
+-- checked the signature. Kept only for one to the shop itself, whose Dashboard
+-- waits for it. Locks: the one outbox row.
+create function platform.mail_arrived(p_id bigint)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+begin
+  update platform.notification_outbox x
+  set delivered_at = clock_timestamp()
+  where x.id = p_id and x.recipient = 'shop'
+    and x.first_tried_at is not null and x.delivered_at is null;
+  return jsonb_build_object('ok', true);
+end;
+$function$;
+
+-- For owner and manager: the shop's own address sent an email back, or
+-- complained: { to: [addresses], why }. Null: it didn't, a later email arrived
+-- there, it was changed since, or somebody else asks.
+create function platform.shop_mail_returned(p_tenant_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+set lock_timeout = '6s'
+as $function$
+  select jsonb_build_object('to', a.list, 'why', x.returned_why)
+  from (select platform_private.outbox_addresses(p_tenant_id, 'shop', null) as list) a
+  join platform.notification_outbox x on x.tenant_id = p_tenant_id
+    and x.recipient = 'shop' and x.returned_at is not null
+    -- To the address, or the list of them, that the shop has now.
+    and x.tried_address
+      = encode(sha256(convert_to(x.id || ' ' || a.list::text, 'UTF8')), 'hex')
+  where platform_private.has_role(p_tenant_id, array['owner', 'manager']::platform.platform_role[])
+    and not exists (
+      select 1 from platform.notification_outbox l
+      where l.tenant_id = p_tenant_id and l.recipient = 'shop'
+        and l.delivered_at is not null and l.returned_at is null
+        and l.first_tried_at > x.first_tried_at
+        and l.tried_address
+          = encode(sha256(convert_to(l.id || ' ' || a.list::text, 'UTF8')), 'hex'))
+  order by x.first_tried_at desc, x.id desc
+  limit 1;
+$function$;
+
 revoke all on function
+  platform.shop_mail_returned(uuid),
+  platform.mail_arrived(bigint),
   platform.order_mails(uuid, uuid, timestamptz),
   platform.late_mails(uuid),
   platform.send_order_mail(uuid, uuid, jsonb),
   platform.agreement_for_mail(uuid, uuid),
-  platform.mail_came_back(bigint, jsonb, text)
+  platform.mail_came_back(bigint, jsonb, text, boolean)
   from public, anon, authenticated, service_role;
 grant execute on function
+  platform.shop_mail_returned(uuid),
   platform.order_mails(uuid, uuid, timestamptz),
   platform.late_mails(uuid),
   platform.send_order_mail(uuid, uuid, jsonb)
   to authenticated;
 grant execute on function
   platform.agreement_for_mail(uuid, uuid),
-  platform.mail_came_back(bigint, jsonb, text)
+  platform.mail_arrived(bigint),
+  platform.mail_came_back(bigint, jsonb, text, boolean)
   to service_role;
 
 -- 8. A deleted customer -----------------------------------------------------------------------
 -- As 20270101003910 left it; of the kinds that staff send, a waiting one ends
--- too. None of them ever holds a name, a phone or an address.
+-- too. None of them ever holds a name, a phone or an address. New as well: the
+-- fingerprints of that customer's addresses go, on their messages and in
+-- returned_addresses, those of everybody merged into them included; the
+-- address they had last keeps its own while another customer of the shop has it.
 create or replace function platform_private.customers_erase_messages()
 returns trigger
 language plpgsql
@@ -1047,7 +1273,22 @@ set search_path = ''
 as $function$
 declare
   v_id bigint;
+  v_same uuid[];
+  -- The address another customer still has, as a message's list has it.
+  v_kept text[];
 begin
+  with recursive same (id) as (
+    select new.id
+    union
+    select c.id from same s
+    join platform.customers c on c.tenant_id = new.tenant_id and c.merged_into_id = s.id)
+  select array_agg(s.id) into v_same from same s;
+  select array_agg(distinct c.email::text) into v_kept
+  from platform.customers c
+  where c.tenant_id = new.tenant_id and c.id <> all (v_same)
+    and c.merged_into_id is null and c.anonymised_at is null
+    and lower(btrim(c.email::text)) = lower(btrim(old.email::text));
+
   for v_id in
     select x.id
     from platform.notification_outbox x
@@ -1062,15 +1303,14 @@ begin
         and (b.status = 'queued' or b.kind = 'booking_new')
       union
       select b.id
-      from (
-        with recursive same (id) as (
-          select new.id
-          union
-          select c.id from same s
-          join platform.customers c on c.tenant_id = new.tenant_id and c.merged_into_id = s.id)
-        select s.id from same s) s
+      from unnest(v_same) s(id)
       join platform.notification_outbox b on b.tenant_id = new.tenant_id
-        and b.kind = 'booking_new' and b.tried_payload #>> '{customer,id}' = s.id::text)
+        and b.kind = 'booking_new' and b.tried_payload #>> '{customer,id}' = s.id::text
+      union
+      select b.id
+      from platform.notification_outbox b
+      where b.tenant_id = new.tenant_id and b.customer_id = any (v_same)
+        and (b.shown_address is not null or b.tried_address is not null))
     order by x.id
     for update of x
   loop
@@ -1081,10 +1321,30 @@ begin
       claimed_until = null,
       payload = x.payload - 'customer',
       tried_payload = x.tried_payload - 'customer',
+      shown_address = case when x.customer_id = any (v_same) and not exists (
+          select 1 from unnest(v_kept) k(email)
+          where x.shown_address = platform_private.address_print(x.tenant_id, k.email))
+        then null else x.shown_address end,
+      tried_address = case when x.customer_id = any (v_same) and not exists (
+          select 1 from unnest(v_kept || old.email::text) k(email)
+          where v_kept is not null and x.tried_address = encode(sha256(convert_to(
+            x.id || ' ' || jsonb_build_array(k.email)::text, 'UTF8')), 'hex'))
+        then null else x.tried_address end,
       words = case when x.kind = 'booking_new' and x.words is not null
         then '{"erased": true}'::jsonb else x.words end
     where x.id = v_id;
   end loop;
+
+  -- After the messages: a report that held one of them has put its address in.
+  delete from platform_private.returned_addresses r
+  where r.tenant_id = new.tenant_id
+    and (r.customer_id = any (v_same)
+      or r.address = platform_private.address_print(new.tenant_id, old.email::text))
+    and not exists (
+      select 1 from platform.customers c
+      where c.tenant_id = new.tenant_id and c.id <> all (v_same)
+        and c.merged_into_id is null and c.anonymised_at is null
+        and platform_private.address_print(c.tenant_id, c.email::text) = r.address);
   return null;
 end;
 $function$;
@@ -1098,6 +1358,9 @@ begin
     select * from (values
       ('platform_private.address_print(uuid,text)', 'i', false, array[]::text[]),
       ('platform_private.goes_by_itself(text)', 'i', false, array[]::text[]),
+      ('platform_private.send_limits()', 'i', false, array[]::text[]),
+      ('platform_private.too_many_today(uuid,text)', 's', true, array[]::text[]),
+      ('platform_private.one_press_at_a_time(uuid)', 'v', true, array[]::text[]),
       ('platform_private.reply_address(uuid,uuid)', 's', true, array[]::text[]),
       ('platform_private.mail_standing(platform.notification_outbox)', 's', true, array[]::text[]),
       ('platform_private.late_mails_core(uuid,uuid,timestamptz)', 's', true, array[]::text[]),
@@ -1108,7 +1371,9 @@ begin
       ('platform.late_mails(uuid)', 's', true, array['authenticated']),
       ('platform.send_order_mail(uuid,uuid,jsonb)', 'v', true, array['authenticated']),
       ('platform.agreement_for_mail(uuid,uuid)', 's', true, array['service_role']),
-      ('platform.mail_came_back(bigint,jsonb,text)', 'v', true, array['service_role'])
+      ('platform.shop_mail_returned(uuid)', 's', true, array['authenticated']),
+      ('platform.mail_arrived(bigint)', 'v', true, array['service_role']),
+      ('platform.mail_came_back(bigint,jsonb,text,boolean)', 'v', true, array['service_role'])
     ) as t(name, volatility, waits, grantees)
   loop
     if not exists (
@@ -1130,7 +1395,7 @@ begin
   if (select count(*) from pg_proc p join order_mails_before b on b.oid = p.oid
       where p.proowner = b.proowner and p.proacl::text is not distinct from b.acl
         and p.proconfig is not distinct from b.proconfig
-        and p.prosecdef = b.prosecdef and p.provolatile = b.provolatile) <> 6
+        and p.prosecdef = b.prosecdef and p.provolatile = b.provolatile) <> 7
   then
     raise exception 'order-mails: a re-created function is not what it was apart from its body';
   end if;

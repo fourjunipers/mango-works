@@ -21,6 +21,7 @@ const ENTRY = `
   import th from "@/messages/th.json";
   import { LateMailLine, MailTop, OrderMailProvider, OrderMessages, SendByEmail } from "@/components/mail/order-mail";
   import { LateMails } from "@/components/mail/late-mails";
+  import { ShopMailReturned } from "@/components/mail/shop-mail";
   const Order = ({ mails, keys }) => h(OrderMailProvider, { slug: "shop-a", orderId: "o1", timeZone: "Asia/Bangkok", mails },
     h(MailTop), h(LateMailLine), keys.map(([key, what]) => h("p", { key, className: "mb-2 text-sm" }, what, " ", h(SendByEmail, { mailKey: key, what }))), h(OrderMessages));
   let root;
@@ -34,7 +35,7 @@ const ENTRY = `
     window.refreshed = 0; window.calls = []; window.replies = replies;
     root = createRoot(document.getElementById("app"));
     root.render(h(NextIntlClientProvider, { locale, messages: locale === "th" ? th : en, timeZone: "Asia/Bangkok" },
-      h("main", { className: "bg-background p-4 text-foreground" }, h(kind === "late" ? LateMails : Order, props))));
+      h("main", { className: "bg-background p-4 text-foreground" }, h({ late: LateMails, shop: ShopMailReturned, order: Order }[kind], props))));
   };
   window.isReady = true;
 `;
@@ -130,7 +131,7 @@ it("fits a phone: the button, the window, the question, the messages, the red li
   const agreement: OrderMails["offers"] = [{ key: "paper:1", kind: "agreement", refused: null, state: "offer" }];
   await picture("4-agreement-window", "order", { mails: mails({ offers: agreement }), keys: [["paper:1", "Agreement 12"]] }, openWindow);
   const message = {
-    recipient: "customer" as const, name: "Anna Example", to: LONG, code: "RC-2035-00007", paper: "RC" as const, why: null, at, sent_at: at,
+    recipient: "customer" as const, name: "Anna Example", to: LONG, code: "RC-2035-00007", paper: "RC" as const, canceled: false, instead: null, why: null, at, sent_at: at,
     subject: "Your receipt RC-2035-00007 from Riverside Rentals",
     text: "Hello,\n\nThank you for your payment of THB 1,500 on 24 Mar 2035. Your receipt is attached.\n\nOrder #1042",
   };
@@ -151,6 +152,29 @@ it("fits a phone: the button, the window, the question, the messages, the red li
     await page().getByTestId("order-messages").locator("summary").first().click();
     await page().getByTestId("order-messages").locator("li summary").first().click();
   });
+}, 60_000);
+
+it("fits a phone: a paper canceled since, opened by itself, with Send for the right one", async () => {
+  const props = {
+    keys: [],
+    mails: mails({
+      offers: [{ key: "paper:2", kind: "paper", refused: null, state: "offer" }],
+      messages: [{
+        id: 1, kind: "paper", recipient: "customer", name: "Anna Example", to: LONG, code: "RC-2035-00007", paper: "RC", state: "sent",
+        canceled: true, instead: { key: "paper:2", kind: "RC", code: "RC-2035-00008" }, returned_why: null, why: null, at, sent_at: at,
+        subject: "Your receipt RC-2035-00007 from Riverside Rentals", text: "Hello,",
+      }],
+    }),
+  };
+  await picture("7-canceled-since", "order", props);
+  await show("order", props);
+  await openWindow();
+  await page().getByTestId("send-form").locator("[type=submit]").click();
+  await expect.poll(calls).toMatchObject([["sendOrderMail", [{}, { key: "paper:2" }]]]);
+}, 60_000);
+
+it("fits a phone: the Dashboard's red line about the shop's own address", async () => {
+  await picture("8-dashboard-shop-address", "shop", { slug: "shop-a", mail: { to: ["a.long.shop.address@riverside.example.test"], why: "returned" } });
 }, 60_000);
 
 it("fits a phone: the Dashboard's list of late rentals", async () => {

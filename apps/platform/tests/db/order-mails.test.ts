@@ -13,7 +13,7 @@ import type { OutboxStore } from "@/lib/outbox/types";
 import type { LateMail, MailOffer, OrderMails } from "@/lib/order-mail";
 import { full, save } from "./agreement-terms";
 import { deleteCustomer, giveOrder } from "./customer-delete";
-import { answered, holdRow, mergeInto, person, waits } from "./customer-merge";
+import { answered, holdAfter, holdRow, mergeInto, person, waits } from "./customer-merge";
 import {
   anonClient, createTenant, type Db, deleteTenant, GATE_TEST_TIMEOUT, serviceClient, sql, sqlValue, type TestTenant,
 } from "./helpers";
@@ -47,7 +47,10 @@ beforeEach(() => {
   owner(`
     update platform.reservations set state = 'returned' where tenant_id = '${shop.id}' and state = 'out';
     update platform.notification_outbox set status = 'cancelled', held_reason = null, claimed_until = null
-    where tenant_id = '${shop.id}' and status = 'queued';`);
+    where tenant_id = '${shop.id}' and status = 'queued';
+    -- Each test has the day's emails to itself.
+    update platform.notification_outbox set created_at = created_at - interval '2 days'
+    where tenant_id = '${shop.id}';`);
 });
 
 /** Out since long, and past its end for so many minutes. */
@@ -97,8 +100,8 @@ const forgetful = (): OutboxStore => {
     finish: async () => { throw new Error("connection reset"); },
   };
 };
-const cameBack = (id: number, to: string[], why = "returned", db: Db = serviceClient()) =>
-  rpc<{ ok: boolean; known?: boolean; code?: string }>(db, "mail_came_back", { p_id: id, p_to: to, p_why: why }) as Promise<{ ok: boolean; known?: boolean; code?: string }>;
+const cameBack = (id: number, to: string[], why = "returned", db: Db = serviceClient(), lasting = true) =>
+  rpc<{ ok: boolean; known?: boolean; code?: string }>(db, "mail_came_back", { p_id: id, p_to: to, p_why: why, p_lasting: lasting }) as Promise<{ ok: boolean; known?: boolean; code?: string }>;
 
 describe("a paper by email", () => {
   it("one press: the PDF goes to the order's customer, once, and is kept nowhere", async () => {
@@ -392,6 +395,182 @@ describe("Messages", () => {
   });
 });
 
+const listed = (tenant = shop) => sqlValue(`select count(*) from platform_private.returned_addresses where tenant_id = '${tenant.id}';`);
+
+describe("the shop's own address", () => {
+  const trouble = (db: Db) => rpc<{ to: string[]; why: string } | null>(db, "shop_mail_returned", { p_tenant_id: shop.id });
+  /** An overdue alert to the shop, sent: its number. */
+  async function alert() {
+    const out = await lateOut(26 * 60, await person(shop, { email: address() }));
+    await queueDue(shop, new Date());
+    const { sent } = await run();
+    expect(sent.map((e) => e.to)).toEqual([["shop@example.test"]]);
+    // One alert at a time: the next one's run finds this bike back.
+    owner(`update platform.reservations set state = 'returned' where tenant_id = '${shop.id}' and state = 'out';`);
+    return rowsOf(out.orderId)[0]!.id;
+  }
+  beforeEach(() => {
+    setShop(shop, "overdue_alert_days = '{1}'");
+    owner(`delete from platform_private.returned_addresses where tenant_id = '${shop.id}';
+      delete from platform.notification_outbox where tenant_id = '${shop.id}' and recipient = 'shop';`);
+    return () => {
+      setShop(shop, "overdue_alert_days = '{}'");
+      owner(`update platform.locations set email = 'shop@example.test' where tenant_id = '${shop.id}';`);
+    };
+  });
+  it.each(["returned", "complained"])("is never blocked (%s): the next alert goes all the same, and owner and manager are told", async (why) => {
+    const { owner: boss, manager, staff: clerk } = shop.members;
+    expect(await trouble(boss.db)).toBeNull();
+    await cameBack(await alert(), ["shop@example.test"], why);
+    expect(listed()).toBe("0");
+    for (const who of [boss, manager]) expect(await trouble(who.db)).toEqual({ to: ["shop@example.test"], why });
+    expect(await trouble(clerk.db)).toBeNull();
+    expect(await rpc(other.members.owner.db, "shop_mail_returned", { p_tenant_id: shop.id })).toBeNull();
+    await alert();
+    // It went, but nobody has said that it arrived.
+    expect(await trouble(boss.db)).not.toBeNull();
+  });
+  it("said until a later one arrives; the report of an earlier one changes nothing", async () => {
+    const boss = shop.members.owner.db;
+    const [first, second, third] = [await alert(), await alert(), await alert()];
+    await cameBack(second, ["shop@example.test"], "returned", serviceClient(), false);
+    const arrived = (id: number) => rpc(serviceClient(), "mail_arrived", { p_id: id });
+    await arrived(first);
+    expect(await trouble(boss)).not.toBeNull();
+    await arrived(third);
+    expect(await trouble(boss)).toBeNull();
+  });
+  it("or until the address is changed", async () => {
+    await cameBack(await alert(), ["shop@example.test"]);
+    owner(`update platform.locations set email = 'new@example.test' where tenant_id = '${shop.id}';`);
+    expect(await trouble(shop.members.owner.db)).toBeNull();
+  });
+});
+
+describe("a day's limits for what is sent by hand", () => {
+  /** Emails sent by hand for another order of the shop, `count` of them. */
+  const earlier = (count: number, kind = "paper", more = "") =>
+    owner(`insert into platform.notification_outbox (tenant_id, kind, recipient, dedupe_key, payload)
+      select '${shop.id}', '${kind}', 'customer', '${kind}:filler-' || gen_random_uuid(), '{}' from generate_series(1, ${count});
+      update platform.notification_outbox set status = 'sent', sent_at = now(), held_reason = null
+      where tenant_id = '${shop.id}' and dedupe_key like '%:filler-%'; ${more}`);
+  const refused = { ok: false, reason: "too_many_today" };
+
+  it("one paper 5 times in 24 hours; another paper still goes, and this one tomorrow", async () => {
+    const o = await paid();
+    const send = async () => press(o.order, { key: o.key, email: o.email, last: (await offerOf(o.order, o.key))!.last ?? null, again: true });
+    for (let i = 0; i < 5; i++) {
+      expect(await send()).toMatchObject({ ok: true, state: "waiting" });
+      await run();
+    }
+    expect(await send()).toEqual(refused);
+    expect(rowsOf(o.order)).toHaveLength(5);
+    const b = await paid();
+    expect(await press(b.order, { key: b.key, email: b.email, last: null })).toMatchObject({ ok: true });
+    owner(`update platform.notification_outbox set created_at = created_at - interval '24 hours' where payload ->> 'order_id' = '${o.order}';`);
+    expect(await send()).toMatchObject({ ok: true });
+  });
+  it("one shop 50; what goes by itself neither counts nor is held up; nor counts what never left", async () => {
+    const o = await paid();
+    const send = () => press(o.order, { key: o.key, email: o.email, last: null });
+    earlier(49);
+    earlier(60, "booking_confirmed");
+    earlier(3, "paper", `update platform.notification_outbox set status = 'cancelled', sent_at = null
+      where id in (select id from platform.notification_outbox where tenant_id = '${shop.id}' and kind = 'paper' order by id desc limit 3);`);
+    expect(await send()).toMatchObject({ ok: true });
+    const b = await paid();
+    expect(await press(b.order, { key: b.key, email: b.email, last: null })).toEqual(refused);
+    setShop(shop, "overdue_alert_days = '{1}'");
+    try {
+      const out = await lateOut(26 * 60, await person(shop, { email: address() }));
+      await queueDue(shop, new Date());
+      await run();
+      expect(rowsOf(out.orderId)).toMatchObject([{ kind: "overdue_staff", status: "sent" }]);
+    } finally {
+      setShop(shop, "overdue_alert_days = '{}'");
+    }
+  });
+  it("two people at once, on two orders, and one email left: one goes", async () => {
+    const [a, b] = [await paid(), await paid()];
+    earlier(49);
+    const call = (o: typeof a) => `platform.send_order_mail('${shop.id}', '${o.order}', '${JSON.stringify({ key: o.key, email: o.email, last: null })}'::jsonb)`;
+    const first = await holdAfter(shop.members.staff.id, call(a));
+    const second = await waits(shop.members.manager.id, call(b));
+    expect(answered(await first.finish())).toMatchObject({ ok: true });
+    expect(answered(await second.run)).toEqual(refused);
+  }, GATE_TEST_TIMEOUT);
+});
+
+describe("a paper canceled after it was sent", () => {
+  const sent = async () => {
+    const o = await paid();
+    await press(o.order, { key: o.key, email: o.email, last: null });
+    await run();
+    expect((await mailsOf(o.order)).messages[0]).toMatchObject({ canceled: false, instead: null });
+    return o;
+  };
+  it("made again: the message says so, and the new one can be sent from there", async () => {
+    const o = await sent();
+    await saveBuyer(shop.members.owner.db, shop, o.order, COMPANY);
+    await reissue(shop.members.owner.db, shop, o.paper);
+    const next = (await papers(o.order)).find((p) => p.status === "issued")!;
+    const mails = await mailsOf(o.order);
+    expect(mails.messages[0]).toMatchObject({ code: o.paper.code, state: "sent", canceled: true, instead: { key: `paper:${next.id}`, code: next.code } });
+    expect(mails.offers.map((x) => x.key)).toContain(`paper:${next.id}`);
+  });
+  it("canceled with nothing in its place: said, and nothing offered; a later paper of its kind is", async () => {
+    const o = await sent();
+    owner(`update platform.documents set status = 'canceled', canceled_at = now() where id = '${o.paper.id}';`);
+    expect((await mailsOf(o.order)).messages[0]).toMatchObject({ canceled: true, instead: null });
+    await addCharge(shop, o.order, { total: 50000, groups: [[700, 50000]] });
+    await pay(shop, o.order, 50000);
+    const next = (await papers(o.order)).find((p) => p.status === "issued" && p.kind === o.paper.kind)!;
+    expect((await mailsOf(o.order)).messages[0]).toMatchObject({ canceled: true, instead: { key: `paper:${next.id}` } });
+  });
+});
+
+describe("Delete customer and the fingerprints of an address", () => {
+  const prints = (order: string) => sqlValue(`select count(*) filter (where shown_address is not null) || ' ' || count(*) filter (where tried_address is not null)
+    from platform.notification_outbox where payload ->> 'order_id' = '${order}';`);
+  const blocked = async (email = address()) => {
+    const o = await paid(email);
+    await press(o.order, { key: o.key, email, last: null });
+    await run();
+    await cameBack(rowsOf(o.order)[0]!.id, [email]);
+    expect(prints(o.order)).toBe("1 1");
+    return o;
+  };
+  beforeEach(() => {
+    owner(`delete from platform_private.returned_addresses where tenant_id = '${shop.id}';`);
+  });
+  it("all three go, an earlier address's and those of somebody merged into them too", async () => {
+    const [o, m] = [await blocked(), await blocked()];
+    expect(listed()).toBe("2");
+    expect(await mergeInto(shop, o.customer, m.customer)).toMatchObject({ ok: true });
+    owner(`update platform.customers set email = '${address()}' where id = '${o.customer}';`);
+    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    expect([prints(o.order), prints(m.order), listed()]).toEqual(["0 0", "0 0", "0"]);
+    // A report that comes late brings none back.
+    await cameBack(rowsOf(o.order)[0]!.id, [o.email]);
+    expect(listed()).toBe("0");
+  });
+  it("another customer of the shop still has the address: they stay, until that one is deleted too", async () => {
+    const o = await blocked();
+    const twin = await person(shop, { email: o.email });
+    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    expect([prints(o.order), listed()]).toEqual(["1 1", "1"]);
+    await deleteCustomer(shop, twin);
+    expect(listed()).toBe("0");
+  });
+  it("another customer's stay, and another shop's", async () => {
+    const [o, b] = [await blocked(), await blocked()];
+    owner(`insert into platform_private.returned_addresses (tenant_id, address, why, reported_at)
+      values ('${other.id}', platform_private.address_print('${other.id}', '${o.email}'), 'returned', now());`);
+    await deleteCustomer(shop, o.customer, { acknowledge_money: true });
+    expect([prints(b.order), listed(), listed(other)]).toEqual(["1 1", "1", "1"]);
+  });
+});
+
 describe("an email that came back", () => {
   async function sentOne() {
     const o = await paid();
@@ -415,26 +594,22 @@ describe("an email that came back", () => {
     owner(`update platform.customers set email = '${address()}' where id = '${o.customer}';`);
     expect((await mailsOf(o.order)).returned).toBeNull();
   });
-  it("what goes by itself goes there no more; a person may still press Send, after the question", async () => {
+  // What goes by itself to a customer: booking-mails.test.ts.
+  it("a person may still press Send, after the question", async () => {
     const o = await sentOne();
     await cameBack(o.id, [o.email]);
-    // Any kind that goes by itself, to that address: here the shop's own alert.
-    owner(`
-      update platform.locations set email = '${o.email}' where tenant_id = '${shop.id}';`);
-    try {
-      setShop(shop, "overdue_alert_days = '{1}'");
-      const out = await lateOut(26 * 60, await person(shop, { email: address() }));
-      await queueDue(shop, new Date());
-      expect((await run()).sent.filter((e) => e.to.includes(o.email))).toEqual([]);
-      expect(rowsOf(out.orderId)).toMatchObject([{ kind: "overdue_staff", status: "cancelled", last_error: "address_returned" }]);
-    } finally {
-      setShop(shop, "overdue_alert_days = '{}'");
-      owner(`update platform.locations set email = 'shop@example.test' where tenant_id = '${shop.id}';`);
-    }
     const now = (await offerOf(o.order, o.key))!;
     expect(await press(o.order, { key: o.key, email: o.email, last: now.last })).toEqual({ ok: false, reason: "already_sent" });
     await press(o.order, { key: o.key, email: o.email, last: now.last, again: true });
     expect((await run()).sent.map((e) => e.to)).toEqual([[o.email]]);
+  });
+  it("a passing one (a full mailbox) marks that email alone; a lasting one after it blocks the address", async () => {
+    const o = await sentOne();
+    await cameBack(o.id, [o.email], "returned", serviceClient(), false);
+    expect(await mailsOf(o.order)).toMatchObject({ returned: null, messages: [{ state: "returned", returned_why: "returned" }] });
+    expect(listed()).toBe("0");
+    await cameBack(o.id, [o.email]);
+    expect((await mailsOf(o.order)).returned).toBe("returned");
   });
   it("one shop's report is not another's", async () => {
     const o = await sentOne();

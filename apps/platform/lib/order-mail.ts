@@ -40,6 +40,9 @@ export type OrderMessage = {
   /** A paper's number, and which kind it is. */
   code: string | null;
   paper: PaperKindCode | null;
+  /** The paper went, or may have, and was canceled since; and the right one, if there is one. */
+  canceled: boolean;
+  instead: { key: string; kind: PaperKindCode; code: string } | null;
   state: Exclude<MailState, "offer" | "no_email">;
   returned_why: Returned | null;
   why: string | null;
@@ -62,6 +65,9 @@ export type LateMail = Omit<MailOffer, "refused"> &
     timezone: string;
     rentals: { product_name: string; plate: string | null }[];
   };
+
+/** The shop's own address (or, without one, those of owners and managers) sent an email back. */
+export type ShopMail = { to: string[]; why: Returned };
 
 /** What a press sends to the server. */
 export type SendRequest = { key: string; email: string; last: number | null; again: boolean };

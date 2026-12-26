@@ -3027,6 +3027,11 @@
       "try_again": "Someone else is working on this order. Nothing was sent: try again.",
       "no_answer": "No answer came back. Press Send again: the customer still gets it only once.",
       "sending_off": "Emails are switched off now. Nothing was sent.",
+      "other_customer": "This was made for another customer, so it can't be emailed. Nothing was sent.",
+      "to_check": "This has to be checked first. Nothing was sent.",
+      "no_email": "The customer has no email address any more. Nothing was sent.",
+      "no_reply_address": "Your shop has no email address for the customer's answer. Add it in Locations. Nothing was sent.",
+      "too_many_today": "Too many emails today. Try again tomorrow.",
       "other": "It could not be sent. Nothing was sent."
     },
     "top": {
@@ -3071,7 +3076,14 @@
       "address_changed": "The customer's address changed before it went.",
       "address_returned": "This address sent an earlier email back."
     },
-    "text": "Show the text"
+    "text": "Show the text",
+    "canceledSince": "Canceled since.",
+    "instead": "The right one now: {what}",
+    "shop": {
+      "returned": "An email to your shop's own address {email} came back, so alerts may not reach you.",
+      "complained": "{email}, your shop's own address, reported an email from us as spam, so alerts may not reach you.",
+      "change": "Change the address in Locations"
+    }
   },
   "Emails": {
     "item": "{product} ({plate})",
@@ -3330,7 +3342,8 @@
       "nothing_to_send": "There is no email to send for this order now.",
       "no_email": "The customer has no email address. Tell them another way.",
       "may_have_been_sent": "The last email may have arrived. Look at the order again before you send another.",
-      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again."
+      "keep_changed": "{amount} is paid too much now, not what the screen said. Nothing was kept: look at the order, then choose again.",
+      "too_many_today": "Too many emails today. Try again tomorrow."
     },
     "working": "Working…",
     "back": "Back",
