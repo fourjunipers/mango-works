@@ -1,4 +1,5 @@
 import type { FullChargeRules } from "@mango/core/rental-days";
+import type { DepositNumbers, DepositWord } from "./deposit-rule";
 /**
  * The order page's view model (docs/phase-3-plan.md §9, §9.1, §9.2): exactly
  * what the page shows, and nothing it has to work out. Stage 9 fills it from
@@ -93,9 +94,11 @@ export type RentalActionKey =
   /** A returned late rental: its late charge's price, at the same return time (CR3b). */
   | "change_late_charge"
   | "return_early"
-  | "cancel_rental"
   /** Before pickup: assign a bike, or change it for another of the same product. */
   | "assign_unit";
+
+/** What the X at the end of a line takes off the order: a bike with its extras, or one extra. */
+export type RemoveTarget = { rentalId: string; name: string; plate: string | null };
 
 export type RentalAction = {
   action: RentalActionKey;
@@ -223,6 +226,8 @@ export type LineView = {
    * stored snapshot: "Late 3 hours at ฿50/hour". Absent on any other line.
    */
   lateHours?: LateHours | null;
+  /** An extra that can be taken off by itself: on its first line that counts. */
+  remove?: RemoveTarget;
 };
 
 /** The hourly part-day of a late charge's line, as its snapshot stored it. */
@@ -261,6 +266,8 @@ export type RentalView = {
   /** The rental's lines, less void ones, as the read adds them up. */
   total: number;
   actions: RentalAction[];
+  /** It can be taken off the order: the X at the end of its line. */
+  remove?: RemoveTarget;
 };
 
 // ------------------------------------------------------------ money
@@ -312,9 +319,16 @@ export type PaymentEntry = {
 /** Paid, due now, due later and credit: shown once, in Payments (§9.2 › Layout). */
 export type PaymentsView = {
   paid: number;
-  dueNow: number;
-  dueLater: number;
   credit: number;
+  /** What the order still owes in all; below 0 when too much was paid. */
+  balance: number;
+  /**
+   * Each charge: its open part of its total, when the database calls it due,
+   * and the pickup it waits for (null: a bike of it went out, or it has
+   * none). What is due now and later is worked out from these in one place,
+   * takeSumOf() (lib/take-money.ts).
+   */
+  dues: { at: string; open: number; total: number; pickupAt: string | null }[];
   entries: PaymentEntry[];
 };
 
@@ -422,6 +436,19 @@ export function depositOwed(deposits: DepositView[]): boolean {
   return deposits.some((d) => depositStatus(d).owed);
 }
 
+/**
+ * The deposit in the order's sum (the deposit rule, plan section 13): the
+ * four numbers as the database gives them, the state as one word, and what
+ * the small grey line and "Give back" need.
+ */
+export type DepositSumView = DepositNumbers & {
+  word: DepositWord;
+  /** In hand beyond what is asked: offered as a word, never a debt. */
+  toGiveBack: number;
+  /** When the first deposit entry was taken or held; null with none. */
+  takenAt: string | null;
+};
+
 // ------------------------------------------------------------ cancel
 
 /** `orders.cancelled_by`: `system` is written only for an expired hold. */
@@ -490,6 +517,11 @@ export type OrderView = {
   totals: OrderTotals;
   payments: PaymentsView;
   deposits: DepositView[];
+  /**
+   * The deposit's line in the sum. Null when the database does not give the
+   * deposit rule's numbers yet (the app deployed before its migration).
+   */
+  depositSum: DepositSumView | null;
   cancel: CancelView | null;
   /**
    * The charge rules the order was made with (orders.charge_rules, fixed

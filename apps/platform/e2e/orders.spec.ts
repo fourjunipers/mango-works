@@ -12,15 +12,17 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
 import { acquireFileLock } from "./file-lock";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid, typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
+import { takeMoney } from "./take-money";
 import {
   addProduct,
   bangkokNow,
   BSR,
   bsrId,
   CLICK,
+  chooseBike,
   dayAfter,
   farDay,
   FAZZIO,
@@ -102,9 +104,7 @@ async function reserveOne(
   };
   await setWhen(page, "Return", back.date, back.time);
   if (unit)
-    await page
-      .getByLabel("Vehicle", { exact: true })
-      .selectOption({ label: unit });
+    await chooseBike(page, unit);
   return placeOrder(page, "Reserve");
 }
 
@@ -136,13 +136,8 @@ test("Phase 3 accept: full new → returned lifecycle in Playwright: new → res
   await shot(page, "order-reserved-en", info.project.name);
 
   await page.getByTestId("main-action").click();
-  const sheet = page.getByRole("dialog");
   // A deposit asked at pickup is kept apart; this test takes none.
-  const deposit = sheet.getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(sheet);
-  await sheet.getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
 
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("late-preview")).toContainText(/On time/);
@@ -151,13 +146,7 @@ test("Phase 3 accept: full new → returned lifecycle in Playwright: new → res
   await expect(status(page)).toHaveText("Returned");
 
   // What is owed is paid, then the order can be archived.
-  await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Take payment" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Record" })
-    .click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await takeMoney(page, [{ rental: "shown" }]);
   await page.getByTestId("main-action").click();
   await page
     .getByRole("dialog")
@@ -188,9 +177,7 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   await addProduct(page, FAZZIO);
   await setWhen(page, "Pickup", dayAfter(day, 2), "10:00");
   await setWhen(page, "Return", dayAfter(day, 4), "10:00");
-  await page
-    .getByLabel("Vehicle", { exact: true })
-    .selectOption({ label: "DEMO-015" });
+  await chooseBike(page, "DEMO-015");
   await expect(page.getByTestId("new-total")).toBeVisible();
   const reserve = page.getByTestId("new-reserve");
   await expect(page.getByTestId("line-free")).toHaveAttribute("data-short", "false");
@@ -223,8 +210,8 @@ test("Phase 3 accept: an overlap is refused with a clear message: in words, with
   await expect(refusal).toBeFocused();
   await expect(page).toHaveURL(/\/new-order$/);
   expect(first).toContain("/orders/");
-  // The line is counted again: who has the bike, and no Reserve to press.
-  await expect(page.getByTestId("line-free")).toContainText(`#${number} has it until`);
+  // The bikes are read again: the plate says who has it, and no Reserve to press.
+  await expect(page.getByTestId("bike-kept")).toContainText(`on #${number} until`);
   await expect(reserve).toBeDisabled();
 });
 
@@ -385,11 +372,10 @@ test("the deposit: asked once on a three-month rental, never owed once a hold en
       .click();
     await placeOrder(page, "Reserve");
     await expect(deposits).toHaveCount(2);
-    await page.getByRole("button", { name: "Cancel rental" }).first().click();
-    const cancel = page.getByRole("dialog");
-    // The deposit asked changes, so the dialog says it before Confirm.
-    await expect(cancel.getByTestId("cancel-deposit")).toContainText("→");
-    await cancel.getByRole("button", { name: "Cancel rental" }).click();
+    // Nothing is paid, and only the line's own deposit goes: no window.
+    await page.getByRole("button", { name: `Remove ${CLICK}` }).first().click();
+    await expect(page.getByTestId("line-removed")).toContainText("removed.");
+    await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByTestId("refusal")).toHaveCount(0);
     await expect(deposits).toHaveCount(1);
     await expect(deposits.first()).toHaveAttribute(
@@ -516,16 +502,7 @@ test("actions the database would refuse are hidden, and its refusal is said if r
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Pick up" })
-      .click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
     const moved = await db
       .from("rentals")
       .update({
@@ -633,13 +610,7 @@ test("a late return 'now' by staff who may not edit a return time is taken, with
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
 
     // "Now" only, late, the charge shown; Return takes it as it is.
     await page.getByTestId("main-action").click();
@@ -698,13 +669,7 @@ test("a late return with nothing more to pay is taken late, no charge, by staff 
       own.plates[0],
     );
     await page.getByTestId("main-action").click();
-    const deposit = page
-      .getByRole("dialog")
-      .getByRole("checkbox", { name: /Take the deposit now/ });
-    if (await deposit.isVisible()) await deposit.uncheck();
-    await typeReadings(page.getByRole("dialog"));
-    await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-    await expect(status(page)).toHaveText("Picked up");
+    await pickUpUnpaid(page);
 
     await page.getByTestId("main-action").click();
     const sheet = page.getByTestId("change-return");
@@ -751,13 +716,7 @@ test("Change late charge: a returned late rental's late charge is halved, the re
     own.plates[0],
   );
   await page.getByTestId("main-action").click();
-  const deposit = page
-    .getByRole("dialog")
-    .getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
   await page.getByTestId("main-action").click();
   await typeReadings(page.getByTestId("change-return"));
   await page.getByTestId("change-return").getByTestId("return-confirm").click();

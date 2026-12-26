@@ -7,6 +7,7 @@ import {
   orderViewFrom,
   type OrderViewRead,
 } from "./order-view-read";
+import { dueOf } from "../tests/due-of";
 
 const NOW = new Date("2026-11-26T03:00:00Z");
 
@@ -147,6 +148,64 @@ function read(more: Partial<OrderViewRead> = {}): OrderViewRead {
   };
 }
 
+
+describe("whose pickup a charge waits for", () => {
+  const later = "2099-01-05T03:00:00Z";
+  const sooner = "2099-01-02T03:00:00Z";
+  const pickups = (more: Parameters<typeof read>[0]) =>
+    orderViewFrom(read(more), NOW).payments.dues.map((d) => d.pickupAt);
+  const added = {
+    charges: [read().charges[0], { ...read().charges[0], id: "c2", kind: "addition" as const }],
+    money: {
+      ...read().money,
+      balance: 180000,
+      open: 180000,
+      charges: [read().money.charges[0], { ...read().money.charges[0], charge_id: "c2" }],
+    },
+  };
+  it("a bike added for a later day to an order that is out: its own, and the other's is due", () => {
+    const view = orderViewFrom(
+      read({
+        ...added,
+        rentals: [rental("r1", { stage: "out" }), rental("r2", { starts_at: later })],
+        lines: [line("l1", "c1", "r1"), line("l2", "c2", "r2")],
+      }),
+      NOW,
+    );
+    expect(view.payments.dues.map((d) => d.pickupAt)).toEqual([null, later]);
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 90000, dueLater: 90000 });
+  });
+  it("an extra waits with its bike", () => {
+    expect(
+      pickups({
+        ...added,
+        rentals: [
+          rental("r1", { stage: "out" }),
+          rental("r2", { starts_at: later }),
+          rental("x", { parent_rental_id: "r2", starts_at: later }),
+        ],
+        lines: [line("l1", "c1", "r1"), line("l2", "c2", "x")],
+      }),
+    ).toEqual([null, later]);
+  });
+  it("one charge for two bikes: the first pickup; none once one of them is out", () => {
+    const two = (stage: "reserved" | "out") => ({
+      rentals: [rental("r1", { starts_at: later }), rental("r2", { starts_at: sooner, stage })],
+      lines: [line("l1", "c1", "r1"), line("l2", "c1", "r2")],
+    });
+    expect(pickups(two("reserved"))).toEqual([sooner]);
+    expect(pickups(two("out"))).toEqual([null]);
+  });
+  it("a charge of no bike goes with the order: its first pickup, or none once something is out", () => {
+    const none = (stage: "reserved" | "out") => ({
+      rentals: [rental("r1", { starts_at: later, stage })],
+      lines: [line("l1", "c1", "r1", { rental_id: null })],
+    });
+    expect(pickups(none("reserved"))).toEqual([later]);
+    expect(pickups(none("out"))).toEqual([null]);
+  });
+});
+
 describe("displayStatus", () => {
   it("new is held; a booked order shows its derived state; anything else as stored", () => {
     expect(displayStatus("new", "new")).toBe("held");
@@ -221,11 +280,9 @@ describe("orderViewFrom", () => {
       when: "past",
       left: null,
     });
-    expect(view.payments).toMatchObject({
-      dueNow: 90000,
-      dueLater: 0,
-      paid: 0,
-    });
+    expect(view.payments.paid).toBe(0);
+    // Its pickup is tomorrow: due then, whatever day the order was made.
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 0, dueLater: 90000 });
     expect(view.main).toEqual({
       action: "pick_up",
       rentalId: null,
@@ -365,7 +422,7 @@ describe("orderViewFrom", () => {
     ]);
     expect(view.charges[1].status).toMatchObject({ when: "today" });
     expect(view.charges[2].status).toMatchObject({ when: "future" });
-    expect(view.payments).toMatchObject({ dueNow: 380000, dueLater: 380000 });
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 380000, dueLater: 380000 });
   });
 
   it("a month voided and issued again keeps its number; period lines take their charge's month", () => {
@@ -406,7 +463,8 @@ describe("orderViewFrom", () => {
     expect(
       view.charges.map((c) => (c.name.kind === "month" ? c.name.n : null)),
     ).toEqual([1, 2, 2, 3]);
-    expect(view.rentals[0].lines.map((l) => l.period?.n)).toEqual([1, 2, 2, 3]);
+    // Under Lines the month priced again is there once, with its number.
+    expect(view.rentals[0].lines.map((l) => [l.id, l.period?.n])).toEqual([["l1", 1], ["l2b", 2], ["l3", 3]]);
   });
 
   it("two long rentals picked up on different days: each numbers its own months", () => {
@@ -478,7 +536,7 @@ describe("orderViewFrom", () => {
     expect(
       view.totals.net + view.totals.vat.reduce((s, g) => s + g.amount, 0),
     ).toBe(90000);
-    expect(view.payments.dueNow + view.payments.dueLater).toBe(90000);
+    expect(view.payments.balance).toBe(90000);
     expect(view.deposits).toHaveLength(1);
     expect(depositStatus(view.deposits[0])).toEqual({
       key: "expired",
@@ -814,17 +872,20 @@ describe("stage 9: the menu's coupon and unarchive entries", () => {
       const view = orderViewFrom(
         read({
           order: { ...read().order, status, state: "reserved", channel } as OrderViewRead["order"],
-          rentals: [rental("1", { stage: status === "new" ? "held" : "reserved" })],
+          // Two bikes: the last one never has an X.
+          rentals: ["1", "2"].map((n) => rental(n, { stage: status === "new" ? "held" : "reserved" })),
         }),
         NOW,
       );
       return {
         more: view.more.map((m) => m.action),
         rental: view.rentals[0].actions.map((a) => a.action),
+        x: view.rentals.map((r) => r.remove !== undefined),
       };
     };
-    expect(of("new", "booking_page")).toEqual({ more: ["cancel_order"], rental: [] });
-    expect(of("new", "walk_in").rental).toEqual(["assign_unit", "change_dates", "cancel_rental"]);
+    expect(of("new", "booking_page")).toEqual({ more: ["cancel_order"], rental: [], x: [false, false] });
+    // "Cancel rental" is the X at the end of the line.
+    expect(of("new", "walk_in")).toMatchObject({ rental: ["assign_unit", "change_dates"], x: [true, true] });
     expect(of("booked", "booking_page")).toEqual(of("booked", "walk_in"));
   });
 
@@ -1344,7 +1405,7 @@ describe("credits after chained re-prices (issue 137)", () => {
     );
     expect(view.totals).toMatchObject({ listTotal: 90000, credits: -30000, total: 60000 });
     expect(view.rentals[0].lines.filter((l) => l.reversal)).toEqual([]);
-    expect(view.payments.dueNow).toBe(0);
+    expect(dueOf(view, NOW).dueNow).toBe(0);
   });
 
   it("guard: one re-price (฿540 paid, then ฿500): Credits −฿540, Subtotal ฿1,040, Total ฿500, no reversal", () => {
@@ -1389,7 +1450,8 @@ describe("credits after chained re-prices (issue 137)", () => {
     expect(view.totals.listTotal! + view.totals.credits!).toBe(view.totals.total);
     expect(view.rentals[0].total).toBe(54000);
     expect(sumOfShownLines(view)).toBe(view.totals.total);
-    expect(view.payments).toMatchObject({ dueNow: 0, dueLater: 0, paid: 54000 });
+    expect(view.payments.paid).toBe(54000);
+    expect(dueOf(view, NOW)).toEqual({ dueNow: 0, dueLater: 0 });
   });
 
   it("pin: the line that takes a credit back is flagged a reversal, and only that line", () => {
@@ -1910,5 +1972,257 @@ describe("an extra charge: is an older charge still open", () => {
     expect(extra.olderOpen).toBe(expected);
     // Only an extra charge is kept from the deposit by itself: nothing is said of another.
     expect(rent).not.toHaveProperty("olderOpen");
+  });
+});
+
+// The X at the end of a line (one-order-page.md, 19.2 to 19.4).
+describe("the X that removes a line", () => {
+  const helmet = (more: Partial<OrderViewRead["rentals"][number]> = {}) =>
+    rental("h1", { parent_rental_id: "r1", product_name: "Helmet", product_type: "gear", units: [], ...more });
+  const two = (more: Partial<OrderViewRead> = {}) =>
+    read({
+      rentals: [rental("r1"), helmet(), rental("r2", { product_name: "Honda CB500X" })],
+      lines: [
+        line("l1", "c1", "r1"),
+        line("l2", "c1", "h1", { kind: "extra", product_name: "Helmet", amount: 15000 }),
+        line("l3", "c1", "r2"),
+      ],
+      ...more,
+    });
+  const of = (r: OrderViewRead) => {
+    const view = orderViewFrom(r, NOW);
+    return {
+      bikes: view.rentals.filter((x) => x.remove).map((x) => x.id),
+      extras: view.rentals.flatMap((x) => x.lines.flatMap((l) => l.remove?.rentalId ?? [])),
+    };
+  };
+  const order = (over: Partial<OrderViewRead["order"]>) => ({ ...read().order, ...over });
+
+  it("each reserved, held or draft bike and each extra has one, with its name and plate", () => {
+    expect(of(two())).toEqual({ bikes: ["r1", "r2"], extras: ["h1"] });
+    for (const [status, stage] of [["new", "held"], ["draft", "draft"]] as const)
+      expect(
+        of(
+          two({
+            order: order({ status, state: status }),
+            rentals: two().rentals.map((r) => ({ ...r, stage })),
+          }),
+        ),
+        status,
+      ).toEqual({ bikes: ["r1", "r2"], extras: ["h1"] });
+    const [bike] = orderViewFrom(two(), NOW).rentals;
+    expect(bike.remove).toEqual({ rentalId: "r1", name: bike.productName, plate: bike.plate });
+    expect(bike.lines[1].remove).toEqual({ rentalId: "h1", name: "Helmet", plate: null });
+  });
+
+  it("a helmet that is free with the bike (฿0) has its X", () => {
+    const [l1, l2, l3] = two().lines;
+    expect(of(two({ lines: [l1, { ...l2, amount: 0 }, l3] })).extras).toEqual(["h1"]);
+  });
+
+  it("row 9: the only bike has none, whatever extras it has; the extra still has its own", () => {
+    expect(of(two({ rentals: [rental("r1"), helmet()] }))).toEqual({ bikes: [], extras: ["h1"] });
+    // A bike removed before doesn't count as another line.
+    expect(
+      of(two({ rentals: [rental("r1"), helmet(), rental("r2", { status: "canceled", stage: "canceled" })] })),
+    ).toEqual({ bikes: [], extras: ["h1"] });
+  });
+
+  it("rows 10 and 11: a bike that is out or back has none, nor have its extras; one still reserved beside it has", () => {
+    for (const stage of ["out", "returned"] as const) {
+      const [r1, h1, r2] = two().rentals;
+      expect(of(two({ rentals: [{ ...r1, stage }, h1, r2] })), stage).toEqual({ bikes: ["r2"], extras: [] });
+      expect(of(two({ rentals: [{ ...r1, stage }, { ...h1, stage }, { ...r2, stage }] })), stage).toEqual({
+        bikes: [],
+        extras: [],
+      });
+    }
+  });
+
+  it("an order from the booking page has none while it is held, and has them once it is reserved", () => {
+    const held = two().rentals.map((r) => ({ ...r, stage: "held" as const }));
+    for (const channel of ["booking_page", "marketplace", "api"] as const) {
+      expect(of(two({ order: order({ status: "new", state: "new", channel }), rentals: held })), channel).toEqual({
+        bikes: [],
+        extras: [],
+      });
+      expect(of(two({ order: order({ channel }) })), channel).toEqual({ bikes: ["r1", "r2"], extras: ["h1"] });
+    }
+  });
+
+  it("a canceled or archived order has none", () => {
+    for (const status of ["canceled", "archived"])
+      expect(of(two({ order: order({ status, state: status }) })), status).toEqual({ bikes: [], extras: [] });
+  });
+
+  it("an extra billed by the month has one X, on its first line that counts", () => {
+    const month = (id: string, isVoid: boolean) =>
+      line(id, "c1", "h1", { kind: "extra", product_name: "Helmet", void: isVoid });
+    const [bike] = orderViewFrom(
+      two({ lines: [line("l1", "c1", "r1"), month("old", true), month("m1", false), month("m2", false)] }),
+      NOW,
+    ).rentals;
+    expect(bike.lines.filter((l) => l.remove).map((l) => l.id)).toEqual(["m1"]);
+  });
+
+  it("what was removed is not listed, and the sums stay", () => {
+    const gone = { status: "canceled", stage: "canceled" as const };
+    const [r1, , r2] = two().rentals;
+    const paid = [
+      line("l1", "c1", "r1"),
+      line("l2", "c1", "h1", { kind: "extra", amount: 15000 }),
+      line("l4", "c2", "h1", { kind: "credit", amount: -14900 }),
+      line("l3", "c1", "r2"),
+    ];
+    const all = orderViewFrom(two({ lines: paid }), NOW);
+    const view = orderViewFrom(two({ rentals: [r1, helmet(gone), r2], lines: paid }), NOW);
+    expect(view.rentals[0].lines.map((l) => l.id)).toEqual(["l1"]);
+    // The helmet's own lines still count in the bike's sum: they are money.
+    expect(view.rentals[0].total).toBe(90100);
+    expect(view.totals).toEqual(all.totals);
+    const bikeGone = orderViewFrom(two({ rentals: [{ ...r1, ...gone }, helmet(gone), r2], lines: paid }), NOW);
+    expect(bikeGone.rentals.map((r) => r.id)).toEqual(["r2"]);
+    expect(bikeGone.totals).toEqual(all.totals);
+  });
+
+  it("a canceled order lists every line, as before", () => {
+    const view = orderViewFrom(
+      two({
+        order: order({ status: "canceled", state: "canceled" }),
+        rentals: two().rentals.map((r) => ({ ...r, status: "canceled", stage: "canceled" as const })),
+      }),
+      NOW,
+    );
+    expect(view.rentals.map((r) => r.id)).toEqual(["r1", "r2"]);
+    expect(view.rentals[0].lines).toHaveLength(2);
+  });
+});
+
+describe("old lines, made void by a new price, are not listed under Lines (Mark, 25 Dec 2026)", () => {
+  type Charge = OrderViewRead["charges"][number];
+  const charge = (id: string, total: number, more: Partial<Charge> = {}): Charge => ({
+    ...read().charges[0],
+    id,
+    total,
+    ...more,
+  });
+  const old = (id: string, chargeId: string, rentalId: string | null, more: Partial<OrderViewRead["lines"][number]> = {}) =>
+    line(id, chargeId, rentalId, { ...more, void: true });
+  const helmet = rental("h1", { parent_rental_id: "r1", product_name: "Helmet", product_type: "gear", units: [] });
+  const gone = { status: "canceled", stage: "canceled" as const };
+  const canceled = { ...read().order, status: "canceled", state: "canceled" };
+  const view = (more: Partial<OrderViewRead>) => orderViewFrom(read({ money: { ...read().money, charges: [] }, ...more }), NOW);
+  const listed = (v: ReturnType<typeof view>) => Object.fromEntries(v.rentals.map((r) => [r.id, r.lines.map((l) => l.id)]));
+  /** c0 was priced again as c1, at the same price or another. */
+  const charges = [charge("c0", 195000, { status: "void" }), charge("c1", 100000)];
+  const states = (v: ReturnType<typeof view>) => v.charges.map((c) => [c.id, c.status.kind === "void"]);
+
+  it("after the X the bike that stays has one line; Charges keeps the old charge", () => {
+    const v = view({
+      charges,
+      rentals: [rental("r1", gone), rental("r2")],
+      lines: [old("a1", "c0", "r1"), old("a2", "c0", "r2", { amount: 100000 }), line("b2", "c1", "r2", { amount: 100000 })],
+    });
+    expect(listed(v)).toEqual({ r2: ["b2"] });
+    expect(states(v)).toEqual([["c0", true], ["c1", false]]);
+    expect(v.rentals[0].total).toBe(100000);
+    expect(v.totals.total).toBe(100000);
+  });
+
+  it("other dates at another price: the bike's old line and its helmet's are gone; the sums and the days are the lines' in force", () => {
+    const now = [line("b1", "c1", "r1", { amount: 80000 }), line("b2", "c1", "h1", { kind: "extra", amount: 20000 })];
+    const before = [old("a1", "c0", "r1", { amount: 180000 }), old("a2", "c0", "h1", { kind: "extra", amount: 15000 })];
+    const all = { charges, rentals: [rental("r1"), helmet] };
+    const v = view({ ...all, lines: [...before, ...now] });
+    const without = view({ ...all, lines: now });
+    expect(listed(v)).toEqual({ r1: ["b1", "b2"] });
+    expect(states(v)).toEqual([["c0", true], ["c1", false]]);
+    expect(v.rentals[0].total).toBe(100000);
+    expect(v.totals).toEqual(without.totals);
+    expect(v.rentals[0].days).toBe(without.rentals[0].days);
+  });
+
+  it("every status of an order that goes on: held, draft, reserved, out, back and archived", () => {
+    const lines = [old("a1", "c0", "r1"), line("b1", "c1", "r1")];
+    for (const [status, stage] of [
+      ["new", "held"],
+      ["draft", "draft"],
+      ["booked", "reserved"],
+      ["booked", "out"],
+      ["booked", "returned"],
+      ["archived", "returned"],
+    ] as const)
+      expect(
+        listed(view({ charges, order: { ...read().order, status, state: status }, rentals: [rental("r1", { stage })], lines })),
+        `${status} ${stage}`,
+      ).toEqual({ r1: ["b1"] });
+  });
+
+  it("a canceled order lists them all, and so does one archived after its cancel", () => {
+    const lines = [old("a1", "c0", "r1"), line("b1", "c1", "r1"), old("a2", "c0", "h1", { kind: "extra" })];
+    for (const order of [canceled, { ...canceled, status: "archived" }])
+      expect(
+        listed(view({ charges, order, rentals: [rental("r1", gone), { ...helmet, ...gone }], lines })),
+        order.status,
+      ).toEqual({ r1: ["a1", "b1", "a2"] });
+  });
+
+  it("judged bike by bike: one whose lines are all void keeps them; what a removed helmet still has is no line of the bike", () => {
+    const v = view({
+      charges,
+      rentals: [rental("r1"), { ...helmet, ...gone }, rental("r2")],
+      lines: [
+        old("a1", "c0", "r1"),
+        line("h", "c1", "h1", { kind: "extra" }),
+        old("a2", "c0", "r2"),
+        line("b2", "c1", "r2"),
+      ],
+    });
+    expect(listed(v)).toEqual({ r1: ["a1"], r2: ["b2"] });
+  });
+
+  it("a bike removed with an extra charge typed for it: the charge stands under Other lines, so lines and total fit", () => {
+    const all = [...charges, charge("s0", 200, { kind: "staff_charge", status: "void" }), charge("s1", 50000, { kind: "staff_charge" })];
+    const typed = (id: string, chargeId: string, on: string, more = {}) =>
+      line(id, chargeId, on, { kind: "manual", product_id: null, product_name: null, amount: 50000, ...more });
+    const v = view({
+      charges: all,
+      rentals: [rental("r1", gone), rental("r2")],
+      lines: [old("a1", "c0", "r1"), typed("t0", "s0", "r1", { void: true }), typed("t1", "s1", "r1"), line("b2", "c1", "r2", { amount: 100000 })],
+    });
+    expect(listed(v)).toEqual({ r2: ["b2"] });
+    expect(v.looseLines.map((l) => l.id)).toEqual(["t1"]);
+    const sum = (of: { amount: number }[]) => of.reduce((s, l) => s + l.amount, 0);
+    expect(sum([...v.rentals.flatMap((r) => r.lines), ...v.looseLines])).toBe(v.totals.total);
+    // Typed for the helmet that was removed: with its bike, which counts it.
+    const h = view({
+      charges: all,
+      rentals: [rental("r1"), { ...helmet, ...gone }],
+      lines: [line("b1", "c1", "r1", { amount: 100000 }), typed("t1", "s1", "h1")],
+    });
+    expect(listed(h)).toEqual({ r1: ["b1", "t1"] });
+    expect(h.looseLines).toEqual([]);
+    expect(h.rentals[0].total).toBe(150000);
+    // A canceled order keeps it with its bike.
+    const c = view({ charges: all, order: canceled, rentals: [rental("r1", gone)], lines: [typed("t1", "s1", "r1")] });
+    expect([listed(c), c.looseLines]).toEqual([{ r1: ["t1"] }, []]);
+  });
+
+  it("extra charges typed by staff and lines on no bike stay as they are; a staff charge alone is no line in force", () => {
+    const staff = [charge("s0", 500, { kind: "staff_charge", status: "void" }), charge("s1", 700, { kind: "staff_charge" })];
+    const typed = [
+      old("t0", "s0", "r1", { kind: "manual", amount: 500 }),
+      line("t1", "s1", "r1", { kind: "manual", amount: 700 }),
+    ];
+    const loose = [old("x0", "c0", null, { kind: "fee" }), line("x1", "c1", null, { kind: "fee" })];
+    const v = view({
+      charges: [...charges, ...staff],
+      lines: [old("a1", "c0", "r1"), line("b1", "c1", "r1"), ...typed, ...loose],
+    });
+    expect(listed(v)).toEqual({ r1: ["b1", "t0", "t1"] });
+    expect(v.looseLines.map((l) => l.id)).toEqual(["x0", "x1"]);
+    expect(listed(view({ charges: [...charges, ...staff], lines: [old("a1", "c0", "r1"), ...typed] }))).toEqual({
+      r1: ["a1", "t0", "t1"],
+    });
   });
 });

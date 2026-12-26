@@ -121,6 +121,7 @@ export const reservedOrder: OrderView = {
   lastReturnAt: bkk("2026-12-05 09:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.lukas,
   rentals: [
     {
@@ -160,7 +161,6 @@ export const reservedOrder: OrderView = {
       actions: [
         { action: "pick_up" },
         { action: "change_dates" },
-        { action: "cancel_rental" },
       ],
     },
   ],
@@ -188,9 +188,9 @@ export const reservedOrder: OrderView = {
   },
   payments: {
     paid: 130000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 0,
+    balance: 0,
+    dues: [],
     entries: [
       {
         id: "pay-1050-1",
@@ -279,6 +279,7 @@ export const longRentalOrder: OrderView = {
   lastReturnAt: bkk("2027-01-26 10:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.priya,
   rentals: [
     {
@@ -354,9 +355,12 @@ export const longRentalOrder: OrderView = {
   },
   payments: {
     paid: 380000,
-    dueNow: 380000,
-    dueLater: 380000,
     credit: 0,
+    balance: 760000,
+    dues: [
+      { at: "2026-11-20T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
+      { at: "2099-01-01T03:00:00Z", open: 380000, total: 380000, pickupAt: null },
+    ],
     entries: [
       {
         id: "pay-1031-1",
@@ -404,6 +408,7 @@ export const returnedOrder: OrderView = {
   lastReturnAt: bkk("2026-11-25 12:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.tom,
   rentals: [
     {
@@ -536,9 +541,9 @@ export const returnedOrder: OrderView = {
   },
   payments: {
     paid: 310000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 0,
+    balance: 0,
+    dues: [],
     entries: [
       {
         id: "pay-1038-1",
@@ -633,6 +638,7 @@ export const canceledOrder: OrderView = {
   lastReturnAt: bkk("2026-12-04 09:00"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.sara,
   rentals: [
     {
@@ -698,9 +704,9 @@ export const canceledOrder: OrderView = {
   },
   payments: {
     paid: 60000,
-    dueNow: 0,
-    dueLater: 0,
     credit: 60000,
+    balance: -60000,
+    dues: [],
     entries: [
       {
         id: "pay-1044-1",
@@ -752,6 +758,7 @@ export const motoMangosOrder: OrderView = {
   lastReturnAt: bkk("2026-12-01 09:30"),
   holdExpiresAt: null,
   moneyAfterHoldAt: null,
+  depositSum: null,
   customer: customers.mei,
   rentals: [
     {
@@ -788,7 +795,7 @@ export const motoMangosOrder: OrderView = {
           amount: -8000,
         }),
       ],
-      actions: [{ action: "pick_up" }, { action: "cancel_rental" }],
+      actions: [{ action: "pick_up" }],
     },
   ],
   looseLines: [],
@@ -818,7 +825,7 @@ export const motoMangosOrder: OrderView = {
     taxInclusive: true,
     deposit: 300000,
   },
-  payments: { paid: 0, dueNow: 92000, dueLater: 0, credit: 0, entries: [] },
+  payments: { paid: 0, credit: 0, balance: 92000, dues: [{ at: "2026-11-20T03:00:00Z", open: 92000, total: 92000, pickupAt: null }], entries: [] },
   deposits: [
     {
       rentalId: "ren-1047-1",

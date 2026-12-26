@@ -64,14 +64,24 @@ const REVIEWED: Record<string, string> = {
   // ---- Extra charges typed by staff (20270101002950).
   "platform_private.add_staff_charge_core":
     "The core of add_staff_charge() and add_unit_charge(), which take no lock themselves: the order's row `for no key update` first, with nothing in hand (by the bike, the order of the hand-over it was sent with is read with no lock, since a reservation never changes its order, and whether it is still the bike's hand-over is asked under that row), then the bike's row `for key share` (class 3.2), then the charge, its line and its row (3.9). No advisory lock: no block moves.",
+  // ---- Signed agreements (20270101003720).
+  "platform_private.sign_agreement_core":
+    "The order's row `for no key update` first, with nothing in hand (class 3.1), then its customer's row `for key share` (3.6), read again; then the agreement's insert, after all of today's classes, whose keys take the shop's, the order's, the version's and the user's rows for key share. No advisory lock. platform.sign_agreement() takes none itself and answers try_again (root CLAUDE.md, Signed agreements).",
+
   "platform.void_staff_charge":
     "The order's row `for no key update` only, with nothing in hand; then the charge and its staff_charges row (3.9).",
+
+  // ---- The deposit's pencil (the deposit rule, 20270101003740).
+  "platform.set_order_deposit":
+    "The order's row `for no key update` first, with nothing in hand; then the order's own update and its rentals (3.7). No advisory lock: no block and no money moves.",
 
   // ---- The ledger: the order's row only (stage 3).
   "platform_private.record_payment":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_refund":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
+  "platform.refund_order":
+    "A refund in one step (20270101003750): the order's row `for no key update`, first and once, with nothing in hand; then record_refund(), store_charges() and apply_order_credit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
   "platform_private.record_deposit":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.record_chargeback":
@@ -181,7 +191,7 @@ const REVIEWED: Record<string, string> = {
     "Never waits. On a first try to another customer than the message names, that customer's row `for key share skip locked` (as the message's own key takes it next), then the one outbox row `for update skip locked`; read again under them. Busy: left for the next run. Customers before outbox rows, as merge_customers() (root CLAUDE.md, the outbox's sender).",
   // ---- Customer delete (20270101002900)
   "platform.anonymise_customer":
-    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, and the history rows of the customer and of those merged into them. No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
+    "No advisory lock. The shop's row, then the caller's user row, both `for key share`, then the ONE customer row `for update`, then that customer's files `for no key update nowait` in id order (file storage part 4, 20270101003620: a busy one answers try_again); then its writes: that row once, each file once with its log line, the history rows of the customer and of those merged into them, and their signed agreements, each once (20270101003720). No order, coupon, use or message (root CLAUDE.md, the Customer delete line).",
   // ---- File storage part 4 (20270101003620): the fourth guard
   "platform_private.files_customer_guard":
     "The file's customer `for key share`, then read in a new statement, before a new file's row or a file given to another customer. A send's start (start_upload()) holds that lock already when its insert gets here; the merge holds both customers when it moves a file. A finish, a delete by hand and the sweep change neither the record nor its kind, so they stop before the lock: nothing that holds only a file's row asks for a customer's.",
@@ -297,13 +307,18 @@ const REVIEWED: Record<string, string> = {
     "The file's row for no key update, then its update and the log line. Nothing else.",
   "platform.say_file_gone":
     "The file's row for no key update, then its update. Nothing else.",
+
+  // ---- Payment books (20270101003760).
+  "platform_private.level_payment":
+    "The order's row for no key update, then the page's row for no key update; under them the ledger's cores, which take the order's row again, and the red lines. A held online order is confirmed before either, through confirm_hold(), which takes its stock and unit locks, ends holding the order's row, and is reviewed above. payment-books-races.test.ts.",
 };
 
 /**
  * File storage's server-only functions stand in schema public (the building
  * plan, revision 2, section 3: anon gets no right on platform), so they are
  * read by a list of their own, the same way. They are the functions of
- * public that check the files secret; Moto Mangos' own functions there are
+ * public that check the files secret, and the payment books' that check the
+ * payments secret; Moto Mangos' own functions there are
  * not this list's.
  */
 const REVIEWED_PUBLIC: Record<string, string> = {
@@ -324,6 +339,10 @@ const REVIEWED_PUBLIC: Record<string, string> = {
   // File storage part 4 (20270101003620), the key change.
   "public.rekey_passport_numbers":
     "One customer's row at a time, `for no key update skip locked`, in id order, with nothing else in hand: a busy row is skipped and comes again. Then that row's one update. No advisory lock and no other row.",
+
+  // ---- Payment books (20270101003760).
+  "public.start_payment_page":
+    "The order's row for no key update, then the insert of the page's row. No advisory lock and no other row.",
 };
 
 const LOCKS =
@@ -384,7 +403,7 @@ describe("every function that takes locks is on the reviewed list (§4.4)", () =
 
   // File storage: the functions in schema public (their own list, above).
   it("schema public: no unreviewed lock taker; no stale line", () => {
-    const found = lockTakers("'public'", "and p.prosrc like '%require_files_secret%'");
+    const found = lockTakers("'public'", "and p.prosrc ~ 'require_(files|payments)_secret'");
     expect(
       found.filter((name) => !(name in REVIEWED_PUBLIC)),
       "takes locks but is not on the reviewed list",

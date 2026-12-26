@@ -28,6 +28,8 @@ import { pickedCustomerProblem, type CustomerProblem } from "@/lib/customer-prob
 import { customerCall } from "@/lib/customers-data";
 import type { CountLine } from "@/lib/free-count";
 import type { LineUnit } from "@mango/core/line-price";
+import type { Bike } from "@/lib/bike-list";
+import { readBikes } from "@/lib/bike-list-read";
 import { readFreeCounts, type CountAnswer } from "@/lib/free-count-data";
 import { requireMembership } from "@/lib/session";
 import { canBooking } from "@/lib/booking-permissions";
@@ -396,6 +398,47 @@ export async function freeForLines(
     reasonOfError(error as { code?: string; message: string }, "free count");
     return null;
   }
+}
+
+/** A model and the dates its bike is wanted for. */
+export type BikesWanted = { productId: string; pickupAt: string; returnAt: string };
+export type BikesAnswer = { ok: true; bikes: Bike[] } | { ok: false; reason: string };
+
+/**
+ * The bikes to choose from, for each model and dates asked: every bike of
+ * the model at the place, free or with what keeps it (lib/bike-list-read.ts).
+ * One call for all of them, answered in the same order. Null: not asked.
+ */
+export async function bikesForLines(
+  slug: string,
+  locationId: string,
+  wanted: readonly BikesWanted[],
+): Promise<BikesAnswer[] | null> {
+  const m = await member(slug);
+  if (!m || !UUID.test(locationId) || !Array.isArray(wanted) || wanted.length > 200) return null;
+  if (
+    !wanted.every(
+      (w) =>
+        UUID.test(w.productId) &&
+        Number.isFinite(Date.parse(w.pickupAt)) &&
+        Number.isFinite(Date.parse(w.returnAt)),
+    )
+  )
+    return null;
+  return Promise.all(
+    wanted.map(async (w): Promise<BikesAnswer> => {
+      const start = new Date(w.pickupAt);
+      const end = new Date(w.returnAt);
+      if (end <= start) return { ok: false, reason: "dates_invalid" };
+      const read = await readBikes(m.db, m.membership.tenant.id, {
+        product_id: w.productId,
+        location_id: locationId,
+        starts_at: start.toISOString(),
+        ends_at: end.toISOString(),
+      });
+      return read.ok ? read : { ok: false, reason: read.reason };
+    }),
+  );
 }
 
 /** Free counts of the shop's products at a place over the line's dates (search to add). */

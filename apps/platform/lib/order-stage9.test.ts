@@ -18,7 +18,6 @@ import {
   depositSourcesOf,
   holdRanOut,
   moneyAfterHold,
-  nothingReserved,
   revertChoices,
 } from "./order-page";
 import {
@@ -138,16 +137,18 @@ describe("refusals in words", () => {
     // The words of money sent again fit: canceled already stores nothing.
     expect(refusalMessageKey("no_answer", cancel)).toBe("no_answer_money");
     // On the page, its dialog closed: look first, there is nothing to press.
-    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer");
+    expect(refusalMessageKey("no_answer", { ...cancel, closed: true })).toBe("no_answer_cancel_closed");
     for (const m of [en, th])
-      for (const key of ["total_changed_cancel", "rental_canceled"])
+      for (const key of ["total_changed_cancel", "rental_canceled", "no_answer_cancel_closed"])
         expect(m.OrderActions.refusal, key).toHaveProperty(key);
     expect(refusals.isKnownRefusal("rental_canceled")).toBe(true);
   });
 
-  it("a payment, a refund or a deposit whose key was saved with another amount: said so, in its own words", () => {
-    for (const action of ["money", "take_money"] as const)
-      expect(refusalMessageKey("key_reused", { action }), action).toBe("key_reused_money");
+  it("a refund or a deposit whose key was saved with another amount: said so, in its own words", () => {
+    expect(refusalMessageKey("key_reused", { action: "money" })).toBe("key_reused_money");
+    // The payment window has read the order again: look at the new numbers.
+    expect(refusalMessageKey("key_reused", { action: "take_money" })).toBe("figures_changed");
+    expect(refusalMessageKey("figures_changed", { action: "take_money" })).toBe("figures_changed");
     // An extra charge keeps its own.
     expect(refusalMessageKey("key_reused", { action: "add_charge" })).toBe("key_reused");
     expect((en.OrderActions.refusal as Record<string, string>).key_reused_money).toBe(
@@ -167,6 +168,26 @@ describe("refusals in words", () => {
       expect(words.hold_expired_money).toBeTruthy();
       expect(words.hold_expired_money_online).toBeTruthy();
     }
+  });
+
+  it("after the X the words say removed, not canceled; Cancel order keeps its own", () => {
+    const x = { action: "cancel_rental" as const };
+    const reasons = ["not_cancellable", "rental_canceled", "total_changed", "status_changed", "hold_expired"] as const;
+    for (const reason of reasons) {
+      const key = refusalMessageKey(reason, x);
+      const words = (m: typeof en) => (m.OrderActions.refusal as Record<string, string>)[key];
+      expect(words(en), reason).toContain("remove");
+      expect(words(en), reason).not.toMatch(/cancel/i);
+      expect(words(th as unknown as typeof en), reason).toContain("ลบ");
+      expect(words(th as unknown as typeof en), reason).not.toContain("ยกเลิก");
+    }
+    // Cancel order answers it too.
+    expect(refusalMessageKey("not_cancellable")).toBe("not_cancellable");
+    expect(en.OrderActions.refusal.not_cancellable).toBe(
+      "This rental can't be canceled: it is out or returned, or the order is closed.",
+    );
+    expect(en.OrderActions.history.event).toMatchObject({ cancel_rental: "Removed from the order", cancel: "Order canceled" });
+    expect(th.OrderActions.history.event.cancel_rental).toBe("ลบออกจากคำสั่งซื้อ");
   });
 
   it("issue 233: a run-out hold and a changed status say what happened to this order after this action", () => {
@@ -503,13 +524,6 @@ describe("the order page's dialogs", () => {
       expect(moneyAfterHold({ status, moneyAfterHoldAt })).toBe(false);
   });
 
-  it("says that no vehicle is reserved when money is taken for a draft, and only then", () => {
-    expect(nothingReserved({ status: "draft" }, "payment")).toBe(true);
-    expect(nothingReserved({ status: "draft" }, "deposit_in")).toBe(true);
-    expect(nothingReserved({ status: "draft" }, "refund")).toBe(false);
-    for (const status of ["held", "reserved", "picked_up", "canceled"] as const)
-      expect(nothingReserved({ status }, "payment")).toBe(false);
-  });
 });
 
 // Issue 230 (and 133): a Confirm refused because what it would price is not

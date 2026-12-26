@@ -8,13 +8,14 @@
  * do (record_renewal).
  */
 import { expect as baseExpect, test } from "@playwright/test";
-import { typeReadings } from "./handover";
+import { pickUpButton, typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned } from "./own-fleet";
 import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   dayAfter,
   newCustomer,
   placeOrder,
@@ -61,9 +62,7 @@ test("a pickup with expired insurance shows the warning and still confirms", asy
   const from = bangkokNow(30);
   await setWhen(page, "Pickup", from.date, from.time);
   await setWhen(page, "Return", dayAfter(from.date, 2), from.time);
-  await page
-    .getByLabel("Vehicle", { exact: true })
-    .selectOption({ label: vehicle.plates[0] });
+  await chooseBike(page, vehicle.plates[0]);
   await placeOrder(page, "Reserve");
   await expect(status(page)).toHaveText("Reserved");
 
@@ -77,10 +76,8 @@ test("a pickup with expired insurance shows the warning and still confirms", asy
   await expect(box).toContainText("Expired 3 days ago");
 
   // A warning, not a block.
-  const deposit = dialog.getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
   await typeReadings(dialog);
-  const confirm = dialog.getByRole("button", { name: "Pick up" });
+  const confirm = pickUpButton(dialog);
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(status(page)).toHaveText("Picked up");

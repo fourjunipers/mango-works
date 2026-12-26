@@ -14,11 +14,14 @@ import type {
   RentalActionKey,
 } from "@/lib/order-view";
 import { isOnlineHold } from "@/lib/order-refusals";
+import { takeSumOf } from "@/lib/take-money";
 import { OrderCard } from "./bits";
 import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
 import { DepositCard } from "./deposit-card";
+import { DepositSum } from "./deposit-sum";
 import { useOrderFormat } from "./format";
+import type { LineRemoval } from "./line-remove";
 import { OrderHeader } from "./order-header";
 import { OrderLines, type LineDateEdit } from "./order-lines";
 import { OtherOrdersHoverCard } from "./other-orders";
@@ -103,9 +106,9 @@ export type OrderPageHandlers = {
   onRefund?: () => void;
   /** Keep what was paid too much. */
   onKeep?: () => void;
-  onTakeDeposit?: (rentalId: string) => void;
-  onTakeDepositTopUp?: (rentalId: string) => void;
   onSettleDeposit?: (rentalId: string) => void;
+  /** The deposit's pencil; given only to those who may change a price. */
+  onEditDeposit?: () => void;
   onOtherOrdersOpen?: (rentalId: string) => void;
   /** Extra charges typed by staff: a new one, one taken off, one kept from the deposit. */
   onAddCharge?: () => void;
@@ -135,9 +138,12 @@ export function OrderPageView({
   pending = false,
   banner,
   asideEnd,
+  agreement,
   rentalBelow,
   paperUnder,
   depositPapers,
+  removal,
+  linesNote,
 }: {
   order: OrderView;
   /** The shop's clock. */
@@ -158,11 +164,17 @@ export function OrderPageView({
   banner?: ReactNode;
   /** The sidebar's last sections (History). */
   asideEnd?: ReactNode;
+  /** Under the customer: the Agreement card. */
+  agreement?: ReactNode;
   /** Under each rental's lines: the Check-out / Check-in block. */
   rentalBelow?: (rental: RentalView) => ReactNode;
   /** The papers (components/papers): under each payment, and the deposit slips. */
   paperUnder?: (paymentId: string) => ReactNode;
   depositPapers?: ReactNode;
+  /** The X at the end of the lines; none without it. */
+  removal?: LineRemoval;
+  /** Under the lines: what was just removed. */
+  linesNote?: ReactNode;
 }) {
   const t = useTranslations("OrderPage");
   const [canceling, setCanceling] = useState(false);
@@ -211,11 +223,14 @@ export function OrderPageView({
             profile={customerProfile}
             onAdd={handlers.onAddCustomer}
           />
+          {agreement && <div className="mt-3 empty:hidden">{agreement}</div>}
         </div>
         <div className="@4xl:col-span-2 @4xl:row-start-2">
           <OrderLines
             order={order}
             rentalBelow={rentalBelow}
+            removal={removal}
+            note={linesNote}
             dateEdit={
               dateEdit
                 ? { ...dateEdit, stepMinutes: timeStepMinutes }
@@ -261,6 +276,7 @@ export function OrderPageView({
         <aside className="flex flex-col gap-3 @4xl:col-start-3 @4xl:row-span-3 @4xl:row-start-1 @4xl:gap-4">
           <PaymentsCard
             payments={order.payments}
+            sum={takeSumOf(order, now)}
             currency={order.currency}
             timeZone={order.timeZone}
             onTakePayment={handlers.onTakePayment}
@@ -278,12 +294,20 @@ export function OrderPageView({
             onRemove={handlers.onRemoveCharge}
             onKeepFromDeposit={handlers.onKeepFromDeposit}
           />
+          {/* The deposit rule (plan 13.5): the sum, from the database's numbers. */}
+          {order.depositSum && (
+            <DepositSum
+              sum={order.depositSum}
+              currency={order.currency}
+              timeZone={order.timeZone}
+              onEdit={handlers.onEditDeposit}
+              onTake={handlers.onTakePayment}
+            />
+          )}
           <DepositCard
             deposits={order.deposits}
             currency={order.currency}
             timeZone={order.timeZone}
-            onTake={handlers.onTakeDeposit}
-            onTakeTopUp={handlers.onTakeDepositTopUp}
             onSettle={handlers.onSettleDeposit}
             papers={depositPapers}
           />

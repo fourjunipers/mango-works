@@ -205,6 +205,8 @@ export async function confirmCancel(
   rentalId: string,
   shown: ShownCancel,
   send: ConfirmSend,
+  /** Sent by the X with no window: refused when there is something to say by now. */
+  unasked = false,
 ): Promise<Confirmed> {
   const built = await cancelFor(ctx, rentalId);
   if (!built.ok) {
@@ -217,6 +219,7 @@ export async function confirmCancel(
   }
   if (built.shown.pricedAs !== shown.pricedAs) return notSent("status_changed");
   if (!sameFigures(shown, built.shown)) return notSent("total_changed");
+  if (unasked && !built.atOnce) return notSent("total_changed");
   const { replace, charges, couponAmount, pricedAs } = built.repriced;
   const answer = await send("cancel_rental", {
     p_tenant_id: ctx.tenantId,
@@ -459,6 +462,13 @@ export type ShownSwap = {
   total: number;
   laterMonths: number;
   laterTotal: number;
+  /**
+   * The deposit's extra the window showed (the deposit rule): what is sent
+   * as "deposit_more". Null: the window showed none (a database from before
+   * the rule). Absent: a window from before the rule, which showed no such
+   * number: then none is sent, as before.
+   */
+  depositMore?: number | null;
 };
 
 /** How the order's prices were worked out: as a draft, or booked. */
@@ -606,15 +616,21 @@ export async function confirmSwap(
     p.unusedCredit !== shown.unusedCredit ||
     p.total !== shown.total ||
     p.laterMonths !== shown.laterMonths ||
-    p.laterTotal !== shown.laterTotal
+    p.laterTotal !== shown.laterTotal ||
+    // What is shown is what is stored, for the deposit too.
+    (shown.depositMore !== undefined &&
+      (p.deposit?.more ?? null) !== shown.depositMore)
   )
     return notSent("total_changed");
+  const request: Record<string, unknown> = { ...built.request };
+  // Not shown, not stored.
+  if (shown.depositMore === undefined) delete request.deposit_more;
   const answer = await send("swap_rental_unit", {
     p_tenant_id: ctx.tenantId,
     p_order_id: ctx.orderId,
     p_rental_id: rentalId,
     p_request: {
-      ...built.request,
+      ...request,
       priced_at: pricedAt.toISOString(),
       ...(checks.in ? { check_in: checks.in } : null),
       ...(checks.out ? { check_out: checks.out } : null),

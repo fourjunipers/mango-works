@@ -107,7 +107,6 @@ describe("a deposit: the method goes with money that changes hands, and with no 
     idempotency_key: id(2),
   };
   it.each([
-    ["deposit_in", undefined, { ...deposit, kind: "deposit_in", method: "cash" }],
     [
       "deposit_out",
       id(6),

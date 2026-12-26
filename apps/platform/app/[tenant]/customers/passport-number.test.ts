@@ -60,6 +60,8 @@ const { lockPassportNumber, readPassportNumber } = await import("@/lib/files/pas
 const ID = "00000000-0000-4000-8000-0000000000c1";
 const AT = "2026-12-22T03:00:00.123456+00:00";
 const NUMBER = "ZZ 987-6543";
+/** A locked number exactly as it is stored; anything else in a call stays to be searched. */
+const LOCKED = /[0-9a-f]{32}:v1\.k\d\.[\w-]+:k\d\.[0-9a-f]{64}/g;
 const key = (id: string) => `${id}:${randomBytes(32).toString("base64")}`;
 const FIRST = key("k1");
 const settings = (keys = FIRST) => {
@@ -94,7 +96,8 @@ beforeEach(() => {
 afterEach(() => {
   // Whatever a test did: no number was logged, and none went to the database as typed.
   expect(inspect(log, { depth: 9 })).not.toContain("987");
-  expect(JSON.stringify(state.rpc.mock.calls)).not.toContain("987");
+  // A locked number is random letters and digits, which now and then hold "987" by chance: those are left out.
+  expect(JSON.stringify(state.rpc.mock.calls).replace(LOCKED, "locked")).not.toContain("987");
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });

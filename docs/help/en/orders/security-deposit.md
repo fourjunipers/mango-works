@@ -21,8 +21,10 @@ Each rental has its amount and a status: **Not needed**, **Required at pickup, n
 
 Staff take a deposit as money (**Cash**, **Transfer** or **Other**). A deposit is never taken or given back by **Credit card**. A card hold can't be made from the order page today.
 
-1. **At pickup:** in the **Pick up** dialog, leave **Take the deposit now ({amount})** ticked, check the **Amount** and **Paid by**, and press **Pick up** (see [Pick up a rental](pick-up-a-rental.md)). The dialog says **"Asked once for this rental, never with later months."** Where nothing is asked it says **"No deposit is asked for."**
-2. **Not taken at pickup:** the status is **Not taken at pickup** and the rental has a **Take deposit** button. Press it. The **Take deposit** dialog starts at the deposit's amount. Check **Amount** and **Paid by**, add a **Note (optional)** if you like, and press **Record**.
+1. **Together with the rental:** press **Take payment** in the **Payments** box, or on the line about money in the **Pick up** dialog. The window has the rental and the deposit, both filled in. See [Take a payment on an order](take-a-payment.md).
+2. **The deposit alone:** press **Take deposit** in the **Security deposit** box. The same window opens. Empty **Rental**, choose how the deposit is paid, and press **"Take {amount} deposit"**.
+
+Picking up a vehicle never takes the deposit and is never refused because it isn't paid: the button in the **Pick up** dialog then says what is not paid.
 
 The deposit shows as **Charged**, **Taken as money**. The History shows **Deposit taken**. It is not a payment on the order. For the order's own payments, see [Take a payment on an order](take-a-payment.md).
 
@@ -43,7 +45,12 @@ If more is held than the order asks for now (a rental was cancelled after its de
 
 ## When a swap changes the deposit
 
-Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). The box doesn't show a top-up today.
+Swapping to a vehicle with a different deposit never moves deposit money (see [Swap a vehicle or change the bike](swap-a-vehicle.md)). When more is asked than was taken, the box has a button for the rest, for example **"Take {amount} more"**. It opens the payment window.
+
+## Good to know
+
+- **After an undo or a restore:** a card hold that was let go before it does not come back. If you still want a deposit, take it again yourself.
+- **Several vehicles on one order:** a deposit that was kept, or a card hold that was let go, can count for another vehicle on the same order. The books don't say which vehicle a deposit was for, so look at the box before you hand over the next vehicle.
 
 ## Common problems
 

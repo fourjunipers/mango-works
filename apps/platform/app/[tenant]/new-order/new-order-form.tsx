@@ -26,6 +26,7 @@ import {
   type NewOrderDraft,
   type PricedDraft,
 } from "@/lib/new-order-draft";
+import { keptOf, unitsOnOtherLines } from "@/lib/bike-list";
 import { holdUntil, saveState } from "@/lib/free-count";
 import type { CountAnswer } from "@/lib/free-count-data";
 import { searchKeys } from "@/lib/list-keys";
@@ -39,6 +40,7 @@ import {
   type PriceShown,
 } from "@/lib/new-order-price";
 import { cn } from "@/lib/utils";
+import { BikeWindow, LineBike, useBikeLists } from "./line-bike";
 import { LinePrice, RefusedLine, withUnread } from "./line-price";
 import { SaveButtons } from "./save-buttons";
 import {
@@ -55,13 +57,6 @@ export type NewOrderProduct = {
   id: string;
   name: string;
   type: "vehicle" | "gear" | "service";
-};
-
-export type NewOrderUnit = {
-  id: string;
-  name: string;
-  productId: string;
-  locationId: string;
 };
 
 type Failed = Extract<ActionResult, { ok: false }>;
@@ -82,7 +77,6 @@ export function NewOrderForm({
   currency,
   locations,
   products,
-  units,
   timeStepMinutes,
   holdMinutes,
   nowIso,
@@ -92,7 +86,6 @@ export function NewOrderForm({
   currency: string;
   locations: { id: string; name: string; timezone: string }[];
   products: NewOrderProduct[];
-  units: NewOrderUnit[];
   timeStepMinutes: number;
   holdMinutes: number;
   nowIso: string;
@@ -105,6 +98,7 @@ export function NewOrderForm({
 }) {
   const t = useTranslations("NewOrderForm");
   const tP = useTranslations("OrderPage");
+  const tB = useTranslations("BikeList");
   const router = useRouter();
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const location = locations.find((l) => l.id === locationId) ?? locations[0];
@@ -209,6 +203,26 @@ export function NewOrderForm({
     if (!short) return;
     return recountWhileShort(() => setCountRound((n) => n + 1), document, window);
   }, [short]);
+  // The bikes to choose from: of the line whose window is open, and of every
+  // line that names its bike, so that one no longer free says so before Reserve.
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const [plates, setPlates] = useState<Record<string, string | null>>({});
+  const bikes = useBikeLists(
+    slug,
+    locationId,
+    lines.filter(
+      (l, i) => byId.get(l.productId)?.type === "vehicle" && (l.unitId !== null || i === choosing),
+    ),
+    countRound,
+  );
+  const kept = lines.map((l, i) => {
+    const list = l.unitId === null ? undefined : bikes.of(l);
+    // Not read yet: only what the form itself knows.
+    const known = list?.ok
+      ? list.bikes
+      : [{ unitId: l.unitId ?? "", name: null, current: false, free: true, kept: null }];
+    return keptOf(known, l.unitId, unitsOnOtherLines(lines, i));
+  });
   const now = useNow(nowIso);
   const holdEnds = holdUntil(now, holdMinutes);
 
@@ -364,7 +378,10 @@ export function NewOrderForm({
           () => placeOrder(slug, draft, how, idempotency, shown),
           NO_ANSWER,
         );
-        if (answer.ok) router.push(`/${slug}/orders/${answer.orderId}`);
+        if (answer.ok)
+          router.push(
+            `/${slug}/orders/${answer.orderId}${how === "reserve" ? "?reserved=1" : ""}`,
+          );
         else {
           setFailed(answer);
           // The price changed since it was shown: priced again, and the
@@ -404,7 +421,11 @@ export function NewOrderForm({
             <select
               id="new-order-location"
               value={locationId}
-              onChange={(e) => setLocationId(e.target.value)}
+              onChange={(e) => {
+                setLocationId(e.target.value);
+                // A bike stands at one place: none of the last place's is offered here.
+                setLines((all) => all.map((l) => ({ ...l, unitId: null })));
+              }}
               className="h-11 rounded-md border border-input bg-card px-2 text-sm text-foreground sm:h-9"
             >
               {locations.map((l) => (
@@ -470,9 +491,6 @@ export function NewOrderForm({
                 {lines.map((l, i) => {
                   const product = byId.get(l.productId);
                   const vehicle = product?.type === "vehicle";
-                  const choices = units.filter(
-                    (u) => u.productId === l.productId && u.locationId === locationId,
-                  );
                   const amount = prices?.lines[i];
                   return (
                     <li
@@ -513,26 +531,13 @@ export function NewOrderForm({
                           <p className="font-semibold">{product?.name ?? "?"}</p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
                             {vehicle ? (
-                              <>
-                                <label htmlFor={`line-${i}-unit`} className="sr-only">
-                                  {t("unit")}
-                                </label>
-                                <select
-                                  id={`line-${i}-unit`}
-                                  value={l.unitId ?? ""}
-                                  onChange={(e) =>
-                                    update(i, { unitId: e.target.value || null })
-                                  }
-                                  className="h-11 max-w-56 rounded-md border border-input bg-card px-2 sm:h-9"
-                                >
-                                  <option value="">{t("anyUnit")}</option>
-                                  {choices.map((u) => (
-                                    <option key={u.id} value={u.id}>
-                                      {u.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </>
+                              <LineBike
+                                plate={l.unitId && (plates[l.unitId] ?? tB("noPlate"))}
+                                kept={kept[i]}
+                                slug={slug}
+                                timeZone={timeZone}
+                                onPress={() => setChoosing(i)}
+                              />
                             ) : (
                               <>
                                 <label className="flex items-center gap-1.5">
@@ -604,7 +609,8 @@ export function NewOrderForm({
                           <LineCount
                             // A line above it removed: never that line's count.
                             count={
-                              counted?.products[i] === l.productId
+                              // The plate chosen says itself why it can't be had.
+                              kept[i] === null && counted?.products[i] === l.productId
                                 ? (counted.answer?.lines[i] ?? null)
                                 : null
                             }
@@ -763,7 +769,7 @@ export function NewOrderForm({
           <SaveButtons
             saveable={!pending && saveable}
             customerMissing={!customer && lines.length > 0}
-            state={save}
+            state={{ ...save, can: save.can && kept.every((k) => k === null) }}
             // Past midnight the time alone would say the wrong day.
             holdEnds={
               f.date(holdEnds) === f.date(now.toISOString()) ? f.time(holdEnds) : f.when(holdEnds)
@@ -773,6 +779,23 @@ export function NewOrderForm({
           />
         </aside>
       </div>
+      {choosing !== null && lines[choosing] && (
+        <BikeWindow
+          name={byId.get(lines[choosing].productId)?.name ?? ""}
+          answer={bikes.of(lines[choosing])}
+          chosen={lines[choosing].unitId}
+          onOtherLines={unitsOnOtherLines(lines, choosing)}
+          slug={slug}
+          currency={currency}
+          timeZone={timeZone}
+          onPick={(bike) => {
+            if (bike) setPlates((all) => ({ ...all, [bike.unitId]: bike.name }));
+            update(choosing, { unitId: bike?.unitId ?? null });
+          }}
+          onAgain={bikes.readAgain}
+          onClose={() => setChoosing(null)}
+        />
+      )}
     </div>
   );
 }

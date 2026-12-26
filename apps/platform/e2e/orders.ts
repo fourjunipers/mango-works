@@ -1,3 +1,4 @@
+import { leavePayment } from "./take-money";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 import { serviceDb } from "./shop-settings";
@@ -79,6 +80,23 @@ export async function setWhen(
 ) {
   await page.getByLabel(`${label}: ${words.date}`).nth(nth).fill(date);
   await page.getByLabel(`${label}: ${words.time}`).nth(nth).selectOption(time);
+}
+
+/** The free bike with this plate in the open list of bikes: the button that takes it. */
+export const freeBike = (page: Page, plate: string) =>
+  page
+    .getByRole("dialog")
+    .getByTestId("bike-row")
+    .filter({ has: page.getByText(plate, { exact: true }) })
+    .getByRole("button");
+
+/** Chooses the bike of New order's (first) vehicle line by its plate, from the list. */
+export async function chooseBike(page: Page, plate: string) {
+  const choice = page.getByTestId("choose-bike").first();
+  await choice.click();
+  await freeBike(page, plate).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(choice).toHaveText(plate);
 }
 
 /** Adds a product on New order through "Search to add products". */
@@ -172,6 +190,8 @@ export async function placeOrder(
     await save.click();
   }
   await expect(page).toHaveURL(ORDER_PAGE, { timeout: 15_000 });
+  // A pickup within the hour: the payment window opened by itself.
+  await leavePayment(page);
   made.push(orderIdOf(page.url()));
   return page.url();
 }

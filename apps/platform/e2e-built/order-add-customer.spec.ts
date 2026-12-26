@@ -8,6 +8,7 @@ import { expect as baseExpect, test, type Locator, type Page } from "@playwright
 import { addPasswordUser } from "@mango/db/testing/password-user";
 import { withLocalStackDb } from "@mango/db/testing/stack-db";
 import { localeCookie } from "../i18n/config";
+import { leavePayment } from "../e2e/take-money";
 import { address, ownClientAddress } from "./steps";
 
 const expect = baseExpect.configure({ timeout: 15_000 });
@@ -144,6 +145,8 @@ async function without(page: Page, how: "hold" | "draft") {
     .getByRole("button", { name: how === "hold" ? /^Hold until / : "Save as draft" })
     .click();
   await expect(page).toHaveURL(new RegExp(`/${SHOP.slug}/orders/[0-9a-f-]{36}$`));
+  // The payment window opens by itself for a pickup that is now.
+  await leavePayment(page);
   await expect(page.getByTestId("order-status")).toHaveText(how === "hold" ? "Held" : "Draft");
   return page.url().split("/").at(-1)!;
 }
@@ -219,6 +222,7 @@ test("a phone: held without a customer, confirmed, Pick up says what is missing;
   await look(page, "1-order-without-customer");
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await leavePayment(page);
 
   // Pick up leads to the sheet, which says why.
   await page.getByTestId("main-action").click();
@@ -264,6 +268,7 @@ test("a draft: a known customer is found and added, then Reserve and pickup", as
   await expect(page.getByTestId("order-status")).toHaveText("Draft");
   await page.getByTestId("main-action").click();
   await expect(page.getByTestId("order-status")).toHaveText("Reserved");
+  await leavePayment(page);
   await pickUp(page);
 });
 

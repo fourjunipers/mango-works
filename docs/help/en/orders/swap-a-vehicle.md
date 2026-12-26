@@ -1,18 +1,18 @@
 ---
 title: Swap a vehicle or change the bike
-summary: Give a customer another vehicle while the rental is out (Swap vehicle), or choose which bike a booked rental gets before pickup (Change bike).
+summary: Give a customer another vehicle while the rental is out (Swap vehicle), or choose which bike a booked rental gets before pickup (press its plate).
 roles: [owner, manager, staff]
 keywords: [swap vehicle, change bike, change vehicle, replace bike, breakdown, bike broke down, new vehicle, assign bike, change plate, price difference, เปลี่ยนรถ, รถเสีย, เปลี่ยนคัน, เปลี่ยนทะเบียน, ส่วนต่างราคา]
 screens: [/[tenant]/orders/[id]]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Swap a vehicle or change the bike
 
-Two buttons on a rental line change the vehicle, at different times:
+A rental line lets you change the vehicle in two ways, at different times:
 
 - **Swap vehicle**: the rental is **Out** and the customer gets another vehicle from now on (a breakdown, or a different model). The rest of the rental is priced again, so there can be a difference to pay or to give back.
-- **Change bike**: the rental is not picked up yet and you choose which bike it gets, among free bikes of the same model. No money moves.
+- **The plate** on the line, or **Assign a bike**: the rental is not picked up yet and you choose which bike it gets, among free bikes of the same model. No money moves.
 
 Who can do this: owners, managers and staff. In **Swap vehicle**, the **Manual amount** choice needs the staff permission **Change a price**, and the choice **Refund it to the customer** needs **Refund money** (Shop settings › Orders, [Order settings](../shop-settings/order-settings.md)). Owners and managers always have both.
 
@@ -38,19 +38,27 @@ When the new vehicle costs the same, the dialog says **"Same price: only the veh
 
 ### The deposit
 
-A swap never moves deposit money. If the new vehicle's deposit is higher or lower, the dialog says so: **"The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here."** or **"The new vehicle's deposit is {amount} lower. Nothing is moved."** The **Security deposit** box doesn't show a top-up line or a **Take top-up** button today: note the amount and ask an owner or manager how the shop collects it. See [Take, give back or keep a security deposit](security-deposit.md).
+A swap never moves deposit money. If the new vehicle's deposit is higher or lower, the dialog says so: **"The new vehicle's deposit is {amount} higher. Take the top-up from the deposit card; it is never charged here."** or **"The new vehicle's deposit is {amount} lower. Nothing is moved."** When more is to pay, the **Security deposit** box has a button for it, for example **"Take {amount} more"**: it opens the payment window. See [Take, give back or keep a security deposit](security-deposit.md).
 
 ## Change bike
 
 1. Open the order and find the rental. It must be **Held** or **Reserved**, and a vehicle (a **Draft** holds no bike).
-2. Press **Change bike**. The dialog **Bike for {name}** shows **Now: {plate}**, or **No bike yet: the rental is short of one.**
-3. Under **Give it**, pick one of the free bikes by its plate. When the rental is short of a bike, **The best free one** is offered too.
-4. Press **Set bike**. The dialog says **"The same model costs the same: nothing is charged or credited."** The History shows **Vehicle assigned**.
+2. Press the plate on that line. A line without a bike says **Assign a bike** instead.
+3. The window **Bike for {name}** lists every bike of this model at this place. The free ones come first. The others are grey and say why: which order has the bike and until when, that it is out and when it is due back (**late** in red if that time has passed), or that it is **in the workshop**. Press the order number to open that order.
+4. Looking for one bike? Type part of its plate in **Search by plate**. Spaces and dashes don't matter.
+5. Press the bike you want. It is on the order at once and the window closes. The History shows **Vehicle assigned**. The same model costs the same: nothing is charged or credited.
+
+The bike that is on the order now has a tick. When the rental has no bike yet, **The best free one** stands on top and lets the system choose.
+
+On **New order** you choose a plate from the same list, for the dates you typed.
 
 ## Common problems
 
 - **"No other vehicle is free at this location until the return."** There is no vehicle to swap to.
-- **"No other bike of this model is free at this place for these dates."** **Change bike** has no free bike to offer.
+- **"None is free for these dates."** Every bike of this model at this place is taken. The grey rows say by what.
+- **"{plate} is no longer in the fleet. Choose another."** The order's bike was marked lost, sold or retired. Press a free one.
+- **"Somebody was faster. Choose another bike."** A colleague took that bike a moment ago. The list is up to date again and shows which order has it.
+- **"No answer came back. Press the bike again: that does no harm."** The connection dropped. Press the same bike again.
 - **"This vehicle is booked from {from} to {to} (order #{number})."** Another booking holds it. Pick another one.
 - **"That vehicle isn't active (in repair, or not in the fleet)."** and **"That vehicle was sold, retired or marked lost."** Pick another vehicle.
 - **"That vehicle is being changed by someone else. Try again."**

@@ -174,6 +174,9 @@ export const refusalReasons = [
   "invalid_amount",
   "note_needed",
   "key_reused",
+  // The payment window: somebody else took or changed something since it was
+  // read (take_order_money(), 20270101003740)
+  "figures_changed",
   "has_payments",
   "not_rented",
   "ask_owner_or_manager",
@@ -280,7 +283,7 @@ export type RefusalContext = {
     | "unit_charge"
     // A payment, a refund or a deposit, in its own dialog (lib/lost-answer.ts)
     | "money"
-    // Take payment, Take deposit
+    // The payment window (lib/take-money.ts)
     | "take_money";
   /** The order was booked online: a run-out hold cancels it, not drafts it. */
   online?: boolean;
@@ -325,6 +328,8 @@ export function refusalMessageKey(
   }
   if (reason === "status_changed" && action === "cancel_rental")
     return "status_changed_cancel";
+  // Cancel order answers it too, and keeps the reason's own words.
+  if (reason === "not_cancellable" && action === "cancel_rental") return "not_cancellable_line";
   // Its figures hold what is owed too: a payment moves them, not only a price.
   if (reason === "total_changed" && action === "cancel_rental") return "total_changed_cancel";
   // Issue 267: Change dates refuses the order's own coupon that no longer
@@ -338,15 +343,17 @@ export function refusalMessageKey(
   )
     return "coupon_not_valid_dates";
   // Its key is in the ledger with another amount: nothing more was saved now.
-  if (reason === "key_reused" && (action === "money" || action === "take_money"))
-    return "key_reused_money";
+  if (reason === "key_reused" && action === "money") return "key_reused_money";
+  // The payment window has read the order again by then: that is what to look at.
+  if (reason === "key_reused" && action === "take_money") return "figures_changed";
   if (reason === "no_answer") {
     if (action === "add_charge")
       return closed ? "no_answer_add_charge_closed" : "no_answer_add_charge";
     if (action === "unit_charge") return "no_answer_unit_charge";
-    if (action === "money") return "no_answer_money";
+    if (action === "money" || action === "take_money") return "no_answer_money";
     // Safe to press again as well: canceled already, and nothing is stored.
-    if (action === "cancel_rental" && !closed) return "no_answer_money";
+    // From the X, or its window closed meanwhile: the order is read again.
+    if (action === "cancel_rental") return closed ? "no_answer_cancel_closed" : "no_answer_money";
   }
   if (reason === "reason_needed" && action === "void_charge") return "reason_needed_void_charge";
   // The mechanic has no order to look at.

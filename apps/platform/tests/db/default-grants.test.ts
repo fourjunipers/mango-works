@@ -2356,7 +2356,7 @@ describe("the rental agreement's texts (20270101003400)", () => {
     ]);
   });
 
-  it("save_agreement_terms() is a signed-in person's alone (it checks the role itself); the rule and the guard are granted to nobody", () => {
+  it("the doors are a signed-in person's alone (each checks the role itself), the signed ones' too (20270101003720, 20270101003730); the inner parts, rules and guards are granted to nobody", () => {
     expect(
       lines(`
         select n.nspname || '.' || p.proname || ' '
@@ -2367,14 +2367,53 @@ describe("the rental agreement's texts (20270101003400)", () => {
           || ' | ' || p.prosecdef || ' ' || p.provolatile::text || ' '
           || coalesce(array_to_string(p.proconfig, ','), 'none')
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname in ('platform', 'platform_private') and p.proname like '%agreement%'
+        where n.nspname in ('platform', 'platform_private') and (p.proname like '%agreement%' or p.proname = 'order_has_cover')
         order by 1;
       `),
     ).toEqual([
       // name, anon, authenticated, service_role, PUBLIC | runs as owner, volatility, config
+      'platform.agreement_offer false true false false | true s search_path="",lock_timeout=6s',
+      'platform.agreement_view false true false false | true s search_path="",lock_timeout=6s',
+      'platform.mark_agreement_checked false true false false | true v search_path="",lock_timeout=6s',
+      'platform.order_agreements false true false false | true s search_path="",lock_timeout=6s',
       'platform.save_agreement_terms false true false false | true v search_path="",lock_timeout=6s',
+      'platform.sign_agreement false true false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreement_details false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_details_differ false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_hash false false false false | false i search_path="",lock_timeout=6s',
+      'platform_private.agreement_offer_core false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreement_strokes_problem false false false false | false i search_path="",lock_timeout=6s',
       'platform_private.agreement_texts_problem false false false false | false i search_path=""',
       'platform_private.agreement_versions_guard false false false false | true v search_path=""',
+      'platform_private.agreement_view_core false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.agreements_audit false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreements_guard false false false false | true v search_path="",lock_timeout=6s',
+      'platform_private.agreements_to_clean false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.order_has_cover false false false false | true s search_path="",lock_timeout=6s',
+      'platform_private.sign_agreement_core false false false false | true v search_path="",lock_timeout=6s',
+    ]);
+  });
+
+  it("agreements (20270101003720): nobody is granted anything on it, the server neither; row level security is on, with one policy that shows nothing", () => {
+    expect(
+      lines(`
+        select r || ' ' || coalesce(string_agg(p, ',' order by p)
+          filter (where has_table_privilege(r, 'platform.agreements', p)), 'none')
+        from unnest(array['anon', 'authenticated', 'service_role']) r,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        group by r order by r;
+        select 'PUBLIC ' || coalesce((select bool_or(a.grantee = 0) from aclexplode(c.relacl) a), false)
+          || ' | ' || c.relrowsecurity
+        from pg_class c where c.oid = 'platform.agreements'::regclass;
+        select p.polname || ' | ' || p.polcmd::text || ' | ' || pg_get_expr(p.polqual, p.polrelid)
+        from pg_policy p where p.polrelid = 'platform.agreements'::regclass;
+      `),
+    ).toEqual([
+      "anon none",
+      "authenticated none",
+      "service_role none",
+      "PUBLIC false | true",
+      "Nobody reads signed agreements directly | r | false",
     ]);
   });
 });

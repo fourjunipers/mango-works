@@ -56,6 +56,11 @@ describe("/api/papers/sample", () => {
 
   it("knows its samples' names and no other", async () => {
     expect((await ask("?name=12-agreement")).status).toBe(200);
+    // The rental agreement's, signed and to sign by hand.
+    for (const name of ["21-agreement-long-thai", "23-agreement-to-sign"]) {
+      const answer = await ask(`?name=${name}`);
+      expect(answer.headers.get("content-disposition")).toContain(`${name}.pdf`);
+    }
     expect((await ask("?name=../../etc/passwd")).status).toBe(404);
   });
 });

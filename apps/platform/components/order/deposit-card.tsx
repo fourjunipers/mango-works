@@ -39,16 +39,12 @@ export function DepositCard({
   deposits,
   currency,
   timeZone,
-  onTake,
-  onTakeTopUp,
   onSettle,
   papers,
 }: {
   deposits: DepositView[];
   currency: string;
   timeZone: string;
-  onTake?: (rentalId: string) => void;
-  onTakeTopUp?: (rentalId: string) => void;
   /** A deposit taken as money: give it back or keep it (stage 9). */
   onSettle?: (rentalId: string) => void;
   /** The deposits' slips (components/papers). */
@@ -75,8 +71,6 @@ export function DepositCard({
               }
               d={d}
               f={f}
-              onTake={onTake}
-              onTakeTopUp={onTakeTopUp}
               onSettle={onSettle}
             />
           ))}
@@ -91,15 +85,11 @@ function DepositRow({
   d,
   testId,
   f,
-  onTake,
-  onTakeTopUp,
   onSettle,
 }: {
   d: DepositView;
   testId: string;
   f: OrderFormat;
-  onTake?: (rentalId: string) => void;
-  onTakeTopUp?: (rentalId: string) => void;
   /** A deposit taken as money: give it back or keep it (stage 9). */
   onSettle?: (rentalId: string) => void;
 }) {
@@ -174,31 +164,6 @@ function DepositRow({
           >
             {t("settle")}
           </Button>
-        </div>
-      )}
-      {((s.key === "notTaken" && onTake) ||
-        (d.topUp !== null && d.topUp > 0 && onTakeTopUp)) && (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {s.key === "notTaken" && onTake && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-9 sm:h-7"
-              onClick={() => onTake(d.rentalId)}
-            >
-              {t("take")}
-            </Button>
-          )}
-          {d.topUp !== null && d.topUp > 0 && onTakeTopUp && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-9 sm:h-7"
-              onClick={() => onTakeTopUp(d.rentalId)}
-            >
-              {t("takeTopUp", { amount: f.money(d.topUp) })}
-            </Button>
-          )}
         </div>
       )}
     </li>

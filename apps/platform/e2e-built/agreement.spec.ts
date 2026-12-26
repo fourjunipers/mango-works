@@ -46,9 +46,9 @@ async function paste(html: string, text: string) {
   );
 }
 
-test("an empty page: it says it is not used yet and that the privacy notice is missing; the terms are needed", async () => {
+test("an empty page: it says that every save counts and that the privacy notice is missing; the terms are needed", async () => {
   await page.goto(address);
-  await expect(page.getByRole("note").first()).toContainText("It is not used yet");
+  await expect(page.getByRole("note").first()).toContainText("Every save counts at once");
   await expect(page.getByText("There is no privacy notice yet (English).")).toBeVisible();
   await expect(page.getByText("Nothing is saved yet.")).toBeVisible();
   await save();

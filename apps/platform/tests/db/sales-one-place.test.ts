@@ -85,6 +85,10 @@ const REVIEWED: Record<string, string> = {
   "platform.anonymise_customer":
     "Asks customer_order_money() which orders hold a deposit, owe or have credit, to refuse the delete or have it acknowledged. Writes no ledger row.",
 
+  // Signed agreements (20270101003730): a read that nothing calls yet.
+  "platform_private.agreements_to_clean":
+    "Asks customer_order_money() whether an order's money is settled, to say that an old agreement has to wait. In no figure. agreement-pdf.test.ts.",
+
   // The cash close.
   "platform_private.cash_moves":
     "Its own signs, for the drawer: sales-parity.test.ts, row by row.",
@@ -164,8 +168,10 @@ const REVIEWED: Record<string, string> = {
   // The writers: they add up one order to decide what may be written.
   "platform_private.record_payment": "Writes.",
   "platform.take_order_money":
-    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). No sum.",
+    "Looks up two rows by their keys, to know a request sent again; its two rows are written by record_payment() and record_deposit(). It compares what the window showed with order_balance() and order_deposits() and adds up nothing itself. take-order-money-shown.test.ts.",
   "platform_private.record_refund": "Writes; adds up what may be given back.",
+  "platform.refund_order":
+    "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
   "platform_private.record_chargeback":
@@ -177,6 +183,23 @@ const REVIEWED: Record<string, string> = {
   "platform_private.void_order_charges": "Moves money off voided charges.",
   "platform_private.take_free_parts":
     "Splits what is left of one payment by VAT rate.",
+
+  // Payment books (20270101003760): the routine that brings the ledger level
+  // with a payment provider. Every row is written by the cores above, so
+  // sales_moves() needs no change. None is read by a report.
+  "platform_private.provider_row":
+    "Finds the row with a provider's number. No sum.",
+  "platform_private.is_reversed": "Whether a row was undone. No sum.",
+  "platform_private.level_payment":
+    "Finds the payment a hold's money made, by its number. No sum.",
+  "platform_private.level_refund":
+    "Asks payment_money() and order_charge_money() how much of one payment can go back, as record_refund() judges it.",
+  "platform_private.level_dispute":
+    "Asks payment_money() what one payment has left, and reads one chargeback's own amount.",
+  "platform_private.level_arrivals":
+    "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
+  "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
+  "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
 
   // Order calls: one order's figures, to decide or to answer.
   "platform.swap_rental_unit": "One order's figures before and after.",
@@ -280,14 +303,14 @@ const PINNED: Record<string, string> = {
     "526c0506129d889af33524bbeb05d52c",
   "platform_private.order_balances(uuid)": "e4d500b94bd05e7372e7bf35bd606911",
   "platform_private.order_money_core(uuid,uuid)":
-    "0ecbc2877ddbd4efe769620715fe7cde",
+    "8d4d853d5fe078283545f6cdaab02202",
   "platform_private.payment_money(uuid,uuid)":
     "6353156d2baa5a4fbce479edc6541e6b",
   "platform_private.payment_vat(jsonb)": "f5121d0648b675203ba7d34d11c9ec40",
   "platform_private.record_chargeback(uuid,jsonb)":
     "de3d61945fb65fc639883e185c82fe53",
   "platform_private.record_deposit(uuid,jsonb,boolean)":
-    "19aa5a9f9d3d05f0d8121a45a9b650d4",
+    "dea27a0c4d319114520bc48b4e8eaa1d",
   "platform_private.record_payment(uuid,jsonb,boolean,uuid)":
     "c42b4a3faf2fb2ada3bbdf484743dc7b",
   // The refund rule (20270101003210): the same amount in all, on payments
@@ -339,6 +362,10 @@ function changed(lines: string[]): string[] {
 const CHECKS: Record<string, string> = {
   payments_amount_check: "9df63ccf21ac06a68877d7847b1a14db",
   payments_capture_kind_check: "f83a03741a1535524f16c059bb477335",
+  // The deposit rule (20270101003740): how much of what was asked a deposit
+  // entry covered, only on a deposit entry's row. No money that moved: a
+  // report's plus and minus are the row's amount, as before.
+  payments_deposit_covers_check: "9e3e07113d9c3cdb261e0338f26a7730",
   payments_deposit_method_check: "1b443db1431d985711ec0597f2ede131",
   payments_deposit_source_kind_check: "72d193730215444e06b203018b8a261a",
   // Papers 1.R: what a refund's invoice had left, only on a refund's row; a
@@ -537,8 +564,10 @@ describe("every kind of ledger row is decided", () => {
         where regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') ~* 'insert into platform\\.payments\\M';`).split(
         " ",
       ),
-    ).toEqual(
-      [
+    ).toEqual([
+      // A refund in one step (20270101003750): credit_applied rows only.
+      "platform.refund_order",
+      ...[
         "apply_order_credit",
         "keep_written_off_credit",
         "record_chargeback",
@@ -548,7 +577,7 @@ describe("every kind of ledger row is decided", () => {
         "record_reversal",
         "write_off_credit",
       ].map((n) => `platform_private.${n}`),
-    );
+    ]);
   });
 
   it("every line a row can be given is in the table of signs, or is 'nothing'", () => {

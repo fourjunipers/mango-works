@@ -35,6 +35,12 @@ import { isOnlineChannel, isOnlineHold } from "./order-refusals";
 import { rulesFromStored, type StoredChargeRules } from "@mango/booking/charge-rules";
 import { isLongSpan } from "@mango/core/booked-charges";
 import { rentalDays } from "@mango/core/rental-days";
+import {
+  depositToGiveBack,
+  depositWord,
+  type DepositCoverage,
+  type DepositMode,
+} from "./deposit-rule";
 import type {
   ChargeKind,
   ChargeName,
@@ -42,6 +48,7 @@ import type {
   ChargeView,
   DepositEvent,
   DepositEventType,
+  DepositSumView,
   DepositView,
   LineKind,
   LineView,
@@ -212,6 +219,19 @@ export type OrderViewRead = {
     required: { rental_id: string; amount: number }[];
     order_required: number;
     required_total: number;
+    /**
+     * The deposit rule (migration 20270101003740): which of the pencil's
+     * choices is on, what was covered once, what is still to pay, and what
+     * is in hand as money and as open card holds. Absent on a read from
+     * before it.
+     */
+    mode?: DepositMode;
+    covered?: number;
+    due?: number;
+    held?: number;
+    holds_open?: number;
+    /** What covers which bikes, for a window's sentence (lib/deposit-rule.ts). */
+    coverage?: DepositCoverage;
     taken: {
       mode: "hold" | "charge";
       /** What is still held of it (money or a card hold) to hand back. */
@@ -627,11 +647,40 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
 
   // Still the customer's to pay or confirm: the team is offered the cancel alone.
   const onlineHold = isOnlineHold({ channel: o.channel, status });
-  const rentals: RentalView[] = top.map((r) => {
-    const lines = oneLineForChange(
+  // The X at the end of a line (one-order-page.md, 19.2): cancel_rental()
+  // takes a rental, or one extra, that is not out or back, and never the
+  // last bike. An order from the booking page is canceled whole while held.
+  const removes =
+    status !== "archived" &&
+    status !== "canceled" &&
+    !(status === "held" && isOnlineChannel(o.channel));
+  const beforePickup = (r: OrderViewRead["rentals"][number]) =>
+    r.stage === "held" || r.stage === "draft" || r.stage === "reserved";
+  // What was removed is in History, not on a page of an order that goes on.
+  const hidesRemoved = status !== "canceled" && live.length > 0;
+  // Nor is a line that a new price made void, while its bike has one in force
+  // (Mark, 25 Dec 2026): Charges keeps it. What staff typed is no price of the bike.
+  const typed = (l: OrderViewRead["lines"][number]) => chargeKindOf.get(l.charge_id) === "staff_charge";
+  const withoutOld = (own: OrderViewRead["lines"]) => {
+    // Typed for an extra that was removed: the bike's sum counts it.
+    const kept = own.filter((l) => byId.get(l.rental_id!)?.stage !== "canceled" || (typed(l) && !l.void));
+    return kept.some((l) => !l.void && !typed(l)) ? kept.filter((l) => !l.void || typed(l)) : kept;
+  };
+
+  const rentals: RentalView[] = (hidesRemoved ? live : top).map((r) => {
+    const own = oneLineForChange(
       read.lines.filter((l) => topOf(l.rental_id) === r.id),
       r.id,
-    ).map(lineView);
+    );
+    const lines = (hidesRemoved ? withoutOld(own) : own).map(lineView);
+    if (removes && beforePickup(r))
+      for (const extra of read.rentals)
+        if (extra.id !== r.id && topOf(extra.id) === r.id && beforePickup(extra)) {
+          const first = own.find((l) => l.rental_id === extra.id && l.kind === "extra" && !l.void);
+          const shown = lines.find((l) => l.id === first?.id);
+          if (shown) shown.remove = { rentalId: extra.id, name: currentOf(extra).name, plate: null };
+        }
+    const plate = r.units[0]?.plate ?? r.units[0]?.label ?? null;
     const actions: RentalAction[] = [];
     if (status !== "archived" && status !== "canceled" && !onlineHold) {
       if (r.stage === "reserved") actions.push({ action: "pick_up" });
@@ -651,7 +700,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       if ((r.stage === "held" || r.stage === "reserved") && r.product_type === "vehicle")
         actions.push({ action: "assign_unit" });
       if (r.stage === "held" || r.stage === "draft" || r.stage === "reserved")
-        actions.push({ action: "change_dates" }, { action: "cancel_rental" });
+        actions.push({ action: "change_dates" });
       if (r.stage === "returned" && read.may.edit_return_time)
         actions.push({ action: "edit_return_time" });
       // A late return (CR3b): its late charge's price can be changed by a
@@ -676,7 +725,7 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       id: r.id,
       productId: r.product_id,
       productName: currentOf(r).name,
-      plate: r.units[0]?.plate ?? r.units[0]?.label ?? null,
+      plate,
       unitId: r.units[0]?.unit_id ?? null,
       unitStatus: r.units[0]?.status ?? null,
       stage: r.stage,
@@ -689,8 +738,12 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       returnedAt: r.returned_at,
       days: daysOfRental(r, read.lines, read.order),
       lines,
-      total: lines.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
+      // With the lines of an extra removed since: they are money.
+      total: own.filter((l) => !l.void).reduce((sum, l) => sum + l.amount, 0),
       actions,
+      ...(removes && beforePickup(r) && live.length > 1
+        ? { remove: { rentalId: r.id, name: currentOf(r).name, plate } }
+        : {}),
     };
   });
 
@@ -725,14 +778,24 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       ? total - (priceChanges ?? 0) + (coupon ?? 0) - (credits ?? 0)
       : null;
 
-  // Payments: due now and later from the open charges; never a deposit.
-  let dueNow = 0;
-  let dueLater = 0;
-  for (const m of read.money.charges)
-    if (m.status !== "void" && m.total > 0 && m.open > 0) {
-      if (Date.parse(m.due) <= now.getTime()) dueNow += m.open;
-      else dueLater += m.open;
-    }
+  // Payments: what is open on each charge, never a deposit. A charge waits
+  // for the first pickup of its own bikes, by its lines; one without a bike
+  // goes with the whole order.
+  const pickupOf = (chargeId: string): string | null => {
+    const tops = new Set(
+      read.lines.filter((l) => l.charge_id === chargeId).map((l) => topOf(l.rental_id)),
+    );
+    const own = live.filter((r) => tops.has(r.id));
+    const bikes = own.length > 0 ? own : live;
+    if (bikes.some((r) => r.stage === "out" || r.stage === "returned")) return null;
+    return bikes.reduce<string | null>(
+      (first, r) => (first && Date.parse(first) <= Date.parse(r.starts_at) ? first : r.starts_at),
+      null,
+    );
+  };
+  const dues = read.money.charges
+    .filter((m) => m.status !== "void" && m.total > 0)
+    .map((m) => ({ at: m.due, open: m.open, total: m.total, pickupAt: pickupOf(m.charge_id) }));
   const entries: PaymentEntry[] = read.payments.map((p) => ({
     id: p.id,
     kind: p.kind,
@@ -844,6 +907,46 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
         ? held
         : Math.max(0, held - asked.reduce((sum, a) => sum + a.amount, 0));
 
+  // The deposit's line in the sum (the deposit rule): the database's four
+  // numbers, never worked out again here. "More for …" names the vehicle put
+  // on the order last that is neither cancelled nor back: the one a bike
+  // change or an addition was about.
+  const dep = read.deposits;
+  let depositSum: DepositSumView | null = null;
+  if (dep.due !== undefined && dep.covered !== undefined) {
+    const heldMoney = dep.held ?? 0;
+    const holdsOpen = dep.holds_open ?? 0;
+    const numbers = {
+      mode: dep.mode ?? "bikes",
+      asked: dep.required_total,
+      covered: dep.covered,
+      inHand: heldMoney + holdsOpen,
+      due: dep.due,
+    };
+    const sumOf = (type: DepositEventType) =>
+      events.filter((e) => e.type === type).reduce((s, e) => s + e.amount, 0);
+    const asking = vehicles.filter(
+      (r) => r.stage !== "canceled" && r.stage !== "returned",
+    );
+    const newest = asking.at(-1);
+    depositSum = {
+      ...numbers,
+      word: depositWord({
+        ...numbers,
+        held: heldMoney,
+        holdsOpen,
+        taken: events.length > 0,
+        kept: sumOf("kept"),
+        refunded: sumOf("refunded"),
+        moreFor: newest ? currentOf(newest).name : null,
+      }),
+      toGiveBack: depositToGiveBack(numbers),
+      takenAt:
+        events.find((e) => e.type === "held" || e.type === "charged")?.at ??
+        null,
+    };
+  }
+
   // Actions (§9 "actions by status", §9.2 answer 10).
   const name = (r: (typeof top)[number] | undefined) =>
     vehicles.length > 1 && r ? currentOf(r).name : null;
@@ -946,7 +1049,14 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
       depositWaived: false,
     },
     rentals,
-    looseLines: read.lines.filter((l) => l.rental_id === null).map(lineView),
+    // With what staff typed for a bike that was removed since: it is still charged.
+    looseLines: read.lines
+      .filter(
+        (l) =>
+          l.rental_id === null ||
+          (hidesRemoved && typed(l) && !l.void && byId.get(topOf(l.rental_id) ?? "")?.stage === "canceled"),
+      )
+      .map(lineView),
     charges,
     totals: {
       listTotal,
@@ -961,12 +1071,13 @@ export function orderViewFrom(raw: OrderViewRead, now: Date): OrderView {
     },
     payments: {
       paid: read.money.paid,
-      dueNow,
-      dueLater,
       credit: read.money.credit,
+      balance: read.money.balance,
+      dues,
       entries,
     },
     deposits,
+    depositSum,
     cancel:
       o.status === "canceled" &&
       o.canceled_at &&

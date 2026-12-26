@@ -11,25 +11,19 @@ import type { SettledDeposit } from "./settle-deposit";
 
 export type RefundMoney = Money & { paymentId?: string | null; owedAgain?: number };
 
-/** Money as a dialog sent it: `kind` is the dialog's own. */
+/** Money as a dialog sent it: `kind` is the dialog's own. Money taken is lib/take-money.ts's. */
 export type MoneySent =
-  | { kind: "payment"; money: Money }
   | { kind: "refund"; money: RefundMoney }
-  | { kind: "deposit_in"; money: Money }
   | { kind: "deposit_settle"; money: SettledDeposit };
 
-/** What it was: "Take payment", "Give it back", … */
+/** What it was: "Refund", "Give it back", … */
 function useWhat() {
   const tM = useTranslations("OrderActions.money");
   const tD = useTranslations("OrderActions.deposit");
   return (sent: MoneySent) => {
     switch (sent.kind) {
-      case "payment":
-        return tM("paymentTitle");
       case "refund":
         return tM("refundTitle");
-      case "deposit_in":
-        return tM("depositTitle");
       case "deposit_settle":
         return tD(sent.money.kind);
     }

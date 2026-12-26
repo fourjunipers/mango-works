@@ -64,6 +64,7 @@ import {
   todaysView,
 } from "./order-reads";
 import { asServer } from "./sales";
+import { dueOf } from "../due-of";
 
 const staff = (t: TestTenant) => t.members.staff.db;
 const owner = (t: TestTenant) => t.members.owner.db;
@@ -515,7 +516,7 @@ describe("order_deposits: the deposit's own status (decision 37)", () => {
     // And the mapped page: due now plus due later is the balance, the
     // deposit is apart from both.
     const page = orderViewFrom(view as never, new Date());
-    expect(page.payments.dueNow + page.payments.dueLater).toBe(90_000);
+    expect(dueOf(page).dueNow + dueOf(page).dueLater).toBe(90_000);
     expect(page.totals.total).toBe(90_000);
     expect(page.totals.deposit).toBe(50_000);
     expect(page.deposits[0].events.map((e) => e.type)).toEqual([
@@ -1272,7 +1273,7 @@ describe("order_view: what the order page shows (OrderView)", () => {
     expect(view.charges[0]).toMatchObject({ kind: "booking", total: 80_000 });
     expect(view.charges[0].status).toMatchObject({ kind: "due", left: 30_000 });
     expect(view.payments.paid).toBe(50_000);
-    expect(view.payments.dueNow + view.payments.dueLater).toBe(30_000);
+    expect(dueOf(view).dueNow + dueOf(view).dueLater).toBe(30_000);
     expect(view.payments.entries.map((e) => e.amount)).toEqual([50_000]);
     expect(view.totals.total).toBe(80_000);
     expect(view.totals.deposit).toBe(30_000);
@@ -1685,11 +1686,11 @@ describe("the reads after a swap re-issues a long rental's later months (PR 102)
       );
     // The mark is on the old bike's lines since issue 333 (Mark, 20 Dec
     // 2026): the rental is named by its current bike, the new one.
+    // The voided months are not among the lines while the bike has one in
+    // force (Mark, 25 Dec 2026): Charges, above, keeps them with their numbers.
     expect(periods.sort()).toEqual(
       [
         "1 live other",
-        "2 void other",
-        "3 void other",
         "2 live own",
         "3 live own",
         "- live own",

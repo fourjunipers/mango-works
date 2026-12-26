@@ -7,7 +7,8 @@
  * Both sides come from the order as the page reads it (order_view()): as it
  * stands, and with the charges the re-price would send. Whole minor units.
  */
-import { depositAsked } from "./cancel-figures";
+import { depositAsked, type DepositRental } from "./cancel-figures";
+import type { DepositMode } from "./deposit-rule";
 
 /** The order as order_view() gives it, as far as this reads it. */
 export type SeenOrder = {
@@ -32,6 +33,8 @@ export type SeenOrder = {
     void: boolean;
   }[];
   charges: readonly { id: string; status: "open" | "void"; total: number; deposit?: number | null }[];
+  /** The database's own numbers: what is asked, and the pencil's choice. */
+  deposits?: { mode?: DepositMode; required_total: number };
 };
 
 /** A rental's lines for one product, one start and one VAT rate, added up. */
@@ -52,7 +55,12 @@ type Line = Omit<SeenLine, "name"> & { deposit: number };
 const at = (time: unknown) => (typeof time === "string" ? Date.parse(time) : null);
 const keyOf = (l: Omit<SeenLine, "name" | "amount">) => JSON.stringify([l.rentalId, l.productId, l.at, l.tax]);
 
-function seen(order: SeenOrder, charges: readonly number[], lines: readonly Line[]): ReserveSeen {
+function seen(
+  order: SeenOrder,
+  charges: readonly number[],
+  lines: readonly Line[],
+  rentals: readonly DepositRental[] = order.rentals,
+): ReserveSeen {
   const names = new Map(order.rentals.map((r) => [r.id, r.current_product_name ?? r.product_name]));
   const sums = new Map<string, SeenLine>();
   for (const { rentalId, productId, at, tax, amount } of lines) {
@@ -64,8 +72,9 @@ function seen(order: SeenOrder, charges: readonly number[], lines: readonly Line
     deposit: depositAsked(
       charges,
       lines.map((l) => ({ rental: l.rentalId, deposit: l.deposit })),
-      order.rentals,
-      new Set(order.rentals.filter((r) => r.status === "canceled").map((r) => r.id)),
+      rentals,
+      new Set(rentals.filter((r) => r.status === "canceled").map((r) => r.id)),
+      order.deposits?.mode,
     ),
     // A free line, or one taken back in full, is no figure to compare.
     lines: [...sums.values()].filter((l) => l.amount !== 0),
@@ -90,17 +99,19 @@ const stored = (order: SeenOrder, gone: ReadonlySet<string>): Line[] =>
 const depositsOf = (order: SeenOrder, gone: ReadonlySet<string>) =>
   order.charges.filter((c) => c.status !== "void" && !gone.has(c.id)).map((c) => Number(c.deposit ?? 0));
 
-/** The draft as the page shows it. */
-export const seenOf = (order: SeenOrder): ReserveSeen =>
-  seen(order, depositsOf(order, new Set()), stored(order, new Set()));
+/** The draft as the page shows it: the deposit is the database's own number. */
+export function seenOf(order: SeenOrder): ReserveSeen {
+  const now = seen(order, depositsOf(order, new Set()), stored(order, new Set()));
+  return order.deposits ? { ...now, deposit: Number(order.deposits.required_total) } : now;
+}
 
 /** The same with a re-price stored: a charge with no money on it goes, the ones sent come beside the rest. */
 export function seenAfter(
   order: SeenOrder,
   replace: readonly { charge_id: string; allocated: string }[],
   sent: readonly { deposit?: string; lines: readonly object[] }[],
-  /** The rentals by position: a sent line names its rental by that index. */
-  rentals: readonly { id: string }[] = order.rentals,
+  /** The rentals by position: a sent line names its rental by that index. With each one's own deposit. */
+  rentals: readonly DepositRental[] = order.rentals,
 ): ReserveSeen {
   const gone = new Set(replace.filter((r) => BigInt(r.allocated) === BigInt(0)).map((r) => r.charge_id));
   const added = sent.flatMap((c) =>
@@ -123,6 +134,7 @@ export function seenAfter(
     order,
     [...depositsOf(order, gone), ...sent.map((c) => Number(c.deposit ?? 0))],
     [...stored(order, gone), ...added],
+    rentals,
   );
 }
 

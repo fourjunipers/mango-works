@@ -15,13 +15,14 @@
  * skipped against a deploy preview.
  */
 import { expect as baseExpect, test } from "@playwright/test";
-import { typeReadings } from "./handover";
+import { pickUpUnpaid, typeReadings } from "./handover";
 import { demo } from "./helpers";
 import { ownVehicle, retireOwned, type OwnVehicle } from "./own-fleet";
 import {
   addProduct,
   bangkokNow,
   BSR,
+  chooseBike,
   dayAfter,
   newCustomer,
   orderIdOf,
@@ -106,7 +107,7 @@ test("issue 259: Return early across two VAT rates is refused in words, keeps th
   await addProduct(page, vehicle.name);
   await setWhen(page, "Pickup", start.date, start.time);
   await setWhen(page, "Return", end.date, end.time);
-  await page.getByLabel("Vehicle", { exact: true }).selectOption({ label: vehicle.plates[0] });
+  await chooseBike(page, vehicle.plates[0]);
   await expect(page.getByTestId("new-line-0-amount")).not.toHaveText("–");
   await page.getByTestId("new-line-0-price").click();
   await page.getByLabel("Price a day").fill("200");
@@ -116,11 +117,7 @@ test("issue 259: Return early across two VAT rates is refused in words, keeps th
   const orderId = orderIdOf(url);
   await expect(status(page)).toHaveText("Reserved");
   await page.getByTestId("main-action").click();
-  const deposit = page.getByRole("dialog").getByRole("checkbox", { name: /Take the deposit now/ });
-  if (await deposit.isVisible()) await deposit.uncheck();
-  await typeReadings(page.getByRole("dialog"));
-  await page.getByRole("dialog").getByRole("button", { name: "Pick up" }).click();
-  await expect(status(page)).toHaveText("Picked up");
+  await pickUpUnpaid(page);
   // Picked up at the booked start, as late-dialog.spec.ts does: the return
   // time below must not be before the pickup.
   const moved = await service()

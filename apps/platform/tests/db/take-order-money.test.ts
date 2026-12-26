@@ -7,7 +7,8 @@
  * the test asks today's two functions on a twin order and expects the same
  * answer: a change in the cores changes both sides here.
  *
- * Two at the same moment: take-order-money-races.test.ts.
+ * Two at the same moment: take-order-money-races.test.ts. The numbers the
+ * window showed (20270101003740): take-order-money-shown.test.ts.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -36,7 +37,7 @@ import {
 } from "./ledger";
 import { order, pickUp, runOut, statusOf, vehicle } from "./order-status";
 import { BANGKOK, brokenChecks, papers, papersList, switchOn } from "./papers";
-import { part, rowsOf, take, tookIt } from "./take-order-money";
+import { figuresOf, part, rowsOf, take, tookIt } from "./take-order-money";
 
 let shop: TestTenant;
 let other: TestTenant;
@@ -460,7 +461,7 @@ describe("one part refused: nothing is stored, and the answer names the part", (
         return jsonb_build_object('ok', false, 'reason', 'no_deposits_today', 'left', 7);
       end $f$;
       select set_config('request.jwt.claims', '{"sub":"${shop.members.staff.id}","role":"authenticated"}', true);
-      select 'answer ' || platform.take_order_money('${shop.id}', '${JSON.stringify(both(id))}'::jsonb)::text;
+      select 'answer ' || platform.take_order_money('${shop.id}', '${JSON.stringify(both(id, { shown: figuresOf(id) }))}'::jsonb)::text;
       select 'rows ' || count(*) from platform.payments where order_id = '${id}';
       select 'placed ' || count(*) from platform.payment_allocations where order_id = '${id}';
       rollback;`);

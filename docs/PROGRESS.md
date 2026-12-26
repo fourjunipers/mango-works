@@ -13,6 +13,19 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
+
+Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-4`, joined with the credit card (`20270101003740`); no PR yet. Migration `20270101003750`.
+
+- **`platform.refund_order(p_tenant_id, p_request)`**: a refund on a paid order in one call. The money is recorded as given back (by `record_refund()`, unchanged), the order costs less by one credit charge (kind `difference`, through `store_charges()`, unchanged), the paper is made as for any refund, and nothing is owed again. Staff only, on their own token; the server has no grant. One lock, the order's row. The request, the answers and the refusals: `mango-works-plans/refund-order.md`.
+- **Proven:** `store_charges()` takes a `difference` whose credit lines name no bike and no period (the plan's "Not proven", part R).
+- **An old screen (Mark, 25 Dec 2026):** the window sends what the order costs as it showed it (`total`, needed) and what is paid too much (`credit`, needed: giving back a part of it moves neither the lowering nor the total). Both are compared under the order's row, after the look for a request sent again; a difference stores nothing and answers `credit_changed` with `lowers`, `credit` and `total` as they are now. So the same refund pressed on two tablets is given once.
+- **Charge by charge:** `apply_order_credit()` sets a credit against the oldest open charge. `refund_order()` compares what stands open before and after, by charge and rate (`platform_private.order_open_parts()`), and where the trigger closed another charge than the one the refund opened it undoes that in `credit_applied` rows and sets the credit against the very charge. No existing function was created again.
+- **A kept deposit never lowers the order by itself**: without `payment_id` the lowering comes off the rental's payments, by named calls of `record_refund()`. What was paid too much goes back wherever it sits, a kept deposit included.
+- **By credit card (`terminal`)**: only with `payment_id` naming a payment that came by it, never more than it has left, never spread. Money paid too much that is not that payment's: `terminal_credit_elsewhere`, nothing stored.
+- **For the window:** where an older charge stood open, the order gets three `credit_applied` rows (placed, undone, placed). They move credit, not money, and the list of payments must not show them as money. New credit from a later change of dates goes to the oldest open charge again, as does a refund's credit when a charge it sits on is voided: the sum stays right, which charge is open can change.
+- **Decided for now (the smaller way):** `lowers` is needed in every request; a paper is not named in a first answer (papers are made at the end of the transaction), a repeat names it; a refund that cannot be stored with every charge open as before is refused (`open_changed`), not stored. No undo. No existing test's expectation changed; three lists got the new function (charge-writers, lock-takers, sales-one-place).
+
 ## Unexplained test failures
 
 Failures seen once and not explained. Each keeps its start instant where the test draws one, so it can be replayed with `TEST_START_DAY=<instant>`.
@@ -32,6 +45,36 @@ Failures seen once and not explained. Each keeps its start instant where the tes
 - **Seen once: new-stack database shard 10 of 11 took 2,342 s** (run 51336869590, 23 Dec; all passed). The next run took 459 s with the same counts: probably a slow CI machine.
 - **Explained, fixed by PR 358: `@mango/db` `src/auth/site-address-off.test.ts`, "changes nothing in sign-in, the proxy or the cookies"** (once locally, 22 Dec). The test compares the cookie expiry times of two calls, and the clock moved to the next second between them. Closed.
 
+## 25 Dec 2026: The payment window (branch `platform/payment-window`, not merged; stands on `platform/third-join`)
+
+Staff take the rental and the deposit in one window and one press, through `platform.take_order_money()`. No migration.
+
+- **The window**: `apps/platform/components/order/take-money.tsx`; its rules, pure, in `lib/take-money.ts`; its calls in `app/[tenant]/orders/[id]/use-take-money.ts` and `takeOrderMoney()` / `readTakeSum()` in `actions.ts`. It reads the order each time it opens and sends the two numbers it showed (`rental_open` is the order's balance, never below 0).
+- **Pick up takes no money** and is never refused for it: one line says what is to pay, the button says what is not paid. The deposit's second call after a pickup is gone.
+- **Gone**: the old payment and deposit windows. `recordDeposit()` only gives back or keeps. `RefundDialog` and `RefundForm` in `order-page-client.tsx` are the refund as it was, in one piece, for the refund window's build.
+- **Decisions to look at**: a pickup within 60 minutes counts as due now; after Reserve, and after a hold's Confirm, the window opens by itself for such a pickup (New order hands it on as `?reserved=1`, taken off the address at once); before the first pickup a booking is due later in the window, though the database calls it due when the order is made; money due later is filled in only when staff open the window themselves.
+- **After the review** (pay-window-4): a part taken of money due later leaves the window open with the rest, also after "Somebody else changed this order"; a month paid in full closes it and the next one is not offered. A rental is due at its own bike's pickup (`payments.dues[].pickupAt`, from the lines the page reads already), so a bike added for later to an order that is out waits for its day. The Payments card's "Due now" and "Due later" are `takeSumOf()`'s, the window's own: before the pickup a booking reads "Due later" there too, while the charge's own chip, the lists and the reports still go by the database's day. `takeOrderMoney()` refuses a deposit where none was to pay.
+- **Left out**: "Take payment" as the page's main button while money is due (section 2 of the plan) belongs to the page's own rebuild.
+- **Browser tests** open and press the window only through `apps/platform/e2e/take-money.ts`; its own are `e2e-built/payment-window.spec.ts`. The changed ones in `e2e/` ran in no browser here (they need Supabase): CI is their first run.
+- **Red before this branch, not fixed here** (seen on `third-join-2` as it is): `e2e-built/bike-list.spec.ts`, "the answer to the press is lost, the bike was not set": the second press doesn't close the list. `agreement-sign.spec.ts` was red there too (it looked for "Hold for", now "Hold until"): its test is corrected here.
+
+## 25 Dec 2026: the third join (branch `platform/third-join`, not merged)
+
+Seven finished parts on top of main (`7c16b82`, bundle 2): the payment books (`aee4380`, books-5), the signed agreement with its signing page and PDF (`9d0c89c`, signing-4), the X that removes a line (`2893d19`, remove-line-3), the deposit rule (`64cb2f3`, deposit-5), the bike list's screens (`0e6b16d`, bike-screen-2) the refund in one step (`ea401b0`, refund-4, `20270101003750`) and the payment window (`50123c8`, pay-window-4).
+
+- **Numbers** (was, is): signed agreements 3700, `20270101003720`; agreements to clean 3720, `...3730`; deposit rule 3745, `...3740`; payment books 3800, `...3760`.
+- **Built at the join: the X's window and Reserve follow the deposit rule.** Both added up the deposits on the price lines. So after the pencil, a bike change or a return they named another "Deposit asked", and the X another amount to give back, than the order has. `depositAsked()` (`lib/cancel-figures.ts`) now works as `deposits_required()` does; a change of one changes the other. `tests/db/remove-line-deposit.test.ts` compares the window with the order after the removal and with `depositAfter()`.
+- **Every writer of a deposit row** goes through `record_deposit()`, which writes `deposit_covers`; the payment books' holds too.
+- **Deleting a customer**: `anonymise_customer()` is the second join's text with the agreements' lines added, and papers 1.3's trigger `customers_erase_papers` is in place. `customer-delete-together.test.ts` deletes one customer who has a signed agreement, a photo, a passport number and a buyer's name on a paper, and looks for each; it is red without either half.
+- **The X and an order from the booking page that is still held**: no X, and no "Cancel rental" in the row's menu (`online_hold`).
+- **Tests whose expectation changed**: `order-view-read.test.ts` (the held order above); `order-display-333.test.ts` (its list of later migrations names the deposit rule, which makes `order_history()` again); `order-reads.test.ts` (a month voided by a swap is under Charges only: the X's "Old lines"); `expected-agreements.test.ts` (the hash of version 1's template files: the credit card added "terminal" to two of them; the 17 drawn samples are the same bytes). `passport-number.test.ts` looked for "987" in a random locked value too, which failed now and then; locked values are left out now.
+- **Who may call what**, before and after, on both stacks: no function that was there lost or gained a caller. Eight are made again (`anonymise_customer()` and the deposit rule's seven), 42 are new.
+- 578 functions, aggregate `cec639123c1587e610b553d9c78ca5b9` (counted as in the second join's section), line by line the same on a new stack and on a Supabase stack, both from nothing (160 migrations, and 7 more of the new stack alone).
+- **CI**: the new stack's database tests run in 17 parts (14 before) and the built apps' browser tests in 5 (4 before; `117:95:32:99:117`, 460 tests). On main's run 51803988401 part 12 of 14 took 14m12s: no file is to blame, that computer needed 1.6 times the usual time for nearly all of its files. The first browser part took 12m18s there. The weights are each file's middle time in four runs; the 19 new files have a computer's time, scaled, until a CI run is read.
+- **A test that looked for three digits**: `outbox-faults.test.ts` looked for "777" anywhere in an email to prove that it names no amount, and a random order id can hold it. It looks for the amount as it would be written now. The join's other new tests look for whole values.
+- **Browser tests on a computer:** `E2E_BUILT_PORT` must not end in 4: the Sentry filter takes `4/` and a long word for one of Google's sign-in codes, and `sentry.spec.ts` fails. In the bike list, a press within about 0.2 seconds of "No answer came back" is not taken (the list is being read again); its test waits for the list.
+- **Known, older than this join: a deposit "per order" can be halved when a bike is taken off.** The charge doesn't say whether the amount was fixed or a percentage; `bookedDepositSetting()` (`packages/core/src/booked-price.ts`) takes it for a percentage when it is an exact one of the price (฿3,000 on ฿2,400 is 125%). Taking off one of the two bikes then asks ฿1,500. The window says it before it happens.
+
 ## 25 Dec 2026: the second join (branch `platform/second-join`, not merged)
 
 One branch for the next seven sections, on top of the night join (its seventh round, `a8ca4fd`; main `97d3a06`): money rules (`dfdc476`, and `c5901dc`, money-3), sign-in and rights (`9f05165`), the rental and its deposit in one call (`ba94134`), credit card at the counter (`e9bf2d2`, counter-2), New order and the simpler order page (`d857500`), a customer's documents (`66c73aa`, photos-4) and the bike list's database half (`907d331`).
@@ -45,6 +88,29 @@ One branch for the next seven sections, on top of the night join (its seventh ro
 - **Known limit, older than this join:** once a part of a deposit was given back, the deposit card has no "Give back or keep" for the rest.
 - **CI:** the new stack's database tests run in 14 parts (12 before), split by the measured times of runs 51772180088 and 51798562795. The browser tests of the built apps are cut by time too: `handover.spec.ts` has a part of its own.
 - 536 functions, aggregate `b5917ea75adee79bc6d2a103638bcb2c`, line by line the same on a new stack and on a Supabase stack, both from nothing (155 migrations, and 7 more of the new stack alone). The sum here: the md5 of `schema.name(arguments) md5(body)` for each function of `platform`, `platform_private` and `public`, sorted, one a line, extensions left out; not the sum of the earlier sections. `database.types.ts` is what the CLI makes.
+
+## 25 Dec 2026: Payment books (branch `platform/payments-books`, not merged)
+
+- Part 1 of card payments, database only (`20270101003760`): a shop's account at a provider, our own row for each payment page, the server's three doors (`start_payment_page`, `payment_page`, `level_payment`) behind a secret of their own (`payments` in `server_secrets`), **the one routine that brings the ledger level with what the provider says**, and `payment_red_lines`, what a person has to look at. No provider's code, no screen, no timer. No function that was there before is created again.
+- The lock rules are in the root `CLAUDE.md` ("Payment books"). What isn't ours is not written; money that arrived always is.
+- **Left out, a change of another function each:**
+  - A booking paid in time but heard of after its hold ended is not made again: `reserve_core()` takes only a draft or an order that is still `new`. The payment is credit, with a red line of its own (`heard_too_late`).
+  - Paid twice and the *first* payment refunded at the provider: `record_refund()` refuses it (`refund_credit_first`), for a provider's refund too. A red line with the whole amount.
+- After the review: paid twice over two pages of one order is a red line; a hold, capture, release, chargeback or reversal that the ledger refuses is a red line and no longer blocks later answers; no page for a held order whose hold ends less than ten minutes after the page closes (`hold_too_short`).
+- **Open (part 6b):** a payment by link doesn't confirm a hold that staff made: the routine confirms online orders only.
+- **Known:** a refund that was done and then failed, when only the later answer is heard: the balance is the same, but the ledger has no refund and no reversal row.
+- `apps/platform` has `@mango/payments` as a dev dependency: the tests use the pretend provider. No new outside dependency.
+
+## 25 Dec 2026: the bike list, the screens (branch `platform/bike-list-screen`, not merged; stands on `platform/second-join` at `8bbaaaa`)
+
+Part H of the one order page (`one-order-page.md` §20) on the screens. No migration.
+
+- **On an order, before pickup:** the plate is a button that opens the list; a line without a bike says "Assign a bike". "Change bike" is gone from the button row, and so is the window's second button: one press sets the bike and closes. The calendar's drag onto another bike opens the same list at that bike.
+- **New order:** the same list for the dates typed, in place of the select. A chosen plate that is no longer free, or that another line has at an overlapping or touching time, turns grey with its reason and Reserve and Hold are off.
+- **The app works out nothing itself:** `lib/bike-list-read.ts` asks `unit_choices()`; the working-out in `lib/order-assign.ts` is gone, and New order no longer reads every bike of the shop. `tests/db/bike-list-screens.test.ts` presses every bike of a made-up fleet through the screens' own actions and holds "free" to the answers.
+- **What `unit_choices()` does not say** (worked round in the app, the function untouched): that the order's own bike is lost, sold or retired (it is simply not in the list), and that it is in the workshop (it comes as free). Both are read from the bike's status on the order.
+- **Known limit, from the database half:** with overbooking on, a bike kept back for an order saved short is free in New order's list and Reserve still refuses.
+- Browser tests: `e2e-built/bike-list.spec.ts` (375 and 1280 px; `BIKE_LIST_SHOTS=<folder>` keeps pictures). In `e2e/` the select is now `chooseBike()` in `e2e/orders.ts`.
 
 ## 25 Dec 2026: the bike list, database half (branch `platform/bike-list`, not merged; stands on `platform/booking-rules`)
 
@@ -60,6 +126,38 @@ Part H of the one order page (`one-order-page.md` §20.3). One new read, `platfo
 - Built: the documents block on the customer's page, the same photo field on Add customer and on an order, the passport number on the form, the page and the merge page, the merge's question which number stays, and what a delete takes with it. No migration. With file storage switched off for the site nothing of it shows.
 - **For a later database part: `merge_customers()` takes the choice of the passport number itself, in one step.** Today our server first saves the chosen number on the kept customer and then merges (`sendMerge()`, `lib/customer-merge-data.ts`). If the merge is then refused, the first number is put back; if that fails too, the page says that the number was changed and must be checked. If our server stops in between, or the answer to the save or to the merge is lost, the kept customer can hold the chosen number with nothing merged, and only the lost merge answer tells the person to look.
 - The help pages don't name the documents yet: they wait until file storage is switched on.
+
+## The X that removes a line (branch `platform/remove-line`, 25 Dec 2026, in review)
+
+Part I of the one-page order plan. App code only: no migration; `cancel_rental()` does the work as before.
+
+- **The X** at the end of a line takes the bike, or the helmet, off the order. It replaces "Cancel rental". Who has it: `lib/order-view-read.ts`. None on the only bike, on what is out or returned, or on a held order from the booking page (the rule for those comes with the booking page's join).
+- **At once, or a window**: one function, `goesAtOnce()` in `lib/remove-line.ts`. At once only when no money is or was on the order and nothing changes for what stays; the deposit asked may fall by exactly the line's own. In doubt the window comes. No undo (Mark).
+- **The server judges it again** when the line goes without a window (`confirmCancel(..., unasked)`): money that came in between is refused `total_changed`, and the window opens with the new figures.
+- **No answer**: the page says so and reads the order again. Pressed again, a line that is gone already is no error.
+- **Removed lines** are not on the page of an order that goes on; History has them. Their money still counts in the total.
+- **Old lines** that a new price made void are not under Lines while the bike has a line in force (Mark, 25 Dec 2026); Charges keeps them struck through. A canceled order lists every line.
+- **What stays is said in the window** (`leftBehind()`): a card hold with the deposit still asked, a charge typed by staff for the bike that goes (never at once; afterwards it stands under Other lines), and how much of a deposit taken as money goes back.
+- **Words:** after the X the refusals say "removed", and History says "Removed from the order", for old entries too. Cancel order keeps its own.
+- **Known and accepted:** a deposit or a card hold taken in the same split second as the X goes through without a window. Nothing is lost: the Deposit card shows it.
+- **Known:** a helmet of a bike that is out can't be removed.
+
+## 25 Dec 2026: The deposit rule (branch `platform/deposit-rule`, not merged)
+
+Part D of `one-order-page.md` (section 13). Migration `20270101003740` (it was 3745). `docs/platform/deposit-rule-functions.md` lists each function's change and the decisions written down.
+
+- **To pay for the deposit = asked, less the larger of covered and in hand, never below 0.** What was taken or held once is never due again; the deposit of an added or a dearer bike is. One place works it out: `order_deposits()` (`due`), passed on by `order_money_core()` (`deposit_due`) and `order_view()`. No order list, the Dashboard or Money owed counts it.
+- New columns: `orders.deposit_mode`, `rentals.deposit_asked`, `payments.deposit_covers`. Entries from before get their number in the migration; no order owes a deposit after it that did not before.
+- The pencil, `platform.set_order_deposit()`: each bike's own deposit, an own amount (shared over the bikes on the order now), or no deposit. For those who may change a price. History says who and how much.
+- A bike change sends the deposit's difference its window showed (`"deposit_more"`); a figure that changed meanwhile is `total_changed`, nothing sent; the database works the number out itself and refuses another.
+- After the review: a kept deposit covers its own bike and no later one; ended holds are each measured by themselves; "As set for the bikes" keeps a bike change; every deposit entry carries its "covers" number.
+- On today's order page only: the deposit's sum (its word, the amount to pay, "Asked … taken …", "Give back …") above the deposit card, the pencil's window, and one sentence in the swap and Add windows. The big page takes these components over. The old card's rows are as they were.
+- **A press from an old screen stores nothing twice** (Mark, 25 Dec): `take_order_money()` gets what the window showed (`shown`: `rental_open`, `deposit_due`), compares it under the order's row after the look for a request sent again, and answers `figures_changed` with both new numbers. Staff must send both. No screen calls it yet; today's own deposit window (`record_deposit()`) has no such check.
+- **A deposit per order or a percentage** counts as covered while any bike is out or reserved, also once the bike it was taken with is back or taken off.
+- **Known and accepted (Mark, 25 Dec):**
+  - A hold that was let go before an undo or a restore does not come back: it is taken again by hand.
+  - A kept or a released deposit can cover another bike on the same order, because the books don't say which bike a deposit was for.
+- **Known limits.** A deposit taken can't be undone in the ledger, only given back. Staff release no card hold in the app (the provider's release is reported by the server). The old deposit card still says "Not taken at pickup" under the sum's "Not yet received".
 
 ## New order: the free count and the pencil (branch `platform/new-order-fixes`, 25 Dec 2026, in review)
 
@@ -383,6 +481,51 @@ Not merged; on top of PR 388 (lost answers, merged) and PR 385 (agreement terms)
   - The photo field on iPhones before iOS 16.4; a deleted shop's "Still to delete" list; the lines for the SPEC.
 - **The platform's build no longer type-checks the tests** (25 Dec 2026). Netlify's build has about 2 GB for the check; with file storage and the agreement together it needed 2.5, and the preview failed with "JavaScript heap out of memory". `next build` now uses `apps/platform/tsconfig.build.json`, what the site ships (1.3 GB); `npm run typecheck` in CI goes on checking every file (`tests/build-typecheck.test.ts`).
 - **Tried with the real Google** (the sitting, `npm run drive-sitting`, 25 Dec 2026): old files open after access was removed and given again; a send under a deleted id is refused (400); the checksum comes every time. Google's page shows the Drive box not ticked, so Settings says to tick it.
+
+## 25 Dec 2026: rental agreement B1, the customer's page (branch `platform/signing-page`)
+
+Not merged; on top of A2. No migration, no change to a database function.
+
+- **What it is:** "Give to customer" on the order and in the pickup form opens `/[tenant]/orders/[id]/agreement` (folder `app/(customer)`, no menu): the customer reads, fills in and signs. Then "Staff: continue", and Check and save when a detail differs from the record. The Agreement card and the pickup line are `components/agreement/order-agreement.tsx`: they need only the shop, the order's id and `readOrderAgreements()`, so another order page can place them.
+- **Sign goes through `/api/agreement/sign`**, a route and not a server action, so an ended sign-in answers 401 and nothing typed is lost. The proxy lets exactly this address through; the route asks who is calling itself.
+- **"Nothing was signed" is said only when it is certain.** After a lost answer only the database's own answer settles it, because it looks up the key first.
+- **A hold that ran out** (signed-4) can't be signed: Give and the card say to reserve the order again; at Sign it comes as `order_changed` without an offer, which the route hands on as `hold_expired`.
+- **One order of the money lines, page and PDF:** `inDateOrder()` (`lib/agreement/line-order.ts`), because a long rental's months can be stored in any order (`same-order.test.tsx`).
+- **The date on the page goes on** by the server's time until Sign, so a page opened before midnight shows the day that is stored.
+- **The page's words are part of what is signed** (`lib/agreement/words/v2.ts`, pinned by its hash): other words are a new file and a new drawing version.
+- **Every save of the terms counts at once.** A shop has no way back to "no agreement" yet.
+- **Known limits:** "I have read it" is not stored apart (the page asks it, the database doesn't know it). The owner's line to Settings › Papers leads nowhere until the papers screens are joined. Deploy previews answer `wrong_address` to Sign unless their address is the site's own.
+- **Not here:** the link for the customer's own phone, photos, passport number, Google Drive.
+
+### Rental agreement: before the first real signature (go-live list)
+
+1. **`PAPERS_ENVIRONMENT` must be exactly `live` on the live site**, or TEST stands across every agreement's PDF (`lib/papers/live.ts`). Check it on one PDF.
+2. Korn has read the page's and the PDF's own Thai (`docs/platform/thai-review-products.md`): after the first real signature those words can't be edited, only replaced by a new drawing version.
+3. The page was tried on the shop's real tablet: signing, Back, reload, signing in again, and one Sign on the live address.
+
+## 25 Dec 2026: rental agreement C1, the signed agreement as a PDF (branch `platform/agreement-pdf`)
+
+Not merged; on top of A2. Migration `20270101003730_platform_agreements_to_clean.sql`.
+
+- **What it is:** `/[tenant]/orders/[id]/agreement/[agreement]/pdf`: a signed agreement by its id, or `to-sign` (`?language=en|th`), the order's own to print and sign by hand. Owner, manager and staff of that shop; anybody else gets "not found". Never stored or cached. The links `ShowAgreementPdf` and `PrintToSign` (`components/agreement/agreement-pdf-links.tsx`) stand on the Agreement card of the order.
+- **Drawing 2** (`agreements.drawing`) is `lib/papers/agreement/`, beside the numbered papers' version 1, which `tests/papers/expected-agreements.test.ts` holds letter for letter. **The words are the signing page's own** (`lib/agreement/words/v2.ts`, that branch's file byte for byte), so the paper says what the customer read; what only the paper says is in `words/pdf-v2.ts`, the countries' names in `words/countries-v2.ts`, each held by a hash. The "I have read it" tick of the notice isn't stored, so a signed paper doesn't claim it. A long rental's months are drawn by their dates, whatever order they are stored in. **Once a real agreement is signed, another look or other words are drawing 3.**
+- **It is drawn from what was signed, alone.** Who gave it and who checked it are left out: their names are read from today's profiles and would change the paper later.
+- **A letter our fonts have no shape for is printed as ◊**, and each page's foot says what that means. A nationality without a name in our list prints as its two letters.
+- **To sign by hand leaves nothing behind:** no row, nothing filled in of the customer, "not signed" on every page. What is signed on paper isn't in the system.
+- **Known:** Thai line breaks and local times are worked out while drawing, from Node's own word list and time zone tables. Another Node version could end a line one word earlier; it never changes a letter.
+- **The cleaning after 24 months only says what it would do** (`platform_private.agreements_to_clean()`): which agreements, since when, what would be emptied, or why it waits (order not finished, money open, deposit held). Nothing erases, nothing calls it, nobody may. **Open: the lawyer's answer on the 24 months, then Mark's word.** The erasing part then also needs a change of `agreements_guard()` and of the columns that may not be empty, and has to look at damage and fine cases once they exist (Phase 4).
+
+## 25 Dec 2026: rental agreement A2, the signed agreement in the database (branch `platform/signed-agreement`)
+
+Not merged; on top of file storage's customers part. Migration `20270101003720_platform_signed_agreements.sql`. No screen, and nothing calls it yet: the customer's page is part B1.
+
+- **What it is:** the table `platform.agreements` (a row exists only once it is signed) and five functions for owners, managers and staff: `agreement_offer()`, `sign_agreement()`, `agreement_view()`, `order_agreements()`, `mark_agreement_checked()`. Their cores in `platform_private` have no role check and are callable by nobody; the link, the PDF and the copy in Drive will use them.
+- **What is signed:** the order's half (shop, bikes, other things, every money line, total, deposit), the version of the terms and the language, the ticked sentences, the cover question with its answer, word for word; beside it name, nationality, phone, email, address and the strokes. Both parts have a hash that can be worked out again from the row alone.
+- **It never changes**, but for "checked" and what "Delete customer" erases: signature, phone, email, address and the random value of the hash. Name, nationality, content and hashes stay. `anonymise_customer()` is created again for it, with one new statement.
+- **Two places say what is on an order:** `order_view()` and `agreement_offer_core()`. `agreement-offer.test.ts` holds them together on twelve orders.
+- **A hold that ran out can't be given or signed**, an online order's or the shop's own: its bikes are free for others.
+- **`order_has_cover()` says no for every order** until the platform knows which product is damage cover. Only its inside changes then.
+- **The shared audit trigger must not be put on this table**: it writes whole rows, and the delete doesn't reach that history.
 
 ## 24 Dec 2026: rental agreement A1, Settings › Agreement (branch `platform/agreement-terms`)
 
