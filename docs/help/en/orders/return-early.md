@@ -4,7 +4,7 @@ summary: Record that the customer brought a vehicle back before the booked end, 
 roles: [owner, manager, staff]
 keywords: [return early, early return, bring back early, unused days, credit unused days, refund unused days, คืนรถก่อนกำหนด, คืนก่อนกำหนด, คืนรถเร็ว, วันที่ไม่ได้ใช้]
 screens: [/[tenant]/orders/[id], /[tenant]/settings/orders]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Return a vehicle early
@@ -42,6 +42,7 @@ A refusal shows inside the dialog.
 - **"That time is in the future."** and **"That time is before the pickup."**
 - **"A pickup or return time isn't on the shop's time step. Pick it again from the list."**
 - **"This return can't be recalculated: the rental's days were billed at different VAT rates. Keep the special price, or ask for help."** Choose **Keep the special price (the same % off) for the days used**.
+- **"The return is late by now, so there may be a late charge. Press Price again, then confirm."** The dialog was open for more than 10 minutes and the return became late meanwhile. Press **Price again** and check the late charge.
 - **"This price was worked out more than 30 minutes ago, so it may be out of date. Nothing was saved: press Price again to work it out for now, then confirm."**
 - **"The price changed after it was shown: a price, season, coupon or setting changed meanwhile. Nothing was saved: check the new price and confirm again."**
 - **"Someone else was changing this order. Nothing was saved: try again."**

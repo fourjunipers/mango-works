@@ -37,7 +37,7 @@ export function RefusalMessage({
   className?: string;
   /** A note while typing (the live price): neither scrolled to nor focused. */
   quiet?: boolean;
-} & RefusalContext) {
+} & Omit<RefusalContext, "why">) {
   const t = useTranslations("OrderActions.refusal");
   // Where the member is looking: on a phone the form above can be taller
   // than the screen, so the refusal is brought into view and takes the
@@ -68,7 +68,7 @@ export function RefusalMessage({
         ? t("unknown", words.values)
         : words.key === "look_at_readings"
           ? t("look_at_readings")
-          : t(refusalMessageKey(words.key, { action, online, status, closed, unread }), words.values);
+          : t(refusalMessageKey(words.key, { action, online, status, closed, unread, why: refusal.why }), words.values);
   return (
     <p
       ref={box}
