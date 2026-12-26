@@ -183,6 +183,7 @@ type Item = Pick<
 > & {
   payments: {
     id: string;
+    typed_wrong: boolean;
     received_at: string;
     recorded_by: string | null;
     order_id: string;
@@ -233,7 +234,7 @@ export async function getClose(
     supabase
       .from("cash_close_items")
       .select(
-        "id, business_date, bucket, amount, late, payments(id, received_at, recorded_by, order_id, orders(number)), cash_expenses(id, at, recorded_by, category, description, paid_by), cash_collections(id, at, recorded_by, collected_by, note)",
+        "id, business_date, bucket, amount, late, payments(id, typed_wrong, received_at, recorded_by, order_id, orders(number)), cash_expenses(id, at, recorded_by, category, description, paid_by), cash_collections(id, at, recorded_by, collected_by, note)",
         { count: "exact" },
       )
       .eq("tenant_id", tenantId)
@@ -286,6 +287,7 @@ export async function getClose(
       who: p?.recorded_by ?? null,
       order_id: p?.order_id ?? null,
       order_number: p?.orders?.number ?? null,
+      undone: p?.typed_wrong,
     };
   });
   rows.sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id));

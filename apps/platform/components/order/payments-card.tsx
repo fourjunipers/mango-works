@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { usePersonName } from "@/components/person-name";
 import { Button } from "@/components/ui/button";
@@ -11,11 +11,13 @@ import type {
   StaffChargeView,
 } from "@/lib/order-view";
 import type { TakeSum } from "@/lib/take-money";
+import type { Undoable } from "@/lib/undo-payment";
 import { cn } from "@/lib/utils";
 import { Chip, OrderCard, Plate } from "./bits";
 import { useChargeWords } from "./charge-words";
 import { useOrderFormat, type OrderFormat } from "./format";
 import { PaidTooMuch } from "./paid-too-much";
+import { UndoButton } from "./undo-payment";
 
 /** Kinds that take money back off the order: shown with a minus. */
 const outgoing: PaymentKind[] = ["refund", "chargeback", "credit_write_off"];
@@ -38,6 +40,8 @@ export function PaymentsCard({
   onRefund,
   paymentLink,
   paperUnder,
+  undoable = [],
+  onUndo,
   onKeep,
   tooMuchAbove = false,
   archived = false,
@@ -53,6 +57,9 @@ export function PaymentsCard({
   paymentLink?: ReactNode;
   /** One line under a payment: its paper (components/papers). */
   paperUnder?: (paymentId: string) => ReactNode;
+  /** Those that can be undone now: "Undo" stands on their own rows. */
+  undoable?: Undoable[];
+  onUndo?: (payment: Undoable) => void;
   /** Keep the money that was paid too much. */
   onKeep?: () => void;
   /** "Paid too much" stands at the top of the page already. */
@@ -61,6 +68,7 @@ export function PaymentsCard({
   archived?: boolean;
 }) {
   const t = useTranslations("OrderPage.payments");
+  const rowId = useId();
   const f = useOrderFormat(currency, timeZone);
   const open = sum.rentalNow + sum.rentalLater + sum.shown.depositDue > 0;
   return (
@@ -114,9 +122,13 @@ export function PaymentsCard({
         <ul>
           {[...payments.entries].reverse().map((p) => {
             const minus = outgoing.includes(p.kind);
+            const mayUndo = undoable.find((u) => u.id === p.id);
             return (
               <li key={p.id} className="border-t py-2 text-sm first:border-t-0">
-                <div className="flex justify-between gap-2">
+                <div
+                  id={`${rowId}-${p.id}`}
+                  className={cn("flex justify-between gap-2", p.undone && "text-muted-foreground")}
+                >
                   <span className="min-w-0">
                     {/* The one reversal by a person is a restore's: money kept
                         at the cancel, paid again (restore_money()). */}
@@ -130,12 +142,14 @@ export function PaymentsCard({
                       ` · ${t(`method.${p.method}`)}`}
                     <span className="block text-xs text-muted-foreground">
                       {f.when(p.receivedAt)}
+                      {p.undone && ` · ${t("undone")}`}
                     </span>
                   </span>
                   <span
                     className={cn(
                       "whitespace-nowrap tabular-nums",
                       minus && "text-destructive",
+                      p.undone && "line-through",
                     )}
                   >
                     {minus ? "−" : ""}
@@ -143,6 +157,9 @@ export function PaymentsCard({
                   </span>
                 </div>
                 {paperUnder?.(p.id)}
+                {mayUndo && onUndo && (
+                  <UndoButton rowId={`${rowId}-${p.id}`} onClick={() => onUndo(mayUndo)} />
+                )}
               </li>
             );
           })}

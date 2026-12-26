@@ -96,9 +96,10 @@ function ByMethod({ data, method }: Filtered) {
             key={row.method}
             label={t(`method.${row.method ?? "none"}`)}
             value={amount(row.net)}
-            sub={t("byMethod.moved", {
+            sub={t(row.undone ? "byMethod.movedUndone" : "byMethod.moved", {
               received: amount(row.received),
               refunded: amount(row.refunded),
+              undone: amount(row.undone),
             })}
           />
         ))}{" "}
@@ -151,6 +152,12 @@ function Deposits({ data, method }: Filtered) {
           label={t("deposits.given_back")}
           value={amount(deposits.given_back)}
         />{" "}
+        {deposits.undone !== 0 && (
+          <Figure
+            label={t("line.deposit_undone")}
+            value={amount(deposits.undone)}
+          />
+        )}{" "}
         {deposits.returned !== 0 && (
           <Figure
             label={t("deposits.returned")}
@@ -167,9 +174,10 @@ function Deposits({ data, method }: Filtered) {
           {deposits.by_method.map((row) => (
             <li key={row.method}>
               {t(`method.${row.method ?? "none"}`)}:{" "}
-              {t("deposits.moved", {
+              {t(row.undone ? "deposits.movedUndone" : "deposits.moved", {
                 taken: amount(row.taken),
                 back: amount(row.given_back),
+                undone: amount(row.undone),
               })}
             </li>
           ))}

@@ -387,6 +387,8 @@ describe("the writers of platform.order_charges (static)", () => {
       // it writes credit_applied rows, which set its own credit charge
       // against the very charges the refund opened.
       "platform.refund_order",
+      // A payment typed wrong, taken back (20270101003810).
+      "platform.undo_payment",
       "platform_private.apply_order_credit",
       "platform_private.keep_written_off_credit",
       "platform_private.record_chargeback",
@@ -409,14 +411,19 @@ describe("the writers of platform.order_charges (static)", () => {
         at(f.body, ledgerWrite),
       );
       // No advisory lock and no other row lock: the order's row is the
-      // only lock that can wait.
+      // only lock that can wait. undo_payment() alone takes a second row
+      // after it, its place's, to take turns with the cash close.
       expect(f.body, f.name).not.toMatch(
         /pg_advisory|lock_products|lock_units/,
       );
       expect(
         f.body.match(/\bfor (no key update|update|share|key share)\b/g),
         f.name,
-      ).toEqual(["for no key update"]);
+      ).toEqual(
+        f.name === "platform.undo_payment"
+          ? ["for no key update", "for no key update"]
+          : ["for no key update"],
+      );
     }
     // Each has the 6-second lock timeout, and so has every entry point.
     const timeouts = sql(`
@@ -427,7 +434,7 @@ describe("the writers of platform.order_charges (static)", () => {
           'record_refund', 'record_reversal', 'restore_money', 'write_off_credit'))
         or (n.nspname = 'platform' and p.proname in (
           'record_chargeback', 'record_deposit', 'record_payment', 'record_refund',
-          'record_reversal', 'refund_order', 'take_order_money', 'write_off_credit'))
+          'record_reversal', 'refund_order', 'take_order_money', 'undo_payment', 'write_off_credit'))
       order by 1;`).out.split("\n");
     expect(timeouts).toHaveLength(16);
     for (const line of timeouts) expect(line).toContain("lock_timeout=6s");
@@ -437,11 +444,11 @@ describe("the writers of platform.order_charges (static)", () => {
   // a signed-in user calls no function that writes charges or a ledger row,
   // nor any of the 14 that take a price, by their own token. The named
   // exceptions take no amount from the caller: revert_return and
-  // restore_order (point 7, "take no amount"), and the six payment
+  // restore_order (point 7, "take no amount"), and the seven payment
   // functions (take_order_money() calls two of them, refund_order() calls
-  // record_refund()), whose money staff counted (point 7, "not on the list":
+  // record_refund(), undo_payment() takes back a whole entry), whose money staff counted (point 7, "not on the list":
   // they stay on the user's own token).
-  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from nine named", () => {
+  it.runIf(NEW_STACK)("on the new stack authenticated may execute none of these writers and none of the price writers, apart from ten named", () => {
     const allowed = [
       "platform.record_deposit",
       "platform.record_payment",
@@ -452,6 +459,8 @@ describe("the writers of platform.order_charges (static)", () => {
       "platform.revert_return",
       // The rental and its deposit in one call (20270101003690).
       "platform.take_order_money",
+      // Takes no amount: the payment it names, whole (20270101003810).
+      "platform.undo_payment",
       // Takes no amount (20270101002950).
       "platform.void_staff_charge",
       "platform.write_off_credit",
@@ -467,6 +476,7 @@ describe("the writers of platform.order_charges (static)", () => {
       ...ledger.map((f) => `platform.${f}`),
       "platform.refund_order",
       "platform.take_order_money",
+      "platform.undo_payment",
       ...PRICE_WRITERS.map((f) => `platform.${f}`),
     ];
     const rows = sql(`

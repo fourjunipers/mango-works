@@ -36,6 +36,7 @@ export const CLOCKED = [
   "platform.record_cash_collection(uuid,jsonb)",
   "platform.void_cash_collection(uuid,uuid,text)",
   "platform.sales_cash_check(uuid,uuid,date)",
+  "platform.undo_payment(uuid,jsonb)",
 ] as const;
 
 export const CLOCK_READ = "clock_timestamp()";
@@ -144,7 +145,12 @@ export type Preview = {
   drawer_now: number | null;
   rows: PreviewRow[];
   dated_ahead: PreviewRow[];
-  other_takings: { method: string; received: number; refunded: number }[];
+  other_takings: {
+    method: string;
+    received: number;
+    refunded: number;
+    undone: number;
+  }[];
 };
 export type CloseAnswer = {
   ok: boolean;

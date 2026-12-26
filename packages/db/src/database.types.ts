@@ -2704,6 +2704,12 @@ isOneToOne: false
 "unarchive_order":
 { Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
                            },
+"undo_payment":
+{ Args: { "p_request": Json,"p_tenant_id": string }; Returns: Json
+                           },
+"undoable_payments":
+{ Args: { "p_order_id": string,"p_tenant_id": string }; Returns: Json
+                           },
 "unit_charge_target":
 { Args: { "p_tenant_id": string,"p_unit_id": string }; Returns: Json
                            },

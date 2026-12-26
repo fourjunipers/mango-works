@@ -48,6 +48,7 @@ import { DepositPencilDialog } from "@/components/order/deposit-pencil";
 import { LinePriceSaved } from "@/components/order/line-price-saved";
 import { SettleDepositDialog } from "@/components/order/settle-deposit";
 import { TakeMoneySheet, TakeNotice } from "@/components/order/take-money";
+import { UndoPaymentDialog } from "@/components/order/undo-payment";
 import { OrderSheet } from "@/components/order/sheet";
 import { nextAfterCancel, type AfterCancel } from "@/lib/after-cancel";
 import type { Renewal } from "@/lib/renewals";
@@ -98,6 +99,7 @@ import {
 } from "@/lib/refund-way";
 import { answered, NO_ANSWER } from "@/lib/no-answer";
 import { isPilotHidden } from "@/lib/pilot-hide";
+import type { Undoable } from "@/lib/undo-payment";
 import type { ChargeBike } from "@/lib/staff-charges";
 import { earlyStart, pickupStays } from "@/lib/pickup-refusal";
 import { nothingLeft, pickupSoon, takeSumOf, toPayNow } from "@/lib/take-money";
@@ -116,6 +118,7 @@ import {
   revertReturn,
   sendCanceledMail,
   unarchiveOrder,
+  undoPayment,
   unreserveOrder,
   voidStaffCharge,
   writeOffCredit,
@@ -141,6 +144,7 @@ type Dialog =
   | { kind: "write_off" }
   /** `keep`: the extra charge it was opened from, to keep what is open on it. */
   | { kind: "deposit_settle"; rentalId: string; keep?: ChargeView }
+  | { kind: "undo_payment"; payment: Undoable }
   | { kind: "deposit_pencil" }
   | { kind: "add_charge" }
   | { kind: "remove_charge"; chargeId: string }
@@ -150,7 +154,7 @@ type Dialog =
 
 /** The action a dialog sends, for a late refusal: the same one sent again takes it away. */
 const sends = (d: Dialog | ChangeOpen) =>
-  [d.kind, "step" in d && d.step, "chargeId" in d && d.chargeId, "record" in d && d.record.inspectionId, "rentalId" in d && d.rentalId]
+  [d.kind, "step" in d && d.step, "chargeId" in d && d.chargeId, "record" in d && d.record.inspectionId, "rentalId" in d && d.rentalId, "payment" in d && d.payment.id]
     .filter(Boolean)
     .join(":");
 
@@ -188,6 +192,7 @@ export function OrderPageClient({
   nowIso,
   depositSources,
   payments,
+  undoable,
   papers,
   canceledMail,
   bookedMailFailed,
@@ -219,6 +224,8 @@ export function OrderPageClient({
   nowIso: string;
   depositSources: DepositSource[];
   payments: RefundablePayment[];
+  /** What an owner or a manager can undo now. */
+  undoable: Undoable[];
   papers: OrderPapers;
   /** Where the mail about an online booking's cancel stands. */
   canceledMail: CanceledMail | null;
@@ -481,7 +488,7 @@ export function OrderPageClient({
   };
 
   /**
-   * A refund, or a deposit given back or kept. Until a sure answer comes the
+   * A refund, a deposit given back or kept, or a payment undone. Until a sure answer comes the
    * page keeps it: its dialog then shows it in place of the form, and the
    * next press sends the very same.
    */
@@ -563,6 +570,7 @@ export function OrderPageClient({
           )
         }
         depositHeld={depositHeld}
+        undoable={undoable}
         agreement={
           agreements && <AgreementCard {...agreement} onAddCustomer={addable ? () => setAdding("card") : undefined} />
         }
@@ -733,6 +741,7 @@ export function OrderPageClient({
             depositSources.length > 0 && order.status !== "archived"
               ? (rentalId) => setDialog({ kind: "deposit_settle", rentalId })
               : undefined,
+          onUndoPayment: (payment) => setDialog({ kind: "undo_payment", payment }),
           // The pencil: for those who may change a price, on an order that is
           // neither canceled nor archived (the database refuses the rest).
           onEditDeposit:
@@ -894,6 +903,25 @@ export function OrderPageClient({
         onClose={() => setDialog(null)}
         onConfirm={(money) => sendMoney({ kind: "deposit_settle", money })}
       />
+      {dialog?.kind === "undo_payment" &&
+        (lostAnswer ? (
+          <OrderSheet
+            open
+            onClose={() => setDialog(null)}
+            title={t(waitingShown?.sent.kind === "undo_payment" && waitingShown.sent.money.deposit ? "undo.whatDeposit" : "undo.what")}
+          >
+            {lostAnswer}
+          </OrderSheet>
+        ) : (
+          <UndoPaymentDialog
+            payment={dialog.payment}
+            currency={order.currency}
+            timeZone={order.timeZone}
+            pending={pending}
+            onClose={() => setDialog(null)}
+            onConfirm={(money) => sendMoney({ kind: "undo_payment", money })}
+          />
+        ))}
       <RevertDialog
         open={dialog?.kind === "revert"}
         order={order}
@@ -968,12 +996,27 @@ function sentAs(base: { slug: string; orderId: string }, sent: MoneySent) {
       return refundCredit(base, sent.money);
     case "deposit_settle":
       return recordDeposit(base, sent.money);
+    case "undo_payment":
+      return undoPayment(base, sent.money.paymentId, sent.money.idempotencyKey);
   }
 }
 
 /** The dialog of this money, opened again. */
-const dialogOf = ({ kind }: MoneySent): Dialog =>
-  kind === "deposit_settle" ? { kind, rentalId: "" } : { kind };
+function dialogOf(sent: MoneySent): Dialog {
+  switch (sent.kind) {
+    case "refund":
+      return { kind: "refund" };
+    case "deposit_settle":
+      return { kind: "deposit_settle", rentalId: "" };
+    case "undo_payment": {
+      const { paymentId, deposit, amount, method, receivedAt, hasPaper } = sent.money;
+      return {
+        kind: "undo_payment",
+        payment: { id: paymentId, kind: deposit ? "deposit_in" : "payment", amount, method, receivedAt, hasPaper },
+      };
+    }
+  }
+}
 
 // ------------------------------------------------------------ dialogs
 

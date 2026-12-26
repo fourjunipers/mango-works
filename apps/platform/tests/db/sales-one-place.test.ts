@@ -55,7 +55,8 @@ const READERS = `
  */
 const REVIEWED: Record<string, string> = {
   // The reports.
-  "platform.sales_summary": "Adds up sales_moves() and nothing else.",
+  "platform.sales_summary":
+    'Adds up sales_moves() and nothing else; the ledger itself only says which payment was undone (typed_wrong), for the count "Orders that paid", in no amount. undo-payment-day.test.ts.',
   "platform.sales_rows":
     "Hands on sales_moves()'s rows, a page at a time; the ledger itself only says where the next row can be, and the allocations only what extra charge a row's money went to: a name, in no figure. sales-rows.test.ts, sales-staff-charges.test.ts.",
   "platform.sales_cash_check":
@@ -172,7 +173,9 @@ const REVIEWED: Record<string, string> = {
     "Shows a shop's papers, and the rows to look at. No sum of the ledger.",
   // Papers 1.3 (20270101003650).
   "platform_private.order_took_money":
-    "Whether an order has any payment or deposit row: yes or no, no sum.",
+    "Whether an order has any payment or deposit row that was not undone: yes or no, no sum.",
+  "platform_private.order_has_papers":
+    "Whether an order has a paper of an entry that was not undone: yes or no, no sum.",
   "platform.reissue_document":
     "Locks the papers' payments; the figures are the old paper's own. No sum.",
 
@@ -183,6 +186,12 @@ const REVIEWED: Record<string, string> = {
   "platform_private.record_refund": "Writes; adds up what may be given back.",
   "platform.refund_order":
     "Adds up what the order's payments have left, to refuse a refund above it, and reads the refund's own rows to answer. Its refund rows are written by record_refund(); its own rows are credit_applied, 'nothing' in sales_moves(). refund-order.test.ts holds Sales of the day to the amount.",
+  "platform.undo_payment":
+    "Writes one refund or deposit_out of an entry's whole amount, which sales_moves() names payment_undone or deposit_undone: the two add up to nothing. undo-payment.test.ts and undo-payment-day.test.ts.",
+  "platform_private.undo_refusal":
+    "Whether an entry may be undone: a reason, no sum in any figure.",
+  "platform.undoable_payments":
+    "Which of an order's entries can be undone now, each with its own amount. No sum.",
   "platform_private.record_deposit":
     "Writes; asks what is left of the deposit.",
   "platform_private.record_chargeback":
@@ -209,7 +218,8 @@ const REVIEWED: Record<string, string> = {
     "Asks payment_money() what one payment has left, and reads one chargeback's own amount.",
   "platform_private.level_arrivals":
     "Reads the amounts and times of two pages' first payments, for the red line paid_twice. No sum.",
-  "platform_private.level_reversal": "Reads the amount of the one row it undoes. No sum.",
+  "platform_private.level_reversal":
+    "Reads the amount of the one row it undoes. No sum.",
   "platform_private.level_hold": "Asks deposit_left() what one hold has left.",
 
   // The payment engine (20270101003950): what a payment page asks for.
@@ -314,7 +324,7 @@ describe("who adds up the ledger", () => {
 
 /** Every function that holds a money rule, or an order's place or day. */
 const PINNED: Record<string, string> = {
-  "platform.cash_close_preview(uuid,uuid)": "f72ceb5e9f44908aa5ac8665c4c8838e",
+  "platform.cash_close_preview(uuid,uuid)": "3206bb627654ca60b4827a587d7c43f5",
   "platform.close_cash(uuid,jsonb)": "5ee7ce5c77114f7fc889e61b4db3cce0",
   "platform_private.apply_order_credit(uuid,uuid)":
     "61ab839f5badaffe78f7dbbef3bab0d2",
@@ -356,7 +366,7 @@ const PINNED: Record<string, string> = {
   "platform_private.record_refund(uuid,jsonb,boolean)":
     "af7c99710b7daeee84ee7fadde85d5ff",
   "platform_private.record_reversal(uuid,jsonb)":
-    "a8237eaa55cc659ab2ba7daa7841e23b",
+    "53a13b565fdcfee3c6cfdba75063e376",
   "platform_private.void_order_charges(uuid,uuid)":
     "293493d5262d6d062424e3b3dc8375a9",
   "platform_private.write_off_credit(uuid,uuid,text,boolean)":
@@ -424,9 +434,9 @@ const CHECKS: Record<string, string> = {
   // Credit card (20270101003700): no deposit row by the bank's terminal. A
   // payment or refund by it moves money as any other way does.
   payments_terminal_check: "67fbab16b62fb45a10d2872e6431491d",
-  // Papers 1.2: the mark "typed wrong", only on a refund's row, which counts
-  // as any refund does. Nothing writes it yet.
-  payments_typed_wrong_check: "40adc48161777a777e0bbe9185060a0c",
+  // The mark "typed wrong", only on a refund's or a deposit_out's row, which
+  // counts as any other does. undo_payment() (20270101003810) writes it.
+  payments_typed_wrong_check: "79c12593921548b463a14aa71afe600d",
 };
 
 function changedChecks(lines: string[]): string[] {
@@ -603,6 +613,8 @@ describe("every kind of ledger row is decided", () => {
     ).toEqual([
       // A refund in one step (20270101003750): credit_applied rows only.
       "platform.refund_order",
+      // A payment or deposit typed wrong (20270101003810): refund, deposit_out.
+      "platform.undo_payment",
       ...[
         "apply_order_credit",
         "keep_written_off_credit",
@@ -625,11 +637,11 @@ describe("every kind of ledger row is decided", () => {
     const given = [
       ...new Set(
         [
-          ...SALES_MOVES.split("case d.kind")[1].matchAll(/then '([a-z_]+)'/g),
+          ...SALES_MOVES.split("case d.kind")[1].matchAll(/(?:then|else) '([a-z_]+)'/g),
         ].map((m) => m[1]),
       ),
     ];
-    expect(signed).toHaveLength(14);
+    expect(signed).toHaveLength(16);
     expect(given.sort()).toEqual([...signed, "nothing"].sort());
   });
 });

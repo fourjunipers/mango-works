@@ -354,6 +354,15 @@ export async function writeOffCredit(base: Base, shown: number, note: string | n
   );
 }
 
+/** Takes a payment or a deposit back that was typed wrong; the database judges whether it still may be. */
+export async function undoPayment(base: Base, paymentId: string, idempotencyKey: string) {
+  if (!UUID.test(paymentId) || !UUID.test(idempotencyKey))
+    return refused({ ok: false, reason: "invalid_request" });
+  return run(base, "undo_payment", {
+    p_request: { payment_id: paymentId, idempotency_key: idempotencyKey },
+  });
+}
+
 /**
  * A deposit given back (deposit_out) or kept (deposit_capture, which becomes
  * a payment on the order's open charges). One is taken by takeOrderMoney();

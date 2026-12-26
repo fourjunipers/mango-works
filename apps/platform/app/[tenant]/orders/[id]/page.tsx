@@ -17,13 +17,15 @@ import { customerCardProfile } from "@/lib/customers-data";
 import { readHandoverLines } from "@/lib/handover-checks-data";
 import { withLateHours } from "@/lib/late-hours-data";
 import { withLinePencils } from "@/lib/line-price-saved";
-import { mayCorrectReading } from "@/lib/roles";
+import { mayCorrectReading, mayUndoPayment } from "@/lib/roles";
 import { orderViewFrom } from "@/lib/order-view-read";
 import { withStaffCharges } from "@/lib/staff-charges";
 import { readArchiveAfterDays, readStaffCharges } from "@/lib/staff-charges-data";
 import { orderPapers } from "@/lib/papers-data";
 import { depositSourcesOf } from "@/lib/order-page";
 import { refundablePayments } from "@/lib/refund-way";
+import { withUndone } from "@/lib/undo-payment";
+import { readUndoable } from "@/lib/undo-payment-data";
 import { readSavedCounts } from "@/lib/saved-counts-data";
 import { OrderPaymentLink } from "@/components/payments/order-payment-link";
 import { OrderPayments } from "@/components/payments/order-payments";
@@ -87,7 +89,7 @@ export default async function OrderPage({
     ),
   ];
   const customerId = read.customer?.id;
-  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements, mails] = await Promise.all([
+  const [history, rows, renewals, customerProfile, handovers, extra, archiveDays, papers, canceledMail, bookedMailFailed, savedCounts, agreements, mails, undoable] = await Promise.all([
     readOrderHistory(tenantId, id),
     readOrderLedger(tenantId, id),
     readUnitRenewals(tenantId, unitIds),
@@ -102,7 +104,9 @@ export default async function OrderPage({
     readSavedCounts(tenantId, read),
     readOrderAgreements(tenantId, id, membership.role),
     readOrderMails(tenantId, id),
+    mayUndoPayment(membership.role) ? readUndoable(tenantId, id) : [],
   ]);
+  order.payments.entries = withUndone(order.payments.entries, rows);
   return (
     <OrderPageClient
       slug={slug}
@@ -124,6 +128,7 @@ export default async function OrderPage({
       bookedMailFailed={bookedMailFailed}
       mails={mails}
       payments={refundablePayments(rows)}
+      undoable={undoable}
       onlinePayments={<OrderPayments slug={slug} tenant={membership.tenant} orderId={id} />}
       justReserved={(await searchParams).reserved === "1"}
       paymentLink={<OrderPaymentLink slug={slug} tenant={membership.tenant} orderId={id} />}

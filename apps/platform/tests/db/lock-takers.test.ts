@@ -113,6 +113,8 @@ const REVIEWED: Record<string, string> = {
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform.take_order_money":
     "The rental and its deposit in one call (20270101003690): the order's row `for no key update`, first, with nothing in hand and outside the block that undoes a refused call; then record_payment() and record_deposit(), which ask for the row it holds. No advisory lock and no other row (root CLAUDE.md, the payments ledger).",
+  "platform.undo_payment":
+    "A payment or deposit typed wrong, taken back (20270101003810): the order's row `for no key update`, first, with nothing in hand; then the row of the order's place `for no key update`, the cash close's own turnstile, so that an undo and a close of one place take turns. Nothing that holds a place's row waits for an order's. No advisory lock.",
   "platform_private.record_reversal":
     "The payments ledger takes one lock, the order's row (root CLAUDE.md).",
   "platform_private.write_off_credit":

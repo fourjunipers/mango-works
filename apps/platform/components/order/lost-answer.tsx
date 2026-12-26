@@ -8,24 +8,29 @@ import { Footer, type Money } from "./dialog-bits";
 import { useOrderFormat } from "./format";
 import { RefusalMessage } from "./refusal";
 import type { SettledDeposit } from "./settle-deposit";
+import type { UndoMoney } from "./undo-payment";
 
 export type RefundMoney = Money & { paymentId?: string | null; owedAgain?: number };
 
 /** Money as a dialog sent it: `kind` is the dialog's own. Money taken is lib/take-money.ts's. */
 export type MoneySent =
   | { kind: "refund"; money: RefundMoney }
-  | { kind: "deposit_settle"; money: SettledDeposit };
+  | { kind: "deposit_settle"; money: SettledDeposit }
+  | { kind: "undo_payment"; money: UndoMoney };
 
 /** What it was: "Refund", "Give it back", … */
 function useWhat() {
   const tM = useTranslations("OrderActions.money");
   const tD = useTranslations("OrderActions.deposit");
+  const tU = useTranslations("OrderActions.undo");
   return (sent: MoneySent) => {
     switch (sent.kind) {
       case "refund":
         return tM("refundTitle");
       case "deposit_settle":
         return tD(sent.money.kind);
+      case "undo_payment":
+        return tU(sent.money.deposit ? "whatDeposit" : "what");
     }
   };
 }

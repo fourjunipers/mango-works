@@ -4833,3 +4833,45 @@ The window on the order page (`PaymentLink`) and the customer's own page (`PayLi
 | `PayLink.partPaid` | Your payment has arrived. This is still open: | ได้รับการชำระเงินของคุณแล้ว ยอดที่ยังค้างชำระ: |
 | `PayLink.wait` | Try again in a minute. | กรุณาลองใหม่ในอีกหนึ่งนาที |
 | `PayLink.later` | Try again in a few minutes. | กรุณาลองใหม่ในอีกสองสามนาที |
+
+## Undo payment (25 Dec 2026)
+
+New Thai in `apps/platform/messages/th.json`, a draft for Korn: "Undo" on a payment typed wrong, on the same day before the cash close, its one question, and why it is refused.
+
+| Key | English | Thai |
+| --- | --- | --- |
+| `OrderPage.payments.undone` | Undone | ย้อนแล้ว |
+| `OrderActions.history.paymentUndone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `OrderActions.history.depositUndone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `OrderActions.undo.undo` | Undo | ย้อน |
+| `OrderActions.undo.ask` | Take back {amount}, {way}, {time}? | ย้อนรายการ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.askDeposit` | Take back the deposit {amount}, {way}, {time}? | ย้อนรายการเงินมัดจำ {amount} {way} เวลา {time} ใช่ไหม |
+| `OrderActions.undo.what` | Undo payment | ย้อนรายการชำระเงิน |
+| `OrderActions.undo.whatDeposit` | Undo deposit | ย้อนรายการรับเงินมัดจำ |
+| `OrderActions.undo.bank` | Cancel it on the bank's terminal too. | ให้ยกเลิกรายการที่เครื่องรูดบัตรของธนาคารด้วย |
+| `OrderActions.undo.paper` | Its paper is canceled. Take back a printed one. | เอกสารของรายการนี้จะถูกยกเลิก หากพิมพ์ให้ลูกค้าแล้ว ให้ขอคืน |
+| `OrderActions.undo.way.cash` | cash | เงินสด |
+| `OrderActions.undo.way.transfer` | transfer | โอนเงิน |
+| `OrderActions.undo.way.card` | card (online) | บัตร (ออนไลน์) |
+| `OrderActions.undo.way.promptpay` | PromptPay | พร้อมเพย์ |
+| `OrderActions.undo.way.terminal` | credit card | บัตรเครดิต |
+| `OrderActions.undo.way.deposit` | from the deposit | หักจากเงินมัดจำ |
+| `OrderActions.undo.way.other` | other | วิธีอื่น |
+| `OrderActions.refusal.undo_not_possible` | Only a payment or a deposit taken can be undone. | ย้อนได้เฉพาะรายการชำระเงินหรือรายการรับเงินมัดจำ |
+| `OrderActions.refusal.undo_provider` | This payment was confirmed online. It can't be undone: refund it. | รายการนี้ยืนยันผ่านระบบออนไลน์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_from_deposit` | This was kept from the deposit. It can't be undone: refund it. | รายการนี้หักจากเงินมัดจำ ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_already` | It was undone already. | รายการนี้ถูกย้อนไปแล้ว |
+| `OrderActions.refusal.undo_has_refund` | Money was already given back, kept or charged back from this payment. It can't be undone. | มีการคืนเงิน เก็บเงินไว้ หรือปฏิเสธการชำระจากรายการนี้แล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_deposit_used` | Part of this deposit was given back or kept already. It can't be undone. | เงินมัดจำนี้ถูกคืนหรือหักไปบางส่วนแล้ว จึงย้อนไม่ได้ |
+| `OrderActions.refusal.undo_credit_used` | Money of this payment pays for something else on the order now. It can't be undone: refund it. | เงินของรายการนี้ถูกใช้ชำระรายการอื่นในออเดอร์แล้ว ย้อนไม่ได้ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_day_over` | A payment can be undone only on its own day. Refund it instead. | ย้อนรายการได้เฉพาะในวันเดียวกับที่รับเงิน ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_cash_closed` | The day's cash is closed. Reopen the cash close first, or refund it. | ปิดยอดเงินสดของวันนี้แล้ว โปรดเปิดยอดอีกครั้งก่อน หรือคืนเงินแทน |
+| `OrderActions.refusal.undo_vat_mismatch` | The VAT of this payment doesn't come out even. Nothing was undone: refund it. | ยอด VAT ของรายการนี้ไม่ลงตัว ยังไม่ได้ย้อนรายการ ให้คืนเงินแทน |
+| `OrderActions.refusal.undo_newer_deposit` | Undo the newer deposit first. | ย้อนรายการเงินมัดจำที่ใหม่กว่าก่อน |
+| `Reports.line.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Reports.line.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Reports.byMethod.movedUndone` | Received {received} · Refunded {refunded} · Undone {undone} | รับ {received} · คืน {refunded} · ย้อน {undone} |
+| `Reports.deposits.movedUndone` | Taken {taken} · Given back {back} · Undone {undone} | รับ {taken} · คืน {back} · ย้อน {undone} |
+| `Cash.lines.payment_undone` | Payment undone | ย้อนรายการชำระเงินแล้ว |
+| `Cash.lines.deposit_undone` | Deposit undone | ย้อนรายการรับเงินมัดจำแล้ว |
+| `Cash.undone` | Undone | ย้อน |

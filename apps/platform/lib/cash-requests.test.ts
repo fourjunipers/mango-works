@@ -53,6 +53,46 @@ const collection = (asked: boolean, shown: string[] = []) => ({
   },
 });
 
+describe("the figures moved while the form was open", () => {
+  const sent = {
+    location_id: "l",
+    business_date: "2027-01-08",
+    opening_float: 0,
+    counted_cash: 0,
+    cash_removed: 0,
+    cash_removed_before: 0,
+    seen: figures,
+    note: "Counted twice",
+    idempotency_key: "k",
+  } satisfies CloseRequest;
+  const moved = { ok: false, reason: "figures_changed", figures };
+  const row = (bucket: string, amount: number, undone?: boolean) => ({
+    source: "payment", id: `${bucket}${amount}`, bucket, amount, undone,
+  });
+  it("the refusal says how much of them was undone, read anew", async () => {
+    const { db } = fake({
+      close_cash: moved,
+      cash_close_preview: {
+        ...preview(false),
+        rows: [
+          row("cash_in", 500_000),
+          row("cash_refunds", -500_000, true),
+          row("cash_refunds", -30_000),
+          row("deposit_cash_out", -200_000, true),
+        ],
+      },
+    });
+    expect(await sendClose(db, "t", sent)).toEqual({
+      ...moved,
+      undone: { cash_refunds: 500_000, deposit_cash_out: 200_000 },
+    });
+  });
+  it("and without that answer it is the refusal as it came", async () => {
+    const { db } = fake({ close_cash: moved });
+    expect(await sendClose(db, "t", sent)).toEqual(moved);
+  });
+});
+
 describe("closing with another float than the last close left", () => {
   const today = "2027-01-08";
   const drawer = (more: Record<string, unknown> = {}) => ({

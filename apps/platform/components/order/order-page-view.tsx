@@ -16,6 +16,7 @@ import type {
 } from "@/lib/order-view";
 import { isOnlineHold } from "@/lib/order-refusals";
 import { takeSumOf } from "@/lib/take-money";
+import type { Undoable } from "@/lib/undo-payment";
 import { OrderCard } from "./bits";
 import { CancelDialog, type CancelChoice } from "./cancel-dialog";
 import { CustomerCard, type CustomerCardProfile } from "./customer-card";
@@ -108,6 +109,8 @@ export type OrderPageHandlers = {
   /** Keep what was paid too much. */
   onKeep?: () => void;
   onSettleDeposit?: (rentalId: string) => void;
+  /** "Undo" on a payment's or a deposit's own row. */
+  onUndoPayment?: (payment: Undoable) => void;
   /** The deposit's pencil; given only to those who may change a price. */
   onEditDeposit?: () => void;
   onOtherOrdersOpen?: (rentalId: string) => void;
@@ -135,6 +138,7 @@ export function OrderPageView({
   orderHref,
   customerProfile,
   depositHeld = 0,
+  undoable,
   handlers = {},
   pending = false,
   banner,
@@ -161,6 +165,8 @@ export function OrderPageView({
   customerProfile?: CustomerCardProfile | null;
   /** Deposit money still with the shop. */
   depositHeld?: number;
+  /** What can be undone now; empty for those who may not. */
+  undoable?: Undoable[];
   handlers?: OrderPageHandlers;
   /** A call is on its way: the cancel dialog's button waits. */
   pending?: boolean;
@@ -295,6 +301,8 @@ export function OrderPageView({
             paymentLink={paymentLink}
             onRefund={handlers.onRefund}
             paperUnder={paperUnder}
+            undoable={undoable}
+            onUndo={handlers.onUndoPayment}
             onKeep={handlers.onKeep}
             tooMuchAbove={order.cancel !== null}
             archived={order.status === "archived"}
@@ -322,6 +330,8 @@ export function OrderPageView({
             currency={order.currency}
             timeZone={order.timeZone}
             onSettle={handlers.onSettleDeposit}
+            undoable={undoable}
+            onUndo={handlers.onUndoPayment}
             papers={depositPapers}
           />
           {order.notes && (

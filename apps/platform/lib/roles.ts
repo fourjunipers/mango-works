@@ -102,6 +102,11 @@ export function mayCorrectReading(role: Role): boolean {
   return role === "owner" || role === "manager";
 }
 
+/** "Undo" on a payment: owners and managers; undo_payment() decides. */
+export function mayUndoPayment(role: Role): boolean {
+  return role === "owner" || role === "manager";
+}
+
 /** Owners and managers set up the fleet: models, units, import, money. */
 export function canManageFleet(role: Role): boolean {
   return role === "owner" || role === "manager";

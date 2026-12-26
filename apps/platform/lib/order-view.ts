@@ -317,6 +317,8 @@ export type PaymentEntry = {
   recordedBy: string | null;
   /** The VAT on this payment's own tax invoice (`rate_groups`), if any. */
   vat: number | null;
+  /** Typed wrong and taken back (lib/undo-payment.ts). */
+  undone?: boolean;
 };
 
 /** Paid, due now, due later and credit: shown once, in Payments (§9.2 › Layout). */

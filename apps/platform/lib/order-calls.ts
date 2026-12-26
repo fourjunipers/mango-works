@@ -67,6 +67,7 @@ export type OrderFunction =
   | "record_refund"
   | "record_deposit"
   | "write_off_credit"
+  | "undo_payment"
   | "save_customer";
 
 export type Answer = ({ ok: true } & Record<string, unknown>) | RefusalAnswer;
