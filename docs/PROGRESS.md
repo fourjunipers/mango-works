@@ -13,6 +13,19 @@ What's done, open decisions and known issues, across both apps. Update this at t
 
 Build order after the 10 Nov 2026 review (docs/platform/SPEC.md › Review decisions): 0 → 1a → 2 → 3 → **Neon move** → 3M → 1b → 4 onward → **go-live preparation** (Netlify Pro, functions to Singapore). The Neon move was decided on 19 Nov 2026: spike first, live always on (next section).
 
+## The invoice and the order summary (branch `platform/invoice`, 26 Dec 2026)
+
+Part 2.4 of `documents-and-emails.md`. Backups `refs/backup/2026-12-26/invoice-<n>`; no PR yet. Migration `20270101003820` (its number changes at the join; `CLAUDE.md`, "The invoice", names it too).
+
+- **"Make an invoice"** on the order's Payments card (owner, manager, staff): the kind `INV`, numbered in its own series, frozen like every paper, drawn by the papers' template. It lists what the order costs, what is paid, what is open and until when, the papers issued, and the deposit apart. Beside the number the order says when it no longer fits ("The order has changed since.", "Nothing is open any more."); a new one can be made, the old ones stay.
+- **"Order summary"** beside it: the same drawing with no number, worked out when it is opened (`/[tenant]/orders/[id]/summary/pdf`), stored nowhere.
+- **No tax paper, and it must not look like one:** no VAT rate or amount is printed, only "Amount incl. VAT" over the column of a taxed order; the words "tax invoice" and "receipt" are nowhere on it, not even to deny them (`lib/papers/bill.test.ts`). It is in no report; in the bookkeeper's CSV its row has no amounts.
+- **Decided for now (the smaller way):** a deposit alone makes no invoice; a running hold may be billed, a draft, a hold that has run out, a Moto Mangos order and an order with no customer may not; a customer who withholds tax may be billed; pressed twice it is the same invoice; due is the day of the oldest charge still open; an invoice never says COPY; the shop's papers must be switched on; a shop not registered for VAT with VAT on an order gets none.
+- **Delete customer** takes the address and the tax ID off an invoice, the name stays, as on the other papers that are no tax papers; a merge leaves the paper as it is and the order goes on showing it.
+- **The papers' template is still version 1:** its invoice and summary were changed in place, because no real paper was ever issued with it (the switch is closed, every paper says TEST). The two pinned hashes in `tests/papers/expected-agreements.test.ts` were set again for that; the 15 other samples are unchanged.
+- **Not built:** sending by email; a "How to pay" setting (the paper has the line, `how_to_pay` is always empty today; the footer can carry the bank details); a footer that names a tax invoice or a receipt is left off a bill.
+- **Open, for Korn** (`docs/platform/thai-review-products.md`): are the words right, should it say outright "not a tax invoice", may a bill show VAT.
+
 ## A refund in one step: the database half (branch `platform/refund-order`, 25 Dec 2026)
 
 Part R of `one-order-page.md` (sections 16.2 and 16.5), database only; the window comes later. Backup `refs/backup/2026-12-25/refund-4`, joined with the credit card (`20270101003740`); no PR yet. Migration `20270101003750`.
